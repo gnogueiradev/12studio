@@ -190,14 +190,33 @@ class ChunkedImageUploads
     }
 
     /**
-     * A quem pertence um upload: ao token do Passport com que foi aberto (ou,
-     * sem token, a conta). Outra chave, mesmo da mesma conta, nao o acaba.
+     * A quem pertence um upload. Outra ligacao, mesmo da mesma conta, nao o
+     * acaba:
+     *
+     * - ligacao OAuth (o Claude): a conta + o cliente OAuth. O access token so
+     *   dura uma hora e o cliente renova-o a meio de um envio lento; preso ao
+     *   token, o upload ficava "alheio" a meio (visto em producao, 2026-11-05).
+     *   O cliente nao muda com a renovacao, e outro cliente da mesma conta
+     *   continua de fora.
+     * - chave de API: a propria chave. Nao expira, e as chaves todas partilham
+     *   o mesmo cliente "Chaves de API", que por isso nao as separa.
+     * - sem token nenhum: a conta.
      */
     public static function ownerOf(User $user): string
     {
-        $token = CurrentToken::id($user);
+        $token = CurrentToken::model($user);
 
-        return $token !== null ? 'token:'.$token : 'user:'.$user->getKey();
+        if ($token === null) {
+            return 'user:'.$user->getKey();
+        }
+
+        $client = $token->client;
+
+        if ($client !== null && ! $client->hasGrantType('personal_access')) {
+            return 'client:'.$client->getKey().':user:'.$user->getKey();
+        }
+
+        return 'token:'.$token->getKey();
     }
 
     public function ttlMinutes(): int
