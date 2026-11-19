@@ -7,6 +7,7 @@ use App\Http\Controllers\Store\ConversationController;
 use App\Http\Controllers\Store\CustomerAccountController;
 use App\Http\Controllers\Store\CustomerLoginController;
 use App\Http\Controllers\Store\LandingPageController;
+use App\Http\Controllers\Store\NewsletterSubscriptionController;
 use App\Http\Controllers\Store\PageController;
 use App\Http\Controllers\Store\ProductController;
 use App\Http\Controllers\Store\PurchaseController;
@@ -167,6 +168,24 @@ $conversations = function (): void {
         ->whereNumber('user')
         ->middleware('signed:relative')
         ->name('store.offers.unsubscribe.store');
+
+    // A newsletter: confirmar a inscricao (o segredo no endereco; o GET so
+    // mostra o botao) e sair (assinado, o POST e a recusa de um clique).
+    // Tambem fora do `shop.open`.
+    Route::get('newsletter/confirmar/{token}', [NewsletterSubscriptionController::class, 'confirm'])
+        ->where('token', '[A-Za-z0-9]{64}')
+        ->name('store.newsletter.confirm');
+    Route::post('newsletter/confirmar/{token}', [NewsletterSubscriptionController::class, 'confirmStore'])
+        ->where('token', '[A-Za-z0-9]{64}')
+        ->name('store.newsletter.confirm.store');
+    Route::get('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribe'])
+        ->whereNumber('subscription')
+        ->middleware('signed:relative')
+        ->name('store.newsletter.unsubscribe');
+    Route::post('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribeStore'])
+        ->whereNumber('subscription')
+        ->middleware('signed:relative')
+        ->name('store.newsletter.unsubscribe.store');
 };
 
 // Um endereco de landing: minusculas, numeros e hifens (PageBuilderService).

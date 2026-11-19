@@ -465,4 +465,16 @@ return [
         'unsubscribe_button' => 'I don\'t want offers',
         'unsubscribed' => 'Done: you won\'t receive any more offers by email. If you change your mind, you can turn them back on in your account.',
     ],
+    'newsletter' => [
+        'confirm_title' => 'Confirm your newsletter subscription',
+        'confirm_text' => 'Press the button to confirm that you want to receive news and offers by email (1 per month).',
+        'confirm_button' => 'Confirm subscription',
+        'confirmed' => 'Done: your subscription is confirmed. You can leave at any time, with the link at the end of every email.',
+        'link_invalid' => 'This link has already been used or has expired. If you still want the newsletter, please sign up again.',
+        'unsubscribe_title' => 'Leave the newsletter',
+        'unsubscribe_text' => 'Press the button to stop receiving the newsletter. Emails about your orders will still arrive.',
+        'unsubscribe_button' => 'Leave the newsletter',
+        'unsubscribed' => 'Done: you won\'t receive the newsletter any more.',
+        'to_shop' => 'Go to the shop',
+    ],
 ];

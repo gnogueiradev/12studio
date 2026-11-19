@@ -465,4 +465,16 @@ return [
         'unsubscribe_button' => 'Je ne veux pas d\'offres',
         'unsubscribed' => 'C\'est fait : vous ne recevrez plus d\'offres par email. Si vous changez d\'avis, vous pouvez les réactiver dans votre compte.',
     ],
+    'newsletter' => [
+        'confirm_title' => 'Confirmer l\'inscription à la newsletter',
+        'confirm_text' => 'Appuyez sur le bouton pour confirmer que vous souhaitez recevoir nos nouveautés et promotions par email (1 par mois).',
+        'confirm_button' => 'Confirmer l\'inscription',
+        'confirmed' => 'C\'est fait : votre inscription est confirmée. Vous pouvez vous désinscrire à tout moment, grâce au lien en bas de chaque email.',
+        'link_invalid' => 'Ce lien a déjà été utilisé ou a expiré. Si vous souhaitez toujours recevoir la newsletter, inscrivez-vous à nouveau.',
+        'unsubscribe_title' => 'Se désinscrire de la newsletter',
+        'unsubscribe_text' => 'Appuyez sur le bouton pour ne plus recevoir la newsletter. Les emails de vos commandes continueront d\'arriver.',
+        'unsubscribe_button' => 'Me désinscrire',
+        'unsubscribed' => 'C\'est fait : vous ne recevrez plus la newsletter.',
+        'to_shop' => 'Aller à la boutique',
+    ],
 ];

@@ -89,6 +89,33 @@ class NginxVhostConfigTest extends TestCase
     }
 
     /**
+     * Os enderecos com um segredo (o link de entrada, o de recusar ofertas, o
+     * de confirmar e o de sair da newsletter) ficam fora do access log: a
+     * location sem log apanha-os todos, com e sem prefixo de idioma.
+     */
+    public function test_secret_urls_are_outside_the_access_log(): void
+    {
+        $contents = (string) file_get_contents($this->basePath('docker/nginx-performance.conf'));
+
+        $this->assertSame(1, preg_match('/^location ~ (\S+) \{\s*access_log off;/m', $contents, $match), 'Falta a location sem access log.');
+
+        $regex = '#'.str_replace('#', '\#', $match[1]).'#';
+
+        foreach ([
+            '/entrar/x',
+            '/en/entrar/x',
+            '/ofertas/sair/1',
+            '/newsletter/confirmar/x',
+            '/newsletter/sair/1',
+            '/en/newsletter/sair/1',
+        ] as $uri) {
+            $this->assertSame(1, preg_match($regex, $uri), "{$uri} devia ficar fora do access log.");
+        }
+
+        $this->assertSame(0, preg_match($regex, '/newsletter/'), 'So os enderecos com segredo.');
+    }
+
+    /**
      * O limite de upload configura-se pela env var que a imagem substitui no
      * template, nunca por um .conf nosso. Se este valor desaparecer, o limite
      * passa a depender do default (silencioso) da imagem base.

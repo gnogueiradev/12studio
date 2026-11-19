@@ -1,0 +1,116 @@
+<?php
+
+namespace Tests\Feature\Newsletter;
+
+use App\Mail\NewsletterConfirmationMail;
+use App\Models\NewsletterSubscription;
+use App\Models\User;
+use App\Newsletter\Subscriptions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Tests\TestCase;
+
+/**
+ * As inscricoes na newsletter: um email provado inscreve-se logo; um por
+ * provar fica pendente e recebe o link de confirmacao.
+ */
+class SubscriptionsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_a_verified_email_is_confirmed_at_once(): void
+    {
+        $user = User::factory()->create();
+
+        $subscription = app(Subscriptions::class)->subscribeVerified('ana@exemplo.pt', NewsletterSubscription::SOURCE_GOOGLE, $user);
+
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->status);
+        $this->assertNotNull($subscription->confirmed_at);
+        $this->assertSame(1, $subscription->consent_version);
+        $this->assertSame('google', $subscription->source);
+        $this->assertSame($user->id, $subscription->user_id);
+        $this->assertTrue(app(Subscriptions::class)->isSubscribed('ana@exemplo.pt'));
+    }
+
+    public function test_a_verified_email_comes_back_after_unsubscribing(): void
+    {
+        NewsletterSubscription::factory()->unsubscribed()->create(['email' => 'ana@exemplo.pt']);
+
+        $subscription = app(Subscriptions::class)->subscribeVerified('ana@exemplo.pt', NewsletterSubscription::SOURCE_ACCOUNT);
+
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->status);
+        $this->assertNull($subscription->unsubscribed_at);
+        $this->assertSame(1, NewsletterSubscription::query()->count());
+    }
+
+    public function test_a_request_is_pending_and_mails_a_confirmation(): void
+    {
+        Mail::fake();
+
+        app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_LOGIN_LINK);
+
+        $subscription = NewsletterSubscription::query()->firstOrFail();
+        $this->assertSame(NewsletterSubscription::STATUS_PENDING, $subscription->status);
+        $this->assertNull($subscription->confirmed_at);
+        $this->assertNotNull($subscription->confirmation_sent_at);
+
+        $url = '';
+        Mail::assertQueued(NewsletterConfirmationMail::class, function (NewsletterConfirmationMail $mail) use (&$url): bool {
+            $url = $mail->confirmUrl;
+
+            return $mail->hasTo('ana@exemplo.pt');
+        });
+
+        // So o sha256 do segredo fica na BD, nunca o segredo.
+        $token = basename($url);
+        $this->assertSame(64, strlen($token));
+        $this->assertSame(hash('sha256', $token), $subscription->confirmation_token_hash);
+        $this->assertStringContainsString('/newsletter/confirmar/', $url);
+    }
+
+    public function test_a_request_for_a_confirmed_email_does_nothing(): void
+    {
+        Mail::fake();
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+
+        app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_LOGIN_LINK);
+
+        Mail::assertNothingQueued();
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, NewsletterSubscription::query()->firstOrFail()->status);
+    }
+
+    public function test_a_new_request_replaces_the_secret(): void
+    {
+        Mail::fake();
+
+        app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_LOGIN_LINK);
+        $first = NewsletterSubscription::query()->firstOrFail()->confirmation_token_hash;
+        app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_LOGIN_LINK);
+
+        $this->assertNotSame($first, NewsletterSubscription::query()->firstOrFail()->confirmation_token_hash);
+        $this->assertSame(1, NewsletterSubscription::query()->count());
+    }
+
+    public function test_emails_are_stored_in_lowercase(): void
+    {
+        Mail::fake();
+
+        app(Subscriptions::class)->request('Ana@X.pt ', NewsletterSubscription::SOURCE_LOGIN_LINK);
+        app(Subscriptions::class)->subscribeVerified(' ANA@x.PT', NewsletterSubscription::SOURCE_ACCOUNT);
+
+        $this->assertSame(['ana@x.pt'], NewsletterSubscription::query()->pluck('email')->all());
+    }
+
+    public function test_pending_subscriptions_are_pruned_after_30_days(): void
+    {
+        $old = NewsletterSubscription::factory()->pending()->create(['created_at' => now()->subDays(31)]);
+        $recent = NewsletterSubscription::factory()->pending()->create(['created_at' => now()->subDays(29)]);
+        $confirmed = NewsletterSubscription::factory()->create(['created_at' => now()->subDays(90)]);
+
+        $ids = (new NewsletterSubscription)->prunable()->pluck('id')->all();
+
+        $this->assertSame([$old->id], $ids);
+        $this->assertNotContains($recent->id, $ids);
+        $this->assertNotContains($confirmed->id, $ids);
+    }
+}
