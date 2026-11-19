@@ -12,8 +12,10 @@ use App\Models\Variant;
 use App\Newsletter\NewsletterSender;
 use App\Newsletter\Subscriptions;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -290,7 +292,8 @@ class NewsletterSendingTest extends TestCase
     {
         $ana = $this->subscriber('ana@exemplo.pt');
         $this->started();
-        $this->transport->script = array_fill(0, 6, new TransportException('Connection could not be established with host "smtp.exemplo.pt:587"'));
+        // Um 4xx deste destinatario (caixa cheia): conta para as 5.
+        $this->transport->script = array_fill(0, 6, $this->smtpRefusal(452));
 
         foreach (range(1, 4) as $attempt) {
             $this->sender()->sendBatch();
@@ -309,38 +312,86 @@ class NewsletterSendingTest extends TestCase
         $this->subscriber('a@exemplo.pt');
         $this->subscriber('b@exemplo.pt');
         $newsletter = $this->started();
-        $this->transport->script = [new TransportException('Connection refused')];
+        $this->transport->script = [$this->smtpRefusal(451)];
 
         $this->sender()->sendBatch();
 
-        // O servidor esta em baixo: nao se gastam tentativas dos outros.
+        // Nao se gastam tentativas dos outros.
         $this->assertSame([0, 1], $newsletter->deliveries()->orderBy('attempts')->pluck('attempts')->all());
-        $this->assertSame([], $this->transport->sent);
+        $this->assertSame([], $this->transport->recipients());
     }
 
-    public function test_a_server_side_5xx_is_temporary_and_does_not_burn_the_list(): void
+    public function test_a_long_session_outage_never_burns_attempts_or_the_list(): void
     {
         $ana = $this->subscriber('ana@exemplo.pt');
         $rui = $this->subscriber('rui@exemplo.pt');
         $newsletter = $this->started();
-        // 535: a password do SMTP esta errada. Nada diz sobre a Ana.
-        $this->transport->script = [new UnexpectedResponseException('Expected response code "235" but got code "535", with message "535 5.7.8 Authentication failed".', 535)];
+        // 535: a password do SMTP esta errada durante 10 minutos; depois o
+        // servidor nem atende. Nada disto diz respeito a Ana.
+        $this->transport->script = [
+            ...array_fill(0, 10, new UnexpectedResponseException('Expected response code "235" but got code "535", with message "535 5.7.8 Authentication failed".', 535)),
+            new UnexpectedResponseException('Expected response code "250" but got code "421", with message "421 4.3.2 Service not available".', 421),
+            new TransportException('Connection could not be established with host "smtp.exemplo.pt:587"'),
+            new TransportException('Connection to "smtp.exemplo.pt:587" timed out.'),
+        ];
 
-        $this->sender()->sendBatch();
+        foreach (range(1, 13) as $minute) {
+            $this->sender()->sendBatch();
 
-        $this->assertSame([], $this->transport->recipients());
-        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
-        $this->assertSame(1, $this->delivery($ana)->attempts);
-        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($rui)->status);
-        $this->assertSame(0, $this->delivery($rui)->attempts);
+            $this->assertSame([], $this->transport->recipients());
+            $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
+            $this->assertSame(0, $this->delivery($ana)->attempts, "minuto {$minute}");
+            $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($rui)->status);
+            $this->assertSame(0, $this->delivery($rui)->attempts);
+        }
 
-        // A password corrigida: o minuto seguinte manda toda a gente.
+        // Corrigido: o minuto seguinte manda toda a gente.
         $this->sender()->sendBatch();
 
         $this->assertSame(['ana@exemplo.pt', 'rui@exemplo.pt'], $this->transport->recipients());
         $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
         $this->assertSame(2, $newsletter->fresh()->sent_count);
         $this->assertSame(0, $newsletter->fresh()->failed_count);
+    }
+
+    public function test_a_retry_racing_the_finish_never_strands_queued_rows(): void
+    {
+        $failed = $this->subscriber('falhado@exemplo.pt');
+        $this->subscriber('ultimo@exemplo.pt');
+        $newsletter = $this->started();
+        $this->delivery($failed)->forceFill(['status' => NewsletterDelivery::STATUS_FAILED, 'attempts' => 1])->save();
+        // O pedido do admin leu a newsletter quando ainda estava a sair.
+        $seenByTheAdmin = $newsletter->fresh();
+
+        // O admin carrega em "Tentar outra vez os falhados" no instante em
+        // que a ultima leva confirma que ja nao ha nada por enviar.
+        $fired = false;
+        DB::listen(function (QueryExecuted $query) use (&$fired, $seenByTheAdmin): void {
+            $sql = strtolower($query->sql);
+            if (! $fired && str_contains($sql, 'exists') && str_contains($sql, 'newsletter_deliveries')) {
+                $fired = true;
+                $this->sender()->retryFailed($seenByTheAdmin);
+            }
+        });
+
+        $this->sender()->sendBatch();
+
+        $this->assertTrue($fired);
+        $this->assertSame(['ultimo@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($failed)->status);
+        // Linhas na fila: a newsletter continua (ou volta) a sair.
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
+        $this->assertNull($newsletter->fresh()->finished_at);
+        $this->assertSame([], $this->alertTitles(AlertChannel::SYSTEM));
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame(['ultimo@exemplo.pt', 'falhado@exemplo.pt'], $this->transport->recipients());
+        $this->assertCount(1, $this->alertTitles(AlertChannel::SYSTEM));
+        $newsletter->refresh();
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->status);
+        $this->assertSame(2, $newsletter->sent_count);
+        $this->assertSame(0, $newsletter->failed_count);
     }
 
     public function test_failures_never_reach_the_log_or_discord_with_the_email(): void

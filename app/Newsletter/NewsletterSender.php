@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Throwable;
@@ -37,8 +38,17 @@ class NewsletterSender
 
     private const ANOTHER_SENDING = 'Já há uma newsletter a sair. Espera que acabe.';
 
-    /** Recusas da sessao SMTP (autenticacao, servico), nao do destinatario: nao podem gastar a lista. */
+    /** Recusas da sessao SMTP (servico a fechar, autenticacao), nao do destinatario: nao podem gastar a lista. */
     private const SERVER_SIDE_SMTP_CODES = [421, 530, 534, 535, 538];
+
+    /** O destinatario recusado de vez: `failed`. */
+    private const ERROR_PERMANENT = 'permanent';
+
+    /** O destinatario recusado por agora (4xx, o desconhecido): conta para as tentativas. */
+    private const ERROR_TEMPORARY = 'temporary';
+
+    /** O servidor em baixo ou a sessao recusada: volta a fila sem gastar tentativas. */
+    private const ERROR_SESSION = 'session';
 
     public function __construct(
         private NewsletterRenderer $renderer,
@@ -174,12 +184,21 @@ class NewsletterSender
                     'updated_at' => now(),
                 ]);
 
-            if ($requeued > 0 && $newsletter->status === Newsletter::STATUS_SENT) {
-                $newsletter->forceFill([
-                    'status' => Newsletter::STATUS_SENDING,
-                    'finished_at' => null,
-                ])->save();
+            // Pela BD e nao pelo modelo: o envio pode ter acabado depois de
+            // o modelo ser lido. Se ainda esta a sair, o fim (finishIfDone)
+            // ve as linhas repostas e nao acaba.
+            if ($requeued > 0) {
+                Newsletter::query()
+                    ->whereKey($newsletter->id)
+                    ->where('status', Newsletter::STATUS_SENT)
+                    ->update([
+                        'status' => Newsletter::STATUS_SENDING,
+                        'finished_at' => null,
+                        'updated_at' => now(),
+                    ]);
             }
+
+            $newsletter->refresh();
 
             return $requeued;
         });
@@ -273,14 +292,31 @@ class NewsletterSender
         return true;
     }
 
+    /**
+     * Devolve false para parar a corrida: so uma recusa definitiva deste
+     * destinatario deixa seguir para o proximo.
+     */
     private function failed(Newsletter $newsletter, NewsletterDelivery $delivery, Throwable $exception): bool
     {
-        $permanent = $this->isPermanent($exception);
-        $giveUp = $permanent || $delivery->attempts >= (int) config('newsletter.max_attempts');
+        $kind = $this->classify($exception);
 
-        $delivery->forceFill([
-            'status' => $giveUp ? NewsletterDelivery::STATUS_FAILED : NewsletterDelivery::STATUS_QUEUED,
-        ])->save();
+        $status = match (true) {
+            $kind === self::ERROR_PERMANENT => NewsletterDelivery::STATUS_FAILED,
+            $kind === self::ERROR_TEMPORARY && $delivery->attempts >= (int) config('newsletter.max_attempts') => NewsletterDelivery::STATUS_FAILED,
+            default => NewsletterDelivery::STATUS_QUEUED,
+        };
+
+        // So se ainda esta reservada por esta corrida. Um erro da sessao nao
+        // e culpa do destinatario: a tentativa que a reserva contou e
+        // devolvida, e nunca chega a `failed` por tentativas.
+        NewsletterDelivery::query()
+            ->whereKey($delivery->id)
+            ->where('status', NewsletterDelivery::STATUS_SENDING)
+            ->update([
+                'status' => $status,
+                ...($kind === self::ERROR_SESSION ? ['attempts' => DB::raw('attempts - 1')] : []),
+                'updated_at' => now(),
+            ]);
 
         // Nem o email nem a mensagem do servidor, que muitas vezes o traz.
         Log::warning('Newsletter: um email nao saiu.', [
@@ -290,55 +326,75 @@ class NewsletterSender
             'code' => $exception->getCode(),
         ]);
 
-        return $permanent;
+        return $kind === self::ERROR_PERMANENT;
     }
 
     /**
-     * Uma recusa definitiva deste destinatario: o SMTP respondeu 5xx
-     * (endereco recusado, caixa que nao existe) ou o endereco nem e valido. O
-     * resto (4xx, ligacao recusada, timeout, autenticacao, o que nao se
-     * conhece) tenta-se outra vez.
+     * - definitiva: o SMTP recusou este destinatario com um 5xx (endereco
+     *   recusado, caixa que nao existe), ou o endereco nem e valido;
+     * - da sessao: um codigo de SERVER_SIDE_SMTP_CODES, ou um erro de
+     *   transporte sem codigo SMTP (ligacao recusada, timeout, resposta
+     *   vazia);
+     * - temporaria: um 4xx deste destinatario, ou o que nao se conhece.
      */
-    private function isPermanent(Throwable $exception): bool
+    private function classify(Throwable $exception): string
     {
         if ($exception instanceof RfcComplianceException) {
-            return true;
+            return self::ERROR_PERMANENT;
         }
 
-        if (! $exception instanceof UnexpectedResponseException) {
-            return false;
+        if (! $exception instanceof TransportExceptionInterface) {
+            return self::ERROR_TEMPORARY;
         }
 
-        $code = (int) $exception->getCode();
+        $code = $exception instanceof UnexpectedResponseException ? (int) $exception->getCode() : 0;
 
-        return $code >= 500 && $code < 600 && ! in_array($code, self::SERVER_SIDE_SMTP_CODES, true);
+        if ($code < 400 || $code >= 600 || in_array($code, self::SERVER_SIDE_SMTP_CODES, true)) {
+            return self::ERROR_SESSION;
+        }
+
+        return $code >= 500 ? self::ERROR_PERMANENT : self::ERROR_TEMPORARY;
     }
 
+    /**
+     * Acaba numa so instrucao, condicionada: so passa a `sent` se ainda esta
+     * a sair e nao ha linhas por enviar. Um "Tentar outra vez os falhados"
+     * a meio nunca deixa linhas na fila de uma newsletter acabada.
+     */
     private function finishIfDone(Newsletter $newsletter): void
     {
-        $unfinished = $newsletter->deliveries()
-            ->whereIn('status', [NewsletterDelivery::STATUS_QUEUED, NewsletterDelivery::STATUS_SENDING])
-            ->exists();
+        $finished = Newsletter::query()
+            ->whereKey($newsletter->id)
+            ->where('status', Newsletter::STATUS_SENDING)
+            ->whereNotExists(fn ($query) => $query
+                ->selectRaw('1')
+                ->from('newsletter_deliveries')
+                ->where('newsletter_deliveries.newsletter_id', $newsletter->id)
+                ->whereIn('newsletter_deliveries.status', [NewsletterDelivery::STATUS_QUEUED, NewsletterDelivery::STATUS_SENDING]))
+            ->update([
+                'status' => Newsletter::STATUS_SENT,
+                'finished_at' => now(),
+                'updated_at' => now(),
+            ]);
 
-        if ($unfinished) {
+        if ($finished !== 1) {
             return;
         }
 
         $counts = $newsletter->deliveryCounts();
 
-        $finished = Newsletter::query()
+        // Se entretanto um "Tentar outra vez os falhados" a pos de novo a
+        // sair, os numeros e o aviso ficam para quando acabar a serio.
+        $counted = Newsletter::query()
             ->whereKey($newsletter->id)
-            ->where('status', Newsletter::STATUS_SENDING)
+            ->where('status', Newsletter::STATUS_SENT)
             ->update([
-                'status' => Newsletter::STATUS_SENT,
-                'finished_at' => now(),
                 'sent_count' => $counts['sent'],
                 'failed_count' => $counts['failed'],
                 'unknown_count' => $counts['unknown'],
-                'updated_at' => now(),
             ]);
 
-        if ($finished === 1) {
+        if ($counted === 1) {
             $this->alerts->newsletterFinished($newsletter->subject, $counts['sent'], $counts['failed'], $counts['unknown']);
         }
     }
