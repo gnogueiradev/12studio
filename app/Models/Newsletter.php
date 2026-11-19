@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Uma newsletter mensal. So se escreve enquanto e rascunho; depois de sair
@@ -68,8 +69,41 @@ class Newsletter extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /** @return HasMany<NewsletterDelivery, $this> */
+    public function deliveries(): HasMany
+    {
+        return $this->hasMany(NewsletterDelivery::class);
+    }
+
     public function isEditable(): bool
     {
         return $this->status === self::STATUS_DRAFT;
+    }
+
+    /**
+     * Quantos emails ha em cada estado, contados agora nas linhas de envio.
+     * `pending` junta os que esperam e os que estao a sair.
+     *
+     * @return array{recipients: int, pending: int, sent: int, failed: int, unknown: int, skipped: int}
+     */
+    public function deliveryCounts(): array
+    {
+        /** @var array<string, int> $byStatus */
+        $byStatus = $this->deliveries()
+            ->toBase()
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->map(fn ($total): int => (int) $total)
+            ->all();
+
+        return [
+            'recipients' => array_sum($byStatus),
+            'pending' => ($byStatus[NewsletterDelivery::STATUS_QUEUED] ?? 0) + ($byStatus[NewsletterDelivery::STATUS_SENDING] ?? 0),
+            'sent' => $byStatus[NewsletterDelivery::STATUS_SENT] ?? 0,
+            'failed' => $byStatus[NewsletterDelivery::STATUS_FAILED] ?? 0,
+            'unknown' => $byStatus[NewsletterDelivery::STATUS_UNKNOWN] ?? 0,
+            'skipped' => $byStatus[NewsletterDelivery::STATUS_SKIPPED] ?? 0,
+        ];
     }
 }

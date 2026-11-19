@@ -1,0 +1,561 @@
+<?php
+
+namespace Tests\Feature\Newsletter;
+
+use App\Alerts\AlertChannel;
+use App\Models\Newsletter;
+use App\Models\NewsletterDelivery;
+use App\Models\NewsletterSubscription;
+use App\Models\Product;
+use App\Models\User;
+use App\Models\Variant;
+use App\Newsletter\NewsletterSender;
+use App\Newsletter\Subscriptions;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
+use Tests\Feature\Alerts\FakesDiscord;
+use Tests\TestCase;
+
+/**
+ * O envio a serio: o conteudo e a lista congelam ao carregar em "Enviar", os
+ * emails saem ao ritmo do servidor, um de cada vez, e o mesmo email nunca sai
+ * duas vezes. Antes um perdido do que um repetido.
+ *
+ * O servidor de email e o ScriptedTransport, montado no Mailer verdadeiro:
+ * as recusas chegam ao NewsletterSender como chegariam de um SMTP.
+ */
+class NewsletterSendingTest extends TestCase
+{
+    use FakesDiscord;
+    use RefreshDatabase;
+
+    private ScriptedTransport $transport;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->transport = new ScriptedTransport;
+        Mail::extend('scripted', fn (): ScriptedTransport => $this->transport);
+        config([
+            'mail.mailers.scripted' => ['transport' => 'scripted'],
+            'mail.default' => 'scripted',
+        ]);
+
+        $this->fakeDiscord();
+    }
+
+    private function sender(): NewsletterSender
+    {
+        return app(NewsletterSender::class);
+    }
+
+    private function subscriber(string $email): NewsletterSubscription
+    {
+        return NewsletterSubscription::factory()->create(['email' => $email]);
+    }
+
+    private function started(?Newsletter $newsletter = null): Newsletter
+    {
+        $newsletter ??= Newsletter::factory()->create(['subject' => 'Novidades de novembro']);
+        $this->sender()->start($newsletter);
+
+        return $newsletter->refresh();
+    }
+
+    private function delivery(NewsletterSubscription $subscription): NewsletterDelivery
+    {
+        return NewsletterDelivery::query()
+            ->where('newsletter_subscription_id', $subscription->id)
+            ->sole();
+    }
+
+    private function smtpRefusal(int $code, string $email = 'ana@exemplo.pt'): UnexpectedResponseException
+    {
+        // A mensagem traz o email, como os SMTP a serio.
+        return new UnexpectedResponseException(
+            "Expected response code \"250/251/252\" but got code \"{$code}\", with message \"{$code} 5.1.1 <{$email}>: Recipient address rejected\".",
+            $code,
+        );
+    }
+
+    public function test_start_freezes_content_and_recipients(): void
+    {
+        $product = Product::factory()->create(['name' => 'Porta-chaves Lua']);
+        Variant::factory()->for($product)->isDefault()->create(['price_cents' => 1290]);
+        $ana = $this->subscriber('ana@exemplo.pt');
+        NewsletterSubscription::factory()->pending()->create(['email' => 'pendente@exemplo.pt']);
+        NewsletterSubscription::factory()->unsubscribed()->create(['email' => 'saiu@exemplo.pt']);
+
+        $newsletter = $this->started(Newsletter::factory()->create([
+            'subject' => 'Chegou a Lua',
+            'sections' => [['type' => 'products', 'product_ids' => [$product->id]]],
+        ]));
+
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->status);
+        $this->assertNotNull($newsletter->started_at);
+        $this->assertSame(1, $newsletter->recipients_count);
+        $this->assertStringContainsString('Porta-chaves Lua', (string) $newsletter->html);
+        $this->assertStringContainsString('12,90', (string) $newsletter->html);
+        $this->assertStringContainsString('Porta-chaves Lua', (string) $newsletter->text);
+        $this->assertSame([$ana->id], NewsletterDelivery::query()->pluck('newsletter_subscription_id')->all());
+        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
+        $this->assertSame(0, $this->delivery($ana)->attempts);
+
+        $html = $newsletter->html;
+        $product->update(['name' => 'Outro nome']);
+        $product->variants()->update(['price_cents' => 9999]);
+        // Quem se inscreve depois de carregar em "Enviar" fica para a proxima.
+        $this->subscriber('tarde@exemplo.pt');
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame($html, $newsletter->fresh()->html);
+        $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
+        $sentHtml = (string) $this->transport->sent[0]->getHtmlBody();
+        $this->assertStringContainsString('Porta-chaves Lua', $sentHtml);
+        $this->assertStringNotContainsString('Outro nome', $sentHtml);
+        $this->assertStringNotContainsString('99,99', $sentHtml);
+    }
+
+    public function test_a_batch_sends_at_most_per_minute(): void
+    {
+        config(['newsletter.per_minute' => 2]);
+        foreach (['a@exemplo.pt', 'b@exemplo.pt', 'c@exemplo.pt'] as $email) {
+            $this->subscriber($email);
+        }
+        $newsletter = $this->started();
+
+        $this->sender()->sendBatch();
+
+        $this->assertCount(2, $this->transport->sent);
+        $this->assertSame(2, $newsletter->deliveries()->where('status', NewsletterDelivery::STATUS_SENT)->count());
+        $this->assertSame(1, $newsletter->deliveries()->where('status', NewsletterDelivery::STATUS_QUEUED)->count());
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
+
+        $this->sender()->sendBatch();
+
+        $this->assertCount(3, $this->transport->sent);
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
+    }
+
+    public function test_each_email_has_its_own_unsubscribe_link_and_headers(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $rui = $this->subscriber('rui@exemplo.pt');
+        $this->started();
+
+        $this->sender()->sendBatch();
+
+        $this->assertCount(2, $this->transport->sent);
+        foreach ([$ana, $rui] as $subscription) {
+            $email = collect($this->transport->sent)
+                ->sole(fn ($email): bool => $email->getTo()[0]->getAddress() === $subscription->email);
+            $url = app(Subscriptions::class)->unsubscribeUrl($subscription);
+
+            $this->assertSame('Novidades de novembro', $email->getSubject());
+            $this->assertStringContainsString(e($url), (string) $email->getHtmlBody());
+            $this->assertStringContainsString($url, (string) $email->getTextBody());
+            $this->assertStringNotContainsString('__UNSUBSCRIBE_URL__', (string) $email->getHtmlBody());
+            $this->assertStringNotContainsString('__UNSUBSCRIBE_URL__', (string) $email->getTextBody());
+            $this->assertSame("<{$url}>", $email->getHeaders()->get('List-Unsubscribe')?->getBodyAsString());
+            $this->assertSame('List-Unsubscribe=One-Click', $email->getHeaders()->get('List-Unsubscribe-Post')?->getBodyAsString());
+            $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($subscription)->status);
+            $this->assertNotNull($this->delivery($subscription)->sent_at);
+        }
+    }
+
+    public function test_unsubscribing_mid_send_skips_the_row(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $rui = $this->subscriber('rui@exemplo.pt');
+        $this->started();
+
+        app(Subscriptions::class)->unsubscribe($rui);
+        $this->sender()->sendBatch();
+
+        $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($ana)->status);
+        $this->assertSame(NewsletterDelivery::STATUS_SKIPPED, $this->delivery($rui)->status);
+        $this->assertNull($this->delivery($rui)->sent_at);
+    }
+
+    public function test_a_stale_sending_row_becomes_unknown_and_is_never_resent(): void
+    {
+        $crashed = $this->subscriber('crash@exemplo.pt');
+        $running = $this->subscriber('agora@exemplo.pt');
+        $newsletter = $this->started();
+
+        // Um crash a meio: reservada ha 16 minutos e nunca marcada.
+        $this->delivery($crashed)->forceFill([
+            'status' => NewsletterDelivery::STATUS_SENDING,
+            'reserved_at' => now()->subMinutes(16),
+            'attempts' => 1,
+        ])->save();
+        // Outra corrida ainda a meio deste email: fica como esta.
+        $this->delivery($running)->forceFill([
+            'status' => NewsletterDelivery::STATUS_SENDING,
+            'reserved_at' => now()->subMinutes(5),
+            'attempts' => 1,
+        ])->save();
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame([], $this->transport->sent);
+        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($crashed)->status);
+        $this->assertSame(NewsletterDelivery::STATUS_SENDING, $this->delivery($running)->status);
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
+
+        // Nem o "tentar outra vez os falhados" a repoe.
+        $this->assertSame(0, $this->sender()->retryFailed($newsletter->fresh()));
+
+        $this->travel(11)->minutes();
+        $this->sender()->sendBatch();
+        $this->sender()->sendBatch();
+
+        $this->assertSame([], $this->transport->sent);
+        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($crashed)->status);
+        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($running)->status);
+        $newsletter->refresh();
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->status);
+        $this->assertSame(2, $newsletter->unknown_count);
+        $this->assertSame(0, $newsletter->sent_count);
+    }
+
+    public function test_a_reserved_row_is_not_claimed_twice(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $rui = $this->subscriber('rui@exemplo.pt');
+        $this->started();
+
+        // Uma segunda corrida comeca enquanto a primeira esta a mandar o
+        // primeiro email: ja leu a lista, mas a linha da Ana ja esta reservada.
+        $this->transport->beforeSend = fn () => $this->sender()->sendBatch();
+
+        $this->sender()->sendBatch();
+
+        // A segunda corrida mandou o do Rui (antes de o da Ana chegar ao
+        // servidor); a primeira ja nao o conseguiu reservar.
+        $this->assertSame(['rui@exemplo.pt', 'ana@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(1, $this->delivery($ana)->attempts);
+        $this->assertSame(1, $this->delivery($rui)->attempts);
+
+        // Uma linha ja reservada por outra corrida nao volta a sair.
+        $carla = $this->subscriber('carla@exemplo.pt');
+        $other = $this->started(Newsletter::factory()->create());
+        NewsletterDelivery::query()->whereKey($this->deliveryOf($other, $carla)->id)->update([
+            'status' => NewsletterDelivery::STATUS_SENDING,
+            'reserved_at' => now(),
+        ]);
+
+        $this->sender()->sendBatch();
+
+        $this->assertNotContains('carla@exemplo.pt', $this->transport->recipients());
+    }
+
+    private function deliveryOf(Newsletter $newsletter, NewsletterSubscription $subscription): NewsletterDelivery
+    {
+        return $newsletter->deliveries()->where('newsletter_subscription_id', $subscription->id)->sole();
+    }
+
+    public function test_a_4xx_is_retried_and_a_5xx_fails(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $newsletter = $this->started();
+        $this->transport->script = [$this->smtpRefusal(450), $this->smtpRefusal(550)];
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
+        $this->assertSame(1, $this->delivery($ana)->attempts);
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame(NewsletterDelivery::STATUS_FAILED, $this->delivery($ana)->status);
+        $this->assertSame(2, $this->delivery($ana)->attempts);
+        $this->assertSame([], $this->transport->sent);
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
+        $this->assertSame(1, $newsletter->fresh()->failed_count);
+    }
+
+    public function test_a_temporary_failure_gives_up_after_5_attempts(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $this->started();
+        $this->transport->script = array_fill(0, 6, new TransportException('Connection could not be established with host "smtp.exemplo.pt:587"'));
+
+        foreach (range(1, 4) as $attempt) {
+            $this->sender()->sendBatch();
+            $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
+            $this->assertSame($attempt, $this->delivery($ana)->attempts);
+        }
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame(NewsletterDelivery::STATUS_FAILED, $this->delivery($ana)->status);
+        $this->assertSame(5, $this->delivery($ana)->attempts);
+    }
+
+    public function test_a_temporary_failure_stops_the_batch_until_the_next_minute(): void
+    {
+        $this->subscriber('a@exemplo.pt');
+        $this->subscriber('b@exemplo.pt');
+        $newsletter = $this->started();
+        $this->transport->script = [new TransportException('Connection refused')];
+
+        $this->sender()->sendBatch();
+
+        // O servidor esta em baixo: nao se gastam tentativas dos outros.
+        $this->assertSame([0, 1], $newsletter->deliveries()->orderBy('attempts')->pluck('attempts')->all());
+        $this->assertSame([], $this->transport->sent);
+    }
+
+    public function test_failures_never_reach_the_log_or_discord_with_the_email(): void
+    {
+        Log::spy();
+        Exceptions::fake();
+        $refused = $this->subscriber('recusado@exemplo.pt');
+        $flaky = $this->subscriber('instavel@exemplo.pt');
+        $newsletter = $this->started();
+        $this->transport->script = [
+            $this->smtpRefusal(550, 'recusado@exemplo.pt'),
+            new TransportException('Connection to smtp lost while sending to instavel@exemplo.pt', 0),
+        ];
+
+        $this->sender()->sendBatch();
+        $this->sender()->sendBatch();
+
+        $this->assertSame(NewsletterDelivery::STATUS_FAILED, $this->delivery($refused)->status);
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
+
+        Exceptions::assertNothingReported();
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => ($context['newsletter_id'] ?? null) === $newsletter->id
+            && ($context['delivery_id'] ?? null) === $this->delivery($refused)->id
+            && ($context['exception'] ?? null) === UnexpectedResponseException::class
+            && ($context['code'] ?? null) === 550);
+        foreach (['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug', 'log'] as $level) {
+            Log::shouldNotHaveReceived($level, fn (...$arguments): bool => str_contains((string) json_encode($arguments), 'exemplo.pt')
+                || str_contains((string) json_encode($arguments), 'Recipient'));
+        }
+
+        $this->assertAlerted(AlertChannel::SYSTEM, 'Newsletter');
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->body(), 'exemplo.pt'));
+    }
+
+    public function test_finishing_counts_and_alerts(): void
+    {
+        $sent = $this->subscriber('enviado@exemplo.pt');
+        $failed = $this->subscriber('falhado@exemplo.pt');
+        $skipped = $this->subscriber('saltado@exemplo.pt');
+        $unknown = $this->subscriber('incerto@exemplo.pt');
+        $newsletter = $this->started(Newsletter::factory()->create(['subject' => 'Novidades de novembro']));
+
+        app(Subscriptions::class)->unsubscribe($skipped);
+        $this->delivery($unknown)->forceFill([
+            'status' => NewsletterDelivery::STATUS_SENDING,
+            'reserved_at' => now()->subMinutes(20),
+        ])->save();
+        $this->transport->beforeSend = null;
+        $this->transport->script = [null, $this->smtpRefusal(550, 'falhado@exemplo.pt')];
+
+        $this->artisan('newsletter:send')
+            ->expectsOutputToContain('1 enviados')
+            ->doesntExpectOutputToContain('exemplo.pt')
+            ->assertExitCode(0);
+
+        $newsletter->refresh();
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->status);
+        $this->assertNotNull($newsletter->finished_at);
+        $this->assertSame(4, $newsletter->recipients_count);
+        $this->assertSame(1, $newsletter->sent_count);
+        $this->assertSame(1, $newsletter->failed_count);
+        $this->assertSame(1, $newsletter->unknown_count);
+        $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($sent)->status);
+        $this->assertSame(NewsletterDelivery::STATUS_FAILED, $this->delivery($failed)->status);
+
+        $embed = $this->alertEmbed(AlertChannel::SYSTEM, 'Newsletter');
+        $text = $this->embedText($embed);
+        $this->assertStringContainsString('Novidades de novembro', $text);
+        $this->assertStringContainsString('1 enviados, 1 falhados', $text);
+        $this->assertStringNotContainsString('exemplo.pt', $text);
+
+        // Acabou: as corridas seguintes nao fazem nada nem voltam a avisar.
+        $this->artisan('newsletter:send')->assertExitCode(0);
+        $this->assertCount(1, $this->alertTitles(AlertChannel::SYSTEM));
+    }
+
+    public function test_retry_failed_requeues_only_failed_rows(): void
+    {
+        $failed = $this->subscriber('falhado@exemplo.pt');
+        $unknown = $this->subscriber('incerto@exemplo.pt');
+        $skipped = $this->subscriber('saltado@exemplo.pt');
+        $sent = $this->subscriber('enviado@exemplo.pt');
+        $newsletter = $this->started();
+
+        foreach ([
+            [$failed, NewsletterDelivery::STATUS_FAILED],
+            [$unknown, NewsletterDelivery::STATUS_UNKNOWN],
+            [$skipped, NewsletterDelivery::STATUS_SKIPPED],
+            [$sent, NewsletterDelivery::STATUS_SENT],
+        ] as [$subscription, $status]) {
+            $this->delivery($subscription)->forceFill(['status' => $status, 'attempts' => 5])->save();
+        }
+        $newsletter->forceFill(['status' => Newsletter::STATUS_SENT, 'finished_at' => now(), 'failed_count' => 1])->save();
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->post(route('admin.newsletter.retry', $newsletter))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($failed)->status);
+        $this->assertSame(0, $this->delivery($failed)->attempts);
+        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($unknown)->status);
+        $this->assertSame(NewsletterDelivery::STATUS_SKIPPED, $this->delivery($skipped)->status);
+        $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($sent)->status);
+        $newsletter->refresh();
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->status);
+        $this->assertNull($newsletter->finished_at);
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame(['falhado@exemplo.pt'], $this->transport->recipients());
+        $newsletter->refresh();
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->status);
+        $this->assertSame(2, $newsletter->sent_count);
+        $this->assertSame(0, $newsletter->failed_count);
+        $this->assertSame(1, $newsletter->unknown_count);
+
+        // Sem falhados, nada muda.
+        $this->assertSame(0, $this->sender()->retryFailed($newsletter));
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
+    }
+
+    public function test_a_second_newsletter_cannot_start_while_one_is_sending(): void
+    {
+        $this->subscriber('ana@exemplo.pt');
+        $first = $this->started();
+        $second = Newsletter::factory()->create();
+
+        try {
+            $this->sender()->start($second);
+            $this->fail('Comecou uma segunda newsletter.');
+        } catch (ValidationException) {
+        }
+
+        // Recusa logo, sem pedir antes a confirmacao dos 25 dias.
+        $this->actingAs(User::factory()->admin()->create())
+            ->post(route('admin.newsletter.send', $second))
+            ->assertSessionHasErrors('newsletter')
+            ->assertSessionDoesntHaveErrors('confirm_recent');
+        // Nem a repor os falhados de outra.
+        $this->post(route('admin.newsletter.retry', Newsletter::factory()->create(['status' => Newsletter::STATUS_SENT])))
+            ->assertSessionHasErrors('newsletter');
+
+        $this->assertSame(Newsletter::STATUS_DRAFT, $second->fresh()->status);
+        $this->assertNull($second->fresh()->html);
+        $this->assertSame(0, $second->deliveries()->count());
+
+        // A que ja saiu tambem nao volta a comecar.
+        $this->expectException(ValidationException::class);
+        $this->sender()->start($first->fresh());
+    }
+
+    public function test_sending_within_25_days_needs_confirmation(): void
+    {
+        $this->subscriber('ana@exemplo.pt');
+        Newsletter::factory()->create([
+            'status' => Newsletter::STATUS_SENT,
+            'started_at' => now()->subDays(10)->subHours(3),
+            'finished_at' => now()->subDays(10),
+        ]);
+        $newsletter = Newsletter::factory()->create();
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->postJson(route('admin.newsletter.send', $newsletter))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['confirm_recent' => 'A caixa promete 1 email por mês; a última saiu há 10 dias.']);
+        $this->assertSame(Newsletter::STATUS_DRAFT, $newsletter->fresh()->status);
+
+        $this->post(route('admin.newsletter.send', $newsletter), ['confirm_recent' => true])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
+        $this->assertSame(1, $newsletter->fresh()->recipients_count);
+    }
+
+    public function test_after_25_days_it_sends_without_asking(): void
+    {
+        $this->subscriber('ana@exemplo.pt');
+        Newsletter::factory()->create([
+            'status' => Newsletter::STATUS_SENT,
+            'started_at' => now()->subDays(26),
+            'finished_at' => now()->subDays(26),
+        ]);
+        $newsletter = Newsletter::factory()->create();
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->post(route('admin.newsletter.send', $newsletter))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
+    }
+
+    public function test_only_admins_send_or_retry(): void
+    {
+        $this->subscriber('ana@exemplo.pt');
+        $newsletter = Newsletter::factory()->create();
+
+        $this->post(route('admin.newsletter.send', $newsletter))->assertRedirect('/login');
+        foreach ([User::factory()->production()->create(), User::factory()->create()] as $user) {
+            $this->assertContains($this->actingAs($user)->post(route('admin.newsletter.send', $newsletter))->getStatusCode(), [302, 403]);
+            $this->assertContains($this->actingAs($user)->post(route('admin.newsletter.retry', $newsletter))->getStatusCode(), [302, 403]);
+        }
+
+        $this->assertSame(Newsletter::STATUS_DRAFT, $newsletter->fresh()->status);
+    }
+
+    public function test_the_edit_page_shows_the_counts(): void
+    {
+        $this->subscriber('ana@exemplo.pt');
+        $this->subscriber('rui@exemplo.pt');
+        $newsletter = $this->started();
+        $this->transport->script = [null, $this->smtpRefusal(550)];
+        $this->sender()->sendBatch();
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('admin.newsletter.edit', $newsletter))
+            ->assertInertia(fn ($page) => $page
+                ->where('confirmedCount', 2)
+                ->where('delivery.recipients', 2)
+                ->where('delivery.sent', 1)
+                ->where('delivery.failed', 1)
+                ->where('delivery.pending', 0));
+    }
+
+    public function test_the_command_is_scheduled_every_minute_without_overlapping(): void
+    {
+        $event = collect(app(Schedule::class)->events())
+            ->first(fn ($event): bool => str_contains((string) $event->command, 'newsletter:send'));
+
+        $this->assertNotNull($event);
+        $this->assertSame('* * * * *', $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
+    }
+
+    public function test_the_pace_and_limits_are_configurable(): void
+    {
+        $this->assertSame(20, config('newsletter.per_minute'));
+        $this->assertSame(5, config('newsletter.max_attempts'));
+        $this->assertSame(15, config('newsletter.stale_minutes'));
+        $this->assertSame(25, config('newsletter.warn_days'));
+    }
+}

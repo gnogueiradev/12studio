@@ -110,6 +110,15 @@ $alertOnFailure(Schedule::command('offers:send')
     ->between('9:00', '20:00')
     ->withoutOverlapping(), 'offers:send');
 
+// A newsletter que esta a sair: uma leva por minuto, ao ritmo do servidor de
+// email (config/newsletter.php). E o scheduler, e nao uma fila, que a manda:
+// o --tries=3 do worker nunca pode repetir um envio. A trava expira aos 10
+// minutos para um crash nao parar o envio um dia inteiro; mesmo que duas
+// corridas se cruzem, a reserva de cada email e atomica.
+$alertOnFailure(Schedule::command('newsletter:send')
+    ->everyMinute()
+    ->withoutOverlapping(10), 'newsletter:send');
+
 // Batimento: o /up (healthcheck do Docker) avisa se isto parar.
 Schedule::call(fn () => app(SystemAlerts::class)->heartbeat())
     ->everyMinute()

@@ -3,6 +3,7 @@ import { NewsletterEditor } from '@/components/admin/newsletter/newsletter-edito
 import { PageHeader } from '@/components/admin/page-header';
 import { NEWSLETTER_STATUSES } from '@/types/newsletter';
 import type {
+    DeliveryCounts,
     KnownMedia,
     KnownProducts,
     NewsletterDetail,
@@ -12,12 +13,16 @@ type Props = {
     newsletter: NewsletterDetail;
     knownProducts: KnownProducts;
     knownMedia: KnownMedia;
+    confirmedCount: number;
+    delivery: DeliveryCounts | null;
 };
 
 export default function NewsletterEdit({
     newsletter,
     knownProducts,
     knownMedia,
+    confirmedCount,
+    delivery,
 }: Props) {
     return (
         <>
@@ -35,6 +40,8 @@ export default function NewsletterEdit({
                     newsletter={newsletter}
                     knownProducts={knownProducts}
                     knownMedia={knownMedia}
+                    confirmedCount={confirmedCount}
+                    delivery={delivery}
                 />
             </div>
         </>

@@ -119,6 +119,11 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::post('newsletter/{newsletter}/teste', [Admin\NewsletterController::class, 'test'])
             ->middleware('throttle:10,1')
             ->name('newsletter.test');
+        // "Enviar" so congela a lista; os emails saem pelo `newsletter:send`.
+        Route::post('newsletter/{newsletter}/enviar', [Admin\NewsletterController::class, 'send'])
+            ->name('newsletter.send');
+        Route::post('newsletter/{newsletter}/falhados', [Admin\NewsletterController::class, 'retry'])
+            ->name('newsletter.retry');
         Route::resource('newsletter', Admin\NewsletterController::class)
             ->except(['show']);
 

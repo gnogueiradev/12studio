@@ -32,7 +32,12 @@ export default function NewsletterIndex({
             header: 'Estado',
             cell: (newsletter) => (
                 <StatusBadge
-                    value={newsletter.status === 'sent' ? 'active' : 'draft'}
+                    value={
+                        {
+                            sent: 'active',
+                            sending: 'pending',
+                        }[newsletter.status] ?? 'draft'
+                    }
                     label={
                         NEWSLETTER_STATUSES[newsletter.status] ??
                         newsletter.status
@@ -47,7 +52,7 @@ export default function NewsletterIndex({
             cell: (newsletter) =>
                 newsletter.status === 'draft'
                     ? '—'
-                    : `${newsletter.sentCount} / ${newsletter.recipientsCount}`,
+                    : `${newsletter.sentCount} / ${newsletter.recipientsCount}${newsletter.failedCount > 0 ? ` · ${newsletter.failedCount} falhados` : ''}`,
         },
         {
             key: 'date',

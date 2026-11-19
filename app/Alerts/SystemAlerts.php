@@ -135,6 +135,29 @@ class SystemAlerts
             ->field('Consequência', 'Sem backup de hoje: o último bom é o de ontem, se existir.', inline: false));
     }
 
+    /**
+     * A newsletter acabou de sair. So o assunto e as contagens: nada de quem
+     * recebeu nem do que os servidores de email disseram.
+     */
+    public function newsletterFinished(string $subject, int $sent, int $failed, int $unknown): void
+    {
+        try {
+            $subject = Str::limit($subject, 150);
+            $message = DiscordMessage::make("📬 Newsletter «{$subject}»: {$sent} enviados, {$failed} falhados", $failed + $unknown > 0 ? DiscordMessage::WARNING : DiscordMessage::SUCCESS);
+
+            if ($failed > 0) {
+                $message->field('Falhados', 'Backoffice → Newsletter → "Tentar outra vez os falhados".', inline: false);
+            }
+
+            if ($unknown > 0) {
+                $message->field('Incertos', "{$unknown}: ficaram a meio de um crash e podem ter saído. Não se reenviam.", inline: false);
+            }
+
+            $this->sender->sendNow(AlertChannel::SYSTEM, $message);
+        } catch (Throwable) {
+        }
+    }
+
     public function scheduledTaskFailed(string $task, ?string $output): void
     {
         $this->sender->sendNow(AlertChannel::SYSTEM, DiscordMessage::make("⚠️ Tarefa agendada falhou — {$task}", DiscordMessage::DANGER)

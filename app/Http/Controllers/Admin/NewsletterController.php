@@ -10,16 +10,19 @@ use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\Product;
 use App\Newsletter\NewsletterRenderer;
+use App\Newsletter\NewsletterSender;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * A newsletter mensal: escrever, pre-visualizar e enviar um teste para o
- * proprio admin. O envio a serio e do NewsletterSender.
+ * A newsletter mensal: escrever, pre-visualizar, enviar um teste para o
+ * proprio admin e carregar em "Enviar". Os emails a serio saem pelo
+ * NewsletterSender, a cada minuto.
  */
 class NewsletterController extends Controller
 {
@@ -28,17 +31,23 @@ class NewsletterController extends Controller
         $newsletters = Newsletter::query()
             ->latest('id')
             ->get()
-            ->map(fn (Newsletter $newsletter): array => [
-                'id' => $newsletter->id,
-                'subject' => $newsletter->subject,
-                'status' => $newsletter->status,
-                'recipientsCount' => $newsletter->recipients_count,
-                'sentCount' => $newsletter->sent_count,
-                'failedCount' => $newsletter->failed_count,
-                'unknownCount' => $newsletter->unknown_count,
-                'createdAt' => $newsletter->created_at?->format('Y-m-d H:i'),
-                'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
-            ])
+            ->map(function (Newsletter $newsletter): array {
+                // A que esta a sair conta-se ao vivo; as outras guardaram os
+                // numeros ao acabar.
+                $live = $newsletter->status === Newsletter::STATUS_SENDING ? $newsletter->deliveryCounts() : null;
+
+                return [
+                    'id' => $newsletter->id,
+                    'subject' => $newsletter->subject,
+                    'status' => $newsletter->status,
+                    'recipientsCount' => $newsletter->recipients_count,
+                    'sentCount' => $live['sent'] ?? $newsletter->sent_count,
+                    'failedCount' => $live['failed'] ?? $newsletter->failed_count,
+                    'unknownCount' => $live['unknown'] ?? $newsletter->unknown_count,
+                    'createdAt' => $newsletter->created_at?->format('Y-m-d H:i'),
+                    'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
+                ];
+            })
             ->all();
 
         $lastSent = Newsletter::query()
@@ -48,9 +57,7 @@ class NewsletterController extends Controller
 
         return Inertia::render('admin/newsletter/index', [
             'newsletters' => $newsletters,
-            'confirmedCount' => NewsletterSubscription::query()
-                ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
-                ->count(),
+            'confirmedCount' => $this->confirmedCount(),
             'lastSentAt' => $lastSent?->finished_at?->format('Y-m-d H:i'),
         ]);
     }
@@ -89,7 +96,11 @@ class NewsletterController extends Controller
                 'sections' => $newsletter->sections,
                 'status' => $newsletter->status,
                 'editable' => $newsletter->isEditable(),
+                'startedAt' => $newsletter->started_at?->format('Y-m-d H:i'),
+                'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
             ],
+            'confirmedCount' => $this->confirmedCount(),
+            'delivery' => $newsletter->isEditable() ? null : $newsletter->deliveryCounts(),
             'knownProducts' => Product::query()
                 ->whereIn('id', $productIds)
                 ->with('images')
@@ -178,5 +189,60 @@ class NewsletterController extends Controller
         $this->toast("Teste enviado para {$admin->email}.");
 
         return back();
+    }
+
+    /**
+     * "Enviar": congela o conteudo e a lista. Se a ultima saiu ha menos de
+     * `newsletter.warn_days`, pede uma segunda confirmacao (`confirm_recent`).
+     */
+    public function send(Request $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
+    {
+        abort_unless($request->user()?->isAdmin() === true, 403);
+
+        $request->validate(['confirm_recent' => ['sometimes', 'boolean']]);
+
+        // Primeiro o que nao tem volta (outra a sair, esta ja saiu): nao vale
+        // a pena pedir a segunda confirmacao para depois recusar.
+        $sender->ensureCanStart($newsletter);
+
+        $days = $sender->daysSinceLastStart($newsletter);
+
+        if ($days !== null && $days < (int) config('newsletter.warn_days') && ! $request->boolean('confirm_recent')) {
+            throw ValidationException::withMessages([
+                'confirm_recent' => 'A caixa promete 1 email por mês; a última saiu há '.($days === 1 ? '1 dia' : "{$days} dias").'.',
+            ]);
+        }
+
+        $sender->start($newsletter);
+
+        $count = $newsletter->refresh()->recipients_count;
+        $this->toast($count === 1
+            ? 'A newsletter vai sair para 1 pessoa.'
+            : "A newsletter vai sair para {$count} pessoas.");
+
+        return back();
+    }
+
+    /** "Tentar outra vez os falhados": so as `failed`, nunca as `unknown`. */
+    public function retry(Request $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
+    {
+        abort_unless($request->user()?->isAdmin() === true, 403);
+
+        $count = $sender->retryFailed($newsletter);
+
+        $this->toast(match ($count) {
+            0 => 'Não há emails falhados para repetir.',
+            1 => '1 email volta a sair.',
+            default => "{$count} emails voltam a sair.",
+        });
+
+        return back();
+    }
+
+    private function confirmedCount(): int
+    {
+        return NewsletterSubscription::query()
+            ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
+            ->count();
     }
 }

@@ -2,6 +2,7 @@ import { Link, router, useForm } from '@inertiajs/react';
 import { ArrowDown, ArrowUp, Eye, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { SectionEditor } from '@/components/admin/newsletter/section-editor';
+import { SendPanel } from '@/components/admin/newsletter/send-panel';
 import { Panel } from '@/components/admin/panel';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,7 @@ import {
 } from '@/routes/admin/newsletter';
 import { MAX_SECTIONS, SECTION_TYPES } from '@/types/newsletter';
 import type {
+    DeliveryCounts,
     KnownMedia,
     KnownProducts,
     NewsletterDetail,
@@ -31,6 +33,10 @@ type Props = {
     newsletter: NewsletterDetail | null;
     knownProducts?: KnownProducts;
     knownMedia?: KnownMedia;
+    /** Só na edição: quantos recebem se sair agora. */
+    confirmedCount?: number;
+    /** Só depois de "Enviar": os emails por estado. */
+    delivery?: DeliveryCounts | null;
 };
 
 const UNSUBSCRIBE_MARKER = '__UNSUBSCRIBE_URL__';
@@ -62,6 +68,8 @@ export function NewsletterEditor({
     newsletter,
     knownProducts = {},
     knownMedia = {},
+    confirmedCount = 0,
+    delivery = null,
 }: Props) {
     const editable = newsletter?.editable ?? true;
     const form = useForm<NewsletterFormData>({
@@ -75,7 +83,7 @@ export function NewsletterEditor({
     const [products, setProducts] = useState<KnownProducts>(knownProducts);
     const [media, setMedia] = useState<KnownMedia>(knownMedia);
     const [srcDoc, setSrcDoc] = useState<string | null>(null);
-    const [busy, setBusy] = useState<'preview' | 'test' | null>(null);
+    const [busy, setBusy] = useState<'preview' | 'test' | 'send' | null>(null);
 
     const errors = form.errors as Record<string, string | undefined>;
 
@@ -128,7 +136,7 @@ export function NewsletterEditor({
     };
 
     /** Grava e depois corre `after` — o que se vê e se testa é o que está gravado. */
-    const saveThen = (kind: 'preview' | 'test', after: () => void) => {
+    const saveThen = (kind: 'preview' | 'test' | 'send', after: () => void) => {
         if (newsletter === null) {
             return;
         }
@@ -375,6 +383,17 @@ export function NewsletterEditor({
                         </p>
                     )}
                 </Panel>
+
+                {newsletter !== null && (
+                    <SendPanel
+                        key={newsletter.status}
+                        newsletter={newsletter}
+                        confirmedCount={confirmedCount}
+                        delivery={delivery}
+                        saveThen={(after) => saveThen('send', after)}
+                        disabled={form.processing}
+                    />
+                )}
 
                 {srcDoc !== null && (
                     <Panel title="Pré-visualização">

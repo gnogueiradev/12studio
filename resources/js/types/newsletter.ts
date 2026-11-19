@@ -55,6 +55,21 @@ export type NewsletterDetail = {
     sections: NewsletterSection[];
     status: string;
     editable: boolean;
+    startedAt: string | null;
+    finishedAt: string | null;
+};
+
+/** Os emails de um envio, por estado, contados agora. */
+export type DeliveryCounts = {
+    recipients: number;
+    /** À espera ou a sair. */
+    pending: number;
+    sent: number;
+    failed: number;
+    /** Ficaram a meio de uma falha: podem ter chegado e não se reenviam. */
+    unknown: number;
+    /** A pessoa saiu da newsletter entre o "Enviar" e a vez dela. */
+    skipped: number;
 };
 
 export type NewsletterFormData = {
