@@ -106,6 +106,8 @@ $storefront = function (): void {
             ->name('store.account.details');
         Route::patch('conta/ofertas', [CustomerAccountController::class, 'updateOffers'])
             ->name('store.account.offers');
+        Route::patch('conta/newsletter', [CustomerAccountController::class, 'updateNewsletter'])
+            ->name('store.account.newsletter');
         Route::post('conta/encomendas/{number}/comprar-outra-vez', [CustomerAccountController::class, 'reorder'])
             ->middleware('throttle:cart')
             ->name('store.account.reorder');
@@ -155,6 +157,13 @@ $conversations = function (): void {
         ->where('token', '[A-Za-z0-9]{64}')
         ->middleware('throttle:customer-login')
         ->name('store.purchase.account');
+
+    // "Quero a newsletter": o email da compra nao esta provado, por isso fica
+    // por confirmar e recebe o link. O limite e o mesmo da entrada por link.
+    Route::post('compra/{token}/newsletter', [PurchaseController::class, 'joinNewsletter'])
+        ->where('token', '[A-Za-z0-9]{64}')
+        ->middleware('throttle:customer-login')
+        ->name('store.purchase.newsletter');
 
     // Deixar de receber ofertas, pelo link dos emails. O mesmo endereco para
     // o GET (a pagina com o botao) e o POST (a recusa de um clique do RFC

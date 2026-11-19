@@ -81,6 +81,6 @@ class NewsletterSubscription extends Model
     {
         return static::query()
             ->where('status', self::STATUS_PENDING)
-            ->where('created_at', '<', now()->subDays(30));
+            ->whereRaw('coalesce(confirmation_sent_at, created_at) < ?', [now()->subDays(30)]);
     }
 }

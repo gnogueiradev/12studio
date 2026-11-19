@@ -307,6 +307,35 @@ export default function AccountIndex({
                         </Label>
                     </div>
                 </section>
+
+                <section aria-labelledby="account-newsletter">
+                    <h2
+                        id="account-newsletter"
+                        className="mb-4 text-lg font-semibold"
+                    >
+                        {t('account.newsletter_title')}
+                    </h2>
+                    <div className="flex items-start gap-3">
+                        <Checkbox
+                            id="account-newsletter-switch"
+                            checked={account.newsletter}
+                            onCheckedChange={(checked) =>
+                                router.patch(
+                                    url('/conta/newsletter'),
+                                    { enabled: checked === true },
+                                    { preserveScroll: true },
+                                )
+                            }
+                            className="mt-0.5"
+                        />
+                        <Label
+                            htmlFor="account-newsletter-switch"
+                            className="font-normal"
+                        >
+                            {t('newsletter.consent')}
+                        </Label>
+                    </div>
+                </section>
             </div>
         </>
     );

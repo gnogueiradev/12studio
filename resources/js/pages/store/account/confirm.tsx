@@ -1,6 +1,8 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { LogIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 
@@ -19,7 +21,8 @@ export default function AccountConfirm({
 }) {
     const t = useT();
     const url = useLocalizedUrl();
-    const form = useForm({});
+    // A caixa nunca vem marcada: é um consentimento, e só vale se for marcada.
+    const form = useForm({ newsletter: false });
 
     return (
         <>
@@ -52,6 +55,22 @@ export default function AccountConfirm({
                         <p className="text-muted-foreground">
                             {t('account.confirm_text', { email })}
                         </p>
+                        <div className="flex items-start gap-3">
+                            <Checkbox
+                                id="login-newsletter"
+                                checked={form.data.newsletter}
+                                onCheckedChange={(checked) =>
+                                    form.setData('newsletter', checked === true)
+                                }
+                                className="mt-0.5"
+                            />
+                            <Label
+                                htmlFor="login-newsletter"
+                                className="font-normal"
+                            >
+                                {t('newsletter.consent')}
+                            </Label>
+                        </div>
                         <Button
                             type="submit"
                             disabled={form.processing}

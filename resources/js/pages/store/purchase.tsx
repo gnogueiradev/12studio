@@ -29,6 +29,7 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
     const [gaveUp, setGaveUp] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [joining, setJoining] = useState(false);
     const waiting = state === 'confirming' && !gaveUp;
 
     const { start, stop } = usePoll(
@@ -91,6 +92,20 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
                 preserveScroll: true,
                 onStart: () => setSaving(true),
                 onFinish: () => setSaving(false),
+            },
+        );
+    };
+
+    const joinNewsletter = () => {
+        const token = window.location.pathname.split('/').filter(Boolean).pop();
+
+        router.post(
+            url(`/compra/${token}/newsletter`),
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setJoining(true),
+                onFinish: () => setJoining(false),
             },
         );
     };
@@ -300,6 +315,37 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
                                 <Mail aria-hidden="true" />
                             )}
                             {t('purchase.save_account_button')}
+                        </Button>
+                    </section>
+                )}
+
+                {purchase.canJoinNewsletter && (
+                    <section
+                        aria-labelledby="join-newsletter-title"
+                        className="flex flex-col gap-3 rounded-xl border border-border/60 bg-card p-5 text-card-foreground md:p-6"
+                    >
+                        <h2
+                            id="join-newsletter-title"
+                            className="text-lg font-semibold"
+                        >
+                            {t('newsletter.join_title')}
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                            {t('newsletter.join_text')}
+                        </p>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={joining}
+                            className="self-start"
+                            onClick={joinNewsletter}
+                        >
+                            {joining ? (
+                                <Spinner aria-hidden="true" />
+                            ) : (
+                                <Mail aria-hidden="true" />
+                            )}
+                            {t('newsletter.join_button')}
                         </Button>
                     </section>
                 )}

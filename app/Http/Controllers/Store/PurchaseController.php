@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Store;
 use App\Customers\CustomerLoginLinks;
 use App\Http\Controllers\Controller;
 use App\Models\Checkout;
+use App\Models\NewsletterSubscription;
 use App\Models\PromoCode;
 use App\Models\Variant;
+use App\Newsletter\Subscriptions;
 use App\Store\ProductDetail;
 use App\Store\Seo;
 use App\Support\LocalizedUrl;
@@ -27,7 +29,10 @@ class PurchaseController extends Controller
     /** A folga, em minutos, para um aviso do Stripe atrasado antes de dar a sessao por perdida. */
     private const GRACE_MINUTES = 10;
 
-    public function __construct(private CustomerLoginLinks $links) {}
+    public function __construct(
+        private CustomerLoginLinks $links,
+        private Subscriptions $newsletter,
+    ) {}
 
     public function show(Request $request, string $token): Response
     {
@@ -54,6 +59,7 @@ class PurchaseController extends Controller
                 'totalCents' => $checkout->total_cents,
                 'leadDays' => $withOrder ? $this->leadDays($checkout) : null,
                 'canSaveAccount' => $withOrder && $this->canSaveAccount($checkout),
+                'canJoinNewsletter' => $this->canJoinNewsletter($checkout),
             ],
         ])->withViewData(['seo' => Seo::make(
             path: '/compra/'.$token,
@@ -89,6 +95,42 @@ class PurchaseController extends Controller
         return redirect(LocalizedUrl::path('/compra/'.$token))
             ->header('X-Robots-Tag', 'noindex, nofollow')
             ->header('Referrer-Policy', 'no-referrer');
+    }
+
+    /**
+     * "Quero a newsletter": o email da compra fica por confirmar e recebe o
+     * link (o email nao esta provado). A resposta e sempre a mesma, esteja a
+     * pessoa inscrita ou nao, e o limite de pedidos esta na rota.
+     */
+    public function joinNewsletter(Request $request, string $token): RedirectResponse
+    {
+        $checkout = Checkout::query()->with('order')->where('token', $token)->first();
+
+        abort_if($checkout?->order === null, 404);
+
+        if ($this->canJoinNewsletter($checkout)) {
+            $this->newsletter->request($checkout->order->email, NewsletterSubscription::SOURCE_PURCHASE);
+        }
+
+        $this->toast(trans('store.newsletter.requested'));
+
+        return redirect(LocalizedUrl::path('/compra/'.$token))
+            ->header('X-Robots-Tag', 'noindex, nofollow')
+            ->header('Referrer-Policy', 'no-referrer');
+    }
+
+    /**
+     * So depois de pagar, com um email valido e que ainda nao recebe a
+     * newsletter. Quem tem o link da compra fica a saber se esse email esta
+     * inscrito, tal como o `canSaveAccount` so mostra o que serve.
+     */
+    private function canJoinNewsletter(Checkout $checkout): bool
+    {
+        $email = PromoCode::normalizeEmail((string) $checkout->order?->email);
+
+        return $email !== null
+            && $this->state($checkout) === 'paid'
+            && ! $this->newsletter->isSubscribed($email);
     }
 
     /**

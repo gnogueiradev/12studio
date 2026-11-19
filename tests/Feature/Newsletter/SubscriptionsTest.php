@@ -103,8 +103,14 @@ class SubscriptionsTest extends TestCase
 
     public function test_pending_subscriptions_are_pruned_after_30_days(): void
     {
-        $old = NewsletterSubscription::factory()->pending()->create(['created_at' => now()->subDays(31)]);
-        $recent = NewsletterSubscription::factory()->pending()->create(['created_at' => now()->subDays(29)]);
+        $old = NewsletterSubscription::factory()->pending()->create([
+            'created_at' => now()->subDays(31),
+            'confirmation_sent_at' => now()->subDays(31),
+        ]);
+        $recent = NewsletterSubscription::factory()->pending()->create([
+            'created_at' => now()->subDays(29),
+            'confirmation_sent_at' => now()->subDays(29),
+        ]);
         $confirmed = NewsletterSubscription::factory()->create(['created_at' => now()->subDays(90)]);
 
         $ids = (new NewsletterSubscription)->prunable()->pluck('id')->all();
@@ -112,5 +118,28 @@ class SubscriptionsTest extends TestCase
         $this->assertSame([$old->id], $ids);
         $this->assertNotContains($recent->id, $ids);
         $this->assertNotContains($confirmed->id, $ids);
+    }
+
+    public function test_a_renewed_pending_request_is_not_pruned(): void
+    {
+        $renewed = NewsletterSubscription::factory()->unsubscribed()->create([
+            'email' => 'ana@exemplo.pt',
+            'created_at' => now()->subDays(40),
+        ]);
+
+        Mail::fake();
+        app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_PURCHASE);
+
+        $stale = NewsletterSubscription::factory()->pending()->create(['confirmation_sent_at' => now()->subDays(31)]);
+
+        $ids = (new NewsletterSubscription)->prunable()->pluck('id')->all();
+
+        $this->assertNotContains($renewed->id, $ids);
+        $this->assertSame([$stale->id], $ids);
+
+        $this->artisan('model:prune', ['--model' => NewsletterSubscription::class])->assertSuccessful();
+
+        $this->assertNotNull($renewed->fresh());
+        $this->assertNull($stale->fresh());
     }
 }

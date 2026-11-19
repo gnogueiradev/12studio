@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Store;
 
 use App\Customers\CustomerLoginLinks;
 use App\Http\Controllers\Controller;
+use App\Models\NewsletterSubscription;
+use App\Newsletter\Subscriptions;
 use App\Store\Seo;
 use App\Support\LocalizedUrl;
+use App\Support\SafeReturnPath;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -23,11 +26,17 @@ class CustomerLoginController extends Controller
 {
     public function __construct(
         private CustomerLoginLinks $links,
+        private Subscriptions $newsletter,
     ) {}
 
     public function show(Request $request): Response
     {
-        return $this->private(Inertia::render('store/account/login')
+        // `?voltar=` so passa se for um caminho da loja; a pagina devolve-o
+        // no POST, e quem decide outra vez e o `send`.
+        $voltar = $request->query('voltar');
+        $returnTo = SafeReturnPath::from(is_string($voltar) ? $voltar : null);
+
+        return $this->private(Inertia::render('store/account/login', ['returnTo' => $returnTo])
             ->withViewData(['seo' => Seo::make(path: '/entrar', title: trans('store.account.login_title'), index: false)])
             ->toResponse($request));
     }
@@ -35,11 +44,16 @@ class CustomerLoginController extends Controller
     /** Responde sempre o mesmo, haja conta com esse email ou nao. */
     public function send(Request $request): Response
     {
-        $data = $request->validate(['email' => ['required', 'string', 'email:rfc', 'max:255']], [], [
+        $data = $request->validate([
+            'email' => ['required', 'string', 'email:rfc', 'max:255'],
+            'voltar' => ['nullable', 'string', 'max:255'],
+        ], [], [
             'email' => trans('store.attributes.email'),
         ]);
 
-        $this->links->send($data['email']);
+        // A caixa da newsletter nao viaja aqui: o email so fica provado
+        // quando o link se usa, e e nessa pagina que ela se marca.
+        $this->links->send($data['email'], $data['voltar'] ?? null);
         $this->toast(trans('store.account.sent'));
 
         // Caminho fixo e nao `back()`: a pagina nao manda Referer, e o
@@ -62,6 +76,8 @@ class CustomerLoginController extends Controller
 
     public function enter(Request $request, string $token): Response
     {
+        // Antes de `enter`, que gasta o link e com ele o caminho de volta.
+        $returnTo = $this->links->pendingReturnPath($token);
         $user = $this->links->enter($token);
 
         if ($user === null) {
@@ -73,7 +89,15 @@ class CustomerLoginController extends Controller
         Auth::guard('customer')->login($user, remember: true);
         $request->session()->regenerate();
 
-        return $this->private(redirect(LocalizedUrl::path('/conta')));
+        // O link foi usado, logo o email esta provado, e a caixa (nunca
+        // marcada por omissao) e um consentimento explicito.
+        if ($request->boolean('newsletter')) {
+            $this->newsletter->subscribeVerified((string) $user->email, NewsletterSubscription::SOURCE_LOGIN_LINK, $user);
+        }
+
+        // O caminho de volta ja leva o prefixo de idioma de onde a pessoa
+        // estava: vai como esta. Sem ele, a conta.
+        return $this->private(redirect($returnTo ?? LocalizedUrl::path('/conta')));
     }
 
     /**

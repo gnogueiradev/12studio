@@ -16,11 +16,12 @@ use Illuminate\Database\Eloquent\Prunable;
  * @property string $email
  * @property string $token_hash
  * @property CarbonImmutable $expires_at
+ * @property string|null $return_to
  * @property CarbonImmutable|null $used_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['email', 'token_hash', 'expires_at', 'used_at'])]
+#[Fillable(['email', 'token_hash', 'expires_at', 'return_to', 'used_at'])]
 class CustomerLoginToken extends Model
 {
     use Prunable;

@@ -12,10 +12,16 @@ import { useLocalizedUrl, useT } from '@/lib/i18n';
  * entrar, sem password. A resposta é sempre a mesma (pelo toast), haja conta
  * com esse email ou não.
  */
-export default function AccountLogin() {
+export default function AccountLogin({
+    returnTo,
+}: {
+    /** A página de onde se veio (`?voltar=`), já validada no servidor. */
+    returnTo: string | null;
+}) {
     const t = useT();
     const url = useLocalizedUrl();
-    const form = useForm({ email: '' });
+    // O `voltar` vai escondido no formulário; o servidor volta a validá-lo.
+    const form = useForm({ email: '', voltar: returnTo ?? '' });
 
     return (
         <>
@@ -35,7 +41,7 @@ export default function AccountLogin() {
                         event.preventDefault();
                         form.post(url('/entrar/enviar'), {
                             preserveScroll: true,
-                            onSuccess: () => form.reset(),
+                            onSuccess: () => form.reset('email'),
                         });
                     }}
                 >
