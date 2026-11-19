@@ -25,7 +25,8 @@ use Throwable;
  *   uma fila: o `--tries=3` do worker nunca pode repetir um envio) e manda ate
  *   `newsletter.per_minute` emails, um a um. Cada email e reservado de forma
  *   atomica antes de ir ao servidor; o que ficar reservado de um crash passa a
- *   `unknown` e nunca se reenvia.
+ *   `unknown` e nunca se reenvia, como o que caiu depois de o servidor aceitar
+ *   o DATA (pode ter sido entregue).
  * - `retryFailed` repoe as que falharam de vez, e so essas.
  *
  * Nenhum erro de envio sobe nem vai ao report(): a mensagem de um SMTP traz
@@ -50,6 +51,27 @@ class NewsletterSender
     /** O servidor em baixo ou a sessao recusada: volta a fila sem gastar tentativas. */
     private const ERROR_SESSION = 'session';
 
+    /**
+     * A ligacao caiu (ou o servidor nao respondeu) depois de aceitar o DATA:
+     * o email pode ter sido entregue. `unknown`, e nunca volta a fila.
+     */
+    private const ERROR_UNCERTAIN = 'uncertain';
+
+    /**
+     * A resposta 354 ao DATA, na conversa que o SmtpTransport junta ao erro
+     * (getDebug): "[data] < 354 End data with ...".
+     */
+    private const DATA_ACCEPTED = '/\] < 354(?!\d)/';
+
+    /**
+     * Mailers que nao mandam cada email uma so vez: o `log` e o `array` nao
+     * entregam a ninguem, e o `failover` e o `roundrobin`, depois de um
+     * timeout a seguir ao DATA, tentam o mesmo email no transporte seguinte.
+     */
+    private const MAILERS_UNFIT_TO_SEND = ['log', 'array', 'failover', 'roundrobin'];
+
+    private const MAILER_UNFIT = 'O serviço de email não está configurado para a newsletter (MAIL_MAILER=%s). Escolhe um servidor de email no .env antes de enviar.';
+
     public function __construct(
         private NewsletterRenderer $renderer,
         private Subscriptions $subscriptions,
@@ -64,6 +86,8 @@ class NewsletterSender
      */
     public function ensureCanStart(Newsletter $newsletter): void
     {
+        $this->ensureMailerSendsOnce();
+
         if (! $newsletter->isEditable()) {
             throw ValidationException::withMessages(['newsletter' => self::ALREADY_STARTED]);
         }
@@ -81,6 +105,8 @@ class NewsletterSender
      */
     public function start(Newsletter $newsletter): void
     {
+        $this->ensureMailerSendsOnce();
+
         DB::transaction(function () use ($newsletter): void {
             $now = CarbonImmutable::now();
 
@@ -224,6 +250,25 @@ class NewsletterSender
         return (int) CarbonImmutable::parse($last)->diffInDays(CarbonImmutable::now());
     }
 
+    /**
+     * Em producao, so por um servidor de email a serio, e um de cada vez.
+     *
+     * @throws ValidationException
+     */
+    private function ensureMailerSendsOnce(): void
+    {
+        if (! app()->isProduction()) {
+            return;
+        }
+
+        $mailer = (string) config('mail.default');
+        $transport = (string) config("mail.mailers.{$mailer}.transport", $mailer);
+
+        if (in_array($mailer, self::MAILERS_UNFIT_TO_SEND, true) || in_array($transport, self::MAILERS_UNFIT_TO_SEND, true)) {
+            throw ValidationException::withMessages(['send' => sprintf(self::MAILER_UNFIT, $mailer)]);
+        }
+    }
+
     private function anotherIsSending(Newsletter $newsletter): bool
     {
         return Newsletter::query()
@@ -301,6 +346,7 @@ class NewsletterSender
         $kind = $this->classify($exception);
 
         $status = match (true) {
+            $kind === self::ERROR_UNCERTAIN => NewsletterDelivery::STATUS_UNKNOWN,
             $kind === self::ERROR_PERMANENT => NewsletterDelivery::STATUS_FAILED,
             $kind === self::ERROR_TEMPORARY && $delivery->attempts >= (int) config('newsletter.max_attempts') => NewsletterDelivery::STATUS_FAILED,
             default => NewsletterDelivery::STATUS_QUEUED,
@@ -324,6 +370,7 @@ class NewsletterSender
             'delivery_id' => $delivery->id,
             'exception' => $exception::class,
             'code' => $exception->getCode(),
+            'kind' => $kind,
         ]);
 
         return $kind === self::ERROR_PERMANENT;
@@ -332,9 +379,12 @@ class NewsletterSender
     /**
      * - definitiva: o SMTP recusou este destinatario com um 5xx (endereco
      *   recusado, caixa que nao existe), ou o endereco nem e valido;
+     * - incerta: um erro de transporte sem codigo SMTP (timeout, ligacao
+     *   caida, resposta vazia) depois de o servidor aceitar o DATA. A
+     *   mensagem ja la estava: pode ter sido entregue;
      * - da sessao: um codigo de SERVER_SIDE_SMTP_CODES, ou um erro de
-     *   transporte sem codigo SMTP (ligacao recusada, timeout, resposta
-     *   vazia);
+     *   transporte sem codigo SMTP antes do DATA (ligacao recusada, TLS,
+     *   autenticacao, timeout), ou sem conversa nenhuma;
      * - temporaria: um 4xx deste destinatario, ou o que nao se conhece.
      */
     private function classify(Throwable $exception): string
@@ -348,6 +398,10 @@ class NewsletterSender
         }
 
         $code = $exception instanceof UnexpectedResponseException ? (int) $exception->getCode() : 0;
+
+        if ($code === 0 && preg_match(self::DATA_ACCEPTED, $exception->getDebug()) === 1) {
+            return self::ERROR_UNCERTAIN;
+        }
 
         if ($code < 400 || $code >= 600 || in_array($code, self::SERVER_SIDE_SMTP_CODES, true)) {
             return self::ERROR_SESSION;

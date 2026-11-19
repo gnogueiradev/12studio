@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Tests\Feature\Alerts\FakesDiscord;
@@ -87,6 +88,37 @@ class NewsletterSendingTest extends TestCase
             "Expected response code \"250/251/252\" but got code \"{$code}\", with message \"{$code} 5.1.1 <{$email}>: Recipient address rejected\".",
             $code,
         );
+    }
+
+    /**
+     * Um erro sem codigo SMTP com a conversa que o SmtpTransport lhe junta no
+     * getDebug(), no formato do AbstractStream: "[data] > comando" e
+     * "[data] < resposta".
+     *
+     * @param  list<string>  $conversation  linhas "> ..." (nossas) e "< ..." (do servidor)
+     */
+    private function transportError(string $message, array $conversation, ?TransportException $exception = null): TransportException
+    {
+        $exception ??= new TransportException($message);
+        $exception->appendDebug(implode('', array_map(
+            fn (string $line): string => '[2026-11-19T10:00:00.000000+00:00] '.$line.(str_starts_with($line, '<') ? "\r\n" : "\n"),
+            $conversation,
+        )));
+
+        return $exception;
+    }
+
+    /** @return list<string> a conversa ate o servidor aceitar o DATA */
+    private function conversationUntilData(string $email): array
+    {
+        return [
+            '> MAIL FROM:<loja@12studio.pt>',
+            '< 250 2.1.0 Ok',
+            "> RCPT TO:<{$email}>",
+            '< 250 2.1.5 Ok',
+            '> DATA',
+            '< 354 End data with <CR><LF>.<CR><LF>',
+        ];
     }
 
     public function test_start_freezes_content_and_recipients(): void
@@ -327,15 +359,22 @@ class NewsletterSendingTest extends TestCase
         $rui = $this->subscriber('rui@exemplo.pt');
         $newsletter = $this->started();
         // 535: a password do SMTP esta errada durante 10 minutos; depois o
-        // servidor nem atende. Nada disto diz respeito a Ana.
+        // servidor nem atende, ou cai antes do DATA. Nada disto diz respeito
+        // a Ana, e nada chegou a ser entregue: volta a fila.
         $this->transport->script = [
             ...array_fill(0, 10, new UnexpectedResponseException('Expected response code "235" but got code "535", with message "535 5.7.8 Authentication failed".', 535)),
             new UnexpectedResponseException('Expected response code "250" but got code "421", with message "421 4.3.2 Service not available".', 421),
+            // Sem ligacao, nem ha conversa.
             new TransportException('Connection could not be established with host "smtp.exemplo.pt:587"'),
-            new TransportException('Connection to "smtp.exemplo.pt:587" timed out.'),
+            $this->transportError('Connection to "smtp.exemplo.pt:587" timed out.', ['< 220 smtp.exemplo.pt ESMTP', '> EHLO 12studio.pt']),
+            // O TLS e a autenticacao, antes de qualquer email.
+            $this->transportError('Unable to connect with STARTTLS.', ['< 220 smtp.exemplo.pt ESMTP', '> EHLO 12studio.pt', '< 250-smtp.exemplo.pt', '< 250 STARTTLS', '> STARTTLS', '< 220 2.0.0 Ready to start TLS']),
+            $this->transportError('Connection to "smtp.exemplo.pt:587" has been closed unexpectedly.', ['> AUTH LOGIN', '< 334 VXNlcm5hbWU6', '> YW5h']),
+            // Ja com o destinatario, mas o servidor ainda nao aceitou o DATA.
+            $this->transportError('Connection to "smtp.exemplo.pt:587" timed out.', ['> MAIL FROM:<loja@12studio.pt>', '< 250 2.1.0 Ok', '> RCPT TO:<ana@exemplo.pt>', '< 250 2.1.5 Ok', '> DATA']),
         ];
 
-        foreach (range(1, 13) as $minute) {
+        foreach (range(1, 16) as $minute) {
             $this->sender()->sendBatch();
 
             $this->assertSame([], $this->transport->recipients());
@@ -352,6 +391,90 @@ class NewsletterSendingTest extends TestCase
         $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
         $this->assertSame(2, $newsletter->fresh()->sent_count);
         $this->assertSame(0, $newsletter->fresh()->failed_count);
+    }
+
+    public function test_an_error_after_the_server_accepted_data_is_unknown_and_never_resent(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $carla = $this->subscriber('carla@exemplo.pt');
+        $rui = $this->subscriber('rui@exemplo.pt');
+        $newsletter = $this->started();
+        // O servidor aceitou o DATA e recebeu o email; a resposta ao "." e
+        // que nao chegou (timeout) ou chegou vazia. Pode ter sido entregue.
+        $this->transport->script = [
+            $this->transportError('Connection to "smtp.exemplo.pt:587" timed out.', $this->conversationUntilData('ana@exemplo.pt')),
+            $this->transportError('', [...$this->conversationUntilData('carla@exemplo.pt'), '> .'], new UnexpectedResponseException('Expected response code "250" but got empty code.', 0)),
+        ];
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($ana)->status);
+        $this->assertSame(1, $this->delivery($ana)->attempts);
+        // Um servidor que nao responde: os outros esperam pelo minuto seguinte.
+        $this->assertSame(['ana@exemplo.pt'], $this->transport->handedOver);
+
+        foreach (range(1, 5) as $ignored) {
+            $this->sender()->sendBatch();
+        }
+
+        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($carla)->status);
+        $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($rui)->status);
+        // Cada um chegou ao servidor uma so vez.
+        $this->assertSame(['ana@exemplo.pt', 'carla@exemplo.pt', 'rui@exemplo.pt'], $this->transport->handedOver);
+
+        $newsletter->refresh();
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->status);
+        $this->assertSame(1, $newsletter->sent_count);
+        $this->assertSame(2, $newsletter->unknown_count);
+        $this->assertSame(0, $newsletter->failed_count);
+        // Nem o "tentar outra vez os falhados" as repoe.
+        $this->assertSame(0, $this->sender()->retryFailed($newsletter));
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function mailersThatNeverSendOnce(): array
+    {
+        return [
+            'o registo' => ['log'],
+            'a memoria' => ['array'],
+            // Um timeout depois do DATA faz o Laravel tentar o seguinte: o mesmo email outra vez.
+            'com alternativa' => ['failover'],
+            'as voltas' => ['roundrobin'],
+        ];
+    }
+
+    #[DataProvider('mailersThatNeverSendOnce')]
+    public function test_production_refuses_to_send_without_a_real_mail_service(string $mailer): void
+    {
+        $this->subscriber('ana@exemplo.pt');
+        $newsletter = Newsletter::factory()->create();
+        $this->app['env'] = 'production';
+        config(['mail.default' => $mailer]);
+
+        foreach ([fn () => $this->sender()->ensureCanStart($newsletter), fn () => $this->sender()->start($newsletter)] as $call) {
+            try {
+                $call();
+                $this->fail("Comecou com o MAIL_MAILER={$mailer}.");
+            } catch (ValidationException $exception) {
+                $this->assertStringContainsString('serviço de email', $exception->errors()['send'][0] ?? '');
+            }
+        }
+
+        $this->assertSame(Newsletter::STATUS_DRAFT, $newsletter->fresh()->status);
+        $this->assertSame(0, $newsletter->deliveries()->count());
+    }
+
+    public function test_production_sends_through_a_real_mail_service(): void
+    {
+        $this->subscriber('ana@exemplo.pt');
+        $this->app['env'] = 'production';
+
+        $newsletter = $this->started();
+
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->status);
+        $this->assertSame(1, $newsletter->recipients_count);
     }
 
     public function test_a_retry_racing_the_finish_never_strands_queued_rows(): void
@@ -617,7 +740,7 @@ class NewsletterSendingTest extends TestCase
                 ->where('delivery.pending', 0));
     }
 
-    public function test_the_command_is_scheduled_every_minute_without_overlapping(): void
+    public function test_the_command_is_scheduled_every_minute_in_the_background_without_overlapping(): void
     {
         $event = collect(app(Schedule::class)->events())
             ->first(fn ($event): bool => str_contains((string) $event->command, 'newsletter:send'));
@@ -625,6 +748,9 @@ class NewsletterSendingTest extends TestCase
         $this->assertNotNull($event);
         $this->assertSame('* * * * *', $event->expression);
         $this->assertTrue($event->withoutOverlapping);
+        $this->assertSame(10, $event->expiresAt);
+        // Um SMTP lento nao pode atrasar o resto do minuto (o batimento incluido).
+        $this->assertTrue($event->runInBackground);
     }
 
     public function test_the_pace_and_limits_are_configurable(): void

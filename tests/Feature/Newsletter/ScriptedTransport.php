@@ -21,6 +21,14 @@ final class ScriptedTransport extends AbstractTransport
     /** @var list<Email> */
     public array $sent = [];
 
+    /**
+     * Cada vez que um email chegou ao servidor, aceite ou nao: o destinatario.
+     * Uma recusa depois do DATA pode ter entregado na mesma.
+     *
+     * @var list<string>
+     */
+    public array $handedOver = [];
+
     /** Corre antes de cada envio (para simular outra corrida a meio). */
     public ?Closure $beforeSend = null;
 
@@ -32,14 +40,16 @@ final class ScriptedTransport extends AbstractTransport
             $before();
         }
 
+        $original = $message->getOriginalMessage();
+        assert($original instanceof Email);
+        $this->handedOver[] = $original->getTo()[0]->getAddress();
+
         $next = array_shift($this->script);
 
         if ($next instanceof Throwable) {
             throw $next;
         }
 
-        $original = $message->getOriginalMessage();
-        assert($original instanceof Email);
         $this->sent[] = $original;
     }
 

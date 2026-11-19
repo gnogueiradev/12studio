@@ -114,10 +114,12 @@ $alertOnFailure(Schedule::command('offers:send')
 // email (config/newsletter.php). E o scheduler, e nao uma fila, que a manda:
 // o --tries=3 do worker nunca pode repetir um envio. A trava expira aos 10
 // minutos para um crash nao parar o envio um dia inteiro; mesmo que duas
-// corridas se cruzem, a reserva de cada email e atomica.
+// corridas se cruzem, a reserva de cada email e atomica. Em segundo plano: um
+// SMTP lento nao atrasa as tarefas seguintes do minuto, o batimento incluido.
 $alertOnFailure(Schedule::command('newsletter:send')
     ->everyMinute()
-    ->withoutOverlapping(10), 'newsletter:send');
+    ->withoutOverlapping(10)
+    ->runInBackground(), 'newsletter:send');
 
 // Batimento: o /up (healthcheck do Docker) avisa se isto parar.
 Schedule::call(fn () => app(SystemAlerts::class)->heartbeat())
