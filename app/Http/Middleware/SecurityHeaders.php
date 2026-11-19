@@ -159,10 +159,10 @@ class SecurityHeaders
         return [...$policy, "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com"];
     }
 
-    /** A pre-visualizacao do editor de paginas (so admin — ver as rotas). */
+    /** A pre-visualizacao do editor de paginas e a da newsletter (so admin — ver as rotas). */
     private function isFramable(Request $request): bool
     {
-        return $request->routeIs('admin.montra.preview');
+        return $request->routeIs('admin.montra.preview', 'admin.newsletter.preview');
     }
 
     /**
