@@ -37,6 +37,9 @@ class NewsletterSender
 
     private const ANOTHER_SENDING = 'Já há uma newsletter a sair. Espera que acabe.';
 
+    /** Recusas da sessao SMTP (autenticacao, servico), nao do destinatario: nao podem gastar a lista. */
+    private const SERVER_SIDE_SMTP_CODES = [421, 530, 534, 535, 538];
+
     public function __construct(
         private NewsletterRenderer $renderer,
         private Subscriptions $subscriptions,
@@ -291,9 +294,10 @@ class NewsletterSender
     }
 
     /**
-     * Uma recusa definitiva: o SMTP respondeu 5xx (endereco recusado, caixa
-     * que nao existe) ou o endereco nem e valido. O resto (4xx, ligacao
-     * recusada, timeout, o que nao se conhece) tenta-se outra vez.
+     * Uma recusa definitiva deste destinatario: o SMTP respondeu 5xx
+     * (endereco recusado, caixa que nao existe) ou o endereco nem e valido. O
+     * resto (4xx, ligacao recusada, timeout, autenticacao, o que nao se
+     * conhece) tenta-se outra vez.
      */
     private function isPermanent(Throwable $exception): bool
     {
@@ -301,9 +305,13 @@ class NewsletterSender
             return true;
         }
 
-        return $exception instanceof UnexpectedResponseException
-            && (int) $exception->getCode() >= 500
-            && (int) $exception->getCode() < 600;
+        if (! $exception instanceof UnexpectedResponseException) {
+            return false;
+        }
+
+        $code = (int) $exception->getCode();
+
+        return $code >= 500 && $code < 600 && ! in_array($code, self::SERVER_SIDE_SMTP_CODES, true);
     }
 
     private function finishIfDone(Newsletter $newsletter): void

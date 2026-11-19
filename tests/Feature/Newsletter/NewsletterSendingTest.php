@@ -318,6 +318,31 @@ class NewsletterSendingTest extends TestCase
         $this->assertSame([], $this->transport->sent);
     }
 
+    public function test_a_server_side_5xx_is_temporary_and_does_not_burn_the_list(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $rui = $this->subscriber('rui@exemplo.pt');
+        $newsletter = $this->started();
+        // 535: a password do SMTP esta errada. Nada diz sobre a Ana.
+        $this->transport->script = [new UnexpectedResponseException('Expected response code "235" but got code "535", with message "535 5.7.8 Authentication failed".', 535)];
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame([], $this->transport->recipients());
+        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
+        $this->assertSame(1, $this->delivery($ana)->attempts);
+        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($rui)->status);
+        $this->assertSame(0, $this->delivery($rui)->attempts);
+
+        // A password corrigida: o minuto seguinte manda toda a gente.
+        $this->sender()->sendBatch();
+
+        $this->assertSame(['ana@exemplo.pt', 'rui@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
+        $this->assertSame(2, $newsletter->fresh()->sent_count);
+        $this->assertSame(0, $newsletter->fresh()->failed_count);
+    }
+
     public function test_failures_never_reach_the_log_or_discord_with_the_email(): void
     {
         Log::spy();
