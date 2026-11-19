@@ -3,9 +3,11 @@
 namespace Tests\Feature\Newsletter;
 
 use App\Mail\NewsletterConfirmationMail;
+use App\Mail\NewsletterInviteMail;
 use App\Models\NewsletterSubscription;
 use App\Models\User;
 use App\Newsletter\Subscriptions;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
@@ -141,5 +143,79 @@ class SubscriptionsTest extends TestCase
 
         $this->assertNotNull($renewed->fresh());
         $this->assertNull($stale->fresh());
+    }
+
+    /**
+     * Dois primeiros pedidos com o mesmo email ao mesmo tempo: o outro insere
+     * a linha entre o "procura" e o "insere" deste. Sem excecao (a
+     * QueryException leva o email nos bindings ao Discord) e sem segunda linha.
+     */
+    private function anotherRequestInsertsFirst(string $email, string $status): void
+    {
+        $raced = false;
+        NewsletterSubscription::creating(function () use (&$raced, $email, $status): void {
+            if ($raced) {
+                return;
+            }
+
+            $raced = true;
+            NewsletterSubscription::withoutEvents(fn () => NewsletterSubscription::factory()->create([
+                'email' => $email,
+                'status' => $status,
+                'source' => NewsletterSubscription::SOURCE_PURCHASE,
+                'confirmed_at' => $status === NewsletterSubscription::STATUS_CONFIRMED ? now() : null,
+                'confirmation_sent_at' => $status === NewsletterSubscription::STATUS_PENDING ? now() : null,
+            ]));
+        });
+    }
+
+    public function test_a_verified_email_racing_a_first_insert_finds_the_other_row(): void
+    {
+        $this->anotherRequestInsertsFirst('ana@exemplo.pt', NewsletterSubscription::STATUS_PENDING);
+        $user = User::factory()->create();
+
+        $subscription = app(Subscriptions::class)->subscribeVerified('Ana@Exemplo.pt', NewsletterSubscription::SOURCE_GOOGLE, $user);
+
+        $this->assertSame(1, NewsletterSubscription::query()->count());
+        $this->assertTrue($subscription->exists);
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->fresh()->status);
+        $this->assertSame($user->id, $subscription->fresh()->user_id);
+    }
+
+    public function test_a_request_racing_a_first_insert_finds_the_other_row(): void
+    {
+        Mail::fake();
+        $this->anotherRequestInsertsFirst('ana@exemplo.pt', NewsletterSubscription::STATUS_PENDING);
+
+        app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_LOGIN_LINK);
+
+        $subscription = NewsletterSubscription::query()->sole();
+        $this->assertSame(NewsletterSubscription::STATUS_PENDING, $subscription->status);
+        $this->assertNotNull($subscription->confirmation_token_hash);
+        Mail::assertQueued(NewsletterConfirmationMail::class, 1);
+    }
+
+    public function test_a_request_racing_a_verified_insert_sends_nothing(): void
+    {
+        Mail::fake();
+        $this->anotherRequestInsertsFirst('ana@exemplo.pt', NewsletterSubscription::STATUS_CONFIRMED);
+
+        app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_PURCHASE);
+
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, NewsletterSubscription::query()->sole()->status);
+        Mail::assertNothingQueued();
+    }
+
+    /**
+     * Levam o segredo da confirmacao (7 dias) em claro: a fila e o
+     * failed_jobs guardam-no encriptado. E uma so tentativa: um timeout
+     * depois do DATA pode ter entregado, e repetir era mandar outra vez.
+     */
+    public function test_the_confirmation_and_invite_mails_are_encrypted_and_tried_once(): void
+    {
+        foreach ([new NewsletterConfirmationMail('https://12studio.test/c/x'), new NewsletterInviteMail('https://12studio.test/c/x')] as $mail) {
+            $this->assertInstanceOf(ShouldBeEncrypted::class, $mail);
+            $this->assertSame(1, $mail->tries);
+        }
     }
 }

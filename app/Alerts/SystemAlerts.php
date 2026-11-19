@@ -8,6 +8,7 @@ use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
@@ -50,7 +51,7 @@ class SystemAlerts
             $repeated = (int) Cache::pull("alerts:error-count:{$fingerprint}", 0);
 
             $this->sender->sendNow(AlertChannel::SYSTEM, DiscordMessage::make('💥 Erro — '.class_basename($exception), DiscordMessage::DANGER)
-                ->description(Str::limit($exception->getMessage(), 1500))
+                ->description($this->describe($exception))
                 ->field('Onde', Str::after($exception->getFile(), base_path().DIRECTORY_SEPARATOR).':'.$exception->getLine(), inline: false)
                 ->field('Pedido', $this->requestLabel(), inline: false)
                 ->field('Conta', $this->staffLabel())
@@ -92,7 +93,7 @@ class SystemAlerts
             }
 
             $this->sender->sendNow(AlertChannel::SYSTEM, DiscordMessage::make('📭 Tarefa da fila falhou — '.class_basename($name), DiscordMessage::DANGER)
-                ->description(Str::limit($event->exception->getMessage(), 1500))
+                ->description($this->describe($event->exception))
                 ->field('Tarefa', $name, inline: false)
                 ->field('Fila', $event->job->getQueue())
                 ->field('Tentativas', (string) $event->job->attempts())
@@ -298,6 +299,20 @@ class SystemAlerts
                 ->field('O que fazer', 'Ver o processo `scheduler` no supervisor do container (`supervisorctl status`).', inline: false));
         } catch (Throwable) {
         }
+    }
+
+    /**
+     * A mensagem da excecao, menos a de um servidor de email: um SMTP que
+     * recusa ("550 5.1.1 <x@y>: User unknown") traz quase sempre o email do
+     * destinatario. Dessas vai so a classe e o codigo.
+     */
+    private function describe(Throwable $exception): string
+    {
+        if ($exception instanceof TransportExceptionInterface) {
+            return 'Erro do servidor de email: '.$exception::class.', código '.$exception->getCode().'. A mensagem fica de fora (traz o email do destinatário).';
+        }
+
+        return Str::limit($exception->getMessage(), 1500);
     }
 
     private function requestLabel(): string
