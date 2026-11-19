@@ -3,6 +3,7 @@
 namespace App\Newsletter;
 
 use App\Mail\NewsletterConfirmationMail;
+use App\Mail\NewsletterInviteMail;
 use App\Models\NewsletterSubscription;
 use App\Models\PromoCode;
 use App\Models\User;
@@ -87,11 +88,15 @@ class Subscriptions
         $subscription->save();
 
         // Do APP_URL e nao do pedido: com um Host forjado, o link do email
-        // levava o segredo a outro dominio. A fonte `waitlist` passa a ter o
-        // convite proprio (NewsletterInviteMail) na tarefa dos convites.
+        // levava o segredo a outro dominio. A fonte `waitlist` recebe o
+        // convite proprio (NewsletterInviteMail), com o mesmo link.
         $url = rtrim((string) config('app.url'), '/').LocalizedUrl::path('/newsletter/confirmar/'.$token);
 
-        Mail::to($subscription->email)->queue(new NewsletterConfirmationMail($url));
+        Mail::to($subscription->email)->queue(
+            $source === NewsletterSubscription::SOURCE_WAITLIST
+                ? new NewsletterInviteMail($url)
+                : new NewsletterConfirmationMail($url)
+        );
     }
 
     /** A inscricao de um link que ainda serve, sem a gastar. */
