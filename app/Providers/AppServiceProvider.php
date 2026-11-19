@@ -218,6 +218,10 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // "Continuar com o Google": nao sai nenhum email, mas cada POST abre
+        // uma ida ao Google. 10 por hora por IP, como os links de entrada.
+        RateLimiter::for('google-login', fn (Request $request): Limit => Limit::perHour(10)->by('google-login:ip:'.$request->ip()));
+
         RateLimiter::for('etsy-webhook', fn (Request $request): Limit => Limit::perMinute(120)->by('etsy-webhook:'.$request->ip()));
 
         // Os avisos do Stripe: o mesmo, com mais folga — um reembolso ou um

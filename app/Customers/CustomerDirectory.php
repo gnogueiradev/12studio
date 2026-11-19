@@ -2,6 +2,7 @@
 
 namespace App\Customers;
 
+use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -41,6 +42,57 @@ class CustomerDirectory
         }
 
         return $matches->first();
+    }
+
+    /**
+     * O cliente que entra com este email (pelo link ou pelo Google): null se
+     * ainda nao ha conta, false se este email nao entra: equipa, conta
+     * desativada, ou duas contas que so diferem nas maiusculas (o findByEmail
+     * nao adivinha, e criar uma terceira piorava).
+     */
+    public function loginOwner(string $email): User|false|null
+    {
+        $normalized = PromoCode::normalizeEmail($email);
+
+        if ($normalized === null) {
+            return false;
+        }
+
+        $user = $this->findByEmail($normalized);
+
+        if ($user === null) {
+            return User::query()->whereRaw('lower(email) = ?', [$normalized])->exists() ? false : null;
+        }
+
+        return $user->isStaff() || $user->isDisabled() ? false : $user;
+    }
+
+    /**
+     * A primeira prova do email (o primeiro link usado, ou a primeira entrada
+     * com o Google): o `email_verified_at` passa de vazio a preenchido e vem
+     * com as encomendas antigas desse email que ainda nao tem conta. Corre na
+     * transacao de quem chama, e quem chama dispara o `Registered` (o codigo
+     * de boas-vindas) depois do commit quando recebe true.
+     */
+    public function proveEmail(User $user): bool
+    {
+        if ($user->email_verified_at !== null) {
+            return false;
+        }
+
+        $user->forceFill(['email_verified_at' => now()])->save();
+
+        $email = PromoCode::normalizeEmail((string) $user->email);
+
+        // Nunca se tira uma encomenda ja ligada a outro cliente.
+        if ($email !== null) {
+            Order::query()
+                ->whereNull('user_id')
+                ->whereRaw('lower(email) = ?', [$email])
+                ->update(['user_id' => $user->getKey()]);
+        }
+
+        return true;
     }
 
     /**

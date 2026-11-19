@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Store;
 
 use App\Customers\CustomerLoginLinks;
+use App\Customers\GoogleSignIn;
 use App\Http\Controllers\Controller;
 use App\Models\NewsletterSubscription;
 use App\Newsletter\Subscriptions;
@@ -36,7 +37,11 @@ class CustomerLoginController extends Controller
         $voltar = $request->query('voltar');
         $returnTo = SafeReturnPath::from(is_string($voltar) ? $voltar : null);
 
-        return $this->private(Inertia::render('store/account/login', ['returnTo' => $returnTo])
+        return $this->private(Inertia::render('store/account/login', [
+            'returnTo' => $returnTo,
+            // Sem as chaves do Google, a pagina fica so com o link por email.
+            'googleEnabled' => GoogleSignIn::enabled(),
+        ])
             ->withViewData(['seo' => Seo::make(path: '/entrar', title: trans('store.account.login_title'), index: false)])
             ->toResponse($request));
     }

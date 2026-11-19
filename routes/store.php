@@ -6,6 +6,7 @@ use App\Http\Controllers\Store\CheckoutController;
 use App\Http\Controllers\Store\ConversationController;
 use App\Http\Controllers\Store\CustomerAccountController;
 use App\Http\Controllers\Store\CustomerLoginController;
+use App\Http\Controllers\Store\GoogleLoginController;
 use App\Http\Controllers\Store\LandingPageController;
 use App\Http\Controllers\Store\NewsletterSubscriptionController;
 use App\Http\Controllers\Store\PageController;
@@ -90,6 +91,12 @@ $storefront = function (): void {
         Route::post('entrar/{token}/confirmar', [CustomerLoginController::class, 'enter'])
             ->where('token', '[A-Za-z0-9]{64}')
             ->name('store.login.enter');
+
+        // Entrar com o Google: o POST leva a caixa da newsletter e manda para
+        // o Google. O regresso esta la em baixo, uma so vez e sem idioma.
+        Route::post('entrar/google', [GoogleLoginController::class, 'redirect'])
+            ->middleware('throttle:google-login')
+            ->name('store.login.google');
     });
 
     // Sair nunca da 404: fora do `shop.open`, para se poder sair com as
@@ -213,6 +220,13 @@ Route::prefix('{locale}')
     ->group($conversations);
 
 Route::middleware($middleware)->group($storefront);
+
+// Onde o Google devolve quem entrou: um so endereco, sem prefixo de idioma,
+// para registar na consola do Google. O idioma vem da sessao (o POST de
+// `store.login.google` guardou-o). Antes das landing pages.
+Route::get('entrar/google/retorno', [GoogleLoginController::class, 'callback'])
+    ->middleware([...$middleware, 'shop.open'])
+    ->name('store.login.google.callback');
 
 Route::prefix('{locale}')
     ->where(['locale' => $locales])

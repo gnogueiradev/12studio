@@ -4,7 +4,6 @@ namespace App\Customers;
 
 use App\Mail\CustomerLoginLinkMail;
 use App\Models\CustomerLoginToken;
-use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Support\LocalizedUrl;
@@ -43,7 +42,7 @@ class CustomerLoginLinks
     {
         $email = PromoCode::normalizeEmail($email);
 
-        if ($email === null || $this->owner($email) === false) {
+        if ($email === null || $this->directory->loginOwner($email) === false) {
             return;
         }
 
@@ -105,7 +104,7 @@ class CustomerLoginLinks
             }
 
             $email = (string) CustomerLoginToken::query()->where('token_hash', hash('sha256', $token))->value('email');
-            $user = $this->owner($email);
+            $user = $this->directory->loginOwner($email);
 
             if ($user === false) {
                 return [null, false];
@@ -117,19 +116,7 @@ class CustomerLoginLinks
                 'password' => Hash::make(Str::password(32)),
             ]);
 
-            if ($user->email_verified_at !== null) {
-                return [$user, false];
-            }
-
-            $user->forceFill(['email_verified_at' => now()])->save();
-
-            // Nunca se tira uma encomenda ja ligada a outro cliente.
-            Order::query()
-                ->whereNull('user_id')
-                ->whereRaw('lower(email) = ?', [$email])
-                ->update(['user_id' => $user->getKey()]);
-
-            return [$user, true];
+            return [$user, $this->directory->proveEmail($user)];
         });
 
         if ($user !== null && $firstProof) {
@@ -146,22 +133,5 @@ class CustomerLoginLinks
             ->where('token_hash', hash('sha256', $token))
             ->whereNull('used_at')
             ->where('expires_at', '>', now());
-    }
-
-    /**
-     * O cliente deste email, null se ainda nao ha conta, false se este email
-     * nao entra por aqui: equipa, conta desativada, ou duas contas que so
-     * diferem nas maiusculas (o findByEmail nao adivinha, e criar uma terceira
-     * piorava).
-     */
-    private function owner(string $email): User|false|null
-    {
-        $user = $this->directory->findByEmail($email);
-
-        if ($user === null) {
-            return User::query()->whereRaw('lower(email) = ?', [$email])->exists() ? false : null;
-        }
-
-        return $user->isStaff() || $user->isDisabled() ? false : $user;
     }
 }
