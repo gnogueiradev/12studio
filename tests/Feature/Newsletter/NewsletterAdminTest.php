@@ -248,6 +248,26 @@ class NewsletterAdminTest extends TestCase
         $this->assertStringContainsString('Ver tudo: '.$base.'/produtos', $rendered['text']);
     }
 
+    public function test_relative_links_in_the_text_become_absolute(): void
+    {
+        $newsletter = Newsletter::factory()->create([
+            'sections' => [
+                ['type' => 'text', 'html' => '<p>Vê <a href="/produtos/lua">a Lua</a>, <a href="//cdn.exemplo.pt/x">o cdn</a>, <a href="https://exemplo.pt/y">fora</a> e <a href="mailto:ola@exemplo.pt">escreve</a>.</p>'],
+            ],
+        ]);
+
+        $rendered = app(NewsletterRenderer::class)->render($newsletter);
+        $base = rtrim((string) config('app.url'), '/');
+
+        $this->assertStringContainsString('href="'.$base.'/produtos/lua"', $rendered['html']);
+        $this->assertStringNotContainsString('href="/produtos/lua"', $rendered['html']);
+        $this->assertStringContainsString('a Lua ('.$base.'/produtos/lua)', $rendered['text']);
+        // So o que comeca por uma barra: o resto fica como esta.
+        $this->assertStringContainsString('href="//cdn.exemplo.pt/x"', $rendered['html']);
+        $this->assertStringContainsString('href="https://exemplo.pt/y"', $rendered['html']);
+        $this->assertStringContainsString('href="mailto:ola@exemplo.pt"', $rendered['html']);
+    }
+
     public function test_the_test_send_goes_to_the_admin_only(): void
     {
         Mail::fake();

@@ -147,6 +147,15 @@ class NewsletterRenderer
             return null;
         }
 
+        // Um link da montra escrito no editor (/produtos/x) e relativo, e o
+        // email nao tem relativos: so o que comeca por uma barra (nao duas)
+        // ganha o APP_URL. O resto fica como esta.
+        $html = (string) preg_replace_callback(
+            '/(<a\s[^>]*\bhref=")(\/(?!\/)[^"]*)"/i',
+            fn (array $match): string => $match[1].$this->absolute($match[2]).'"',
+            $html,
+        );
+
         $text = preg_replace('/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/is', '$2 ($1)', $html);
         $text = preg_replace('/<li[^>]*>/i', '- ', (string) $text);
         $text = preg_replace('/<br\s*\/?>|<\/(p|li|h2|h3|ul|ol|blockquote)>/i', "\n", (string) $text);
