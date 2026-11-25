@@ -65,8 +65,15 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
 
     useEffect(() => {
         if (previous.current !== state) {
+            // O aviso do Stripe esvaziou o carrinho, mas o poll só traz a
+            // `purchase`: sem isto o cabeçalho ficava com o número de antes.
+            const wasConfirming = previous.current === 'confirming';
             previous.current = state;
             heading.current?.focus();
+
+            if (wasConfirming) {
+                router.reload({ only: ['storefront'] });
+            }
         }
     }, [state]);
 
