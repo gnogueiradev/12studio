@@ -19,7 +19,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 
 #[Name('category_translation_set')]
 #[Title('Traduzir categoria')]
-#[Description('Grava uma categoria noutro idioma da montra (es, en ou fr): nome e descrição. Manda só o que muda.')]
+#[Description('Grava uma categoria noutro idioma da montra (es, en ou fr): nome e descrição. Manda só o que muda, com uma exceção: a tradução só fica em dia (status "ok") quando o pedido traz o nome e a descrição juntos. Se mudas só um, manda também o outro como está, senão fica "outdated", mesmo com o texto certo.')]
 #[IsDestructive(false)]
 #[IsIdempotent]
 class CategoryTranslationSetTool extends WriteTool

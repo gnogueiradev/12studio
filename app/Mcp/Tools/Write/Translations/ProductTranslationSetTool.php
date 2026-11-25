@@ -19,7 +19,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 
 #[Name('product_translation_set')]
 #[Title('Traduzir produto')]
-#[Description('Grava um produto noutro idioma da montra (es, en ou fr): nome, descrição (HTML simples), título e descrição para motores de busca, e os rótulos dos campos de personalização. Manda só o que muda. O português edita-se com product_update. O endereço (slug) é o mesmo em todos os idiomas.')]
+#[Description('Grava um produto noutro idioma da montra (es, en ou fr): nome, descrição (HTML simples), título e descrição para motores de busca, e os rótulos dos campos de personalização. Manda só o que muda, com uma exceção: a tradução só fica em dia (status "ok") quando o pedido traz o nome e a descrição juntos. Se mudas só um, manda também o outro como está, senão fica "outdated", mesmo com o texto certo. O português edita-se com product_update. O endereço (slug) é o mesmo em todos os idiomas.')]
 #[IsDestructive(false)]
 #[IsIdempotent]
 class ProductTranslationSetTool extends WriteTool
