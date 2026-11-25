@@ -2,12 +2,14 @@
 
 namespace App\Stripe;
 
+use App\Mail\OrderPaymentReceivedMail;
 use App\Models\Checkout;
 use App\Models\Order;
 use App\Services\OrderService;
 use App\Shop\CheckoutCompletion;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use RuntimeException;
 use Throwable;
 
@@ -37,6 +39,7 @@ class StripeEvents
         private OrderService $orders,
         private StripeClient $stripe,
         private CheckoutCompletion $completion,
+        private MultibancoReference $multibanco,
     ) {}
 
     /**
@@ -52,7 +55,7 @@ class StripeEvents
 
         match ($event['type']) {
             'checkout.session.completed' => $this->sessionCompleted($object),
-            'checkout.session.async_payment_succeeded' => $this->sessionPaid($object),
+            'checkout.session.async_payment_succeeded' => $this->sessionPaid($object, late: true),
             'checkout.session.async_payment_failed' => $this->sessionFailed($object),
             'charge.refunded' => $this->refunded($object),
             default => null,
@@ -84,12 +87,21 @@ class StripeEvents
         ])->save();
 
         $this->orders->notePayment($order, 'Stripe: pagamento iniciado, a aguardar confirmação.');
+
+        // A referencia e um pedido ao Stripe: so depois do commit, como o
+        // metodo de pagamento. O email que ja esta na fila tambem a vai
+        // buscar, se chegar primeiro.
+        DB::afterCommit(fn () => $this->multibanco->fetch($order));
     }
 
     /**
+     * `$late`: o pagamento chegou depois da encomenda (o Multibanco pago dias
+     * depois de gerar a referencia), e o cliente so tinha o email de "falta
+     * pagar". Recebe outro a dizer que chegou.
+     *
      * @param  array<string, mixed>  $session
      */
-    private function sessionPaid(array $session): void
+    private function sessionPaid(array $session, bool $late = false): void
     {
         $order = $this->orderOf($session);
 
@@ -108,6 +120,7 @@ class StripeEvents
         $order->forceFill([
             'stripe_session_id' => (string) $session['id'],
             'stripe_payment_intent_id' => $intent,
+            'multibanco_reference' => null,
         ])->save();
 
         // Como pagou (cartao, MB WAY, Multibanco) e um pedido ao Stripe: so
@@ -140,7 +153,9 @@ class StripeEvents
         // Pagou numa sessao que nao chegou a ser fechada (o Stripe estava em
         // baixo, ou pagou nesse instante). O pipeline nao sai de um estado
         // terminal: alguem tem de reembolsar.
-        if (in_array($order->status, ['cancelled', 'refunded'], true)) {
+        $closed = in_array($order->status, ['cancelled', 'refunded'], true);
+
+        if ($closed) {
             $note .= ' Atenção: a encomenda já estava fechada. Confirma no Dashboard e reembolsa.';
 
             Log::channel('api')->warning('Pagamento no Stripe de uma encomenda fechada.', [
@@ -151,6 +166,15 @@ class StripeEvents
         }
 
         $this->orders->setPaymentStatus($order, 'paid', null, $note);
+
+        // So nas compras da loja, e so se a encomenda ja existia: nascida
+        // agora, o email de confirmacao que acabou de ir para a fila ja diz
+        // que esta paga. Queued e afterCommit, como esse.
+        // Nem numa encomenda ja fechada: o dono tem de reembolsar, e "ja
+        // estamos a preparar tudo" era mentira.
+        if ($late && ! $order->wasRecentlyCreated && ! $closed && $this->checkoutId($session) !== null && filled($order->email)) {
+            Mail::to($order->email)->send(new OrderPaymentReceivedMail($order));
+        }
     }
 
     /**
@@ -168,7 +192,7 @@ class StripeEvents
 
         // Nao se cancela: o cliente pode tentar outra vez pelo mesmo link. A
         // sessao falhada e esquecida, para o link criar uma nova.
-        $order->forceFill(['stripe_session_id' => null, 'stripe_payment_intent_id' => null])->save();
+        $order->forceFill(['stripe_session_id' => null, 'stripe_payment_intent_id' => null, 'multibanco_reference' => null])->save();
 
         $this->orders->notePayment($order, 'Stripe: o pagamento falhou ou expirou. O link de pagamento continua a servir.');
     }

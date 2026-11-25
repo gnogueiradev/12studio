@@ -1,15 +1,27 @@
 import { Head, Link, router, usePoll } from '@inertiajs/react';
-import { Ban, CircleCheck, Clock, Mail, TimerOff } from 'lucide-react';
+import {
+    Ban,
+    CircleCheck,
+    Clock,
+    ExternalLink,
+    Mail,
+    TimerOff,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { useLocalizedUrl, useT } from '@/lib/i18n';
+import { useLocale, useLocalizedUrl, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { PurchaseData } from '@/types/shop';
 
 const POLL_MS = 3_000;
 const GIVE_UP_MS = 120_000;
+
+/** Como nos multibancos: 123 456 789. */
+function groupsOfThree(reference: string): string {
+    return reference.replace(/(\d{3})(?=\d)/g, '$1 ');
+}
 
 /**
  * O /compra/{token}, onde o Stripe devolve o cliente. Muitas vezes chega
@@ -20,6 +32,7 @@ const GIVE_UP_MS = 120_000;
  */
 export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
     const t = useT();
+    const { intl } = useLocale();
     const url = useLocalizedUrl();
     const price = usePrice();
     const heading = useRef<HTMLHeadingElement>(null);
@@ -29,7 +42,12 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
     const [gaveUp, setGaveUp] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [saving, setSaving] = useState(false);
-    const waiting = state === 'confirming' && !gaveUp;
+    // Também à espera da referência Multibanco: a encomenda nasce antes de o
+    // servidor a ir buscar ao Stripe, e um poll pode cair nesse intervalo.
+    const waiting =
+        (state === 'confirming' ||
+            (state === 'awaiting_payment' && !purchase.multibanco)) &&
+        !gaveUp;
 
     const { start, stop } = usePoll(
         POLL_MS,
@@ -104,6 +122,7 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
 
     const withOrder = state === 'paid' || state === 'awaiting_payment';
     const number = purchase.number ?? '';
+    const { multibanco } = purchase;
 
     const content = {
         confirming: {
@@ -198,6 +217,73 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
                         </Button>
                     )}
                 </div>
+
+                {state === 'awaiting_payment' && multibanco && (
+                    <section
+                        aria-labelledby="multibanco-title"
+                        className="flex flex-col gap-4 rounded-xl border border-border/60 bg-card p-5 text-card-foreground md:p-6"
+                    >
+                        <h2
+                            id="multibanco-title"
+                            className="text-lg font-semibold"
+                        >
+                            {t('purchase.multibanco_title')}
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                            {t('purchase.multibanco_text')}
+                        </p>
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+                            <dt className="text-muted-foreground">
+                                {t('purchase.multibanco_entity')}
+                            </dt>
+                            <dd className="font-mono text-base font-semibold tabular-nums">
+                                {multibanco.entity}
+                            </dd>
+                            <dt className="text-muted-foreground">
+                                {t('purchase.multibanco_reference')}
+                            </dt>
+                            <dd className="font-mono text-base font-semibold tabular-nums">
+                                {groupsOfThree(multibanco.reference)}
+                            </dd>
+                            <dt className="text-muted-foreground">
+                                {t('purchase.multibanco_amount')}
+                            </dt>
+                            <dd className="font-semibold">
+                                {price(purchase.totalCents)}
+                            </dd>
+                            <dt className="text-muted-foreground">
+                                {t('purchase.multibanco_until')}
+                            </dt>
+                            <dd>
+                                {new Intl.DateTimeFormat(intl, {
+                                    day: 'numeric',
+                                    month: 'long',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: 'Europe/Lisbon',
+                                    timeZoneName: 'short',
+                                }).format(new Date(multibanco.expiresAt))}
+                            </dd>
+                        </dl>
+                        {multibanco.voucherUrl && (
+                            <Button
+                                asChild
+                                variant="outline"
+                                className="self-start"
+                            >
+                                <a
+                                    href={multibanco.voucherUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    {t('purchase.multibanco_voucher')}
+                                    <ExternalLink aria-hidden="true" />
+                                </a>
+                            </Button>
+                        )}
+                    </section>
+                )}
 
                 {state !== 'expired' && (
                     <section

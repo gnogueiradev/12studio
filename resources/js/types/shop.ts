@@ -55,6 +55,13 @@ export type PurchaseData = {
     totalCents: number;
     leadDays: [number, number] | null;
     canSaveAccount: boolean;
+    /** A referência por pagar, enquanto ainda serve. */
+    multibanco: {
+        entity: string;
+        reference: string;
+        expiresAt: string;
+        voucherUrl: string | null;
+    } | null;
 };
 
 /**

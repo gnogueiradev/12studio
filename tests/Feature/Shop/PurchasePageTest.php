@@ -99,6 +99,42 @@ class PurchasePageTest extends TestCase
             ->where('purchase.leadDays', [1, 2]));
     }
 
+    public function test_an_unpaid_multibanco_shows_its_reference(): void
+    {
+        $expiresAt = now()->addDays(7)->startOfMinute();
+        $order = Order::factory()->create([
+            'payment_status' => 'pending',
+            'status' => 'pending_payment',
+            'multibanco_reference' => [
+                'entity' => '12345',
+                'reference' => '123456789',
+                'expires_at' => $expiresAt->getTimestamp(),
+                'voucher_url' => 'https://payments.stripe.com/multibanco/voucher/test_abc',
+            ],
+        ]);
+        $checkout = $this->checkout(['order_id' => $order->id, 'status' => 'completed']);
+
+        $this->open($checkout)->assertInertia(fn (Assert $page) => $page
+            ->where('purchase.state', 'awaiting_payment')
+            ->where('purchase.multibanco.entity', '12345')
+            ->where('purchase.multibanco.reference', '123456789')
+            ->where('purchase.multibanco.expiresAt', $expiresAt->toIso8601String())
+            ->where('purchase.multibanco.voucherUrl', 'https://payments.stripe.com/multibanco/voucher/test_abc'));
+    }
+
+    public function test_an_expired_reference_or_a_paid_order_shows_none(): void
+    {
+        $reference = fn (int $expiresAt): array => ['entity' => '12345', 'reference' => '123456789', 'expires_at' => $expiresAt, 'voucher_url' => null];
+
+        $expired = Order::factory()->create(['payment_status' => 'pending', 'status' => 'pending_payment', 'multibanco_reference' => $reference(now()->subMinute()->getTimestamp())]);
+        $this->open($this->checkout(['order_id' => $expired->id, 'status' => 'completed']))
+            ->assertInertia(fn (Assert $page) => $page->where('purchase.state', 'awaiting_payment')->where('purchase.multibanco', null));
+
+        $paid = Order::factory()->create(['payment_status' => 'paid', 'status' => 'ready_to_ship', 'multibanco_reference' => $reference(now()->addDay()->getTimestamp())]);
+        $this->open($this->checkout(['order_id' => $paid->id, 'status' => 'completed']))
+            ->assertInertia(fn (Assert $page) => $page->where('purchase.state', 'paid')->where('purchase.multibanco', null));
+    }
+
     public function test_a_cancelled_or_refunded_order_is_closed(): void
     {
         foreach ([

@@ -9,9 +9,11 @@ use App\Models\PromoCode;
 use App\Models\Variant;
 use App\Store\ProductDetail;
 use App\Store\Seo;
+use App\Stripe\MultibancoReference;
 use App\Support\LocalizedUrl;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
@@ -54,6 +56,7 @@ class PurchaseController extends Controller
                 'totalCents' => $checkout->total_cents,
                 'leadDays' => $withOrder ? $this->leadDays($checkout) : null,
                 'canSaveAccount' => $withOrder && $this->canSaveAccount($checkout),
+                'multibanco' => $this->multibanco($checkout, $state),
             ],
         ])->withViewData(['seo' => Seo::make(
             path: '/compra/'.$token,
@@ -102,6 +105,27 @@ class PurchaseController extends Controller
         return PromoCode::normalizeEmail((string) $checkout->order?->email) !== null
             && in_array($this->state($checkout), ['paid', 'awaiting_payment'], true)
             && ! Auth::guard('customer')->check();
+    }
+
+    /**
+     * A referencia Multibanco por pagar, a que o aviso do Stripe guardou. Nao
+     * e um dado pessoal — com ela so se paga esta encomenda — e le-se da
+     * encomenda, sem perguntar ao Stripe.
+     *
+     * @return array{entity: string, reference: string, expiresAt: string, voucherUrl: string|null}|null
+     */
+    private function multibanco(Checkout $checkout, string $state): ?array
+    {
+        $reference = $state === 'awaiting_payment' && $checkout->order !== null
+            ? MultibancoReference::current($checkout->order)
+            : null;
+
+        return $reference === null ? null : [
+            'entity' => $reference['entity'],
+            'reference' => $reference['reference'],
+            'expiresAt' => Carbon::createFromTimestamp($reference['expires_at'])->toIso8601String(),
+            'voucherUrl' => $reference['voucher_url'],
+        ];
     }
 
     /** Com encomenda manda ela; sem encomenda, o relogio da sessao do Stripe. */

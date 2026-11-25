@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Stripe;
 
+use App\Mail\OrderPaymentReceivedMail;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\WebhookEvent;
@@ -155,6 +156,9 @@ class StripeWebhookTest extends TestCase
         $order->refresh();
         $this->assertSame('paid', $order->payment_status);
         $this->assertSame('multibanco', $order->payment_method);
+        // O "pagamento recebido" e so das compras da loja: o link de uma
+        // encomenda do backoffice nao mandou nenhum email de "falta pagar".
+        Mail::assertNotQueued(OrderPaymentReceivedMail::class);
     }
 
     public function test_a_failed_async_payment_does_not_cancel_and_frees_the_link(): void

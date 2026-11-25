@@ -21,7 +21,26 @@ Portes: {{ number_format($order->shipping_cents / 100, 2, ',', ' ') }} €
 
 **Total: {{ number_format($order->total_cents / 100, 2, ',', ' ') }} €**
 
-@if ($order->payment_status !== 'paid')
+@if ($multibanco)
+## Falta o pagamento por Multibanco
+
+Paga num multibanco ou no homebanking, em "Pagamento de serviços", com estes dados:
+
+<x-mail::panel>
+Entidade: **{{ $multibanco['entity'] }}**<br>
+Referência: **{{ $multibanco['reference'] }}**<br>
+Valor: **{{ $multibanco['amount'] }}**<br>
+Pagar até: **{{ $multibanco['until'] }}**
+</x-mail::panel>
+
+@if ($multibanco['url'])
+<x-mail::button :url="$multibanco['url']">
+Ver a referência
+</x-mail::button>
+@endif
+
+Assim que o pagamento chegar, avisamos-te e começamos a preparar tudo.
+@elseif ($order->payment_status !== 'paid')
 Assim que o pagamento estiver confirmado, começamos a preparar tudo.
 @endif
 

@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $created_by_user_id
  * @property string|null $stripe_session_id
  * @property string|null $stripe_payment_intent_id
+ * @property array{entity: string, reference: string, expires_at: int, voucher_url: string|null}|null $multibanco_reference
  * @property int $subtotal_cents
  * @property int $shipping_cents
  * @property int $adjustment_cents
@@ -133,6 +134,7 @@ class Order extends Model
             'total_cents' => 'integer',
             'shipping_address' => 'array',
             'billing_address' => 'array',
+            'multibanco_reference' => 'array',
             'paid_at' => 'datetime',
             'shipped_at' => 'datetime',
             'delivered_at' => 'datetime',

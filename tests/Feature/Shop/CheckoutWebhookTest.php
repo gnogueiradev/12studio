@@ -4,6 +4,7 @@ namespace Tests\Feature\Shop;
 
 use App\Alerts\AlertChannel;
 use App\Mail\OrderConfirmationMail;
+use App\Mail\OrderPaymentReceivedMail;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Checkout;
@@ -383,13 +384,36 @@ class CheckoutWebhookTest extends TestCase
         $this->assertSame(1, Order::query()->count());
         $this->assertSame('paid', $this->onlyOrder()->payment_status);
         $this->assertSame(1, StockMovement::query()->count());
-        Mail::assertQueuedCount(1);
+        // Uma confirmacao (a da referencia) e um "pagamento recebido": nada em dobro.
+        Mail::assertQueuedCount(2);
+        Mail::assertQueued(OrderConfirmationMail::class, 1);
+        Mail::assertQueued(OrderPaymentReceivedMail::class, 1);
+    }
+
+    /**
+     * O PaymentIntent de um Multibanco por pagar, como o Stripe o devolve.
+     *
+     * @return array<string, mixed>
+     */
+    private function multibancoIntent(int $expiresAt): array
+    {
+        return [
+            'status' => 'requires_action',
+            'next_action' => ['type' => 'multibanco_display_details', 'multibanco_display_details' => [
+                'entity' => '12345',
+                'reference' => '123456789',
+                'expires_at' => $expiresAt,
+                'hosted_voucher_url' => 'https://payments.stripe.com/multibanco/voucher/test_abc',
+            ]],
+            'latest_charge' => ['payment_method_details' => ['type' => 'multibanco']],
+        ];
     }
 
     public function test_multibanco_waits_and_then_pays(): void
     {
         $checkout = $this->pay($this->cartWith(), 3000);
-        $this->stripePaymentIntent('pi_123', ['latest_charge' => ['payment_method_details' => ['type' => 'multibanco']]]);
+        $expiresAt = now()->addDays(7)->getTimestamp();
+        $this->stripePaymentIntent('pi_123', $this->multibancoIntent($expiresAt));
 
         $this->send($this->event('checkout.session.completed', $this->stripeSession($checkout, ['payment_status' => 'unpaid'])))->assertNoContent();
 
@@ -401,20 +425,67 @@ class CheckoutWebhookTest extends TestCase
         $this->assertTrue($order->statusHistories()->where('note', 'Stripe: pagamento iniciado, a aguardar confirmação.')->exists());
         $this->assertSame('completed', $checkout->fresh()?->status);
         Mail::assertQueued(OrderConfirmationMail::class);
+        // A referencia fica na encomenda, para o email e a pagina da compra.
+        $this->assertSame([
+            'entity' => '12345',
+            'reference' => '123456789',
+            'expires_at' => $expiresAt,
+            'voucher_url' => 'https://payments.stripe.com/multibanco/voucher/test_abc',
+        ], $order->multibanco_reference);
+        Mail::assertNotQueued(OrderPaymentReceivedMail::class);
 
         $this->send($this->event('checkout.session.async_payment_succeeded', $this->stripeSession($checkout)))->assertNoContent();
 
         $order->refresh();
         $this->assertSame('paid', $order->payment_status);
         $this->assertSame('multibanco', $order->payment_method);
+        $this->assertNull($order->multibanco_reference);
         $this->assertTrue($order->statusHistories()->where('note', 'like', '%Pago na loja online.')->exists());
+        // So tinha o email de "falta o pagamento": recebe o de "chegou".
+        Mail::assertQueued(OrderPaymentReceivedMail::class, fn (OrderPaymentReceivedMail $mail): bool => $mail->hasTo('ana@example.com') && $mail->order->is($order));
+        Mail::assertQueuedCount(2);
+    }
+
+    public function test_a_late_payment_on_a_cancelled_order_tells_the_customer_nothing(): void
+    {
+        $checkout = $this->pay($this->cartWith(), 3000);
+        $this->stripePaymentIntent('pi_123', $this->multibancoIntent(now()->addDays(7)->getTimestamp()));
+        $this->send($this->event('checkout.session.completed', $this->stripeSession($checkout, ['payment_status' => 'unpaid'])))->assertNoContent();
+
+        // O dono cancelou-a, mas a referencia ainda se pagou.
+        $order = $this->onlyOrder();
+        $order->update(['status' => 'cancelled']);
+
+        $this->send($this->event('checkout.session.async_payment_succeeded', $this->stripeSession($checkout)))->assertNoContent();
+
+        $order->refresh();
+        $this->assertSame('cancelled', $order->status);
+        $this->assertTrue($order->statusHistories()->where('note', 'like', '%reembolsa%')->exists());
+        // "Ja estamos a preparar tudo" era mentira: o dono tem de reembolsar.
+        Mail::assertNotQueued(OrderPaymentReceivedMail::class);
+    }
+
+    public function test_a_multibanco_reference_stripe_does_not_give_leaves_the_order_without_one(): void
+    {
+        $checkout = $this->pay($this->cartWith(), 3000);
+        // Sem PaymentIntent no Stripe: o pedido falha, e a encomenda fica a
+        // espera na mesma — so sem a referencia.
+        Exceptions::fake();
+
+        $this->send($this->event('checkout.session.completed', $this->stripeSession($checkout, ['payment_status' => 'unpaid'])))->assertNoContent();
+
+        $order = $this->onlyOrder();
+        $this->assertSame('pending', $order->payment_status);
+        $this->assertNull($order->multibanco_reference);
     }
 
     public function test_a_failed_multibanco_leaves_the_order_unpaid_and_payable_by_link(): void
     {
         $checkout = $this->pay($this->cartWith(), 3000);
+        $this->stripePaymentIntent('pi_123', $this->multibancoIntent(now()->addDays(7)->getTimestamp()));
 
         $this->send($this->event('checkout.session.completed', $this->stripeSession($checkout, ['payment_status' => 'unpaid'])))->assertNoContent();
+        $this->assertNotNull($this->onlyOrder()->multibanco_reference);
         $this->send($this->event('checkout.session.async_payment_failed', $this->stripeSession($checkout, ['payment_status' => 'unpaid'])))->assertNoContent();
 
         $order = $this->onlyOrder();
@@ -422,6 +493,9 @@ class CheckoutWebhookTest extends TestCase
         $this->assertSame('pending_payment', $order->status);
         $this->assertNull($order->stripe_session_id);
         $this->assertNull($order->stripe_payment_intent_id);
+        // A referencia que expirou ja nao serve: nao se mostra mais.
+        $this->assertNull($order->multibanco_reference);
+        Mail::assertNotQueued(OrderPaymentReceivedMail::class);
         $this->assertTrue(StripeCheckout::payable($order));
         $this->assertSame($order->id, $checkout->fresh()?->order_id);
     }
@@ -725,6 +799,9 @@ class CheckoutWebhookTest extends TestCase
         $this->assertSame('paid', $order->payment_status);
         $this->assertSame('ready_to_ship', $order->status);
         $this->assertFalse($order->statusHistories()->where('note', 'like', '%a aguardar confirmação%')->exists());
+        // A encomenda nasceu ja paga: o email de confirmacao chega, o de
+        // "pagamento recebido" sobrava.
+        Mail::assertNotQueued(OrderPaymentReceivedMail::class);
         Mail::assertQueuedCount(1);
     }
 
