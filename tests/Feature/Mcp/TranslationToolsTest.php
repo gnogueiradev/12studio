@@ -147,6 +147,36 @@ class TranslationToolsTest extends TestCase
         ])->assertHasErrors();
     }
 
+    public function test_the_portuguese_of_a_page_can_be_written_to_the_draft(): void
+    {
+        // Os textos legais vieram escritos de fora: colar 3 paginas a mao no
+        // editor era o unico caminho. O portugues de uma pagina grava-se como
+        // as traducoes, so no rascunho; publicar continua a ser do dono.
+        $service = app(PageBuilderService::class);
+        $page = $service->createLanding(['name' => 'Natal', 'slug' => 'natal']);
+        $service->saveDraft($page, [['id' => 'b1', 'type' => 'banner', 'content' => ['pt' => ['title' => 'Feliz Natal', 'text' => 'Encomenda já'], 'en' => ['title' => 'Merry Christmas']]]]);
+
+        $this->writer()->tool(PageContentTranslateTool::class, [
+            'id' => $page->id,
+            'locale' => 'pt',
+            'blocks' => [['id' => 'b1', 'content' => ['title' => 'Bom Natal']]],
+        ])->assertOk();
+
+        $page->refresh();
+        $content = $page->draft_blocks[0]['children'][0]['content'];
+        $this->assertSame('Bom Natal', $content['pt']['title']);
+        // Os campos que nao vieram ficam como estavam, e os outros idiomas tambem.
+        $this->assertSame('Encomenda já', $content['pt']['text']);
+        $this->assertSame('Merry Christmas', $content['en']['title']);
+        $this->assertNull($page->published_blocks);
+
+        $this->writer()->tool(PageContentTranslateTool::class, [
+            'id' => $page->id,
+            'locale' => 'de',
+            'blocks' => [['id' => 'b1', 'content' => ['title' => 'Frohe Weihnachten']]],
+        ])->assertHasErrors();
+    }
+
     public function test_translate_page_finds_nested_nodes(): void
     {
         $service = app(PageBuilderService::class);

@@ -18,7 +18,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 
 #[Name('page_content_translate')]
 #[Title('Traduzir uma página')]
-#[Description('Grava o texto de um idioma (es, en ou fr) nos blocos de uma página da montra, pelo id de cada bloco (ver page_get). Fica no rascunho: o site só muda quando o dono publicar no editor. Os campos que não mandares ficam como estão.')]
+#[Description('Grava o texto de um idioma (pt, es, en ou fr) nos blocos de uma página da montra, pelo id de cada bloco (ver page_get). O português também se grava aqui; grava-o antes das traduções. Fica no rascunho: o site só muda quando o dono publicar no editor. Os campos que não mandares ficam como estão.')]
 #[IsDestructive(false)]
 #[IsIdempotent]
 class PageContentTranslateTool extends WriteTool
@@ -31,7 +31,7 @@ class PageContentTranslateTool extends WriteTool
     {
         return [
             'id' => $schema->integer()->required()->description('Id da página (ver pages_list).'),
-            'locale' => $schema->string()->required()->description('es, en ou fr.'),
+            'locale' => $schema->string()->required()->description('pt, es, en ou fr.'),
             'blocks' => $schema->array()->required()->description('Lista de {id, content}: o id do bloco e um objeto campo => texto traduzido (as mesmas chaves de page_get).'),
         ];
     }
@@ -55,7 +55,7 @@ class PageContentTranslateTool extends WriteTool
         $this->changes = ['page_id' => $page->id, 'locale' => $locale, 'blocks' => count($blocks)];
 
         return Response::structured([
-            'message' => 'Tradução gravada no rascunho. O site muda quando a página for publicada no editor (Montra → Páginas).',
+            'message' => 'Texto gravado no rascunho. O site muda quando a página for publicada no editor (Montra → Páginas).',
             'page' => [
                 'id' => $page->id,
                 'name' => $page->name,

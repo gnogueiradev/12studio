@@ -265,7 +265,12 @@ class TranslationService
      */
     public function translatePage(Page $page, string $locale, array $blocks): Page
     {
-        $this->assertLocale($locale);
+        // Ao contrario do produto, uma pagina nao tem outro sitio para o
+        // portugues entrar sem ser o editor: aqui aceita-se tambem, e fica
+        // no rascunho como as traducoes.
+        if (! array_key_exists($locale, (array) config('locales.available'))) {
+            throw ValidationException::withMessages(['locale' => 'Idioma inválido: usa '.implode(', ', array_keys((array) config('locales.available'))).'.']);
+        }
 
         // O id pode ser de um no a qualquer profundidade da arvore.
         $draft = $page->draft_blocks;
