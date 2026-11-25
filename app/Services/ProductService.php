@@ -10,6 +10,7 @@ use App\Support\Slug;
 use App\Support\VariantSku;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Mews\Purifier\Facades\Purifier;
 
 class ProductService
@@ -62,13 +63,19 @@ class ProductService
             $tags = $this->pullTags($data);
             $data = $this->sanitizeDescription($data);
 
-            $slug = $this->slugSource($data, (string) ($data['name'] ?? $product->name));
+            // O slug e um URL que ja pode estar partilhado: so mexe quando o
+            // pedido o traz. O formulario manda sempre o atual (ou vazio, para
+            // o gerar do nome); o MCP so quando o quer mudar. Sem a chave,
+            // renomear nao lhe toca — antes, o nome passava por slug e um
+            // "Porta comprimido" renomeado mudava de endereco.
+            if (array_key_exists('slug', $data)) {
+                $slug = $this->slugSource($data, (string) ($data['name'] ?? $product->name));
 
-            // Um slug escrito a mao e um URL que ja pode estar partilhado —
-            // so se regenera quando muda mesmo. Mudar o nome do produto nao
-            // lhe mexe.
-            if ($slug !== $product->slug) {
-                $data['slug'] = Slug::unique(Product::class, $slug, $product->id);
+                if (Str::slug($slug) !== $product->slug) {
+                    $data['slug'] = Slug::unique(Product::class, $slug, $product->id);
+                } else {
+                    unset($data['slug']);
+                }
             }
 
             $product->update($data);

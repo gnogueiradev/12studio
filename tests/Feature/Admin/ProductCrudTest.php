@@ -752,10 +752,12 @@ class ProductCrudTest extends TestCase
             'name' => 'Vaso Espiral XL',
         ]);
 
+        // Sem `slug` no pedido, o endereco fica: pode andar partilhado. O
+        // formulario manda sempre o atual; so vazio o gera do nome.
         $this->assertDatabaseHas('products', [
             'id' => $product->id,
             'name' => 'Vaso Espiral XL',
-            'slug' => 'vaso-espiral-xl',
+            'slug' => 'vaso-espiral',
             'status' => 'active',
         ]);
     }

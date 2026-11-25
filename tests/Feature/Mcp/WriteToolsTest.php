@@ -172,6 +172,25 @@ class WriteToolsTest extends TestCase
         $this->assertSame(['status' => 'draft', 'tags' => []], $activity->changes['before']);
     }
 
+    /**
+     * O endereco pode andar partilhado (Instagram, Etsy). Renomear pelo MCP
+     * mudava-o: "Porta comprimido" passava a /produtos/porta-comprimidos, e o
+     * link antigo dava 404.
+     */
+    public function test_renaming_keeps_the_address_and_only_a_slug_changes_it(): void
+    {
+        $product = Product::factory()->create(['name' => 'Porta comprimido', 'slug' => 'porta-comprimido']);
+
+        $this->writer()->tool(ProductUpdateTool::class, ['id' => $product->id, 'name' => 'Porta-comprimidos'])->assertOk();
+
+        $product->refresh();
+        $this->assertSame('Porta-comprimidos', $product->name);
+        $this->assertSame('porta-comprimido', $product->slug);
+
+        $this->writer()->tool(ProductUpdateTool::class, ['id' => $product->id, 'slug' => 'porta-comprimidos'])->assertOk();
+        $this->assertSame('porta-comprimidos', $product->refresh()->slug);
+    }
+
     public function test_archive_and_restore(): void
     {
         $product = Product::factory()->create(['status' => 'active']);
