@@ -4,6 +4,7 @@ namespace App\Alerts;
 
 use App\Jobs\SendDiscordAlert;
 use App\Models\AlertState;
+use Illuminate\Database\QueryException;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -50,7 +51,7 @@ class SystemAlerts
             $repeated = (int) Cache::pull("alerts:error-count:{$fingerprint}", 0);
 
             $this->sender->sendNow(AlertChannel::SYSTEM, DiscordMessage::make('💥 Erro — '.class_basename($exception), DiscordMessage::DANGER)
-                ->description(Str::limit($exception->getMessage(), 1500))
+                ->description($this->message($exception))
                 ->field('Onde', Str::after($exception->getFile(), base_path().DIRECTORY_SEPARATOR).':'.$exception->getLine(), inline: false)
                 ->field('Pedido', $this->requestLabel(), inline: false)
                 ->field('Conta', $this->staffLabel())
@@ -58,6 +59,44 @@ class SystemAlerts
         } catch (Throwable) {
             // Nada: estamos dentro do report().
         }
+    }
+
+    /**
+     * A mensagem do erro, sem dados de clientes: o Discord e um terceiro fora
+     * da UE, sem contrato de tratamento de dados. Um erro da base de dados
+     * traz a consulta com os valores preenchidos (emails, nomes, moradas):
+     * vai so o erro do motor e a consulta com os `?`. Nos outros, um email no
+     * texto (um SMTP que recusou um destinatario) passa a [email]. O log do
+     * servidor continua com tudo.
+     */
+    private function message(Throwable $exception): string
+    {
+        // Tambem embrulhado noutro (o erro de uma view copia a mensagem do
+        // de dentro, com a consulta e os valores).
+        for ($cause = $exception; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof QueryException) {
+                return $this->scrub(($cause->getPrevious()?->getMessage() ?? 'Erro na base de dados').' · SQL: '.$cause->getSql());
+            }
+        }
+
+        return $this->scrub($exception->getMessage());
+    }
+
+    /**
+     * Texto livre a caminho do Discord (a saida de um comando, o que a Etsy
+     * disse): o que vier de uma consulta perde os valores, e os emails passam
+     * a [email]. Cortado antes, para as expressoes nao correrem sobre
+     * megabytes de saida.
+     */
+    private function scrub(string $text): string
+    {
+        $text = Str::limit($text, 20000, '');
+        // "(Connection: sqlite, SQL: insert ... values (ana@…, Ana Silva))" —
+        // o formato da mensagem de um QueryException.
+        $text = (string) preg_replace('/(\(Connection: [^\n]*?, SQL: )[^\n]*/', '$1…)', $text);
+        $text = (string) preg_replace('/[^\s@<>"\'`(),;:\[\]%]+(?:@|%40)[^\s@<>"\'`(),;:\[\]%]+\.[a-z]{2,}/i', '[email]', $text);
+
+        return Str::limit($text, 1500);
     }
 
     /**
@@ -92,7 +131,7 @@ class SystemAlerts
             }
 
             $this->sender->sendNow(AlertChannel::SYSTEM, DiscordMessage::make('📭 Tarefa da fila falhou — '.class_basename($name), DiscordMessage::DANGER)
-                ->description(Str::limit($event->exception->getMessage(), 1500))
+                ->description($this->message($event->exception))
                 ->field('Tarefa', $name, inline: false)
                 ->field('Fila', $event->job->getQueue())
                 ->field('Tentativas', (string) $event->job->attempts())
@@ -131,14 +170,14 @@ class SystemAlerts
     public function backupFailed(?string $reason = null): void
     {
         $this->sender->sendNow(AlertChannel::SYSTEM, DiscordMessage::make('🚨 Backup falhou', DiscordMessage::DANGER)
-            ->description($reason ?? 'O comando db:backup terminou com erro.')
+            ->description($reason === null ? 'O comando db:backup terminou com erro.' : $this->scrub($reason))
             ->field('Consequência', 'Sem backup de hoje: o último bom é o de ontem, se existir.', inline: false));
     }
 
     public function scheduledTaskFailed(string $task, ?string $output): void
     {
         $this->sender->sendNow(AlertChannel::SYSTEM, DiscordMessage::make("⚠️ Tarefa agendada falhou — {$task}", DiscordMessage::DANGER)
-            ->description($output === null || trim($output) === '' ? null : '```'."\n".Str::limit(trim($output), 1500)."\n".'```'));
+            ->description($output === null || trim($output) === '' ? null : '```'."\n".$this->scrub(trim($output))."\n".'```'));
     }
 
     /**
@@ -151,7 +190,7 @@ class SystemAlerts
         try {
             $this->sender->sendNow(AlertChannel::SYSTEM, DiscordMessage::make("🔌 Ligação à Etsy partida — {$shop}", DiscordMessage::DANGER)
                 ->description('A Etsy deixou de aceitar a ligação. Até ser refeita, nada é enviado nem importado: os anúncios ficam como estão e as encomendas novas não entram.')
-                ->field('O que a Etsy disse', $reason, inline: false)
+                ->field('O que a Etsy disse', $reason === null ? null : $this->scrub($reason), inline: false)
                 ->field('O que fazer', 'Backoffice → Definições → Etsy → Voltar a ligar. As encomendas que entraram entretanto são importadas a seguir.', inline: false));
         } catch (Throwable) {
         }
@@ -171,7 +210,7 @@ class SystemAlerts
             }
 
             $this->sender->send(AlertChannel::SYSTEM, DiscordMessage::make("🛍️ Etsy — {$what}", DiscordMessage::WARNING)
-                ->description(Str::limit($reason, 1500))
+                ->description($this->scrub($reason))
                 ->field('Produto', $product)
                 ->field('O que fazer', 'Backoffice → o produto → Abrir o anúncio na Etsy: o erro está lá, com o botão para voltar a enviar.', inline: false));
         } catch (Throwable) {
@@ -190,7 +229,7 @@ class SystemAlerts
             }
 
             $this->sender->send(AlertChannel::SYSTEM, DiscordMessage::make('🛍️ Etsy — a importação de encomendas falhou', DiscordMessage::WARNING)
-                ->description(Str::limit($reason, 1500))
+                ->description($this->scrub($reason))
                 ->field('O que acontece', 'As vendas feitas na Etsy não entram até isto passar; entram todas a seguir, sozinhas. Enquanto durar, o stock do 12studio não sabe delas.', inline: false));
         } catch (Throwable) {
         }

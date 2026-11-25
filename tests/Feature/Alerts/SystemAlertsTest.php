@@ -8,6 +8,7 @@ use App\Jobs\SendDiscordAlert;
 use App\Models\User;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Queue\Job;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobFailed;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Mockery;
+use PDOException;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -119,6 +121,69 @@ class SystemAlertsTest extends TestCase
 
         $text = $this->embedText($this->alertEmbed(AlertChannel::SYSTEM, 'Tarefa da fila falhou — OrderShippedMail'));
         $this->assertStringContainsString('SMTP recusou', $text);
+    }
+
+    public function test_a_database_error_reaches_discord_without_the_values_of_the_query(): void
+    {
+        report(new QueryException(
+            'sqlite',
+            'insert into "users" ("email", "name", "phone") values (?, ?, ?)',
+            ['ana@example.com', 'Ana Silva', '912345678'],
+            new PDOException('SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: users.email'),
+        ));
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::SYSTEM, 'Erro — QueryException'));
+        // O que serve para perceber o erro fica...
+        $this->assertStringContainsString('UNIQUE constraint failed: users.email', $text);
+        $this->assertStringContainsString('insert into "users" ("email", "name", "phone") values (?, ?, ?)', $text);
+        // ...e os dados do cliente nao saem.
+        $this->assertStringNotContainsString('ana@example.com', $text);
+        $this->assertStringNotContainsString('Ana Silva', $text);
+        $this->assertStringNotContainsString('912345678', $text);
+    }
+
+    public function test_a_database_error_wrapped_in_another_still_hides_the_values(): void
+    {
+        // Como o erro de uma view: a mensagem de fora copia a de dentro.
+        $query = new QueryException('sqlite', 'select * from "users" where "name" = ?', ['Ana Silva'], new PDOException('no such column: nome'));
+        report(new RuntimeException($query->getMessage().' (View: emails/order.blade.php)', 0, $query));
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::SYSTEM, 'Erro — RuntimeException'));
+        $this->assertStringContainsString('no such column: nome', $text);
+        $this->assertStringNotContainsString('Ana Silva', $text);
+    }
+
+    public function test_the_output_of_a_failed_scheduled_task_loses_the_values_of_a_query(): void
+    {
+        $query = new QueryException('sqlite', 'update "users" set "name" = ? where "email" = ?', ['Ana Silva', 'ana@example.com'], new PDOException('database is locked'));
+        $output = "In Connection.php line 838:\n\n  {$query->getMessage()}\n\nWrote to ana@example.com";
+
+        app(SystemAlerts::class)->scheduledTaskFailed('orders:anonymize', $output);
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::SYSTEM, 'Tarefa agendada falhou — orders:anonymize'));
+        $this->assertStringContainsString('database is locked', $text);
+        $this->assertStringNotContainsString('Ana Silva', $text);
+        $this->assertStringNotContainsString('ana@example.com', $text);
+    }
+
+    public function test_an_email_inside_any_error_message_is_hidden(): void
+    {
+        report(new RuntimeException('Expected response code "250" but got "550" for recipient <ana.silva+loja@example.co.uk>.'));
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::SYSTEM, 'Erro — RuntimeException'));
+        $this->assertStringContainsString('<[email]>', $text);
+        $this->assertStringNotContainsString('ana.silva', $text);
+    }
+
+    public function test_a_failed_job_hides_the_values_of_a_database_error_too(): void
+    {
+        $exception = new QueryException('sqlite', 'update "orders" set "email" = ? where "id" = ?', ['ana@example.com', 7], new PDOException('database is locked'));
+
+        app(SystemAlerts::class)->jobFailed(new JobFailed('database', $this->job('App\\Mail\\OrderShippedMail'), $exception));
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::SYSTEM, 'Tarefa da fila falhou — OrderShippedMail'));
+        $this->assertStringContainsString('database is locked', $text);
+        $this->assertStringNotContainsString('ana@example.com', $text);
     }
 
     public function test_a_lost_discord_alert_does_not_alert_about_itself(): void
