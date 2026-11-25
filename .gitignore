@@ -34,3 +34,4 @@ yarn-error.log
 /instagram
 # Cache do Laravel LSP
 /storage/framework/lsp-*.php
+.omc/
