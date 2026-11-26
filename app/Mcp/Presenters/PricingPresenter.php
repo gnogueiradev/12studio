@@ -36,6 +36,9 @@ final class PricingPresenter
             'wholesale_price_ex_vat' => McpFormat::micros($result->wholesalePriceExVatMicros()),
             'vat_percent' => $result->vatRateBp / 100,
             'wholesale_rule' => $result->tiers->wholesaleRule,
+            // A referencia de mercado que entrou na conta, com IVA. Null = nao
+            // havia, e os niveis sao so os do custo.
+            'market_price' => $result->marketPriceMicros === null ? null : McpFormat::micros($result->marketPriceMicros),
             'tiers' => self::tiers($result),
         ];
     }
@@ -44,8 +47,9 @@ final class PricingPresenter
      * Os tres niveis, por unidade, com os totais do trabalho ao lado.
      *
      * `rule` diz qual das regras decidiu o preco: margin (a margem de sempre),
-     * per_hour (horas de impressora x lucro por hora) ou min_job (lucro minimo
-     * do trabalho, so em orcamentos).
+     * per_hour (horas de impressora x lucro por hora), min_job (lucro minimo
+     * do trabalho, so em orcamentos) ou market (o preco de mercado do produto,
+     * so no Recomendado e no Premium).
      *
      * @return array<string, array<string, mixed>>
      */
@@ -127,6 +131,14 @@ final class PricingPresenter
             }
         }
 
+        // O mercado paga menos do que o Minimo. Nao depende de preco atual
+        // nenhum: e a peca, com este tempo, que nao cabe no mercado.
+        $market = $result->marketWarning();
+
+        if ($market !== null) {
+            $warnings[] = $market;
+        }
+
         if ($result->filamentReferenceExceeded()) {
             $warnings[] = [
                 'code' => 'filament_reference_mismatch',
@@ -160,6 +172,21 @@ final class PricingPresenter
             'matches_tier' => $evaluation->matchesTier,
             'below_minimum' => $evaluation->isBelowMinimum(),
             'warnings' => $evaluation->warnings(),
+        ];
+    }
+
+    /**
+     * O tempo maximo de impressao para o Minimo caber num preco: em minutos e
+     * escrito ("4h12"). Os minutos sao os do pedido — da mesa toda em batch.
+     * Null quando nem a zero minutos cabe.
+     *
+     * @return array{max_print_minutes: int|null, max_print_time: string|null}
+     */
+    public static function maxPrintTime(?int $minutes): array
+    {
+        return [
+            'max_print_minutes' => $minutes,
+            'max_print_time' => $minutes === null ? null : intdiv($minutes, 60).'h'.str_pad((string) ($minutes % 60), 2, '0', STR_PAD_LEFT),
         ];
     }
 

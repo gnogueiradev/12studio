@@ -9,6 +9,7 @@ use App\Mcp\Tools\WriteTool;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\ProductService;
+use App\Support\Money;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
 use Laravel\Mcp\Request;
@@ -31,7 +32,7 @@ class ProductUpdateTool extends WriteTool
     private const FIELDS = [
         'name', 'slug', 'category_id', 'description', 'tags', 'status', 'featured',
         'vat_rate', 'fulfillment_mode', 'production_time_days', 'allow_backorder',
-        'max_open_production_qty',
+        'max_open_production_qty', 'market_price', 'market_price_source',
     ];
 
     public function __construct(
@@ -55,6 +56,10 @@ class ProductUpdateTool extends WriteTool
             'production_time_days' => $schema->integer()->min(0)->max(60),
             'allow_backorder' => $schema->boolean(),
             'max_open_production_qty' => $schema->integer()->min(1)->max(65535),
+            'market_price' => $schema->string()
+                ->description('Preço de mercado COM IVA, ex. "22,90": o que um produto equivalente custa lá fora. Sobe o Recomendado e o Premium sugeridos, nunca o Mínimo, e avisa quando o Mínimo fica acima dele. "" tira a referência.'),
+            'market_price_source' => $schema->string()->max(255)
+                ->description('De onde veio o preço de mercado: um URL ou uma nota curta, ex. "LUME ALYQO 22,90". "" apaga.'),
         ];
     }
 
@@ -78,6 +83,8 @@ class ProductUpdateTool extends WriteTool
             ...Arr::only($product->toArray(), array_diff(self::FIELDS, ['tags'])),
             'featured' => $product->featured,
             'allow_backorder' => $product->allow_backorder,
+            // O pedido fala em euros; a coluna e em centimos.
+            'market_price' => $product->market_price_cents === null ? null : Money::toDecimal($product->market_price_cents),
         ];
 
         $data = $this->runner->validate(UpdateProductRequest::class, [...$current, ...$sent], $user, ['product' => $product]);
@@ -87,13 +94,17 @@ class ProductUpdateTool extends WriteTool
         // pelo purificador se nao mudou).
         $data = Arr::only($data, array_keys($sent));
 
-        $before = Arr::only($product->toArray(), array_keys($data));
+        // O registo de alteracoes le as colunas: o preco de mercado e a de
+        // centimos.
+        $columns = array_map(fn (string $key): string => $key === 'market_price' ? 'market_price_cents' : $key, array_keys($data));
+
+        $before = Arr::only($product->toArray(), $columns);
         $before['tags'] = $product->tags->pluck('name')->all();
 
         $this->products->update($product, $data);
         $product->refresh()->load(['category', 'tags', 'images', 'variants.color', 'variants.material']);
 
-        $after = Arr::only($product->toArray(), array_keys($data));
+        $after = Arr::only($product->toArray(), $columns);
         $after['tags'] = $product->tags->pluck('name')->all();
 
         $this->changes = ['product_id' => $product->id, 'before' => $before, 'after' => $after];

@@ -65,6 +65,10 @@ final class CatalogPresenter
             'max_open_production_qty' => $product->max_open_production_qty,
             'personalization_fields' => $product->personalization_fields ?? [],
             'personalization_surcharge' => McpFormat::moneyOrNull($product->personalization_surcharge_cents),
+            // A referencia de mercado, com IVA, e de onde veio. Sobe o
+            // Recomendado e o Premium sugeridos; o Minimo nunca.
+            'market_price' => McpFormat::moneyOrNull($product->market_price_cents),
+            'market_price_source' => $product->market_price_source,
             'seo_title' => $product->seo_title,
             'seo_description' => $product->seo_description,
             'images' => $product->images->map(fn (ProductImage $image): array => self::image($image))->values()->all(),
