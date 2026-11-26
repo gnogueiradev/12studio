@@ -3,6 +3,7 @@
 namespace Tests\Feature\Mcp;
 
 use App\Mcp\Servers\StudioServer;
+use App\Mcp\Tools\Read\ProductGetTool;
 use App\Mcp\Tools\Write\ProductArchiveTool;
 use App\Mcp\Tools\Write\ProductCreateTool;
 use App\Mcp\Tools\Write\ProductRestoreTool;
@@ -170,6 +171,43 @@ class WriteToolsTest extends TestCase
 
         $activity = McpActivity::query()->where('tool', 'product_update')->sole();
         $this->assertSame(['status' => 'draft', 'tags' => []], $activity->changes['before']);
+    }
+
+    public function test_product_update_and_get_round_trip_the_market_price(): void
+    {
+        $product = Product::factory()->create(['status' => 'draft']);
+
+        $this->writer()->tool(ProductUpdateTool::class, [
+            'id' => $product->id,
+            'market_price' => '22,90',
+            'market_price_source' => 'LUME ALYQO 22,90',
+        ])->assertOk()->assertSee('"market_price":{"eur":"22,90 €","cents":2290}', false);
+
+        $product->refresh();
+        $this->assertSame(2_290, $product->market_price_cents);
+        $this->assertSame('LUME ALYQO 22,90', $product->market_price_source);
+
+        // O registo de alteracoes fala da coluna, em centimos.
+        $activity = McpActivity::query()->where('tool', 'product_update')->sole();
+        $this->assertSame(['market_price_cents' => null, 'market_price_source' => null, 'tags' => []], $activity->changes['before']);
+        $this->assertSame(['market_price_cents' => 2_290, 'market_price_source' => 'LUME ALYQO 22,90', 'tags' => []], $activity->changes['after']);
+
+        $this->writer()->tool(ProductGetTool::class, ['id' => $product->id])
+            ->assertOk()
+            ->assertSee('"market_price":{"eur":"22,90 €","cents":2290}', false)
+            ->assertSee('"market_price_source":"LUME ALYQO 22,90"', false);
+
+        // Mexer noutro campo nao lhe toca.
+        $this->writer()->tool(ProductUpdateTool::class, ['id' => $product->id, 'status' => 'active'])->assertOk();
+        $this->assertSame(2_290, $product->refresh()->market_price_cents);
+
+        // "" tira a referencia.
+        $this->writer()->tool(ProductUpdateTool::class, ['id' => $product->id, 'market_price' => '', 'market_price_source' => ''])->assertOk();
+        $product->refresh();
+        $this->assertNull($product->market_price_cents);
+        $this->assertNull($product->market_price_source);
+
+        $this->writer()->tool(ProductUpdateTool::class, ['id' => $product->id, 'market_price' => 'caro'])->assertHasErrors();
     }
 
     /**

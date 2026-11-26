@@ -8,8 +8,10 @@ use App\Models\Material;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -760,6 +762,82 @@ class ProductCrudTest extends TestCase
             'slug' => 'vaso-espiral',
             'status' => 'active',
         ]);
+    }
+
+    public function test_the_form_saves_and_clears_the_market_price(): void
+    {
+        $this->actingAs($this->admin)->post(route('admin.produtos.store'), [
+            ...$this->validPayload(),
+            'market_price' => '22,90',
+            'market_price_source' => 'LUME ALYQO 22,90',
+        ])->assertSessionHasNoErrors();
+
+        $product = Product::query()->where('name', 'Caixa Âmbar')->sole();
+        $this->assertSame(2_290, $product->market_price_cents);
+        $this->assertSame('LUME ALYQO 22,90', $product->market_price_source);
+
+        // O formulario volta a mostra-lo em euros.
+        $this->actingAs($this->admin)
+            ->get(route('admin.produtos.edit', $product))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('editing.product.marketPrice', '22.90')
+                ->where('editing.product.marketPriceSource', 'LUME ALYQO 22,90'));
+
+        // Vazio tira a referencia: o browser manda null pelos dois campos.
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'market_price' => null,
+            'market_price_source' => null,
+        ])->assertSessionHasNoErrors();
+
+        $product->refresh();
+        $this->assertNull($product->market_price_cents);
+        $this->assertNull($product->market_price_source);
+    }
+
+    public function test_a_market_price_must_be_a_non_negative_number(): void
+    {
+        $product = Product::factory()->create();
+
+        foreach (['caro', '-1'] as $value) {
+            $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+                ...$this->validPayload(),
+                'market_price' => $value,
+            ])->assertSessionHasErrors('market_price');
+        }
+
+        $this->assertNull($product->refresh()->market_price_cents);
+
+        // Zero passa a validacao mas grava-se como "sem referencia".
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'market_price' => '0',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertNull($product->refresh()->market_price_cents);
+    }
+
+    /**
+     * Aditiva e reversivel: o down() tira as duas colunas e nada mais. E o
+     * plano de rollback do PR.
+     */
+    public function test_the_market_price_migration_goes_up_and_down(): void
+    {
+        /** @var Migration $migration */
+        $migration = require dirname(__DIR__, 3).'/database/migrations/2026_11_26_000010_add_market_price_to_products_table.php';
+
+        $this->assertTrue(Schema::hasColumns('products', ['market_price_cents', 'market_price_source']));
+
+        $product = Product::factory()->create(['name' => 'Fica', 'market_price_cents' => 2_290]);
+
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('products', 'market_price_cents'));
+        $this->assertFalse(Schema::hasColumn('products', 'market_price_source'));
+        $this->assertSame('Fica', Product::query()->find($product->id)?->name, 'o resto do produto nao mexe');
+
+        $migration->up();
+        $this->assertTrue(Schema::hasColumns('products', ['market_price_cents', 'market_price_source']));
+        $this->assertNull(Product::query()->find($product->id)?->market_price_cents);
     }
 
     public function test_destroy_archives_instead_of_deleting(): void

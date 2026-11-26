@@ -217,6 +217,103 @@ class PricingCalculateToolTest extends TestCase
         $this->assertSame($without['suggested'], $response['suggested']);
     }
 
+    /**
+     * O porta-utensilios canelado: 130 g de PLA a 16,99 EUR/kg, 5h30, a A1 por
+     * omissao, IVA a 23%. O Minimo de hoje sao 12,99.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function utensilHolder(array $overrides = []): array
+    {
+        // Chamado mais do que uma vez por teste: o material e um so.
+        $pla = Material::query()->where('name', 'PLA Mate')->first()
+            ?? Material::factory()->create(['name' => 'PLA Mate', 'price_per_kg_cents' => 1_699]);
+        app(SettingService::class)->set(PricingSettings::KEY_LABOR_RATE_MICROS_PER_HOUR, 2_000_000);
+
+        return $this->structured($this->server()->tool(PricingCalculateTool::class, [
+            'material_id' => $pla->id,
+            'weight_grams' => 130,
+            'hours' => 5,
+            'minutes' => 30,
+            ...$overrides,
+        ]));
+    }
+
+    public function test_a_market_price_raises_recommended_and_premium_and_never_minimum(): void
+    {
+        $without = $this->utensilHolder();
+        $with = $this->utensilHolder(['market_price' => '22,90']);
+        $tiers = $with['suggested']['tiers'];
+
+        $this->assertNull($without['suggested']['market_price']);
+        $this->assertSame(['eur' => '22,90 €', 'cents' => 2290], $with['suggested']['market_price']);
+
+        $this->assertSame(1299, $tiers['minimum']['price']['cents']);
+        $this->assertSame($without['suggested']['tiers']['minimum'], $tiers['minimum']);
+        $this->assertSame('market', $tiers['recommended']['rule']);
+        $this->assertSame('market', $tiers['premium']['rule']);
+        $this->assertSame(2299, $tiers['recommended']['price']['cents']);
+        $this->assertSame(2649, $tiers['premium']['price']['cents']);
+        // Os campos de sempre seguem o Recomendado, e a revenda sobe com ele.
+        $this->assertSame($tiers['recommended']['price'], $with['suggested']['retail_price']);
+        $this->assertGreaterThan($without['suggested']['wholesale_price']['cents'], $with['suggested']['wholesale_price']['cents']);
+        $this->assertSame([], $with['warnings']);
+    }
+
+    public function test_a_market_below_the_minimum_warns_that_the_piece_is_not_viable(): void
+    {
+        $response = $this->utensilHolder(['market_price' => '2,99']);
+
+        $this->assertSame([[
+            'code' => 'market_below_minimum',
+            'message' => 'O mercado paga 2,99 € e o teu Mínimo é 12,99 €: com este tempo de impressão o produto não é viável. Corta tempo, acrescenta valor (nome, conjunto) ou retira-o.',
+        ]], $response['warnings']);
+        $this->assertSame(1299, $response['suggested']['tiers']['minimum']['price']['cents']);
+    }
+
+    public function test_a_market_price_that_is_not_a_number_is_refused(): void
+    {
+        $this->server()->tool(PricingCalculateTool::class, $this->piece(['market_price' => 'caro']))
+            ->assertHasErrors()
+            ->assertSee('Dados inválidos');
+    }
+
+    /**
+     * Com preco, a pergunta ao contrario: quanto tempo de impressao cabe no
+     * Minimo a esse preco. Os 5h30 de hoje dao 12,99, logo cabem.
+     */
+    public function test_a_chosen_price_says_the_maximum_print_time_that_fits(): void
+    {
+        $evaluation = $this->utensilHolder(['price' => '12,99'])['evaluation'];
+
+        $this->assertIsInt($evaluation['max_print_minutes']);
+        $this->assertGreaterThanOrEqual(330, $evaluation['max_print_minutes']);
+        $this->assertSame(
+            intdiv($evaluation['max_print_minutes'], 60).'h'.str_pad((string) ($evaluation['max_print_minutes'] % 60), 2, '0', STR_PAD_LEFT),
+            $evaluation['max_print_time'],
+        );
+
+        // Feito de volta, o tempo devolvido cabe; mais um minuto ja nao.
+        $fits = $this->utensilHolder([
+            'hours' => intdiv($evaluation['max_print_minutes'], 60),
+            'minutes' => $evaluation['max_print_minutes'] % 60,
+        ]);
+        $this->assertLessThanOrEqual(1299, $fits['suggested']['tiers']['minimum']['price']['cents']);
+
+        $over = $evaluation['max_print_minutes'] + 1;
+        $tooLong = $this->utensilHolder(['hours' => intdiv($over, 60), 'minutes' => $over % 60]);
+        $this->assertGreaterThan(1299, $tooLong['suggested']['tiers']['minimum']['price']['cents']);
+    }
+
+    public function test_a_price_below_the_zero_minute_minimum_has_no_print_time(): void
+    {
+        $evaluation = $this->utensilHolder(['price' => '2,99'])['evaluation'];
+
+        $this->assertNull($evaluation['max_print_minutes']);
+        $this->assertNull($evaluation['max_print_time']);
+    }
+
     public function test_a_price_that_is_not_a_number_is_refused(): void
     {
         $this->server()->tool(PricingCalculateTool::class, $this->piece(['price' => 'barato']))

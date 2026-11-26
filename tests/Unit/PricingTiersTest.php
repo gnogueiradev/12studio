@@ -47,8 +47,35 @@ class PricingTiersTest extends TestCase
         int $quantity = 1,
         string $mode = PricingInput::MODE_PER_UNIT,
         ?int $referenceCents = null,
+        ?int $marketCents = null,
     ): PricingResult {
-        return $this->calculator->calculate(new PricingInput(
+        return $this->calculator->calculate($this->input(
+            grams: $grams,
+            minutes: $minutes,
+            quote: $quote,
+            plates: $plates,
+            colorChanges: $colorChanges,
+            designMinutes: $designMinutes,
+            quantity: $quantity,
+            mode: $mode,
+            referenceCents: $referenceCents,
+            marketCents: $marketCents,
+        ));
+    }
+
+    private function input(
+        int $grams,
+        int $minutes,
+        bool $quote = false,
+        int $plates = 1,
+        int $colorChanges = 0,
+        int $designMinutes = 0,
+        int $quantity = 1,
+        string $mode = PricingInput::MODE_PER_UNIT,
+        ?int $referenceCents = null,
+        ?int $marketCents = null,
+    ): PricingInput {
+        return new PricingInput(
             mode: $mode,
             weightGrams: $grams,
             minutes: $minutes,
@@ -64,7 +91,8 @@ class PricingTiersTest extends TestCase
             manualColorChanges: $colorChanges,
             designMinutes: $designMinutes,
             referenceFilamentCostCents: $referenceCents,
-        ));
+            marketPriceCents: $marketCents,
+        );
     }
 
     /** O caso que motivou isto: 66 g, 4h37, 2 placas, 1 troca de cor. */
@@ -359,5 +387,180 @@ class PricingTiersTest extends TestCase
         $this->assertFalse($close->filamentReferenceExceeded());
 
         $this->assertNull($this->realCase()->filamentReferenceDiffBp(), 'sem referencia, sem comparacao');
+    }
+
+    /**
+     * O caso de referencia do preco de mercado: o porta-utensilios canelado,
+     * 130 g de PLA a 16,99 EUR/kg, 5h30 na A1 por omissao, IVA a 23%. A marca
+     * portuguesa vende-o a 22,90; o IKEA tem um a 2,99.
+     */
+    private function utensilHolder(?int $marketCents = null, int $minutes = 330): PricingResult
+    {
+        return $this->part(grams: 130, minutes: $minutes, marketCents: $marketCents);
+    }
+
+    /**
+     * Sem preco de mercado nada muda: os tres niveis e a revenda sao os de
+     * antes desta regra existir, ao micro, e o candidato do mercado e null.
+     */
+    public function test_without_a_market_price_the_tiers_are_todays(): void
+    {
+        $result = $this->utensilHolder();
+        $tiers = $result->tiers;
+
+        // O retrato de hoje, tirado do main antes da regra do mercado.
+        $this->assertSame(12_990_000, $tiers->minimum->priceMicros);
+        $this->assertSame(16_490_000, $tiers->recommended->priceMicros);
+        $this->assertSame(19_490_000, $tiers->premium->priceMicros);
+        $this->assertSame(8_490_000, $tiers->wholesalePriceMicros);
+        $this->assertSame(
+            [10_560_976, 13_406_504, 15_845_528],
+            [$tiers->minimum->priceExVatMicros, $tiers->recommended->priceExVatMicros, $tiers->premium->priceExVatMicros],
+        );
+        $this->assertSame(
+            [PriceTier::RULE_PER_HOUR, PriceTier::RULE_PER_HOUR, PriceTier::RULE_PER_HOUR],
+            [$tiers->minimum->rule, $tiers->recommended->rule, $tiers->premium->rule],
+        );
+
+        foreach ($tiers->all() as $tier) {
+            $this->assertNull($tier->candidatesExVatMicros['market']);
+            $this->assertFalse($tier->raisedForOrder);
+        }
+
+        $this->assertNull($result->marketPriceMicros);
+        $this->assertNull($result->marketWarning());
+
+        // Zero e "sem referencia", nao um mercado que paga zero.
+        $this->assertEquals($result, $this->utensilHolder(marketCents: 0));
+    }
+
+    public function test_a_market_above_the_cost_rules_raises_recommended_and_premium_but_never_minimum(): void
+    {
+        $today = $this->utensilHolder()->tiers;
+        $result = $this->utensilHolder(marketCents: 2_290);
+        $tiers = $result->tiers;
+
+        $this->assertSame(PriceTier::RULE_MARKET, $tiers->recommended->rule);
+        $this->assertSame(PriceTier::RULE_MARKET, $tiers->premium->rule);
+        // 22,90 sem IVA e de volta, ate a terminacao seguinte.
+        $this->assertSame(22_990_000, $tiers->recommended->priceMicros);
+        $this->assertSame($result->retailPriceMicros, $tiers->recommended->priceMicros);
+
+        // O Minimo e o chao do custo: o mercado nem e candidato nele.
+        $this->assertEquals($today->minimum, $tiers->minimum);
+        $this->assertNull($tiers->minimum->candidatesExVatMicros['market']);
+
+        $this->assertLessThan($tiers->recommended->priceMicros, $tiers->minimum->priceMicros);
+        $this->assertLessThan($tiers->premium->priceMicros, $tiers->recommended->priceMicros);
+
+        // A revenda sai do Recomendado, e sobe com ele.
+        $this->assertGreaterThan($today->wholesalePriceMicros, $tiers->wholesalePriceMicros);
+        $this->assertSame(Micros::ceilToEnding(Micros::applyBp($tiers->recommended->priceMicros, 5_000)), $tiers->wholesalePriceMicros);
+
+        $this->assertNull($result->marketWarning(), 'o Minimo cabe no mercado');
+    }
+
+    /** Um mercado ja numa terminacao nao sobe meio euro na ida e volta do IVA. */
+    public function test_a_market_price_on_an_ending_stays_there(): void
+    {
+        $this->assertSame(22_990_000, $this->utensilHolder(marketCents: 2_299)->tiers->recommended->priceMicros);
+        $this->assertSame(24_490_000, $this->utensilHolder(marketCents: 2_449)->tiers->recommended->priceMicros);
+    }
+
+    public function test_the_premium_market_candidate_is_the_market_plus_fifteen_percent(): void
+    {
+        $premium = $this->utensilHolder(marketCents: 2_290)->tiers->premium;
+        $marketExVat = intdiv(22_900_000 * Rate::PER_UNIT, Rate::PER_UNIT + 2_300);
+
+        $this->assertSame(PriceTier::RULE_MARKET, $premium->rule);
+        $this->assertSame(Micros::applyBp($marketExVat, 11_500), $premium->candidatesExVatMicros['market']);
+        $this->assertSame(
+            Micros::ceilToEnding(Micros::divRound(Micros::applyBp($marketExVat, 11_500) * (Rate::PER_UNIT + 2_300), Rate::PER_UNIT)),
+            $premium->priceMicros,
+        );
+        $this->assertSame(26_490_000, $premium->priceMicros);
+    }
+
+    /** O mercado so ganha quando paga estritamente mais do que o custo pede. */
+    public function test_a_market_below_the_cost_rules_changes_nothing(): void
+    {
+        $today = $this->utensilHolder()->tiers;
+        $tiers = $this->utensilHolder(marketCents: 1_390)->tiers;
+
+        $this->assertSame(PriceTier::RULE_PER_HOUR, $tiers->recommended->rule);
+        $this->assertSame($today->recommended->priceMicros, $tiers->recommended->priceMicros);
+        $this->assertSame($today->premium->priceMicros, $tiers->premium->priceMicros);
+    }
+
+    public function test_a_market_below_the_minimum_is_flagged_as_not_viable(): void
+    {
+        $today = $this->utensilHolder()->tiers;
+        $result = $this->utensilHolder(marketCents: 299);
+        $tiers = $result->tiers;
+
+        $this->assertTrue($result->marketBelowMinimum());
+        $this->assertSame([
+            'code' => 'market_below_minimum',
+            'message' => 'O mercado paga 2,99 € e o teu Mínimo é 12,99 €: com este tempo de impressão o produto não é viável. Corta tempo, acrescenta valor (nome, conjunto) ou retira-o.',
+        ], $result->marketWarning());
+
+        // Os niveis continuam validos e por ordem; o Minimo nao desce.
+        $this->assertSame($today->minimum->priceMicros, $tiers->minimum->priceMicros);
+        $this->assertLessThan($tiers->recommended->priceMicros, $tiers->minimum->priceMicros);
+        $this->assertLessThan($tiers->premium->priceMicros, $tiers->recommended->priceMicros);
+        $this->assertSame(PriceTier::RULE_PER_HOUR, $tiers->recommended->rule);
+    }
+
+    /**
+     * A pergunta inversa e exata: o tempo devolvido cabe no alvo, e um minuto
+     * a mais ja nao cabe.
+     */
+    public function test_max_print_minutes_is_the_last_minute_that_fits(): void
+    {
+        foreach ([12_990_000, 9_990_000, 22_900_000, 8_490_000] as $target) {
+            $input = $this->input(grams: 130, minutes: 330);
+            $max = $this->calculator->maxPrintMinutesFor($input, $target);
+
+            $this->assertNotNull($max, 'alvo '.self::euros($target));
+            $this->assertLessThanOrEqual($target, $this->calculator->calculate($input->withMinutes($max))->tiers->minimum->priceMicros);
+            $this->assertGreaterThan($target, $this->calculator->calculate($input->withMinutes($max + 1))->tiers->minimum->priceMicros);
+        }
+
+        // Os 5h30 de hoje dao 12,99: tem de caber.
+        $this->assertGreaterThanOrEqual(330, $this->calculator->maxPrintMinutesFor($this->input(grams: 130, minutes: 330), 12_990_000));
+    }
+
+    public function test_max_print_minutes_is_null_when_not_even_zero_minutes_fit(): void
+    {
+        $input = $this->input(grams: 130, minutes: 330);
+        $zero = $this->calculator->calculate($input->withMinutes(0))->tiers->minimum->priceMicros;
+
+        // O IKEA a 2,99: nem sem impressora nenhuma.
+        $this->assertNull($this->calculator->maxPrintMinutesFor($input, 2_990_000));
+        $this->assertNull($this->calculator->maxPrintMinutesFor($input, 5_490_000));
+        $this->assertNull($this->calculator->maxPrintMinutesFor($input, $zero - 1));
+        // No proprio Minimo a zero minutos ja cabe (e pode caber mais algum
+        // tempo, ate o arredondamento saltar a terminacao seguinte).
+        $this->assertNotNull($this->calculator->maxPrintMinutesFor($input, $zero));
+    }
+
+    /** Em lote, os minutos sao os da MESA, como o tempo que se escreve. */
+    public function test_max_print_minutes_follows_the_batch_mode(): void
+    {
+        $input = $this->input(grams: 1_300, minutes: 3_300, quantity: 10, mode: PricingInput::MODE_BATCH);
+        $max = $this->calculator->maxPrintMinutesFor($input, 9_990_000);
+
+        $this->assertNotNull($max);
+        $this->assertLessThanOrEqual(9_990_000, $this->calculator->calculate($input->withMinutes($max))->tiers->minimum->priceMicros);
+        $this->assertGreaterThan(9_990_000, $this->calculator->calculate($input->withMinutes($max + 1))->tiers->minimum->priceMicros);
+    }
+
+    /** O mercado nao mexe no Minimo, logo tambem nao mexe na resposta. */
+    public function test_max_print_minutes_ignores_the_market_price(): void
+    {
+        $this->assertSame(
+            $this->calculator->maxPrintMinutesFor($this->input(grams: 130, minutes: 330), 12_990_000),
+            $this->calculator->maxPrintMinutesFor($this->input(grams: 130, minutes: 330, marketCents: 2_290), 12_990_000),
+        );
     }
 }
