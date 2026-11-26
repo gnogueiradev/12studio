@@ -90,7 +90,45 @@ final readonly class PricingResult
         public int $vatRateBp,
         /** O IVA que foi tirado as parcelas compradas. Zero = ja vinham sem ele. */
         public int $costVatRateBp,
+        /** A referencia de mercado, COM IVA. Null = nao havia. */
+        public ?int $marketPriceMicros = null,
     ) {}
+
+    /**
+     * O mercado paga menos do que o meu Minimo: com este tempo de impressao a
+     * peca nao e viavel. So informa — o Minimo nao desce por causa disto, e e
+     * o chao do custo.
+     */
+    public function marketBelowMinimum(): bool
+    {
+        return $this->marketPriceMicros !== null
+            && $this->tiers->minimum->priceMicros > $this->marketPriceMicros;
+    }
+
+    /**
+     * O aviso de inviavel, pronto a mostrar. Aqui e nao em cada ecra, como os
+     * do PriceEvaluation: a calculadora, a aba "Producao" e o MCP dizem-no
+     * com as mesmas palavras.
+     *
+     * @return array{code: string, message: string}|null
+     */
+    public function marketWarning(): ?array
+    {
+        if (! $this->marketBelowMinimum()) {
+            return null;
+        }
+
+        return [
+            'code' => 'market_below_minimum',
+            'message' => 'O mercado paga '.self::eur((int) $this->marketPriceMicros).' e o teu Mínimo é '.self::eur($this->tiers->minimum->priceMicros)
+                .': com este tempo de impressão o produto não é viável. Corta tempo, acrescenta valor (nome, conjunto) ou retira-o.',
+        ];
+    }
+
+    private static function eur(int $micros): string
+    {
+        return number_format(Micros::toCents($micros) / 100, 2, ',', '').' €';
+    }
 
     /**
      * Um preco com IVA, sem ele. Publico porque nao serve so os dois precos
@@ -278,6 +316,9 @@ final readonly class PricingResult
             'manualColorChanges' => $this->manualColorChanges,
             'tiers' => $this->tiersToArray(),
             'wholesaleRule' => $this->tiers->wholesaleRule,
+            'marketPriceCents' => $this->marketPriceMicros === null ? null : Micros::toCents($this->marketPriceMicros),
+            'marketBelowMinimum' => $this->marketBelowMinimum(),
+            'marketWarning' => $this->marketWarning(),
             'marginRetailPriceCents' => Micros::toCents($this->marginRetailPriceMicros),
             'filamentReference' => $this->referenceFilamentCostCents === null ? null : [
                 'referenceCents' => $this->referenceFilamentCostCents,

@@ -59,11 +59,13 @@ use App\Support\Rate;
  * OS TRES PRECOS SUGERIDOS. A cadeia de cima e so a REGRA DA MARGEM, e sozinha
  * ignora o tempo: uma peca de 66 g e 4h37 saia a 7,00 EUR, 0,85 EUR por hora
  * de impressora. Cada nivel (Minimo, Recomendado, Premium) e por isso o MAIOR
- * de tres precos sem IVA:
+ * de quatro precos sem IVA:
  *
  *   (a) a regra da margem, antes do arredondamento dela;
  *   (b) custo + horas de impressao x lucro por hora do nivel;
- *   (c) custo + lucro minimo do trabalho / quantidade — SO em orcamentos.
+ *   (c) custo + lucro minimo do trabalho / quantidade — SO em orcamentos;
+ *   (d) o preco de mercado do produto (x1,15 no Premium) — SO no Recomendado
+ *       e no Premium, e so quando o produto o tem. O Minimo nunca: e o chao.
  *
  * x (1 + IVA), para cima ate ,49 / ,99, e cada nivel estritamente acima do de
  * baixo. O Recomendado e o `retailPrice` de sempre (quem le o preco sugerido
@@ -84,6 +86,16 @@ class PricingCalculator
     private const RETAIL_STEP_UNDER_50 = 1_000_000;
 
     private const RETAIL_STEP_ABOVE_50 = 5_000_000;
+
+    /**
+     * O Premium pelo mercado: a referencia + 15%. E uma regra comercial fixa,
+     * como os degraus de cima, e nao uma definicao: e so a distancia entre o
+     * que o mercado paga e o que se pede pela versao com mais valor.
+     */
+    private const MARKET_PREMIUM_BP = 11_500;
+
+    /** Tecto da pesquisa do maxPrintMinutesFor(): 100 horas. */
+    private const MAX_SEARCH_MINUTES = 6_000;
 
     public function __construct(
         private PricingSettings $settings,
@@ -247,7 +259,54 @@ class PricingCalculator
             targetResellerMarginBp: $resellerMarginBp,
             vatRateBp: $vatBp,
             costVatRateBp: $costVatBp,
+            marketPriceMicros: $input->marketPriceMicros(),
         );
+    }
+
+    /**
+     * A pergunta ao contrario: para este preco (com IVA), quantos minutos de
+     * impressao cabem no MINIMO? O maior `minutes` entre 0 e 6000 com o
+     * Minimo <= alvo, ou null quando nem a zero minutos la chega.
+     *
+     * Os minutos sao os do `$input`: da peca em per_unit, da MESA em batch —
+     * a resposta segue o modo, como o tempo que se escreve.
+     *
+     * Pesquisa binaria a correr o calculate() inteiro, e nao a formula virada
+     * do avesso: o Minimo e o maior de tres regras, cada uma arredondada para
+     * cima a ,49 / ,99, e inverter isso a mao era uma segunda copia da conta a
+     * divergir da primeira. Funciona porque o Minimo nunca desce quando o
+     * tempo sobe — todas as parcelas que dependem dos minutos (luz,
+     * depreciacao, manutencao, lucro por hora) so crescem, e os
+     * arredondamentos sao todos para cima. Treze calculos no maximo.
+     */
+    public function maxPrintMinutesFor(PricingInput $input, int $targetPriceMicros): ?int
+    {
+        $fits = fn (int $minutes): bool => $this->calculate($input->withMinutes($minutes))
+            ->tiers->minimum->priceMicros <= $targetPriceMicros;
+
+        if (! $fits(0)) {
+            return null;
+        }
+
+        if ($fits(self::MAX_SEARCH_MINUTES)) {
+            return self::MAX_SEARCH_MINUTES;
+        }
+
+        // Invariante: $low cabe, $high nao.
+        $low = 0;
+        $high = self::MAX_SEARCH_MINUTES;
+
+        while ($high - $low > 1) {
+            $middle = intdiv($low + $high, 2);
+
+            if ($fits($middle)) {
+                $low = $middle;
+            } else {
+                $high = $middle;
+            }
+        }
+
+        return $low;
     }
 
     /**
@@ -317,6 +376,10 @@ class PricingCalculator
      * - O design e um custo so do Premium: soma-se a todos os candidatos dele.
      *   Nao passa pela taxa de falhas — o modelo nao se perde quando a
      *   impressao falha — nem pelo IVA dos custos, porque e trabalho meu.
+     * - O preco de mercado, quando o produto o tem, e uma quarta regra so do
+     *   Recomendado e do Premium (x1,15). Sem ele o candidato e null e os
+     *   tres niveis saem exatamente como antes. A revenda sai do Recomendado,
+     *   portanto sobe com ele.
      */
     private function tiers(
         PricingInput $input,
@@ -335,6 +398,14 @@ class PricingCalculator
         );
         $marginExVat = Micros::divRound($rawRetail * Rate::PER_UNIT, Rate::PER_UNIT + $vatBp);
 
+        // O mercado sem IVA, com a taxa da peca. Para BAIXO (intdiv) e nao ao
+        // mais proximo: o candidato volta a levar IVA e a ,49 / ,99 la em
+        // baixo, e um micro a mais na ida e volta fazia 22,99 subir a 23,49.
+        // Assim o Recomendado pelo mercado nunca passa do que o mercado paga
+        // mais do que a terminacao obriga.
+        $market = $input->marketPriceMicros();
+        $marketExVat = $market === null ? null : intdiv($market * Rate::PER_UNIT, Rate::PER_UNIT + $vatBp);
+
         $built = [];
         $previous = null;
 
@@ -351,10 +422,21 @@ class PricingCalculator
                 PriceTier::RULE_MIN_JOB => $input->quote
                     ? $cost + Micros::divRound(Micros::fromCents(max(0, $this->settings->tierJobProfitCents($name))), $quantity)
                     : null,
+                // O mercado so puxa para CIMA o Recomendado e o Premium. O
+                // Minimo e o chao do custo: se o mercado paga menos do que ele,
+                // a resposta e o aviso de inviavel, nao um Minimo a prejuizo.
+                // E um preco de venda, nao um custo — o design do Premium
+                // soma-se-lhe como aos outros candidatos dele.
+                PriceTier::RULE_MARKET => match (true) {
+                    $marketExVat === null, $name === PriceTier::MINIMUM => null,
+                    $name === PriceTier::PREMIUM => Micros::applyBp($marketExVat, self::MARKET_PREMIUM_BP) + $design,
+                    default => $marketExVat,
+                },
             ];
 
-            // Empate: ganha a primeira, pela ordem margem -> hora -> trabalho.
-            // A regra que ja existia e a explicacao mais curta.
+            // Empate: ganha a primeira, pela ordem margem -> hora -> trabalho
+            // -> mercado. A regra que ja existia e a explicacao mais curta, e
+            // o mercado so ganha quando paga estritamente mais.
             $rule = PriceTier::RULE_MARGIN;
             foreach ($candidates as $candidateRule => $value) {
                 if ($value !== null && $value > $candidates[$rule]) {

@@ -74,11 +74,64 @@ final readonly class PricingInput
          * Studio o da), no mesmo ambito do peso. Null = nao ha com que comparar.
          */
         public ?int $referenceFilamentCostCents = null,
+        /**
+         * O preco que o mercado paga por uma peca destas, COM IVA (e como se
+         * le na montra de quem a vende). Do produto, e nao das definicoes: um
+         * porta-utensilios e um vaso nao tem o mesmo mercado. Null = sem
+         * referencia, e os niveis ficam so com as regras de custo.
+         *
+         * O ultimo parametro de proposito: quem ja constroi isto por nome ou
+         * por posicao continua a funcionar sem saber que ele existe.
+         */
+        public ?int $marketPriceCents = null,
     ) {}
 
     public function isBatch(): bool
     {
         return $this->mode === self::MODE_BATCH;
+    }
+
+    /**
+     * A referencia de mercado em micros, com IVA. Zero conta como nao haver:
+     * e o que fica num campo a meio de escrever, e um mercado que paga zero
+     * so servia para disparar o aviso de inviavel em todas as pecas.
+     */
+    public function marketPriceMicros(): ?int
+    {
+        return $this->marketPriceCents === null || $this->marketPriceCents <= 0
+            ? null
+            : Micros::fromCents($this->marketPriceCents);
+    }
+
+    /**
+     * A mesma peca com outro tempo de impressao — e so isso que a pergunta
+     * inversa ("quanto tempo cabe neste preco?") faz variar. Tudo o resto tem
+     * de ficar igual, ou a resposta era sobre outra peca.
+     */
+    public function withMinutes(int $minutes): self
+    {
+        return new self(
+            mode: $this->mode,
+            weightGrams: $this->weightGrams,
+            minutes: $minutes,
+            pricePerKgCents: $this->pricePerKgCents,
+            printerPowerWatts: $this->printerPowerWatts,
+            printerPurchasePriceCents: $this->printerPurchasePriceCents,
+            printerLifetimeHours: $this->printerLifetimeHours,
+            printerMaintenanceMicrosPerHour: $this->printerMaintenanceMicrosPerHour,
+            vatRateBp: $this->vatRateBp,
+            packagingCostCents: $this->packagingCostCents,
+            componentsCostCents: $this->componentsCostCents,
+            activeLaborMinutes: $this->activeLaborMinutes,
+            quantity: $this->quantity,
+            printerProfileId: $this->printerProfileId,
+            quote: $this->quote,
+            plates: $this->plates,
+            manualColorChanges: $this->manualColorChanges,
+            designMinutes: $this->designMinutes,
+            referenceFilamentCostCents: $this->referenceFilamentCostCents,
+            marketPriceCents: $this->marketPriceCents,
+        );
     }
 
     /**
