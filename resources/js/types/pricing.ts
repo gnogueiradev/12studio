@@ -64,6 +64,11 @@ export type PricingFormFields = {
     design_minutes: number;
     /** O filamento que o slicer mostra (€ com IVA). Vazio = não comparar. */
     reference_filament_cost: string;
+    /**
+     * O que o mercado paga por uma peça destas (€ com IVA). Sobe o Recomendado
+     * e o Premium, nunca o Mínimo. Vazio = sem referência.
+     */
+    market_price: string;
 };
 
 export const PRICE_TIER_NAMES = ['minimum', 'recommended', 'premium'] as const;
@@ -77,13 +82,14 @@ export const PRICE_TIER_LABELS: Record<PriceTierName, string> = {
 };
 
 /** A regra que decidiu o preço de um nível. */
-export type PriceTierRule = 'margin' | 'per_hour' | 'min_job';
+export type PriceTierRule = 'margin' | 'per_hour' | 'min_job' | 'market';
 
 /** "Decidido …": porque é que o preço é este. */
 export const PRICE_TIER_RULE_LABELS: Record<PriceTierRule, string> = {
     margin: 'pela margem',
     per_hour: 'pelas horas de impressora',
     min_job: 'pelo lucro mínimo do trabalho',
+    market: 'pelo preço de mercado',
 };
 
 /** Um dos três preços sugeridos, por unidade. */
@@ -140,6 +146,12 @@ export type PricingBreakdown = {
     /** Os três preços sugeridos. O Recomendado é o retailPriceCents. */
     tiers: Record<PriceTierName, PriceTier>;
     wholesaleRule: 'share' | 'floor' | 'minimum_price';
+    /** A referência de mercado que entrou na conta, com IVA. Null = não havia. */
+    marketPriceCents: number | null;
+    /** O mercado paga menos do que o Mínimo: com este tempo não é viável. */
+    marketBelowMinimum: boolean;
+    /** O mesmo aviso, já escrito pelo servidor (as mesmas palavras do MCP). */
+    marketWarning: { code: 'market_below_minimum'; message: string } | null;
     /** O preço ao cliente da regra da margem sozinha, como era antes. */
     marginRetailPriceCents: number;
     filamentReference: {

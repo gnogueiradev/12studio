@@ -232,6 +232,10 @@ export type ProductDetail = {
     sortOrder: number;
     seoTitle: string | null;
     seoDescription: string | null;
+    /** Euros com IVA, como nos inputs de preço. Null = sem referência. */
+    marketPrice: string | null;
+    /** URL ou nota curta: de onde veio o preço de mercado. */
+    marketPriceSource: string | null;
 };
 
 /**
@@ -262,6 +266,13 @@ export type ProductFormData = {
     /** O que os motores de busca mostram; vazio = nome e descrição. */
     seo_title: string;
     seo_description: string;
+    /**
+     * O que o mercado paga por um produto destes, em euros com IVA. Sobe o
+     * Recomendado e o Premium sugeridos, nunca o Mínimo. Vazio = sem referência.
+     */
+    market_price: string;
+    /** De onde veio: um URL ou uma nota ("LUME ALYQO 22,90"). */
+    market_price_source: string;
     /** Só ao criar: viajam no mesmo POST, em multipart. */
     images: File[];
     /** Só ao criar: cor × material × tamanho, multiplicados no servidor. */
@@ -356,6 +367,11 @@ export type VariantRow = {
      */
     suggestedRetailCents: number | null;
     suggestedWholesaleCents: number | null;
+    /**
+     * O preço de mercado do produto fica abaixo do Mínimo desta variante: com
+     * este tempo de impressão não é viável. Null quando não há aviso.
+     */
+    marketWarning: string | null;
     stock: number;
     reservedStock: number;
     availableStock: number;

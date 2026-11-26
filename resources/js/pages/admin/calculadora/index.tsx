@@ -36,6 +36,11 @@ type Props = {
     result: Breakdown | null;
     /** O preço escolhido face aos níveis. Null sem preço ou sem cálculo. */
     evaluation: PriceEvaluation | null;
+    /**
+     * Quanto tempo de impressão cabe no Mínimo ao preço escolhido. Só conta
+     * com `evaluation`; aí, null quer dizer que nem a zero minutos cabe.
+     */
+    maxPrintMinutes: number | null;
     hourlyCostMicros: number;
     usingFallbackRate: boolean;
     printers: PrinterProfileOption[];
@@ -50,6 +55,11 @@ type Props = {
  * vivo, longo o suficiente para não disparar um pedido por tecla.
  */
 const DEBOUNCE_MS = 300;
+
+/** "4h12": o mesmo formato que o pricing_calculate devolve. */
+function formatHoursMinutes(minutes: number): string {
+    return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`;
+}
 
 /**
  * Calculadora de preços.
@@ -67,6 +77,7 @@ export default function CalculadoraIndex({
     inputs,
     result,
     evaluation,
+    maxPrintMinutes,
     hourlyCostMicros,
     usingFallbackRate,
     printers,
@@ -99,6 +110,7 @@ export default function CalculadoraIndex({
                         'inputs',
                         'result',
                         'evaluation',
+                        'maxPrintMinutes',
                         'hourlyCostMicros',
                         'usingFallbackRate',
                     ],
@@ -601,6 +613,32 @@ export default function CalculadoraIndex({
                                     comparar.
                                 </p>
                             </div>
+
+                            <div className="grid gap-2 border-t border-border/60 pt-4">
+                                <Label htmlFor="market_price">
+                                    Preço de mercado (com IVA)
+                                </Label>
+                                <Input
+                                    id="market_price"
+                                    type="number"
+                                    step="0.01"
+                                    min={0}
+                                    placeholder="opcional"
+                                    value={fields.market_price}
+                                    onChange={(event) =>
+                                        patch({
+                                            market_price: event.target.value,
+                                        })
+                                    }
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    O que uma peça destas custa lá fora. Quando
+                                    paga mais do que o custo pede, sobe o
+                                    Recomendado e o Premium (+15%); o Mínimo
+                                    nunca. Se o Mínimo ficar acima dele, a peça
+                                    não é viável com este tempo.
+                                </p>
+                            </div>
                         </div>
                     </Panel>
 
@@ -617,11 +655,18 @@ export default function CalculadoraIndex({
                             afterTiers={
                                 result !== null &&
                                 evaluation !== null && (
-                                    <PriceEvaluationCard
-                                        evaluation={evaluation}
-                                        hasVat={result.vatRateBp > 0}
-                                        showJob={result.quantity > 1}
-                                    />
+                                    <>
+                                        <PriceEvaluationCard
+                                            evaluation={evaluation}
+                                            hasVat={result.vatRateBp > 0}
+                                            showJob={result.quantity > 1}
+                                        />
+                                        <p className="text-sm text-muted-foreground">
+                                            {maxPrintMinutes === null
+                                                ? 'Nem sem tempo de impressão nenhum o Mínimo cabe neste preço.'
+                                                : `Tempo máximo de impressão para este preço: ${formatHoursMinutes(maxPrintMinutes)}${isBatch ? ' (da mesa toda)' : ''}`}
+                                        </p>
+                                    </>
                                 )
                             }
                         />
