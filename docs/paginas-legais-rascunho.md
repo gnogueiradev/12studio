@@ -14,7 +14,7 @@ um jurista. Cada página tem duas partes: a frase de introdução vai para o cam
 ### Quem somos
 
 A 12studio é a marca de Gonçalo Miguel Teixeira Nogueira, empresário em nome individual, com o NIF
-252677242 e morada em «MORADA». Podes falar connosco pela página de contacto ou pelo
+252677242 e morada em Travessa Escola Vila Chã 36, 4405-555. Podes falar connosco pela página de contacto ou pelo
 email geral@twelvestudio.pt.
 
 ### Encomendas e pagamento
@@ -107,7 +107,7 @@ em que a fizeste.
 
 (Só preenches e envias este formulário se quiseres desistir da compra.)
 
-- Para: Gonçalo Miguel Teixeira Nogueira (12studio), «MORADA», geral@twelvestudio.pt
+- Para: Gonçalo Miguel Teixeira Nogueira (12studio), Travessa Escola Vila Chã 36, 4405-555, geral@twelvestudio.pt
 - Pela presente comunico que desisto do meu contrato de compra dos seguintes
   bens: …
 - Encomenda n.º … , recebida em …
@@ -124,7 +124,7 @@ em que a fizeste.
 
 ### Responsável pelo tratamento
 
-Gonçalo Miguel Teixeira Nogueira, NIF 252677242, «MORADA». Contacto para assuntos de privacidade:
+Gonçalo Miguel Teixeira Nogueira, NIF 252677242, Travessa Escola Vila Chã 36, 4405-555. Contacto para assuntos de privacidade:
 geral@twelvestudio.pt.
 
 ### Que dados recolhemos
