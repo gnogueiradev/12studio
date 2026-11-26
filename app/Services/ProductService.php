@@ -6,6 +6,7 @@ use App\Etsy\EtsyHooks;
 use App\Models\Product;
 use App\Models\Tag;
 use App\Support\ColorMaterialMatrix;
+use App\Support\Money;
 use App\Support\Slug;
 use App\Support\VariantSku;
 use Illuminate\Http\UploadedFile;
@@ -38,6 +39,7 @@ class ProductService
             $tags = $this->pullTags($data);
             $variants = $this->pullVariantSeed($data);
             $data = $this->sanitizeDescription($data);
+            $data = $this->marketPriceToCents($data);
 
             $data['slug'] = Slug::unique(
                 Product::class,
@@ -62,6 +64,7 @@ class ProductService
         return DB::transaction(function () use ($product, $data): Product {
             $tags = $this->pullTags($data);
             $data = $this->sanitizeDescription($data);
+            $data = $this->marketPriceToCents($data);
 
             // O slug e um URL que ja pode estar partilhado: so mexe quando o
             // pedido o traz. O formulario manda sempre o atual (ou vazio, para
@@ -86,6 +89,32 @@ class ProductService
 
             return $product;
         });
+    }
+
+    /**
+     * O preco de mercado chega em euros, como os da variante, e grava-se em
+     * centimos. So mexe quando o pedido o traz: o MCP manda apenas o que muda,
+     * e sem a chave a referencia gravada fica como esta. Null tira-a.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function marketPriceToCents(array $data): array
+    {
+        if (! array_key_exists('market_price', $data)) {
+            return $data;
+        }
+
+        $value = $data['market_price'];
+        unset($data['market_price']);
+
+        $cents = $value === null || $value === '' ? 0 : Money::fromDecimal((string) $value);
+
+        // Zero e "sem referencia", como na calculadora: gravado como 0 aparecia
+        // no formulario e no MCP como 0,00 EUR sem contar para nada.
+        $data['market_price_cents'] = $cents > 0 ? $cents : null;
+
+        return $data;
     }
 
     /**

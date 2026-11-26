@@ -33,6 +33,8 @@ use Illuminate\Support\Carbon;
  * @property int|null $max_open_production_qty
  * @property array<int, array<string, mixed>>|null $personalization_fields
  * @property int|null $personalization_surcharge_cents
+ * @property int|null $market_price_cents
+ * @property string|null $market_price_source
  * @property string|null $seo_title
  * @property string|null $seo_description
  * @property string|null $search_text
@@ -52,6 +54,7 @@ use Illuminate\Support\Carbon;
     'vat_rate', 'fulfillment_mode', 'production_time_days', 'allow_backorder',
     'max_open_production_qty', 'personalization_fields',
     'personalization_surcharge_cents', 'seo_title', 'seo_description', 'sort_order',
+    'market_price_cents', 'market_price_source',
 ])]
 #[ObservedBy(StripeCatalogObserver::class)]
 class Product extends Model
@@ -147,6 +150,9 @@ class Product extends Model
             'max_open_production_qty' => 'integer',
             'personalization_fields' => 'array',
             'personalization_surcharge_cents' => 'integer',
+            // Com IVA, como se le na montra de quem o vende. Null = sem
+            // referencia: a calculadora fica so com as regras de custo.
+            'market_price_cents' => 'integer',
         ];
     }
 
