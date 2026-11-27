@@ -27,4 +27,18 @@ return [
     // true = volta a montra normal com a grelha de produtos.
     'store_open' => (bool) env('STORE_OPEN', false),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Segundo fator obrigatorio para o dono e os admins
+    |--------------------------------------------------------------------------
+    |
+    | Sem codigo da app nem passkey, quem pode mexer em encomendas, clientes,
+    | chaves de API e definicoes fica na pagina de Seguranca ate o ativar
+    | (EnsureAccountUsable). A equipa de producao fica de fora. Ligado por
+    | omissao; os testes desligam-no no phpunit.xml.
+    |
+    */
+
+    'staff_two_factor_required' => (bool) env('STAFF_TWO_FACTOR_REQUIRED', true),
+
 ];

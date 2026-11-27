@@ -18,6 +18,7 @@ use App\Http\Middleware\ShareStorefront;
 use App\Http\Middleware\ThrottlePasswordReset;
 use App\Support\LocalizedUrl;
 use Illuminate\Foundation\Application;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
@@ -91,7 +92,13 @@ return Application::configure(basePath: dirname(__DIR__))
             // config/fortify.php, mas nao le limitador nenhum para as rotas de
             // reposicao de password — daí este.
             ThrottlePasswordReset::class,
-            // Conta desativada sai; password dada pelo dono tem de ser mudada.
+            // Uma password mudada noutro sitio acaba com esta sessao: quem
+            // tivesse roubado a sessao do dono ficava la dentro depois de ele
+            // mudar a password (revisao de seguranca de 2026-11-27). A sessao
+            // de quem a muda guarda a nova no fim do pedido e continua.
+            AuthenticateSession::class,
+            // Conta desativada sai; password dada pelo dono tem de ser mudada;
+            // dono e admins sem segundo fator vao ativa-lo.
             EnsureAccountUsable::class,
         ]);
 

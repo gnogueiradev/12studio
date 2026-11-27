@@ -9,7 +9,12 @@ Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', '/settings/profile');
 
     Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
+    // Pede a password outra vez: uma sessao roubada mudava o email da conta
+    // e, com ele, o destino do proximo email de reset (revisao de seguranca
+    // de 2026-11-27).
+    Route::patch('settings/profile', [ProfileController::class, 'update'])
+        ->middleware(RequirePassword::class)
+        ->name('profile.update');
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {
