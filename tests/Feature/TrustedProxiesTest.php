@@ -86,6 +86,40 @@ class TrustedProxiesTest extends TestCase
         $this->assertStringNotContainsString('8443', $response->json('url'));
     }
 
+    public function test_a_client_cannot_choose_its_own_ip(): void
+    {
+        // Reverificacao de 2026-11-28, visto ao vivo: com '*' o Laravel
+        // confiava em 0.0.0.0/0, todos os saltos eram "proxies", e o IP era o
+        // que o cliente escrevesse no X-Forwarded-For — todos os limites por
+        // IP caiam (o /avisar aceitou 10 pedidos com limite de 6). Por
+        // omissao so as redes privadas (onde vive o NPM) sao proxies.
+        $this->routeThatReportsTheRequest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '1.2.3.4'])
+            ->assertJsonPath('ip', '203.0.113.50');
+    }
+
+    public function test_behind_the_proxy_the_client_is_the_one_the_proxy_saw(): void
+    {
+        // O NPM junta o IP verdadeiro ao fim do que o cliente mandou: conta o
+        // ultimo que nao e um proxy, e nao o primeiro.
+        $this->routeThatReportsTheRequest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '1.2.3.4, 10.0.0.9, 198.51.100.7', 'X-Forwarded-Proto' => 'https'])
+            ->assertJsonPath('ip', '198.51.100.7')
+            ->assertJsonPath('secure', true);
+    }
+
+    public function test_the_default_never_trusts_every_address(): void
+    {
+        $proxies = (string) config('trustedproxy.proxies');
+
+        $this->assertNotSame('*', $proxies);
+        $this->assertStringNotContainsString('0.0.0.0/0', $proxies);
+    }
+
     public function test_the_trusted_proxies_can_be_narrowed_to_the_proxy_network(): void
     {
         // Revisao de seguranca de 2026-11-27: o container esta em redes

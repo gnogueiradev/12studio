@@ -39,9 +39,12 @@ class StripeCheckout
     public const LOCK_SECONDS = 120;
 
     /**
-     * O minimo que o Stripe aceita no expires_at de uma sessao.
+     * O minimo que o Stripe aceita no expires_at de uma sessao e 30 minutos
+     * a contar de quando ELE a cria; o prazo calcula-se aqui antes do pedido
+     * ir pela rede, e 30 certos chegavam la com um segundo a menos (o
+     * Stripe recusava e o cliente nao conseguia pagar). Um minuto de folga.
      */
-    public const SHORTEST_SESSION_MINUTES = 30;
+    public const SHORTEST_SESSION_MINUTES = 31;
 
     /** O minimo que o Stripe cobra em euros. */
     private const MINIMUM_CENTS = 50;

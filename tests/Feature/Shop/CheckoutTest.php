@@ -643,7 +643,9 @@ class CheckoutTest extends TestCase
         $this->pay($this->cartWith(), $this->customer(3000))->assertSessionHasNoErrors();
 
         [$withCode, $without] = Checkout::query()->orderBy('id')->get()->all();
-        $this->assertEqualsWithDelta(now()->addMinutes(30)->getTimestamp(), $withCode->expires_at?->getTimestamp(), 5);
+        // 31 e nao 30: o minimo do Stripe conta a partir de quando ele cria a
+        // sessao, e o pedido demora a chegar.
+        $this->assertEqualsWithDelta(now()->addMinutes(31)->getTimestamp(), $withCode->expires_at?->getTimestamp(), 5);
         $this->assertEqualsWithDelta(now()->addMinutes(60)->getTimestamp(), $without->expires_at?->getTimestamp(), 5);
     }
 
