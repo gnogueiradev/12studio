@@ -17,6 +17,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Registo de clientes OAuth
+    |--------------------------------------------------------------------------
+    |
+    | O /oauth/register e aberto a quem passar: e por ele que o claude.ai cria
+    | o conector. Com os conectores ja criados, MCP_OAUTH_REGISTRATION=false
+    | fecha-o (404); os clientes que ja existem continuam a funcionar.
+    |
+    */
+
+    'oauth_registration' => (bool) env('MCP_OAUTH_REGISTRATION', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Imagens de produto (12studio)
     |--------------------------------------------------------------------------
     |

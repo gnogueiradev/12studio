@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\EnsureLoginGate;
+use Illuminate\Http\Middleware\TrustHosts;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
@@ -83,6 +84,40 @@ class TrustedProxiesTest extends TestCase
 
         $this->assertStringNotContainsString('evil.example', $response->json('url'));
         $this->assertStringNotContainsString('8443', $response->json('url'));
+    }
+
+    public function test_the_trusted_proxies_can_be_narrowed_to_the_proxy_network(): void
+    {
+        // Revisao de seguranca de 2026-11-27: o container esta em redes
+        // Docker partilhadas com outros projetos; com '*' qualquer vizinho
+        // forjava o IP do cliente (e os limites de pedidos por IP).
+        // TRUSTED_PROXIES no .env restringe-os a rede do NPM.
+        $this->routeThatReportsTheRequest();
+        config(['trustedproxy.proxies' => '10.9.8.0/24']);
+
+        $this->get('_test/proxy', ['X-Forwarded-For' => '203.0.113.7', 'X-Forwarded-Proto' => 'https'])
+            ->assertOk()
+            ->assertJsonPath('ip', '127.0.0.1')
+            ->assertJsonPath('secure', false);
+    }
+
+    public function test_the_hosts_are_limited_to_the_app_url_and_the_container_itself(): void
+    {
+        // O Host forjado (um "default site" do proxy que caia nesta app)
+        // deixa de chegar aos links. localhost fica: e por ele que o health
+        // check do Jenkins e do Docker bate no /up.
+        config(['app.url' => 'https://12studio.pt', 'security.trusted_hosts' => 'loja.exemplo.pt']);
+
+        $patterns = app(TrustHosts::class)->hosts();
+        $trusted = fn (string $host): bool => collect($patterns)->contains(fn (string $pattern): bool => (bool) preg_match('{'.$pattern.'}i', $host));
+
+        $this->assertTrue($trusted('12studio.pt'));
+        $this->assertTrue($trusted('www.12studio.pt'));
+        $this->assertTrue($trusted('loja.exemplo.pt'));
+        $this->assertTrue($trusted('localhost'));
+        $this->assertFalse($trusted('evil.example'));
+        $this->assertFalse($trusted('12studio.pt.evil.example'));
+        $this->assertFalse($trusted('evil12studio.pt'));
     }
 
     public function test_a_plain_http_request_stays_insecure(): void

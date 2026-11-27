@@ -51,7 +51,7 @@ class InlineScriptPolicyTest extends TestCase
 
         $response->assertOk();
 
-        $policy = (string) $response->headers->get('Content-Security-Policy-Report-Only');
+        $policy = (string) $response->headers->get('Content-Security-Policy');
 
         foreach ($this->inlineScriptsIn($response->getContent()) as $script) {
             $hash = base64_encode(hash('sha256', $script, true));

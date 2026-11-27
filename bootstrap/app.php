@@ -49,11 +49,13 @@ return Application::configure(basePath: dirname(__DIR__))
         //   3. route()/url() geram http:// nos links dos emails de reset e de
         //      verificacao.
         //
-        // `at: '*'` e seguro AQUI, e a razao e especifica deste deploy: o
-        // servico `app` do docker-compose.yml nao publica portas nenhumas — so
-        // e alcancavel pela rede do proxy, logo nao ha terceiro que possa
-        // forjar um X-Forwarded-For. Fixar o IP do NPM nao e alternativa: o
-        // container muda de IP a cada restart.
+        // Sem `at:` de proposito: assim o TrustProxies le o
+        // config/trustedproxy.php (TRUSTED_PROXIES), por omissao '*'. O
+        // servico `app` nao publica portas, mas esta em redes Docker
+        // partilhadas com outros projetos, e com '*' qualquer vizinho forjava
+        // o X-Forwarded-For (revisao de seguranca de 2026-11-27). Em producao,
+        // a sub-rede do NPM, que ao contrario do IP do container nao muda a
+        // cada restart.
         //
         // O X-Forwarded-Host e o X-Forwarded-Port ficam de FORA: o NPM manda o
         // Host verdadeiro e nao toca nesses dois, por isso o que o cliente la
@@ -63,10 +65,24 @@ return Application::configure(basePath: dirname(__DIR__))
         // com o proto https, a porta 443.
         // Guardado por tests/Feature/TrustedProxiesTest.php.
         $middleware->trustProxies(
-            at: '*',
             headers: Request::HEADER_X_FORWARDED_FOR
                 | Request::HEADER_X_FORWARDED_PROTO,
         );
+
+        // Em producao so se aceitam pedidos para o dominio do APP_URL (e os
+        // subdominios dele, como o www), para localhost (o health check do
+        // Jenkins e do Docker bate em http://localhost/up) e para os do
+        // TRUSTED_HOSTS. Um Host forjado (um "default site" do proxy que caisse
+        // nesta app) deixa de chegar aos links. Fora de producao e nos testes
+        // o Laravel nao o aplica. Lido a cada pedido: o config ja carregou.
+        $middleware->trustHosts(at: fn (): array => [
+            '^localhost$',
+            '^127\.0\.0\.1$',
+            ...array_map(
+                fn (string $host): string => '^'.preg_quote($host).'$',
+                array_filter(array_map('trim', explode(',', (string) config('security.trusted_hosts')))),
+            ),
+        ]);
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 

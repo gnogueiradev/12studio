@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\McpOAuthMetadataController;
 use App\Http\Middleware\AnnounceMcpScopes;
+use App\Http\Middleware\EnsureOAuthRegistrationOpen;
 use App\Http\Middleware\NotifyOAuthApproval;
 use App\Http\Middleware\NotifyOAuthRegistration;
 use App\Mcp\Servers\StudioServer;
@@ -49,7 +50,7 @@ Route::get('/.well-known/oauth-authorization-server/{path}', [McpOAuthMetadataCo
     ->name('mcp.oauth.authorization-server.nested');
 
 Route::post('/oauth/register', OAuthRegisterController::class)
-    ->middleware(['throttle:mcp-register', AnnounceMcpScopes::class, NotifyOAuthRegistration::class])
+    ->middleware([EnsureOAuthRegistrationOpen::class, 'throttle:mcp-register', AnnounceMcpScopes::class, NotifyOAuthRegistration::class])
     ->name('mcp.oauth.register');
 
 Route::post('/oauth/token', [AccessTokenController::class, 'issueToken'])

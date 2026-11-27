@@ -54,15 +54,21 @@ class BackupDatabaseCommand extends Command
 
         $directory = storage_path('backups');
 
+        // So o dono do processo le as copias (clientes, moradas, passwords
+        // cifradas): com as permissoes por omissao qualquer conta do servidor
+        // as lia (revisao de seguranca de 2026-11-27).
         if (! is_dir($directory)) {
-            mkdir($directory, 0755, true);
+            mkdir($directory, 0700, true);
         }
+
+        @chmod($directory, 0700);
 
         $target = $directory.DIRECTORY_SEPARATOR.'backup-'.now()->format('Ymd-His').'.sqlite';
 
         // VACUUM INTO exige que o destino nao exista; o timestamp no nome
         // garante isso dentro do mesmo segundo de execucao.
         DB::statement('VACUUM INTO ?', [$target]);
+        @chmod($target, 0600);
 
         $this->info("Backup criado: {$target}");
 

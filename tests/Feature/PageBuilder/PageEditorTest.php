@@ -493,10 +493,10 @@ class PageEditorTest extends TestCase
                 ->where('page.blocks.0.children.0.data.title', 'Rascunho')
                 ->where('locale.current', 'en'));
 
-        $this->assertStringContainsString("frame-ancestors 'self'", (string) $response->headers->get('Content-Security-Policy-Report-Only'));
+        $this->assertStringContainsString("frame-ancestors 'self'", (string) $response->headers->get('Content-Security-Policy'));
 
         $this->get('/')->assertHeader('X-Frame-Options', 'DENY');
-        $this->assertStringContainsString("frame-ancestors 'none'", (string) $this->get('/')->headers->get('Content-Security-Policy-Report-Only'));
+        $this->assertStringContainsString("frame-ancestors 'none'", (string) $this->get('/')->headers->get('Content-Security-Policy'));
     }
 
     public function test_the_product_template_previews_with_a_real_product(): void

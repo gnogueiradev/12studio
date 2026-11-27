@@ -68,8 +68,9 @@ class SecurityHeaders
         $response = $next($request);
 
         $response->headers->set('X-Content-Type-Options', 'nosniff');
-        // Redundante com o frame-ancestors do CSP, mas o CSP ainda esta em
-        // Report-Only: ate ele passar a valer, e isto que impede clickjacking
+        // Redundante com o frame-ancestors do CSP, mas fica: os browsers
+        // antigos e o travao CSP_REPORT_ONLY (que o poe a so registar)
+        // continuam a ter isto contra o clickjacking
         // do backoffice.
         //
         // A excecao: a pre-visualizacao do construtor da montra vive num
@@ -92,7 +93,10 @@ class SecurityHeaders
 
         if ($this->isHtml($response)) {
             $response->headers->set(
-                'Content-Security-Policy-Report-Only',
+                // Vale desde a revisao de seguranca de 2026-11-27, depois de
+                // uma passagem no browser sem violacoes. CSP_REPORT_ONLY=true
+                // no .env volta a so registar, sem deploy.
+                config('security.csp_report_only') ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy',
                 implode('; ', $this->policyFor($request)),
             );
         }
@@ -108,7 +112,7 @@ class SecurityHeaders
      * Ali o botao "Autorizar" faz POST e o servidor responde com um redirect
      * para o claude.ai — e o `form-action` aplica-se tambem aos redirects que
      * se seguem ao envio. Com `'self'` so, o browser bloqueava a volta ao
-     * Claude no dia em que o CSP deixasse de ser Report-Only. Os dominios vem
+     * Claude (o CSP vale desde 2026-11-27). Os dominios vem
      * do config/mcp.php: sao os mesmos que o registo dinamico aceita.
      *
      * @return array<int, string>
