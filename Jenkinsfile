@@ -27,8 +27,11 @@ def discord(String title, String level, String description = '') {
         writeFile file: '.discord-payload.json', text: json
         withCredentials([string(credentialsId: '12studio-discord-webhook-sistema', variable: 'DISCORD_WEBHOOK')]) {
             sh '''
+                # O URL do webhook vai pelo stdin (`-K -`, printf e do shell)
+                # e nao como argumento: assim nao aparece no `ps` da maquina,
+                # que e partilhada.
                 if command -v curl > /dev/null 2>&1; then
-                    curl -fsS -m 10 -H 'Content-Type: application/json' -d @.discord-payload.json "$DISCORD_WEBHOOK" > /dev/null || true
+                    printf 'url = "%s"' "$DISCORD_WEBHOOK" | curl -fsS -m 10 -K - -H 'Content-Type: application/json' -d @.discord-payload.json > /dev/null || true
                 else
                     docker run --rm -i -e DISCORD_WEBHOOK ${IMAGE_NAME}:latest \
                         sh -c 'curl -fsS -m 10 -H "Content-Type: application/json" -d @- "$DISCORD_WEBHOOK"' \
@@ -42,6 +45,15 @@ def discord(String title, String level, String description = '') {
 }
 
 // "abc1234 — mensagem do commit", para os avisos.
+// So o main vai para producao (revisao de seguranca de 2026-11-27). Num job
+// multibranch o ramo vem no BRANCH_NAME; num job de pipeline simples, no
+// GIT_BRANCH ("origin/main"). Sem nenhum dos dois o job e o de sempre, de um
+// so ramo, e continua a fazer deploy.
+def isMain() {
+    def branch = (env.BRANCH_NAME ?: env.GIT_BRANCH ?: '').replaceFirst('^origin/', '')
+    return branch == '' || branch == 'main'
+}
+
 def commitLabel() {
     try {
         return sh(script: 'git log -1 --pretty="%h — %s"', returnStdout: true).trim()
@@ -148,6 +160,7 @@ pipeline {
         }
 
         stage('Build') {
+            when { expression { isMain() } }
             steps {
                 sh '''
                     # O .env de producao vive em APP_DIR, fora do workspace, e
@@ -159,7 +172,7 @@ pipeline {
                     # container, e o compose resolve os mounts no HOST. Escrever
                     # o caminho a partir daqui punha o ficheiro do lado errado.
                     docker run --rm -v ${APP_DIR}:/appdir \
-                        -e REDIS_HOST="${REDIS_HOST}" -e REDIS_PASSWORD="${REDIS_PASSWORD}" \
+                        -e REDIS_HOST -e REDIS_PASSWORD \
                         ${IMAGE_NAME}-test \
                         sh /app/docker/bootstrap-env.sh /app/.env.example /appdir/.env
 
@@ -183,6 +196,7 @@ pipeline {
         }
 
         stage('Deploy') {
+            when { expression { isMain() } }
             steps {
                 script {
                     discord('🚀 Deploy começou', 'info', commitLabel())
@@ -198,8 +212,8 @@ pipeline {
                     #    durante o build.
                     docker compose up -d --remove-orphans
 
-                    # 2. Dependencias de producao + BACKUP DA BD ANTES do
-                    #    migrate: o rollback repoe a imagem, nao as migracoes —
+                    # 2. BACKUP DA BD ANTES do migrate: o rollback repoe a
+                    #    imagem, nao as migracoes —
                     #    com SQLite, o backup pre-migracao e o ponto de restauro.
                     #
                     #    mcp:install logo a seguir ao migrate (precisa da tabela
@@ -216,7 +230,6 @@ pipeline {
                     #    as que falharam. Antes do queue:restart, para o worker
                     #    novo as pegar.
                     docker compose exec -T app sh -c '
-                        composer install --no-dev --optimize-autoloader --no-interaction &&
                         php artisan db:backup &&
                         php artisan migrate --force &&
                         php artisan mcp:install &&
@@ -235,6 +248,7 @@ pipeline {
         }
 
         stage('Health Check') {
+            when { expression { isMain() } }
             steps {
                 timeout(time: 3, unit: 'MINUTES') {
                     sh '''
@@ -289,7 +303,8 @@ pipeline {
     post {
         success {
             script {
-                discord('✅ Deploy OK', 'success', commitLabel())
+                // Num ramo que nao o main so correm os testes: nao houve deploy.
+                discord(isMain() ? '✅ Deploy OK' : '✅ Testes OK (sem deploy: não é o main)', 'success', commitLabel())
             }
         }
 

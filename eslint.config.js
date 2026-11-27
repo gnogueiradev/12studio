@@ -112,6 +112,9 @@ export default [
             '.claude',
             '.omc',
             '.superpowers',
+            // Ferramentas locais de documentacao (o gerador das paginas
+            // legais), que nunca chegam a app: o lint delas parava o Jenkins.
+            'docs',
             'vendor',
             'node_modules',
             'public',

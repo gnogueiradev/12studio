@@ -3,6 +3,12 @@
 # bundle de SSR. Em runtime so o .env e o storage/ vem do host — o public/
 # NUNCA se monta, sob pena de tapar o index.php (ver docker-compose.yml).
 
+# Node da imagem oficial (revisao de seguranca de 2026-11-27): antes vinha do
+# script de instalacao da NodeSource, descarregado e corrido como root no
+# build. A tag segue a 22 (o --pull do Jenkins traz as
+# correcoes); e Debian como a imagem base, que tem a glibc e a libstdc++.
+FROM node:22-bookworm-slim AS node
+
 FROM webdevops/php-nginx:8.4 AS base
 # CVE-2026-109618 / CVE-2026-109619 (RCE, corrigidos no PHP 8.4.27). A tag
 # 8.4 e flutuante: um servidor com a imagem base antiga em cache construia
@@ -11,9 +17,11 @@ FROM webdevops/php-nginx:8.4 AS base
 RUN php -r 'if (version_compare(PHP_VERSION, "8.4.27", "<")) { fwrite(STDERR, "PHP " . PHP_VERSION . " vulneravel (CVE-2026-109618/109619): refazer o build com --pull\n"); exit(1); }'
 ENV WEB_DOCUMENT_ROOT=/app/public
 # Node para o build do Vite/SSR (nao usado em runtime alem do SSR bundle).
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs \
-    && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && node --version && npm --version
 
 FROM base AS dependencies
 WORKDIR /app
@@ -34,7 +42,7 @@ ENV APP_ENV=production \
     CACHE_STORE=array \
     QUEUE_CONNECTION=sync \
     MAIL_MAILER=array
-RUN composer dump-autoload --optimize \
+RUN composer dump-autoload --optimize --no-dev \
     && php artisan package:discover --ansi \
     && echo "APP_KEY=" > .env \
     && php artisan key:generate --force \
@@ -51,8 +59,12 @@ COPY docker/queue-worker.conf docker/scheduler.conf docker/inertia-ssr.conf /opt
 COPY docker/php.ini /opt/docker/etc/php/php.ini
 COPY docker/nginx-performance.conf /opt/docker/etc/nginx/vhost.common.d/20-performance.conf
 COPY docker/entrypoint-permissions.sh /opt/docker/provision/entrypoint.d/20-permissions.sh
+# O codigo fica do root, so de leitura para o php-fpm: um bug de escrita de
+# ficheiros (upload, importacao) nao vira codigo a correr. So o que a app
+# escreve e dela; nos bind mounts quem o garante e o entrypoint (revisao de
+# seguranca de 2026-11-27).
 RUN chmod +x /opt/docker/provision/entrypoint.d/20-permissions.sh \
-    && chown -R application:application /app
+    && chown -R application:application /app/storage /app/bootstrap/cache
 
 # Uploads (imagens de produto, e GLB na fase do visualizador 3D) precisam de
 # mais do que o 1m default do nginx puro. NAO declarar client_max_body_size num
