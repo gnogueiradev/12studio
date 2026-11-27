@@ -18,10 +18,10 @@ use App\Http\Middleware\ShareStorefront;
 use App\Http\Middleware\ThrottlePasswordReset;
 use App\Support\LocalizedUrl;
 use Illuminate\Foundation\Application;
-use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
