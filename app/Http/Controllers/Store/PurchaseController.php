@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Store;
 
 use App\Customers\CustomerLoginLinks;
+use App\Customers\LoginLinkBrowser;
 use App\Http\Controllers\Controller;
 use App\Models\Checkout;
 use App\Models\PromoCode;
@@ -85,6 +86,7 @@ class PurchaseController extends Controller
 
         if ($this->canSaveAccount($checkout)) {
             $this->links->send($checkout->order->email);
+            LoginLinkBrowser::remember($checkout->order->email);
         }
 
         $this->toast(trans('store.purchase.save_account_sent'));

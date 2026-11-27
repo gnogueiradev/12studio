@@ -9,6 +9,7 @@ use App\Models\PromoCodeRedemption;
 use App\Support\PromoCodeValidation as Validation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Diz se um codigo serve para esta compra e quanto desconta. So le: o uso so se
@@ -114,8 +115,18 @@ class PromoCodeValidator
         $inbox = PromoCode::inboxOf($email);
         $same = fn (?string $other): bool => PromoCode::inboxOf($other) === $inbox;
 
+        // So os do mesmo dominio (o gmail.com e o googlemail.com sao o mesmo):
+        // um codigo de campanha pode ter muitos usos.
+        $domain = Str::after((string) $inbox, '@');
+        $domains = $domain === 'gmail.com' ? ['gmail.com', 'googlemail.com'] : [$domain];
+
         return PromoCodeRedemption::query()
             ->where('promo_code_id', $promoCode->getKey())
+            ->where(function (Builder $query) use ($domains): void {
+                foreach ($domains as $candidate) {
+                    $query->orWhere('email', 'like', '%@'.$candidate);
+                }
+            })
             ->pluck('email')
             ->contains(fn (?string $other): bool => $same($other))
             || $this->unpaidOrders($promoCode)->pluck('email')->contains(fn (?string $other): bool => $same($other))

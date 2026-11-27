@@ -1,6 +1,9 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { LogIn } from 'lucide-react';
+import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 
@@ -9,17 +12,23 @@ import { useLocalizedUrl, useT } from '@/lib/i18n';
  * email abrem os links sozinhos e gastavam-no. Quem entra é o botão, com o
  * email mascarado para o cliente ver que é o dele. Link gasto ou expirado:
  * pede-se outro.
+ *
+ * Aberto noutro browser que não o que pediu o link (`needsEmail`), pede-se o
+ * email completo: um link mandado por outra pessoa não a põe dentro da conta
+ * dela (revisão de segurança de 2026-11-28).
  */
 export default function AccountConfirm({
     token,
     email,
+    needsEmail,
 }: {
     token: string;
     email: string | null;
+    needsEmail: boolean;
 }) {
     const t = useT();
     const url = useLocalizedUrl();
-    const form = useForm({});
+    const form = useForm({ email: '' });
 
     return (
         <>
@@ -52,6 +61,32 @@ export default function AccountConfirm({
                         <p className="text-muted-foreground">
                             {t('account.confirm_text', { email })}
                         </p>
+                        {needsEmail ? (
+                            <div className="flex flex-col gap-2">
+                                <p className="text-sm text-muted-foreground">
+                                    {t('account.confirm_email_help')}
+                                </p>
+                                <Label htmlFor="confirm-email">
+                                    {t('account.confirm_email_label')}
+                                </Label>
+                                <Input
+                                    id="confirm-email"
+                                    type="email"
+                                    autoComplete="email"
+                                    required
+                                    value={form.data.email}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'email',
+                                            event.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError message={form.errors.email} />
+                            </div>
+                        ) : (
+                            <InputError message={form.errors.email} />
+                        )}
                         <Button
                             type="submit"
                             disabled={form.processing}
