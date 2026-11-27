@@ -6,6 +6,7 @@ use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Http\Responses\FailedPasswordResetLinkRequestResponse;
 use App\Models\User;
+use App\Support\ClientIp;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -117,9 +118,9 @@ class FortifyServiceProvider extends ServiceProvider
             // O /login esta atras do cadeado (/acesso/<segredo>): um estranho
             // nao chega aqui para gastar as 20 do dono.
             return $email === ''
-                ? Limit::perMinute(5)->by('|'.$request->ip())
+                ? Limit::perMinute(5)->by('|'.ClientIp::key($request))
                 : [
-                    Limit::perMinute(5)->by($email.'|'.$request->ip()),
+                    Limit::perMinute(5)->by($email.'|'.ClientIp::key($request)),
                     Limit::perHour(20)->by('login:email:'.$email),
                 ];
         });
@@ -127,7 +128,7 @@ class FortifyServiceProvider extends ServiceProvider
         // Por IP: o credential.id vem do cliente, e um id novo por pedido
         // fazia o limite nunca chegar.
         RateLimiter::for('passkeys', function (Request $request) {
-            return Limit::perMinute(10)->by('passkeys:'.$request->ip());
+            return Limit::perMinute(10)->by('passkeys:'.ClientIp::key($request));
         });
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\ClientIp;
 use Closure;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
@@ -50,7 +51,7 @@ class ThrottlePasswordReset
         // OAuth: com uma sessao roubada, tentava-se sem fim (segunda ronda da
         // revisao de seguranca de 2026-11-27). Por conta e por IP.
         if ($request->isMethod('POST') && $request->routeIs('password.confirm.store')) {
-            return $this->throttle($request, $next, 'password-confirm|'.$request->user()?->getAuthIdentifier().'|'.$request->ip());
+            return $this->throttle($request, $next, 'password-confirm|'.$request->user()?->getAuthIdentifier().'|'.ClientIp::key($request));
         }
 
         if (! $this->isPasswordReset($request)) {
@@ -94,6 +95,6 @@ class ThrottlePasswordReset
     {
         $email = Str::lower((string) $request->input(Fortify::email()));
 
-        return 'password-reset|'.Str::transliterate($email).'|'.$request->ip();
+        return 'password-reset|'.Str::transliterate($email).'|'.ClientIp::key($request);
     }
 }

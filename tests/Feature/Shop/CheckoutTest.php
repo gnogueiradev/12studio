@@ -600,6 +600,42 @@ class CheckoutTest extends TestCase
         $this->holding($cart)->from('/finalizar')->post('/finalizar/codigo', ['email' => 'ana@example.com'])->assertTooManyRequests();
     }
 
+    public function test_ipv6_addresses_of_one_network_share_the_limits(): void
+    {
+        // Reverificacao de 2026-11-28: em IPv6 cada endereco da mesma /64 (a
+        // rede de uma casa ou de um servidor) contava como um cliente, e uma
+        // so maquina tinha milhoes de "IPs" para gastar os limites.
+        $cart = $this->cartWith();
+
+        for ($i = 1; $i <= 10; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => "2001:db8:1:1::{$i}"])
+                ->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'ADIVINHA'.$i]);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:1:ffff::99'])
+            ->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'OUTRO'])
+            ->assertTooManyRequests();
+
+        // Outra /64 e outro cliente.
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:2::1'])
+            ->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'OUTRO'])
+            ->assertRedirect();
+    }
+
+    public function test_the_unpaid_limit_counts_an_ipv6_network_as_one_buyer(): void
+    {
+        $hash = hash_hmac('sha256', '2001:db8:1:1::/64', (string) config('app.key'));
+
+        foreach (range(1, 5) as $i) {
+            $order = Order::factory()->create(['sales_channel' => 'website']);
+            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => $hash]);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:1:abcd::7'])
+            ->pay($this->cartWith(), $this->customer(3000))
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.pending_limit')]);
+    }
+
     public function test_one_buyer_cannot_hold_stock_with_many_unpaid_multibanco_orders(): void
     {
         // Segunda ronda: cada Multibanco gerado prende o stock ate a

@@ -12,6 +12,7 @@ use App\Shop\CartService;
 use App\Shop\CheckoutService;
 use App\Store\Seo;
 use App\Stripe\StripeException;
+use App\Support\ClientIp;
 use App\Support\LocalizedUrl;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -166,7 +167,7 @@ class CheckoutController extends Controller
                 $request->integer('expected_total_cents'),
                 $account,
                 $request->marketingOptOut(),
-                $request->ip(),
+                ClientIp::key($request),
             );
         } catch (ValidationException $exception) {
             // As contas mudaram (um preco, o stock, ou um codigo pessoal que
