@@ -4,11 +4,13 @@ namespace App\Shop;
 
 use App\Models\Cart;
 use App\Models\Checkout;
+use App\Models\PromoCode;
 use App\Models\User;
 use App\Stripe\StripeCheckout;
 use App\Stripe\StripeClient;
 use App\Stripe\StripeException;
 use App\Support\LocalizedUrl;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -24,6 +26,11 @@ use Illuminate\Validation\ValidationException;
  */
 class CheckoutService
 {
+    /**
+     * Quanto espera quem paga com um codigo que outro carrinho esta a usar.
+     */
+    public const PROMO_LOCK_WAIT_SECONDS = 5;
+
     public function __construct(
         private CartQuoter $quoter,
         private StripeCheckout $stripeCheckout,
@@ -51,7 +58,46 @@ class CheckoutService
         }
 
         try {
-            return $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut);
+            return $this->withPromoLock($cart, fn (): string => $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut));
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Os usos de um codigo contam-se pelas compras abertas e encomendas por
+     * pagar (PromoCodeValidator): le-se e depois cria-se a compra. Dois
+     * carrinhos com o mesmo codigo a pagar ao mesmo tempo liam ambos "ha
+     * lugar"; com o cadeado do codigo, um de cada vez. So nos codigos com
+     * limite (usos, um por email, pessoal): num codigo de campanha sem limite
+     * nao ha nada a contar, e dois clientes pagam ao mesmo tempo. Quem chega
+     * em segundo espera um pouco antes de ouvir "espera um momento".
+     *
+     * @param  callable(): string  $start
+     */
+    private function withPromoLock(Cart $cart, callable $start): string
+    {
+        if ($cart->promo_code === null || trim($cart->promo_code) === '') {
+            return $start();
+        }
+
+        $code = PromoCode::normalizeCode($cart->promo_code);
+        $promoCode = PromoCode::query()->where('code', $code)->first();
+
+        if ($promoCode === null || ($promoCode->max_uses === null && ! $promoCode->single_use_per_email && $promoCode->email === null)) {
+            return $start();
+        }
+
+        $lock = Cache::lock('shop-promo:'.$code, StripeCheckout::LOCK_SECONDS);
+
+        try {
+            $lock->block(self::PROMO_LOCK_WAIT_SECONDS);
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.busy')]);
+        }
+
+        try {
+            return $start();
         } finally {
             $lock->release();
         }

@@ -20,6 +20,7 @@ use App\Stripe\StripeException;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -518,6 +519,70 @@ class CheckoutTest extends TestCase
 
         $this->assertSame(0, Checkout::query()->count());
         $this->assertSame([], $this->stripe['sessions']);
+    }
+
+    public function test_a_single_use_code_is_not_paid_from_a_second_cart_while_the_first_is_open(): void
+    {
+        // O pen testing de 2026-11-27: o uso so se regista quando a encomenda
+        // fica paga, e cada carrinho novo (ou cada referencia Multibanco)
+        // levava os 5 EUR de boas-vindas outra vez.
+        PromoCode::factory()->create(['code' => 'BEMVINDO', 'value' => 500, 'single_use_per_email' => true]);
+        $first = $this->cartWith();
+        $first->update(['promo_code' => 'BEMVINDO']);
+        $second = $this->cartWith();
+        $second->update(['promo_code' => 'BEMVINDO']);
+
+        $this->pay($first, $this->customer(2500))->assertSessionHasNoErrors();
+
+        $this->pay($second, $this->customer(2500, ['email' => 'ANA@example.com']))
+            ->assertRedirect('/finalizar')
+            ->assertSessionHasErrors(['promo_code' => trans('store.cart.promo.already_used')]);
+        $this->assertSame(1, Checkout::query()->count());
+
+        // O mesmo carrinho pode carregar em "Pagar" outra vez.
+        $this->pay($first, $this->customer(2500))->assertSessionHasNoErrors();
+        $this->assertSame(1, Checkout::query()->where('status', 'open')->count());
+    }
+
+    public function test_two_carts_with_the_same_code_do_not_pay_at_the_same_time(): void
+    {
+        // A contagem dos usos em curso le e depois escreve: um cadeado por
+        // codigo fecha a janela entre dois carrinhos que pagam juntos.
+        PromoCode::factory()->create(['code' => 'DEZ', 'value' => 500, 'max_uses' => 1]);
+        $cart = $this->cartWith();
+        $cart->update(['promo_code' => 'dez']);
+        $lock = Cache::lock('shop-promo:DEZ', 10);
+        $lock->get();
+
+        try {
+            $this->pay($cart, $this->customer(2500))
+                ->assertRedirect('/finalizar')
+                ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.busy')]);
+        } finally {
+            $lock->release();
+        }
+
+        $this->assertSame(0, Checkout::query()->count());
+        $this->pay($cart, $this->customer(2500))->assertSessionHasNoErrors();
+    }
+
+    public function test_a_code_without_limits_is_not_held_by_another_cart(): void
+    {
+        // So os codigos com limite (usos, um por email, pessoal) se contam;
+        // num codigo de campanha sem limite, dois clientes pagam ao mesmo tempo.
+        PromoCode::factory()->create(['code' => 'NATAL10', 'value' => 500]);
+        $cart = $this->cartWith();
+        $cart->update(['promo_code' => 'NATAL10']);
+        $lock = Cache::lock('shop-promo:NATAL10', 10);
+        $lock->get();
+
+        try {
+            $this->pay($cart, $this->customer(2500))->assertSessionHasNoErrors();
+        } finally {
+            $lock->release();
+        }
+
+        $this->assertSame(1, Checkout::query()->count());
     }
 
     public function test_paying_twice_leaves_one_live_session(): void
