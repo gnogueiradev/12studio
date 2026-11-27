@@ -165,7 +165,9 @@ class StripeEvents
             ]);
         }
 
-        $this->orders->setPaymentStatus($order, 'paid', null, $note);
+        // Pago a mais ou a menos (uma referencia de antes de o total mudar):
+        // fica paga, mas nao segue sozinha para producao.
+        $this->orders->setPaymentStatus($order, 'paid', null, $note, hold: $paid !== $order->total_cents);
 
         // So nas compras da loja, e so se a encomenda ja existia: nascida
         // agora, o email de confirmacao que acabou de ir para a fila ja diz

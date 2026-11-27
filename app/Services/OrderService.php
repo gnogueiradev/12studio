@@ -557,12 +557,17 @@ class OrderService
      * O indicador financeiro. Marcar como pago e o que desbloqueia o
      * pipeline — e o que decide se a encomenda vai para producao ou direta
      * para expedicao.
+     *
+     * `$hold`: pago, mas parado em "paga" ate o dono ver (o valor pago nao
+     * bate com o total). Um codigo que se esgotou antes deste pagamento
+     * tambem a retem (revisao de seguranca de 2026-11-27).
      */
     public function setPaymentStatus(
         Order $order,
         string $paymentStatus,
         ?User $by = null,
         ?string $note = null,
+        bool $hold = false,
     ): Order {
         if (! in_array($paymentStatus, Order::PAYMENT_STATUSES, true)) {
             throw new RuntimeException("Estado de pagamento desconhecido: {$paymentStatus}.");
@@ -574,7 +579,7 @@ class OrderService
 
         $previous = $order->payment_status;
 
-        DB::transaction(function () use ($order, $paymentStatus, $previous, $by, $note): void {
+        DB::transaction(function () use ($order, $paymentStatus, $previous, $by, $note, &$hold): void {
             $attributes = ['payment_status' => $paymentStatus];
 
             if ($paymentStatus === 'paid' && $order->paid_at === null) {
@@ -598,6 +603,7 @@ class OrderService
 
                 if ($problem !== null) {
                     $this->notePayment($order, "O uso do código {$order->promo_code} não ficou registado. {$problem}");
+                    $hold = true;
                 }
             }
         });
@@ -612,7 +618,7 @@ class OrderService
         }
 
         return match ($paymentStatus) {
-            'paid' => $this->advanceAfterPayment($order, $by),
+            'paid' => $this->advanceAfterPayment($order, $by, $hold),
             'failed' => $this->transitionOrder($order, 'cancelled', $by, 'Pagamento falhou.'),
             'refunded' => $this->transitionOrder($order, 'refunded', $by, 'Pagamento reembolsado.'),
             default => $order,
@@ -819,7 +825,7 @@ class OrderService
      * Pago: itens em stock nao param em producao; qualquer item por produzir
      * leva a encomenda inteira para `in_production`.
      */
-    private function advanceAfterPayment(Order $order, ?User $by): Order
+    private function advanceAfterPayment(Order $order, ?User $by, bool $hold = false): Order
     {
         // `paid` tambem conta: e onde ficaram as encomendas forcadas para ali
         // a mao antes de o transitionOrder o recusar. Sem isto, marcar-lhes o
@@ -829,7 +835,13 @@ class OrderService
         }
 
         if ($order->status === 'pending_payment') {
-            $order = $this->transitionOrder($order, 'paid', $by, 'Pagamento confirmado.');
+            $order = $this->transitionOrder($order, 'paid', $by, $hold
+                ? 'Pagamento confirmado. Retida: confirma o pagamento e o desconto antes de produzir.'
+                : 'Pagamento confirmado.');
+        }
+
+        if ($hold) {
+            return $order;
         }
 
         $needsProduction = $order->items()

@@ -77,6 +77,11 @@ class PromoCodeRedemptionTest extends TestCase
         // O segundo pagou com desconto: fica pago, e o dono fica a saber.
         $this->assertTrue($second->fresh()->isPaid());
         $this->assertTrue($second->statusHistories()->where('note', 'like', '%não ficou registado%')->exists());
+
+        // E fica parado antes da producao ate o dono ver (revisao de
+        // seguranca de 2026-11-27); o primeiro segue como sempre.
+        $this->assertSame('paid', $second->fresh()->status);
+        $this->assertNotSame('paid', $first->fresh()->status);
     }
 
     public function test_the_same_email_on_a_single_use_code_only_records_one(): void
