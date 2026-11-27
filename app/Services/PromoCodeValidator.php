@@ -117,8 +117,8 @@ class PromoCodeValidator
         return PromoCodeRedemption::query()
             ->where('promo_code_id', $promoCode->getKey())
             ->pluck('email')
-            ->contains($same)
-            || $this->unpaidOrders($promoCode)->pluck('email')->contains($same)
+            ->contains(fn (?string $other): bool => $same($other))
+            || $this->unpaidOrders($promoCode)->pluck('email')->contains(fn (?string $other): bool => $same($other))
             || $this->openCheckouts($promoCode, $ignoreCartId)->get(['customer'])
                 ->contains(fn (Checkout $checkout): bool => $same($checkout->customer['email'] ?? null));
     }
