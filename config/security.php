@@ -20,10 +20,12 @@ return [
     | Hosts aceites
     |--------------------------------------------------------------------------
     |
-    | Em producao so se aceitam pedidos para o dominio do APP_URL (e os
-    | subdominios dele, como o www), para localhost (o health check do
-    | Jenkins e do Docker) e para estes, separados por virgulas. Um Host
-    | forjado deixa de chegar aos links que a app gera. Ver bootstrap/app.php.
+    | Vazio, aceita-se qualquer Host. Com hosts escritos (separados por
+    | virgulas), em producao so se aceitam pedidos para estes, para o
+    | dominio do APP_URL (e os subdominios dele, como o www) e para localhost
+    | (o health check do Jenkins e do Docker). Um Host forjado deixa de chegar
+    | aos links que a app gera. Confirmar o APP_URL antes de o ligar. Ver
+    | bootstrap/app.php.
     |
     */
 
