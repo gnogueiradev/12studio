@@ -101,6 +101,10 @@ class PromoCodeValidator
     /**
      * Um uso pago, uma encomenda por pagar ou uma compra aberta noutro
      * carrinho, com este email.
+     *
+     * Os emails em curso comparam-se em PHP, com a mesma normalizacao dos
+     * usos pagos: o lower() do SQLite so baixa ASCII, e "ÁNA@" e "ána@"
+     * passavam por dois emails. Sao poucas linhas (as de um so codigo).
      */
     private function usedBy(PromoCode $promoCode, string $email, ?int $ignoreCartId): bool
     {
@@ -108,13 +112,10 @@ class PromoCodeValidator
             ->where('promo_code_id', $promoCode->getKey())
             ->where('email', $email)
             ->exists()
-            || $this->unpaidOrders($promoCode)->whereRaw('lower(trim(email)) = ?', [$email])->exists()
-            // json_extract do SQLite (a BD de todo o lado): devolve o texto
-            // sem aspas. O lower() dele so baixa ASCII; um email com
-            // maiusculas acentuadas escapa a esta contagem, nao ao uso pago.
-            || $this->openCheckouts($promoCode, $ignoreCartId)
-                ->whereRaw("lower(trim(json_extract(customer, '$.email'))) = ?", [$email])
-                ->exists();
+            || $this->unpaidOrders($promoCode)->pluck('email')
+                ->contains(fn (?string $other): bool => PromoCode::normalizeEmail($other) === $email)
+            || $this->openCheckouts($promoCode, $ignoreCartId)->get(['customer'])
+                ->contains(fn (Checkout $checkout): bool => PromoCode::normalizeEmail($checkout->customer['email'] ?? null) === $email);
     }
 
     /**

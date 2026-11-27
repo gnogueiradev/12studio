@@ -107,6 +107,18 @@ class PromoCodeValidatorTest extends TestCase
         $this->assertTrue($this->validate('BEMVINDO', email: 'rui@example.com')->valid);
     }
 
+    public function test_an_unpaid_order_counts_whatever_the_case_of_accented_letters(): void
+    {
+        // O lower() do SQLite so baixa ASCII: "ÁNA" e "ána" eram dois emails.
+        $promoCode = PromoCode::factory()->create(['code' => 'BEMVINDO', 'single_use_per_email' => true]);
+        Order::factory()->create(['promo_code_id' => $promoCode->id, 'email' => ' ÁNA@example.com ']);
+        $checkout = Checkout::factory()->create(['promo_code_id' => $promoCode->id, 'cart_id' => Cart::factory()->create()->id]);
+        $checkout->forceFill(['customer' => [...$checkout->customer, 'email' => 'JOÃO@example.com']])->save();
+
+        $this->assertSame(Validation::ALREADY_USED, $this->validate('BEMVINDO', email: 'ána@example.com')->reason);
+        $this->assertSame(Validation::ALREADY_USED, $this->validate('BEMVINDO', email: 'joão@example.com')->reason);
+    }
+
     public function test_an_open_checkout_in_another_cart_counts_as_a_use_of_the_email(): void
     {
         $promoCode = PromoCode::factory()->create(['code' => 'BEMVINDO', 'single_use_per_email' => true]);
