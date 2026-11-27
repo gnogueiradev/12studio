@@ -88,6 +88,7 @@ $storefront = function (): void {
             ->name('store.login.confirm');
         Route::post('entrar/{token}/confirmar', [CustomerLoginController::class, 'enter'])
             ->where('token', '[A-Za-z0-9]{64}')
+            ->middleware('throttle:login-link-enter')
             ->name('store.login.enter');
     });
 

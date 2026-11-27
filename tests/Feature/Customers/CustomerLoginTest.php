@@ -204,6 +204,43 @@ class CustomerLoginTest extends TestCase
         $this->assertAuthenticatedAs($customer, 'customer');
     }
 
+    public function test_guessing_the_email_of_a_link_is_rate_limited_per_link(): void
+    {
+        // A pagina mostra o email mascarado ("a***@exemplo.pt"): sem limite,
+        // quem apanhasse o link de outra pessoa ia tentando o resto do email
+        // ate entrar. Por link e nao so por IP: trocar de IP nao da mais
+        // tentativas (revisao do push de 2026-11-27).
+        User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $token = $this->tokenFor('ana@exemplo.pt', sameBrowser: false);
+
+        foreach (range(1, 5) as $i) {
+            $this->withServerVariables(['REMOTE_ADDR' => "203.0.113.{$i}"])
+                ->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => "palpite{$i}@exemplo.pt"])
+                ->assertSessionHasErrors('email');
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
+            ->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => 'ana@exemplo.pt'])
+            ->assertTooManyRequests();
+        $this->assertGuest('customer');
+        $this->assertNull(CustomerLoginToken::query()->sole()->used_at);
+    }
+
+    public function test_one_address_cannot_try_many_links_at_once(): void
+    {
+        // E por IP, para quem junta varios links: o limite de cada um nao
+        // chega se forem muitos.
+        foreach (range(1, 10) as $i) {
+            $token = $this->tokenFor("cliente{$i}@exemplo.pt", sameBrowser: false);
+            $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => 'palpite@exemplo.pt'])
+                ->assertSessionHasErrors('email');
+        }
+
+        $token = $this->tokenFor('outra@exemplo.pt', sameBrowser: false);
+        $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => 'palpite@exemplo.pt'])
+            ->assertTooManyRequests();
+    }
+
     public function test_opening_the_link_does_not_sign_in(): void
     {
         $token = $this->tokenFor('ana@exemplo.pt');

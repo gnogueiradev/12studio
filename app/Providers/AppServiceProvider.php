@@ -273,6 +273,18 @@ class AppServiceProvider extends ServiceProvider
                 ];
         });
 
+        // O botao "Entrar" de um link (POST /entrar/{token}/confirmar). Noutro
+        // browser pede-se o email completo, e a pagina mostra-o mascarado
+        // ("a***@exemplo.pt"): sem limite, quem apanhasse o link de outra
+        // pessoa ia tentando o resto. 5 por link em 10 minutos (o link dura
+        // 20), seja de que IP for, e 10 por minuto por IP para quem junta
+        // varios links. Quem entra a primeira, como quase todos, nem o sente
+        // (revisao do push de 2026-11-27).
+        RateLimiter::for('login-link-enter', fn (Request $request): array => [
+            Limit::perMinutes(10, 5)->by('login-link-enter:link:'.hash('sha256', (string) $request->route('token'))),
+            Limit::perMinute(10)->by('login-link-enter:ip:'.ClientIp::key($request)),
+        ]);
+
         RateLimiter::for('etsy-webhook', fn (Request $request): Limit => Limit::perMinute(120)->by('etsy-webhook:'.ClientIp::key($request)));
 
         // Os avisos do Stripe: o mesmo, com mais folga — um reembolso ou um
