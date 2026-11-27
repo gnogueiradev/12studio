@@ -45,6 +45,13 @@ class IssueWelcomePromoCode implements ShouldQueue
     public function handle(): void
     {
         $email = (string) PromoCode::normalizeEmail($this->email);
+
+        if ($this->sameInboxHasOne($email)) {
+            $this->log('info', 'Boas-vindas: esta caixa de correio ja recebeu o codigo com outro alias.', null);
+
+            return;
+        }
+
         $promoCode = $this->promoCodeFor($email);
 
         if ($promoCode->notified_at !== null) {
@@ -103,6 +110,25 @@ class IssueWelcomePromoCode implements ShouldQueue
             // Outro job chegou primeiro. Se nao foi isso, deixa repetir.
             return $this->existing($email) ?? throw $exception;
         }
+    }
+
+    /**
+     * Outro email da mesma caixa ("ana+1@", "a.n.a@gmail.com") ja tem o seu
+     * codigo de boas-vindas. Os do proprio email seguem o caminho de sempre
+     * (o reenvio depois de uma falha).
+     */
+    private function sameInboxHasOne(string $email): bool
+    {
+        $inbox = PromoCode::inboxOf($email);
+        $domain = Str::after((string) $inbox, '@');
+        $domains = $domain === 'gmail.com' ? ['gmail.com', 'googlemail.com'] : [$domain];
+
+        return PromoCode::query()
+            ->where('channel', PromoCode::CHANNEL_WELCOME)
+            ->where('email', '!=', $email)
+            ->where(fn ($query) => collect($domains)->each(fn (string $d) => $query->orWhere('email', 'like', '%@'.$d)))
+            ->pluck('email')
+            ->contains(fn (?string $other): bool => PromoCode::inboxOf($other) === $inbox);
     }
 
     private function existing(string $email): ?PromoCode

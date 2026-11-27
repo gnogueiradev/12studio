@@ -119,6 +119,33 @@ class PromoCode extends Model
         return $email === '' ? null : $email;
     }
 
+    /**
+     * A caixa de correio por tras de um email, para os codigos que sao um por
+     * pessoa (as boas-vindas): sem o "+etiqueta" e, no Gmail, sem os pontos
+     * e com googlemail.com como gmail.com. "ana+1@" e "a.n.a@gmail.com"
+     * chegam a mesma caixa e levavam cada um o seu codigo (revisao de
+     * seguranca de 2026-11-27). So para comparar: o codigo continua no
+     * email com que a pessoa se registou.
+     */
+    public static function inboxOf(?string $email): ?string
+    {
+        $email = self::normalizeEmail($email);
+
+        if ($email === null || ! str_contains($email, '@')) {
+            return $email;
+        }
+
+        [$local, $domain] = explode('@', $email, 2);
+        $local = Str::before($local, '+');
+
+        if (in_array($domain, ['gmail.com', 'googlemail.com'], true)) {
+            $local = str_replace('.', '', $local);
+            $domain = 'gmail.com';
+        }
+
+        return $local.'@'.$domain;
+    }
+
     public static function normalizeCode(string $code): string
     {
         return Str::upper(trim($code));

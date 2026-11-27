@@ -54,23 +54,24 @@ class CustomerDirectoryTest extends TestCase
         $this->assertNull(app(CustomerDirectory::class)->findByEmail('ana@x.pt'));
     }
 
-    public function test_for_purchase_creates_a_customer_with_the_purchase_details(): void
+    public function test_for_purchase_creates_a_customer_without_the_purchase_details(): void
     {
-        $user = app(CustomerDirectory::class)->forPurchase('Ana@Exemplo.pt', $this->customer, $this->address);
+        // Revisao de seguranca de 2026-11-27: o email de uma compra sem conta
+        // nao esta confirmado. Quem comprasse com o email de outra pessoa
+        // deixava o seu telefone, NIF e morada na conta dela, e eram esses
+        // que lhe apareciam ja preenchidos no /finalizar. A conta nasce so
+        // com o email e o nome; o resto grava-se numa compra com a sessao
+        // aberta (pelo link do email).
+        $user = app(CustomerDirectory::class)->forPurchase('Ana@Exemplo.pt', $this->customer);
 
         $this->assertNotNull($user);
         $this->assertSame('ana@exemplo.pt', $user->email);
         $this->assertSame('Ana Silva', $user->name);
-        $this->assertSame('912345678', $user->phone);
-        $this->assertSame('123456789', $user->nif);
+        $this->assertNull($user->phone);
+        $this->assertNull($user->nif);
         $this->assertNull($user->email_verified_at);
         $this->assertFalse($user->isStaff());
-
-        $address = $user->addresses()->sole();
-        $this->assertTrue($address->is_default);
-        $this->assertSame('Rua das Flores 10', $address->line1);
-        $this->assertSame('4000-001', $address->postal_code);
-        $this->assertSame('Porto', $address->city);
+        $this->assertSame(0, $user->addresses()->count());
     }
 
     public function test_for_purchase_never_changes_an_existing_customer(): void
@@ -78,7 +79,7 @@ class CustomerDirectoryTest extends TestCase
         $existing = User::factory()->create(['email' => 'ana@exemplo.pt', 'name' => 'Ana Antiga', 'phone' => '900000000']);
         Address::factory()->create(['user_id' => $existing->id, 'line1' => 'Rua Antiga 1', 'is_default' => true]);
 
-        $user = app(CustomerDirectory::class)->forPurchase('ana@exemplo.pt', $this->customer, $this->address);
+        $user = app(CustomerDirectory::class)->forPurchase('ana@exemplo.pt', $this->customer);
 
         $this->assertTrue($existing->is($user));
         $existing->refresh();
@@ -91,7 +92,7 @@ class CustomerDirectoryTest extends TestCase
     {
         User::factory()->admin()->create(['email' => 'ana@exemplo.pt']);
 
-        $this->assertNull(app(CustomerDirectory::class)->forPurchase('ana@exemplo.pt', $this->customer, $this->address));
+        $this->assertNull(app(CustomerDirectory::class)->forPurchase('ana@exemplo.pt', $this->customer));
         $this->assertSame(1, User::query()->count());
     }
 

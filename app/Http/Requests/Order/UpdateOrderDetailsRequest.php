@@ -22,7 +22,7 @@ class UpdateOrderDetailsRequest extends FormRequest
         return [
             'admin_note' => ['nullable', 'string', 'max:2000'],
             'tracking_number' => ['nullable', 'string', 'max:100'],
-            'tracking_url' => ['nullable', 'url', 'max:255'],
+            'tracking_url' => ['nullable', 'url:http,https', 'max:255'],
             'shipping_method_name' => ['nullable', 'string', 'max:120'],
             'tags' => ['array', 'max:20'],
             'tags.*' => ['string', 'max:60'],

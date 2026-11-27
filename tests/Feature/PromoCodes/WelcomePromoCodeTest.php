@@ -66,6 +66,30 @@ class WelcomePromoCodeTest extends TestCase
         Mail::assertSent(WelcomePromoCodeMail::class, 1);
     }
 
+    public function test_the_same_inbox_under_another_alias_gives_nothing(): void
+    {
+        // Revisao de seguranca de 2026-11-27: "ana+1@", "ana+2@" (e, no
+        // Gmail, "a.n.a@") chegam todos a mesma caixa, e cada um levava outros
+        // 5 EUR.
+        event(new Registered(User::factory()->create(['email' => 'ana@gmail.com'])));
+        event(new Registered(User::factory()->create(['email' => 'ana+loja@gmail.com'])));
+        event(new Registered(User::factory()->create(['email' => 'A.n.a+2@googlemail.com'])));
+        event(new Registered(User::factory()->create(['email' => 'rui@example.com'])));
+        event(new Registered(User::factory()->create(['email' => 'rui+1@example.com'])));
+
+        $this->assertEqualsCanonicalizing(['ana@gmail.com', 'rui@example.com'], PromoCode::query()->pluck('email')->all());
+        Mail::assertSent(WelcomePromoCodeMail::class, 2);
+    }
+
+    public function test_different_people_still_get_their_own_code(): void
+    {
+        // Os pontos so se ignoram no Gmail; noutros dominios sao outra pessoa.
+        event(new Registered(User::factory()->create(['email' => 'ana.silva@example.com'])));
+        event(new Registered(User::factory()->create(['email' => 'anasilva@example.com'])));
+
+        $this->assertSame(2, PromoCode::query()->count());
+    }
+
     public function test_a_retry_after_a_failed_email_keeps_the_code_and_sends_once(): void
     {
         $fake = Mail::getFacadeRoot();

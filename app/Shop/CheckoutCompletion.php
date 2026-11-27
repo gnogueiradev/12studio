@@ -196,7 +196,7 @@ class CheckoutCompletion
             return $signedIn;
         }
 
-        $user = $this->customers->forPurchase((string) ($customer['email'] ?? ''), $customer, $checkout->shipping_address ?? []);
+        $user = $this->customers->forPurchase((string) ($customer['email'] ?? ''), $customer);
 
         if ($user !== null && $optOut === true && $user->marketing_opt_out_at === null) {
             $user->forceFill(['marketing_opt_out_at' => now()])->save();

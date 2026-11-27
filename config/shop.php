@@ -51,6 +51,14 @@ return [
     ],
 
     // O codigo pessoal de quem cria conta.
+    // Encomendas da loja por pagar com Multibanco (orders:cancel-expired-multibanco):
+    // cancelam-se um dia depois de a referencia expirar, ou, sem referencia
+    // (falhou, ou o Stripe ja a deu por expirada), passados estes dias.
+    'multibanco' => [
+        'grace_hours' => 24,
+        'cancel_without_reference_days' => 10,
+    ],
+
     'welcome_code' => [
         'value_cents' => (int) env('SHOP_WELCOME_CODE_CENTS', 500),
         'min_subtotal_cents' => (int) env('SHOP_WELCOME_CODE_MIN_CENTS', 2000),
