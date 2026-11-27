@@ -6,6 +6,7 @@ use App\Models\Conversation;
 use App\Models\Product;
 use App\Models\Variant;
 use App\Rules\ConversationFile;
+use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
@@ -71,7 +72,14 @@ class OpenConversationRequest extends FormRequest
             'email' => ['required', 'string', 'email:rfc', 'max:255'],
             'phone' => ['nullable', 'string', 'max:30'],
             'message' => ['required', 'string', 'max:5000'],
-            'product_id' => ['nullable', 'required_if:type,interest', 'integer', Rule::exists(Product::class, 'id')],
+            // So produtos a venda na montra: rascunhos, arquivados e apagados
+            // apareciam na pagina da conversa (nome, endereco e fotografia)
+            // a quem percorresse os ids (reverificacao de 2026-11-28).
+            'product_id' => ['nullable', 'required_if:type,interest', 'integer', function (string $attribute, mixed $value, Closure $fail): void {
+                if (! Product::query()->visibleInStore()->whereKey((int) $value)->exists()) {
+                    $fail(trans('validation.exists', ['attribute' => $attribute]));
+                }
+            }],
             'variant_id' => ['nullable', 'integer', Rule::exists(Variant::class, 'id')],
             'quantity' => ['nullable', 'integer', 'min:1', 'max:999'],
             'personalization' => ['nullable', 'array', 'max:10'],

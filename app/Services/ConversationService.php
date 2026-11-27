@@ -47,7 +47,7 @@ class ConversationService
      */
     public function open(array $data, array $files = [], ?string $ip = null): array
     {
-        $product = isset($data['product_id']) ? Product::query()->withTrashed()->find($data['product_id']) : null;
+        $product = isset($data['product_id']) ? Product::query()->visibleInStore()->find($data['product_id']) : null;
         $variant = isset($data['variant_id']) ? Variant::query()->find($data['variant_id']) : null;
 
         [$conversation, $token] = DB::transaction(function () use ($data, $files, $ip, $product, $variant): array {

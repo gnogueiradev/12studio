@@ -49,6 +49,10 @@ class CartService
      */
     public function add(?Cart $cart, Variant $variant, int $qty, array $personalization): Cart
     {
+        // A venda antes da personalizacao: o erro dos campos dizia os nomes
+        // dos de um produto em rascunho (reverificacao de 2026-11-28).
+        $this->assertBuyable($variant, $qty);
+
         $clean = $this->personalizationFor($variant->product, $personalization);
         $hash = CartItem::hashFor($clean);
 

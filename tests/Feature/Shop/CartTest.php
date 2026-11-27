@@ -164,6 +164,20 @@ class CartTest extends TestCase
         $this->assertSame(0, Cart::query()->count());
     }
 
+    public function test_a_product_not_for_sale_says_nothing_about_its_personalisation(): void
+    {
+        // Reverificacao de 2026-11-28: a personalizacao era conferida antes de
+        // se ver se o produto esta a venda, e o erro dizia os nomes dos campos
+        // de um produto em rascunho (e, pela diferenca, que o id existe).
+        $draft = Product::factory()->create(['status' => 'draft', 'personalization_fields' => [['key' => 'nome', 'label' => 'Nome secreto', 'required' => true]]]);
+        $variant = Variant::factory()->for($draft)->create();
+
+        $response = $this->post('/carrinho/itens', ['variant_id' => $variant->id, 'qty' => 1]);
+
+        $response->assertSessionHasErrors('qty')->assertSessionDoesntHaveErrors('personalization.nome');
+        $this->assertStringNotContainsString('Nome secreto', json_encode(session('errors')?->getBag('default')->all()) ?: '');
+    }
+
     public function test_personalisation_is_validated_against_the_product(): void
     {
         $product = Product::factory()->create([

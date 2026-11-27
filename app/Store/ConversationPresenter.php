@@ -5,6 +5,7 @@ namespace App\Store;
 use App\Models\Conversation;
 use App\Models\ConversationAttachment;
 use App\Models\ConversationMessage;
+use App\Models\Product;
 use App\Services\BrandSettings;
 use App\Services\ConversationService;
 use App\Support\LocalizedUrl;
@@ -112,6 +113,12 @@ final class ConversationPresenter
         $product = $conversation->product;
 
         if ($product === null) {
+            return null;
+        }
+
+        // Ao cliente, so enquanto o produto estiver a venda: depois de
+        // passar a rascunho ou arquivado, a pagina da conversa nao o mostra.
+        if (! $admin && ! Product::query()->visibleInStore()->whereKey($product->id)->exists()) {
             return null;
         }
 

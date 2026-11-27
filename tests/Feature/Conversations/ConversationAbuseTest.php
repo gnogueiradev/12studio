@@ -6,6 +6,8 @@ use App\Alerts\AlertChannel;
 use App\Jobs\SendDiscordAlert;
 use App\Mail\ConversationOpenedMail;
 use App\Models\Conversation;
+use App\Models\Product;
+use App\Models\Variant;
 use App\Rules\ConversationFile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -141,6 +143,54 @@ class ConversationAbuseTest extends TestCase
 
             return true;
         });
+    }
+
+    public function test_a_product_not_in_the_store_cannot_be_asked_about(): void
+    {
+        // Reverificacao de 2026-11-28: o product_id da conversa aceitava
+        // qualquer produto (rascunhos, arquivados, apagados), e a pagina da
+        // conversa mostrava-lhe o nome, o endereco e a fotografia — os
+        // produtos por lancar viam-se percorrendo os ids.
+        $draft = Product::factory()->create(['name' => 'Segredo de Natal', 'slug' => 'segredo-de-natal', 'status' => 'draft']);
+        Variant::factory()->for($draft)->create();
+        $archived = Product::factory()->archived()->create();
+        $deleted = Product::factory()->create();
+        Variant::factory()->for($deleted)->create();
+        $deleted->delete();
+
+        foreach ([$draft, $archived, $deleted] as $product) {
+            $this->from('/contacto')->post('/conversas', [
+                'type' => 'interest',
+                'product_id' => $product->id,
+                'name' => 'Ana',
+                'email' => 'ana@example.com',
+                'message' => 'Quero saber mais.',
+                'started' => Crypt::encryptString((string) now()->subSeconds(20)->timestamp),
+                'website' => '',
+            ])->assertSessionHasErrors('product_id');
+        }
+
+        $this->assertSame(0, Conversation::query()->count());
+    }
+
+    public function test_the_customer_page_stops_showing_a_product_taken_out_of_the_store(): void
+    {
+        $product = Product::factory()->create(['name' => 'Vaso Onda', 'slug' => 'vaso-onda-teste']);
+        Variant::factory()->for($product)->create();
+        $this->from('/contacto')->post('/conversas', [
+            'type' => 'interest',
+            'product_id' => $product->id,
+            'name' => 'Ana',
+            'email' => 'ana@example.com',
+            'message' => 'Quero saber mais.',
+            'started' => Crypt::encryptString((string) now()->subSeconds(20)->timestamp),
+            'website' => '',
+        ])->assertSessionHasNoErrors();
+        $url = (string) session('inertia.flash_data.conversation.url');
+
+        $product->update(['status' => 'draft']);
+
+        $this->get($url)->assertOk()->assertDontSee('vaso-onda-teste');
     }
 
     public function test_opening_and_resending_count_per_inbox_not_per_alias(): void
