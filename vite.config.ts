@@ -25,7 +25,10 @@ export default defineConfig({
                 bunny('Space Grotesk', { weights: [400, 500, 600] }),
             ],
         }),
-        inertia(),
+        // O servidor SSR so dentro do container: em 0.0.0.0 (o padrao) o
+        // /shutdown e o /render ficavam ao alcance dos outros containers das
+        // redes Docker partilhadas. O Laravel fala-lhe por 127.0.0.1.
+        inertia({ ssr: { host: '127.0.0.1' } }),
         react({
             babel: {
                 plugins: ['babel-plugin-react-compiler'],

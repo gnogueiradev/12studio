@@ -108,6 +108,15 @@ class ImageHardeningTest extends TestCase
         $this->assertStringContainsString('Testes falharam (sem deploy', $this->file('Jenkinsfile'));
     }
 
+    public function test_the_ssr_server_only_listens_inside_the_container(): void
+    {
+        // Reverificacao de 2026-11-28: o servidor SSR do Inertia ouvia em
+        // 0.0.0.0:13714, com um /shutdown sem autenticacao, ao alcance dos
+        // outros containers das redes Docker partilhadas. O Laravel so lhe
+        // fala por 127.0.0.1.
+        $this->assertMatchesRegularExpression("/inertia\\(\\{\\s*ssr:\\s*\\{\\s*host:\\s*'127\\.0\\.0\\.1'/", $this->file('vite.config.ts'));
+    }
+
     public function test_dynamic_oauth_registration_starts_closed(): void
     {
         // O registo dinamico aberto deixava um atacante criar um conector e

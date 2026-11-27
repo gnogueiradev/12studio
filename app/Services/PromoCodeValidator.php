@@ -108,14 +108,19 @@ class PromoCodeValidator
      */
     private function usedBy(PromoCode $promoCode, string $email, ?int $ignoreCartId): bool
     {
+        // Pela caixa de correio (PromoCode::inboxOf): "ana+1@" e
+        // "a.n.a@gmail.com" chegam a mesma caixa e levavam o desconto "um por
+        // email" outra vez (reverificacao de 2026-11-28).
+        $inbox = PromoCode::inboxOf($email);
+        $same = fn (?string $other): bool => PromoCode::inboxOf($other) === $inbox;
+
         return PromoCodeRedemption::query()
             ->where('promo_code_id', $promoCode->getKey())
-            ->where('email', $email)
-            ->exists()
-            || $this->unpaidOrders($promoCode)->pluck('email')
-                ->contains(fn (?string $other): bool => PromoCode::normalizeEmail($other) === $email)
+            ->pluck('email')
+            ->contains($same)
+            || $this->unpaidOrders($promoCode)->pluck('email')->contains($same)
             || $this->openCheckouts($promoCode, $ignoreCartId)->get(['customer'])
-                ->contains(fn (Checkout $checkout): bool => PromoCode::normalizeEmail($checkout->customer['email'] ?? null) === $email);
+                ->contains(fn (Checkout $checkout): bool => $same($checkout->customer['email'] ?? null));
     }
 
     /**

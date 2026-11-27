@@ -211,6 +211,25 @@ class PromoCodeValidatorTest extends TestCase
         $this->assertTrue($this->validate('DOIS')->valid);
     }
 
+    public function test_a_single_use_code_counts_per_inbox_not_per_alias(): void
+    {
+        // Reverificacao de 2026-11-28: "ana+1@" e "a.n.a@gmail.com" chegam a
+        // mesma caixa e cada um levava o desconto "um por email" outra vez.
+        $promoCode = PromoCode::factory()->create(['code' => 'UMAVEZ', 'single_use_per_email' => true]);
+        PromoCodeRedemption::query()->create([
+            'promo_code_id' => $promoCode->id,
+            'order_id' => Order::factory()->create()->id,
+            'email' => 'ana@gmail.com',
+            'unique_email' => 'ana@gmail.com',
+            'discount_cents' => 500,
+        ]);
+        Order::factory()->create(['promo_code_id' => $promoCode->id, 'email' => 'rui+loja@example.com']);
+
+        $this->assertSame(Validation::ALREADY_USED, $this->validate('UMAVEZ', email: 'a.n.a+2@gmail.com')->reason);
+        $this->assertSame(Validation::ALREADY_USED, $this->validate('UMAVEZ', email: 'rui@example.com')->reason);
+        $this->assertTrue($this->validate('UMAVEZ', email: 'maria@example.com')->valid);
+    }
+
     public function test_a_personal_code_only_works_for_its_email(): void
     {
         PromoCode::factory()->create(['code' => 'PESSOAL', 'email' => 'ana@example.com']);

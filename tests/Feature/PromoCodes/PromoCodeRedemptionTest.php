@@ -84,6 +84,21 @@ class PromoCodeRedemptionTest extends TestCase
         $this->assertNotSame('paid', $first->fresh()->status);
     }
 
+    public function test_aliases_of_one_inbox_on_a_single_use_code_only_record_one(): void
+    {
+        // Reverificacao de 2026-11-28: o indice unico era pelo email, e
+        // "ana+1@" e "ana+2@" pagavam os dois com desconto.
+        $promoCode = PromoCode::factory()->create(['single_use_per_email' => true]);
+        $first = $this->orderWith($promoCode, 'ana+1@example.com');
+        $second = $this->orderWith($promoCode, 'ana+2@example.com');
+
+        $this->pay($first);
+        $this->pay($second);
+
+        $this->assertSame(1, PromoCodeRedemption::query()->count());
+        $this->assertSame('paid', $second->fresh()->status);
+    }
+
     public function test_the_same_email_on_a_single_use_code_only_records_one(): void
     {
         $promoCode = PromoCode::factory()->create(['single_use_per_email' => true]);

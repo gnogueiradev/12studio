@@ -55,6 +55,22 @@ class StaffSessionsTest extends TestCase
         $this->assertNotSame('outro@example.com', $admin->fresh()?->email);
     }
 
+    public function test_the_profile_page_asks_for_the_password_before_showing_the_form(): void
+    {
+        // Reverificacao de 2026-11-28: pedida so no guardar, a confirmacao
+        // mandava para a pagina da password e, de volta, o que se tinha
+        // escrito perdia-se sem aviso. Como na pagina de Seguranca, pede-se
+        // ao abrir.
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)->get(route('profile.edit'))->assertRedirect(route('password.confirm'));
+
+        $this->actingAs($admin)
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->get(route('profile.edit'))
+            ->assertOk();
+    }
+
     public function test_the_profile_email_is_saved_in_lowercase(): void
     {
         // O Fortify baixa o email no login e o SQLite compara com
