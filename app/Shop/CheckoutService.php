@@ -4,6 +4,7 @@ namespace App\Shop;
 
 use App\Models\Cart;
 use App\Models\Checkout;
+use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Stripe\StripeCheckout;
@@ -31,6 +32,14 @@ class CheckoutService
      */
     public const PROMO_LOCK_WAIT_SECONDS = 5;
 
+    /**
+     * Encomendas da loja por pagar (referencias Multibanco) por comprador:
+     * cada uma prende o stock ate expirar, e um so IP esgotava a loja sem
+     * pagar nada (segunda ronda da revisao de seguranca de 2026-11-27).
+     * Conta pelo IP e pela caixa de correio, cada um por si.
+     */
+    public const MAX_UNPAID_PER_BUYER = 3;
+
     public function __construct(
         private CartQuoter $quoter,
         private StripeCheckout $stripeCheckout,
@@ -47,7 +56,7 @@ class CheckoutService
      * @throws ValidationException quando o carrinho nao deixa pagar, o codigo nao vale ou o total mudou
      * @throws StripeException
      */
-    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null): string
+    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null, ?string $ip = null): string
     {
         // Dois cliques (ou duas abas) ao mesmo tempo liam a mesma sessao
         // anterior e abriam duas novas, ambas pagaveis. Um de cada vez.
@@ -58,9 +67,38 @@ class CheckoutService
         }
 
         try {
-            return $this->withPromoLock($cart, fn (): string => $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut));
+            return $this->withPromoLock($cart, fn (): string => $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, $this->ipHash($ip)));
         } finally {
             $lock->release();
+        }
+    }
+
+    /**
+     * O IP nao se guarda: so um HMAC dele com a APP_KEY, para comparar.
+     */
+    private function ipHash(?string $ip): ?string
+    {
+        return $ip === null || $ip === '' ? null : hash_hmac('sha256', $ip, (string) config('app.key'));
+    }
+
+    /**
+     * Recusa uma compra nova a quem ja tem MAX_UNPAID_PER_BUYER encomendas da
+     * loja por pagar, pelo mesmo IP ou pela mesma caixa de correio.
+     */
+    private function ensureFewUnpaid(string $email, ?string $ipHash): void
+    {
+        $unpaid = Order::query()
+            ->where('orders.status', 'pending_payment')
+            ->where('orders.payment_status', 'pending')
+            ->join('checkouts', 'checkouts.order_id', '=', 'orders.id')
+            ->get(['orders.email', 'checkouts.ip_hash']);
+
+        $inbox = PromoCode::inboxOf($email);
+        $sameIp = $ipHash === null ? 0 : $unpaid->where('ip_hash', $ipHash)->count();
+        $sameInbox = $unpaid->filter(fn (Order $order): bool => PromoCode::inboxOf($order->email) === $inbox)->count();
+
+        if ($sameIp >= self::MAX_UNPAID_PER_BUYER || $sameInbox >= self::MAX_UNPAID_PER_BUYER) {
+            throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.pending_limit')]);
         }
     }
 
@@ -107,7 +145,7 @@ class CheckoutService
      * @param  array{name: string, email: string, phone: string, nif: string|null}  $customer
      * @param  array{line1: string, line2: string|null, postal_code: string, city: string}  $address
      */
-    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut): string
+    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash = null): string
     {
         // Ja pago vem primeiro: quem pagou (ou gerou a referencia) e voltou
         // atras vai ver essa compra, mesmo que um preco tenha mudado entretanto.
@@ -132,6 +170,8 @@ class CheckoutService
         if ($quote->totalCents !== $expectedTotalCents) {
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.total_changed')]);
         }
+
+        $this->ensureFewUnpaid((string) $customer['email'], $ipHash);
 
         $paid = $this->expire($previous);
 
@@ -176,6 +216,7 @@ class CheckoutService
             'total_cents' => $quote->totalCents,
             'locale' => $locale,
             'status' => 'open',
+            'ip_hash' => $ipHash,
         ]);
 
         try {

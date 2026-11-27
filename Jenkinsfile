@@ -255,7 +255,9 @@ pipeline {
                     '
 
                     # 3. Ownership dos mounts partilhados.
-                    docker compose exec -T app chown -R application:application /app/bootstrap /app/storage
+                    #    So a cache do bootstrap/: o resto (app.php, providers.php,
+                    #    o bundle do SSR) e codigo e fica do root.
+                    docker compose exec -T app chown -R application:application /app/bootstrap/cache /app/storage
                 '''
             }
         }
@@ -325,7 +327,7 @@ pipeline {
             script {
                 def rolledBack = fileExists('.deploy-rolled-back')
                 discord(
-                    rolledBack ? '↩️ Deploy falhou — rollback feito' : '❌ Deploy falhou',
+                    rolledBack ? '↩️ Deploy falhou — rollback feito' : (isMain() ? '❌ Deploy falhou' : '❌ Testes falharam (sem deploy: não é o main)'),
                     'danger',
                     commitLabel() + '\n' + (rolledBack
                         ? 'O health check falhou e o container voltou à imagem anterior. As migrações NÃO foram revertidas.'

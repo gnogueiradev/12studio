@@ -166,6 +166,7 @@ class CheckoutController extends Controller
                 $request->integer('expected_total_cents'),
                 $account,
                 $request->marketingOptOut(),
+                $request->ip(),
             );
         } catch (ValidationException $exception) {
             // As contas mudaram (um preco, o stock, ou um codigo pessoal que

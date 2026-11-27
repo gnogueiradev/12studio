@@ -41,7 +41,7 @@ class CancelExpiredMultibancoCommand extends Command
 
         foreach ($candidates as $order) {
             $reference = $order->multibanco_reference;
-            $expiresAt = is_array($reference) ? (int) ($reference['expires_at'] ?? 0) : null;
+            $expiresAt = is_array($reference) ? $reference['expires_at'] : null;
 
             $expired = $expiresAt !== null
                 ? $expiresAt > 0 && $expiresAt + $graceSeconds < $now

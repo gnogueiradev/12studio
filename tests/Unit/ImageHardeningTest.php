@@ -92,4 +92,28 @@ class ImageHardeningTest extends TestCase
     {
         $this->assertStringNotContainsString('composer install --no-dev --optimize-autoloader', $this->file('Jenkinsfile'));
     }
+
+    public function test_the_deploy_does_not_hand_the_bootstrap_code_back_to_the_web_user(): void
+    {
+        // O chown do deploy dava ao php-fpm o bootstrap/ inteiro (app.php,
+        // providers.php e o bundle do SSR), desfazendo o "codigo do root".
+        $jenkinsfile = $this->file('Jenkinsfile');
+
+        $this->assertDoesNotMatchRegularExpression('/chown\s+-R\s+application:application\s+\/app\/bootstrap\s/', $jenkinsfile);
+        $this->assertStringContainsString('chown -R application:application /app/bootstrap/cache /app/storage', $jenkinsfile);
+    }
+
+    public function test_a_failed_build_outside_main_does_not_say_deploy(): void
+    {
+        $this->assertStringContainsString('Testes falharam (sem deploy', $this->file('Jenkinsfile'));
+    }
+
+    public function test_dynamic_oauth_registration_starts_closed(): void
+    {
+        // O registo dinamico aberto deixava um atacante criar um conector e
+        // mandar ao dono um link de "religar o Claude" (phishing de
+        // consentimento). Liga-se so enquanto se cria um conector.
+        $this->assertStringContainsString("env('MCP_OAUTH_REGISTRATION', false)", $this->file('config/mcp.php'));
+        $this->assertStringContainsString('MCP_OAUTH_REGISTRATION=false', $this->file('.env.example'));
+    }
 }

@@ -151,6 +151,11 @@ class PromoCodeValidator
             ->where('promo_code_id', $promoCode->getKey())
             ->where('status', 'open')
             ->where('expires_at', '>', now())
+            // E so nos primeiros 15 minutos: a sessao vive uma hora, e
+            // carrinhos abandonados de proposito seguravam um codigo publico
+            // limitado essa hora inteira. Um pagamento que ainda chegue
+            // depois fica retido se o codigo ja nao tiver lugar.
+            ->where('created_at', '>', now()->subMinutes(15))
             ->when($ignoreCartId !== null, fn (Builder $query) => $query->where(
                 fn (Builder $query) => $query->whereNull('cart_id')->orWhere('cart_id', '!=', $ignoreCartId),
             ));

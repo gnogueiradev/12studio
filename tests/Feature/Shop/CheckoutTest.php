@@ -585,6 +585,65 @@ class CheckoutTest extends TestCase
         $this->assertSame(1, Checkout::query()->count());
     }
 
+    public function test_applying_codes_is_throttled_so_they_cannot_be_guessed(): void
+    {
+        // Segunda ronda da revisao de seguranca de 2026-11-27: o "aplicar
+        // codigo" ia no limite do carrinho (60 por minuto), e dava para
+        // adivinhar codigos e para saber que emails ja compraram.
+        $cart = $this->cartWith();
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'ADIVINHA'.$i]);
+        }
+
+        $this->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'ADIVINHA99'])->assertTooManyRequests();
+        $this->holding($cart)->from('/finalizar')->post('/finalizar/codigo', ['email' => 'ana@example.com'])->assertTooManyRequests();
+    }
+
+    public function test_one_buyer_cannot_hold_stock_with_many_unpaid_multibanco_orders(): void
+    {
+        // Segunda ronda: cada Multibanco gerado prende o stock ate a
+        // referencia expirar. Sem pagar nada, um IP esgotava a loja.
+        $hash = hash_hmac('sha256', '127.0.0.1', (string) config('app.key'));
+
+        foreach (range(1, 3) as $i) {
+            $order = Order::factory()->create(['sales_channel' => 'website', 'email' => "outro{$i}@example.com"]);
+            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => $hash]);
+        }
+
+        $this->pay($this->cartWith(), $this->customer(3000))
+            ->assertRedirect('/finalizar')
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.pending_limit')]);
+        $this->assertSame(3, Checkout::query()->count());
+    }
+
+    public function test_one_inbox_cannot_hold_stock_with_many_unpaid_orders_either(): void
+    {
+        foreach (['ana+1@example.com', 'ANA+2@example.com', 'ana@example.com'] as $email) {
+            $order = Order::factory()->create(['sales_channel' => 'website', 'email' => $email]);
+            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed']);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.44'])
+            ->pay($this->cartWith(), $this->customer(3000, ['email' => 'ana+3@example.com']))
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.pending_limit')]);
+    }
+
+    public function test_paid_and_cancelled_orders_do_not_count_towards_the_unpaid_limit(): void
+    {
+        $hash = hash_hmac('sha256', '127.0.0.1', (string) config('app.key'));
+
+        foreach (range(1, 3) as $i) {
+            $order = Order::factory()->paid()->create(['sales_channel' => 'website']);
+            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => $hash]);
+            $cancelled = Order::factory()->create(['sales_channel' => 'website', 'status' => 'cancelled']);
+            Checkout::factory()->create(['order_id' => $cancelled->id, 'status' => 'completed', 'ip_hash' => $hash]);
+        }
+
+        $this->pay($this->cartWith(), $this->customer(3000))->assertSessionHasNoErrors();
+        $this->assertSame($hash, Checkout::query()->latest('id')->value('ip_hash'));
+    }
+
     public function test_paying_twice_leaves_one_live_session(): void
     {
         $cart = $this->cartWith();

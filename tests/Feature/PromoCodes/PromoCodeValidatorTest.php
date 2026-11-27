@@ -181,6 +181,23 @@ class PromoCodeValidatorTest extends TestCase
         $this->assertTrue($this->validate('BEMVINDO')->valid);
     }
 
+    public function test_an_open_checkout_holds_the_code_for_fifteen_minutes_only(): void
+    {
+        // Segunda ronda: a sessao do Stripe vive uma hora, e carrinhos
+        // abandonados de proposito seguravam um codigo publico limitado
+        // durante essa hora inteira. Um pagamento que ainda chegue depois
+        // fica retido (o redeemer nao passa do limite).
+        $promoCode = PromoCode::factory()->create(['code' => 'VINTE', 'max_uses' => 1]);
+        Checkout::factory()->create([
+            'promo_code_id' => $promoCode->id,
+            'cart_id' => Cart::factory()->create()->id,
+            'created_at' => now()->subMinutes(16),
+            'expires_at' => now()->addMinutes(44),
+        ]);
+
+        $this->assertTrue($this->validate('VINTE')->valid);
+    }
+
     public function test_paid_cancelled_and_expired_uses_do_not_count_twice(): void
     {
         // A paga ja esta no uses_count; a cancelada e a compra expirada ja nao

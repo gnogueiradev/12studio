@@ -20,13 +20,15 @@ return [
     | Registo de clientes OAuth
     |--------------------------------------------------------------------------
     |
-    | O /oauth/register e aberto a quem passar: e por ele que o claude.ai cria
-    | o conector. Com os conectores ja criados, MCP_OAUTH_REGISTRATION=false
-    | fecha-o (404); os clientes que ja existem continuam a funcionar.
+    | O /oauth/register e por onde o claude.ai cria um conector. Aberto, dava
+    | a um atacante um conector seu e um link de "religar o Claude" para
+    | mandar ao dono (phishing de consentimento). Fechado por omissao (404):
+    | MCP_OAUTH_REGISTRATION=true so enquanto se cria um conector. Os clientes
+    | que ja existem continuam a funcionar.
     |
     */
 
-    'oauth_registration' => (bool) env('MCP_OAUTH_REGISTRATION', true),
+    'oauth_registration' => (bool) env('MCP_OAUTH_REGISTRATION', false),
 
     /*
     |--------------------------------------------------------------------------

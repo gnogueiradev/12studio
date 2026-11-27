@@ -7,6 +7,7 @@ use App\Mcp\McpFormat;
 use App\Models\PromoCode;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -136,7 +137,11 @@ class IssueWelcomePromoCode implements ShouldQueue
         return PromoCode::query()
             ->where('channel', PromoCode::CHANNEL_WELCOME)
             ->where('email', '!=', $email)
-            ->where(fn ($query) => collect($domains)->each(fn (string $d) => $query->orWhere('email', 'like', '%@'.$d)))
+            ->where(function (Builder $query) use ($domains): void {
+                foreach ($domains as $domain) {
+                    $query->orWhere('email', 'like', '%@'.$domain);
+                }
+            })
             ->pluck('email')
             ->contains(fn (?string $other): bool => PromoCode::inboxOf($other) === $inbox);
     }
