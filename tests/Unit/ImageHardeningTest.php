@@ -74,7 +74,8 @@ class ImageHardeningTest extends TestCase
         $jenkinsfile = $this->file('Jenkinsfile');
 
         $this->assertStringNotContainsString("branch == ''", $jenkinsfile);
-        $this->assertStringContainsString("git rev-parse origin/main", $jenkinsfile);
+        $this->assertStringContainsString('git rev-parse --verify refs/remotes/origin/main', $jenkinsfile);
+        $this->assertDoesNotMatchRegularExpression('/rev-parse\s+origin\/main/', $jenkinsfile);
     }
 
     public function test_secrets_stay_off_the_command_line(): void

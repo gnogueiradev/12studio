@@ -57,8 +57,10 @@ def isMain() {
         return branch == 'main'
     }
 
+    // A referencia completa e com --verify: um ramo ou uma tag chamados
+    // "origin/main" nao a podem tapar, e qualquer falha conta como "nao e".
     def same = sh(
-        script: 'test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main 2>/dev/null)"',
+        script: 'h=$(git rev-parse --verify HEAD) && m=$(git rev-parse --verify refs/remotes/origin/main) && [ -n "$h" ] && [ "$h" = "$m" ]',
         returnStatus: true,
     )
 
