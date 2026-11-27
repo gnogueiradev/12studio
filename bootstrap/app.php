@@ -69,20 +69,35 @@ return Application::configure(basePath: dirname(__DIR__))
                 | Request::HEADER_X_FORWARDED_PROTO,
         );
 
-        // Em producao so se aceitam pedidos para o dominio do APP_URL (e os
-        // subdominios dele, como o www), para localhost (o health check do
-        // Jenkins e do Docker bate em http://localhost/up) e para os do
-        // TRUSTED_HOSTS. Um Host forjado (um "default site" do proxy que caisse
-        // nesta app) deixa de chegar aos links. Fora de producao e nos testes
-        // o Laravel nao o aplica. Lido a cada pedido: o config ja carregou.
-        $middleware->trustHosts(at: fn (): array => [
-            '^localhost$',
-            '^127\.0\.0\.1$',
-            ...array_map(
-                fn (string $host): string => '^'.preg_quote($host).'$',
-                array_filter(array_map('trim', explode(',', (string) config('security.trusted_hosts')))),
-            ),
-        ]);
+        // Com o TRUSTED_HOSTS escrito, em producao so se aceitam pedidos para
+        // esses hosts, para o dominio do APP_URL (e os subdominios dele, como
+        // o www) e para localhost (o health check do Jenkins e do Docker bate
+        // em http://localhost/up). Um Host forjado (um "default site" do proxy
+        // que caisse nesta app) deixa de chegar aos links. Fora de producao e
+        // nos testes o Laravel nao o aplica. Lido a cada pedido: o config ja
+        // carregou.
+        //
+        // Sem TRUSTED_HOSTS a lista fica vazia e o Symfony aceita qualquer
+        // Host. No deploy de 2026-11-27 o APP_URL de producao nao era o
+        // dominio, e a verificacao ligada por omissao recusou o proprio site
+        // com 400 (montra, backoffice, MCP e webhooks): so liga quando alguem
+        // escreve os hosts e confirma o APP_URL.
+        $middleware->trustHosts(at: function (): array {
+            $hosts = array_filter(array_map('trim', explode(',', (string) config('security.trusted_hosts'))));
+
+            if ($hosts === []) {
+                return [];
+            }
+
+            $appHost = parse_url((string) config('app.url'), PHP_URL_HOST);
+
+            return [
+                '^localhost$',
+                '^127\.0\.0\.1$',
+                ...(is_string($appHost) && $appHost !== '' ? ['^(.+\.)?'.preg_quote($appHost).'$'] : []),
+                ...array_map(fn (string $host): string => '^'.preg_quote($host).'$', $hosts),
+            ];
+        }, subdomains: false);
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 

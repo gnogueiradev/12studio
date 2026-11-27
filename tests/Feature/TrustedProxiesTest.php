@@ -154,6 +154,25 @@ class TrustedProxiesTest extends TestCase
         $this->assertFalse($trusted('evil12studio.pt'));
     }
 
+    public function test_without_trusted_hosts_every_host_still_gets_in(): void
+    {
+        // O deploy de 2026-11-27: o APP_URL de producao nao era o dominio, e
+        // a lista (localhost + o host do APP_URL) recusava o proprio site com
+        // 400 — montra, backoffice, MCP e webhooks do Stripe. A verificacao
+        // so liga com o TRUSTED_HOSTS escrito: lista vazia, o Symfony aceita
+        // qualquer Host, como antes.
+        config(['app.url' => 'http://localhost', 'security.trusted_hosts' => '']);
+
+        $this->assertSame([], array_values(array_filter(app(TrustHosts::class)->hosts())));
+    }
+
+    public function test_the_app_url_alone_does_not_switch_the_check_on(): void
+    {
+        config(['app.url' => 'https://12studio.pt', 'security.trusted_hosts' => ' ']);
+
+        $this->assertSame([], array_values(array_filter(app(TrustHosts::class)->hosts())));
+    }
+
     public function test_a_plain_http_request_stays_insecure(): void
     {
         $this->routeThatReportsTheRequest();
