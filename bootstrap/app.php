@@ -53,12 +53,17 @@ return Application::configure(basePath: dirname(__DIR__))
         // e alcancavel pela rede do proxy, logo nao ha terceiro que possa
         // forjar um X-Forwarded-For. Fixar o IP do NPM nao e alternativa: o
         // container muda de IP a cada restart.
+        //
+        // O X-Forwarded-Host e o X-Forwarded-Port ficam de FORA: o NPM manda o
+        // Host verdadeiro e nao toca nesses dois, por isso o que o cliente la
+        // pusesse chegava ao PHP tal e qual e mudava o dominio dos links. No
+        // pen testing de 2026-11-27 o email de reset do dono saiu com o token
+        // num link para o dominio do atacante. Sem eles o Symfony le o Host e,
+        // com o proto https, a porta 443.
         // Guardado por tests/Feature/TrustedProxiesTest.php.
         $middleware->trustProxies(
             at: '*',
             headers: Request::HEADER_X_FORWARDED_FOR
-                | Request::HEADER_X_FORWARDED_HOST
-                | Request::HEADER_X_FORWARDED_PORT
                 | Request::HEADER_X_FORWARDED_PROTO,
         );
 

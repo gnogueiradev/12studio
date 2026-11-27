@@ -68,6 +68,23 @@ class TrustedProxiesTest extends TestCase
             ->assertJsonPath('ip', '203.0.113.7');
     }
 
+    public function test_a_forwarded_host_header_does_not_change_generated_urls(): void
+    {
+        $this->routeThatReportsTheRequest();
+
+        // O NPM manda o Host verdadeiro e nao toca no X-Forwarded-Host: o que
+        // o cliente pusesse nesse cabecalho chegava ao PHP tal e qual. Visto
+        // no pen testing de 2026-11-27: o email de reset do dono saiu com o
+        // token num link para o dominio do atacante.
+        $response = $this->get('_test/proxy', [
+            'X-Forwarded-Host' => 'evil.example',
+            'X-Forwarded-Port' => '8443',
+        ]);
+
+        $this->assertStringNotContainsString('evil.example', $response->json('url'));
+        $this->assertStringNotContainsString('8443', $response->json('url'));
+    }
+
     public function test_a_plain_http_request_stays_insecure(): void
     {
         $this->routeThatReportsTheRequest();

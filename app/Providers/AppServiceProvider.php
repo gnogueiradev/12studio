@@ -12,6 +12,7 @@ use App\Services\SettingService;
 use App\Store\StoreErrorPage;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterval;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Events\DiagnosingHealth;
 use Illuminate\Http\Request;
@@ -64,6 +65,7 @@ class AppServiceProvider extends ServiceProvider
         Markdown::withSecuredEncoding();
 
         $this->configureDefaults();
+        $this->configurePasswordResetLinks();
         $this->configurePassport();
         $this->configureRateLimiting();
         $this->configureAlerts();
@@ -223,6 +225,18 @@ class AppServiceProvider extends ServiceProvider
         // Os avisos do Stripe: o mesmo, com mais folga — um reembolso ou um
         // lote de pagamentos manda varios de seguida.
         RateLimiter::for('stripe-webhook', fn (Request $request): Limit => Limit::perMinute(300)->by('stripe-webhook:'.$request->ip()));
+    }
+
+    /**
+     * O link do email de reset sai do APP_URL e nao do pedido, como o link
+     * de entrada dos clientes (CustomerLoginLinks): com um Host forjado (um
+     * "default site" do proxy que caisse nesta app) o token ia parar a outro
+     * dominio. O email sai dentro do pedido de quem o pede, nao na fila.
+     */
+    protected function configurePasswordResetLinks(): void
+    {
+        ResetPassword::createUrlUsing(fn (User $user, string $token): string => rtrim((string) config('app.url'), '/')
+            .route('password.reset', ['token' => $token, 'email' => $user->getEmailForPasswordReset()], false));
     }
 
     /**
