@@ -117,6 +117,15 @@ class PromoCodeValidatorTest extends TestCase
 
         $this->assertSame(Validation::ALREADY_USED, $this->validate('BEMVINDO', email: 'ána@example.com')->reason);
         $this->assertSame(Validation::ALREADY_USED, $this->validate('BEMVINDO', email: 'joão@example.com')->reason);
+
+        // O mesmo "á" escrito decomposto (a + acento combinado, NFD).
+        $this->assertSame(Validation::ALREADY_USED, $this->validate('BEMVINDO', email: "a\u{0301}na@example.com")->reason);
+    }
+
+    public function test_emails_are_compared_in_one_unicode_form(): void
+    {
+        $this->assertSame(PromoCode::normalizeEmail('ána@example.com'), PromoCode::normalizeEmail("A\u{0301}NA@example.com"));
+        $this->assertSame('ana@example.com', PromoCode::normalizeEmail(' ANA@example.com '));
     }
 
     public function test_an_open_checkout_in_another_cart_counts_as_a_use_of_the_email(): void

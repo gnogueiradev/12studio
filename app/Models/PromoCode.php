@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Normalizer;
 
 /**
  * Um codigo de desconto. A fonte de verdade e o backoffice: o Stripe so ve um
@@ -105,10 +106,15 @@ class PromoCode extends Model
 
     /**
      * A forma unica de comparar emails entre codigos e encomendas.
+     *
+     * Em NFC antes de baixar: o mesmo "á" pode chegar composto ou
+     * decomposto (a + acento), e eram dois emails para um codigo de uma so
+     * vez. Num email so ASCII nao muda nada.
      */
     public static function normalizeEmail(?string $email): ?string
     {
-        $email = Str::lower(trim((string) $email));
+        $email = trim((string) $email);
+        $email = Str::lower(Normalizer::normalize($email, Normalizer::FORM_C) ?: $email);
 
         return $email === '' ? null : $email;
     }
