@@ -114,10 +114,14 @@ class FortifyServiceProvider extends ServiceProvider
         RateLimiter::for('login', function (Request $request) {
             $email = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
 
-            return [
-                Limit::perMinute(5)->by($email.'|'.$request->ip()),
-                Limit::perHour(20)->by('login:email:'.$email),
-            ];
+            // O /login esta atras do cadeado (/acesso/<segredo>): um estranho
+            // nao chega aqui para gastar as 20 do dono.
+            return $email === ''
+                ? Limit::perMinute(5)->by('|'.$request->ip())
+                : [
+                    Limit::perMinute(5)->by($email.'|'.$request->ip()),
+                    Limit::perHour(20)->by('login:email:'.$email),
+                ];
         });
 
         // Por IP: o credential.id vem do cliente, e um id novo por pedido

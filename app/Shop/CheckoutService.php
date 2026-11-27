@@ -33,12 +33,14 @@ class CheckoutService
     public const PROMO_LOCK_WAIT_SECONDS = 5;
 
     /**
-     * Encomendas da loja por pagar (referencias Multibanco) por comprador:
-     * cada uma prende o stock ate expirar, e um so IP esgotava a loja sem
-     * pagar nada (segunda ronda da revisao de seguranca de 2026-11-27).
-     * Conta pelo IP e pela caixa de correio, cada um por si.
+     * Encomendas da loja por pagar (referencias Multibanco) por IP: cada uma
+     * prende o stock ate expirar, e um so IP esgotava a loja sem pagar nada
+     * (segunda ronda da revisao de seguranca de 2026-11-27). So pelo IP:
+     * pelo email, qualquer um bloqueava a compra de outra pessoa com
+     * Multibancos no email dela. Cinco, por causa dos IPs partilhados das
+     * operadoras moveis.
      */
-    public const MAX_UNPAID_PER_BUYER = 3;
+    public const MAX_UNPAID_PER_IP = 5;
 
     public function __construct(
         private CartQuoter $quoter,
@@ -82,22 +84,23 @@ class CheckoutService
     }
 
     /**
-     * Recusa uma compra nova a quem ja tem MAX_UNPAID_PER_BUYER encomendas da
-     * loja por pagar, pelo mesmo IP ou pela mesma caixa de correio.
+     * Recusa uma compra nova a um IP que ja tem MAX_UNPAID_PER_IP encomendas
+     * da loja por pagar.
      */
-    private function ensureFewUnpaid(string $email, ?string $ipHash): void
+    private function ensureFewUnpaid(?string $ipHash): void
     {
+        if ($ipHash === null) {
+            return;
+        }
+
         $unpaid = Order::query()
             ->where('orders.status', 'pending_payment')
             ->where('orders.payment_status', 'pending')
             ->join('checkouts', 'checkouts.order_id', '=', 'orders.id')
-            ->get(['orders.email', 'checkouts.ip_hash']);
+            ->where('checkouts.ip_hash', $ipHash)
+            ->count();
 
-        $inbox = PromoCode::inboxOf($email);
-        $sameIp = $ipHash === null ? 0 : $unpaid->where('ip_hash', $ipHash)->count();
-        $sameInbox = $unpaid->filter(fn (Order $order): bool => PromoCode::inboxOf($order->email) === $inbox)->count();
-
-        if ($sameIp >= self::MAX_UNPAID_PER_BUYER || $sameInbox >= self::MAX_UNPAID_PER_BUYER) {
+        if ($unpaid >= self::MAX_UNPAID_PER_IP) {
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.pending_limit')]);
         }
     }
@@ -122,7 +125,7 @@ class CheckoutService
         $code = PromoCode::normalizeCode($cart->promo_code);
         $promoCode = PromoCode::query()->where('code', $code)->first();
 
-        if ($promoCode === null || ($promoCode->max_uses === null && ! $promoCode->single_use_per_email && $promoCode->email === null)) {
+        if ($promoCode === null || ! $promoCode->isLimited()) {
             return $start();
         }
 
@@ -171,7 +174,7 @@ class CheckoutService
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.total_changed')]);
         }
 
-        $this->ensureFewUnpaid((string) $customer['email'], $ipHash);
+        $this->ensureFewUnpaid($ipHash);
 
         $paid = $this->expire($previous);
 

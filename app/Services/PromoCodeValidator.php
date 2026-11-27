@@ -150,12 +150,9 @@ class PromoCodeValidator
         return Checkout::query()
             ->where('promo_code_id', $promoCode->getKey())
             ->where('status', 'open')
+            // Enquanto a sessao se pode pagar. Nos codigos limitados ela fica
+            // com o minimo do Stripe, 30 minutos (StripeCheckout).
             ->where('expires_at', '>', now())
-            // E so nos primeiros 15 minutos: a sessao vive uma hora, e
-            // carrinhos abandonados de proposito seguravam um codigo publico
-            // limitado essa hora inteira. Um pagamento que ainda chegue
-            // depois fica retido se o codigo ja nao tiver lugar.
-            ->where('created_at', '>', now()->subMinutes(15))
             ->when($ignoreCartId !== null, fn (Builder $query) => $query->where(
                 fn (Builder $query) => $query->whereNull('cart_id')->orWhere('cart_id', '!=', $ignoreCartId),
             ));

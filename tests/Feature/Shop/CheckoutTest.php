@@ -606,7 +606,7 @@ class CheckoutTest extends TestCase
         // referencia expirar. Sem pagar nada, um IP esgotava a loja.
         $hash = hash_hmac('sha256', '127.0.0.1', (string) config('app.key'));
 
-        foreach (range(1, 3) as $i) {
+        foreach (range(1, 5) as $i) {
             $order = Order::factory()->create(['sales_channel' => 'website', 'email' => "outro{$i}@example.com"]);
             Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => $hash]);
         }
@@ -614,26 +614,44 @@ class CheckoutTest extends TestCase
         $this->pay($this->cartWith(), $this->customer(3000))
             ->assertRedirect('/finalizar')
             ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.pending_limit')]);
-        $this->assertSame(3, Checkout::query()->count());
+        $this->assertSame(5, Checkout::query()->count());
     }
 
-    public function test_one_inbox_cannot_hold_stock_with_many_unpaid_orders_either(): void
+    public function test_unpaid_orders_made_with_someone_elses_email_do_not_lock_them_out(): void
     {
-        foreach (['ana+1@example.com', 'ANA+2@example.com', 'ana@example.com'] as $email) {
+        // So conta o IP: pelo email, qualquer um bloqueava a compra de outra
+        // pessoa com tres Multibancos no email dela.
+        foreach (['ana+1@example.com', 'ANA+2@example.com', 'ana@example.com', 'ana+4@example.com', 'ana+5@example.com'] as $email) {
             $order = Order::factory()->create(['sales_channel' => 'website', 'email' => $email]);
-            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed']);
+            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => 'de-outro-ip']);
         }
 
-        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.44'])
-            ->pay($this->cartWith(), $this->customer(3000, ['email' => 'ana+3@example.com']))
-            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.pending_limit')]);
+        $this->pay($this->cartWith(), $this->customer(3000))->assertSessionHasNoErrors();
+    }
+
+    public function test_a_limited_code_gets_the_shortest_stripe_session(): void
+    {
+        // A compra aberta segura o codigo enquanto a sessao se pode pagar.
+        // Nos codigos limitados a sessao fica com o minimo do Stripe (30
+        // minutos, e nao a hora de sempre): carrinhos abandonados de
+        // proposito seguram-no menos tempo.
+        PromoCode::factory()->create(['code' => 'VINTE', 'value' => 500, 'max_uses' => 20]);
+        $limited = $this->cartWith();
+        $limited->update(['promo_code' => 'VINTE']);
+
+        $this->pay($limited, $this->customer(2500))->assertSessionHasNoErrors();
+        $this->pay($this->cartWith(), $this->customer(3000))->assertSessionHasNoErrors();
+
+        [$withCode, $without] = Checkout::query()->orderBy('id')->get()->all();
+        $this->assertEqualsWithDelta(now()->addMinutes(30)->getTimestamp(), $withCode->expires_at?->getTimestamp(), 5);
+        $this->assertEqualsWithDelta(now()->addMinutes(60)->getTimestamp(), $without->expires_at?->getTimestamp(), 5);
     }
 
     public function test_paid_and_cancelled_orders_do_not_count_towards_the_unpaid_limit(): void
     {
         $hash = hash_hmac('sha256', '127.0.0.1', (string) config('app.key'));
 
-        foreach (range(1, 3) as $i) {
+        foreach (range(1, 5) as $i) {
             $order = Order::factory()->paid()->create(['sales_channel' => 'website']);
             Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => $hash]);
             $cancelled = Order::factory()->create(['sales_channel' => 'website', 'status' => 'cancelled']);

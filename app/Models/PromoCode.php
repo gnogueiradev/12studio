@@ -146,6 +146,16 @@ class PromoCode extends Model
         return $local.'@'.$domain;
     }
 
+    /**
+     * Tem limite de usos (contados, um por email ou pessoal): os usos em
+     * curso contam, a compra que o aplica fica com a sessao mais curta do
+     * Stripe e o "Pagar" passa por um cadeado do codigo.
+     */
+    public function isLimited(): bool
+    {
+        return $this->max_uses !== null || $this->single_use_per_email || $this->email !== null;
+    }
+
     public static function normalizeCode(string $code): string
     {
         return Str::upper(trim($code));
