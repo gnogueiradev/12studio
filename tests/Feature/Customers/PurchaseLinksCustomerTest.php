@@ -130,7 +130,10 @@ class PurchaseLinksCustomerTest extends TestCase
 
         $customer = User::query()->where('email', 'ana@exemplo.pt')->sole();
         $this->assertSame($customer->id, $order->user_id);
-        $this->assertSame('Ana Silva', $customer->name);
+        // O nome e a morada ficam na encomenda, nao na conta: o email nao esta
+        // confirmado. A conta nasce com a parte do email.
+        $this->assertSame('ana', $customer->name);
+        $this->assertSame('Ana Silva', $order->customer_name);
         // A morada fica na encomenda, nao na conta: o email nao esta confirmado.
         $this->assertSame(0, $customer->addresses()->count());
         $this->assertSame('Rua das Flores 12', $order->shipping_address['line1'] ?? null);

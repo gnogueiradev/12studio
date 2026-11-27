@@ -52,8 +52,10 @@ class CancelExpiredMultibancoTest extends TestCase
     {
         // A referencia que falhou ou expirou apaga-se da encomenda (aviso do
         // Stripe); conta entao a idade.
-        $old = $this->storeOrder(['multibanco_reference' => null, 'created_at' => now()->subDays(11)]);
-        $recent = $this->storeOrder(['multibanco_reference' => null, 'created_at' => now()->subDays(5)]);
+        $old = $this->storeOrder(['multibanco_reference' => null, 'created_at' => now()->subDays(15)]);
+        // Uma referencia que nao se chegou a gravar (o Stripe nao respondeu)
+        // pode estar viva ate ao prazo dela: so passados 14 dias.
+        $recent = $this->storeOrder(['multibanco_reference' => null, 'created_at' => now()->subDays(10)]);
 
         $this->artisan('orders:cancel-expired-multibanco')->assertSuccessful();
 

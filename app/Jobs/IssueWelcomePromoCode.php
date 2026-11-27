@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -46,13 +47,22 @@ class IssueWelcomePromoCode implements ShouldQueue
     {
         $email = (string) PromoCode::normalizeEmail($this->email);
 
-        if ($this->sameInboxHasOne($email)) {
-            $this->log('info', 'Boas-vindas: esta caixa de correio ja recebeu o codigo com outro alias.', null);
+        // Dois aliases da mesma caixa ao mesmo tempo (mais de um worker)
+        // liam ambos "ainda nao tem": um de cada vez por caixa.
+        $lock = Cache::lock('welcome-inbox:'.PromoCode::inboxOf($email), 30);
+        $lock->block(15);
 
-            return;
+        try {
+            if ($this->sameInboxHasOne($email)) {
+                $this->log('info', 'Boas-vindas: esta caixa de correio ja recebeu o codigo com outro alias.', null);
+
+                return;
+            }
+
+            $promoCode = $this->promoCodeFor($email);
+        } finally {
+            $lock->release();
         }
-
-        $promoCode = $this->promoCodeFor($email);
 
         if ($promoCode->notified_at !== null) {
             $this->log('info', 'Boas-vindas: este email ja recebeu o codigo.', $promoCode->getKey());

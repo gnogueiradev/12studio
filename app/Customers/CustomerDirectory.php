@@ -54,7 +54,7 @@ class CustomerDirectory
     /**
      * A conta a que uma compra pertence. Um cliente que ja existe volta como
      * esta: comprar sem entrar nunca lhe altera nada. Se nao existe, nasce
-     * so com o email e o nome, sem email verificado e com uma password que
+     * so com o email (e a parte dele como nome), sem email verificado e com uma password que
      * ninguem conhece.
      *
      * @param  array<string, mixed>  $customer
@@ -86,13 +86,14 @@ class CustomerDirectory
         try {
             // Aninhada na transacao do aviso e por isso um savepoint: se o
             // create falhar, so ele recua e a encomenda segue.
-            // So o email e o nome (revisao de seguranca de 2026-11-27): o
-            // email de uma compra sem conta nao esta confirmado, e quem
-            // comprasse com o de outra pessoa deixava o seu telefone, NIF e
-            // morada na conta dela, ja preenchidos no /finalizar dela. Ficam
-            // na encomenda; a conta recebe-os numa compra com a sessao aberta.
+            // So o email (revisao de seguranca de 2026-11-27): o email de uma
+            // compra sem conta nao esta confirmado, e quem comprasse com o de
+            // outra pessoa deixava o seu nome, telefone, NIF e morada na conta
+            // dela, ja preenchidos no /finalizar dela. Ficam na encomenda; a
+            // conta recebe-os numa compra com a sessao aberta. Ate la o nome
+            // e a parte do email antes do @.
             return DB::transaction(fn (): User => User::query()->create([
-                'name' => $customer['name'],
+                'name' => Str::before($normalized, '@'),
                 'email' => $normalized,
                 'password' => Hash::make(Str::password(32)),
             ]));

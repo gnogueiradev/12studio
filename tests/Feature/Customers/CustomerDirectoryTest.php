@@ -66,7 +66,8 @@ class CustomerDirectoryTest extends TestCase
 
         $this->assertNotNull($user);
         $this->assertSame('ana@exemplo.pt', $user->email);
-        $this->assertSame('Ana Silva', $user->name);
+        // Nem o nome: fica a parte do email, ate uma compra com sessao.
+        $this->assertSame('ana', $user->name);
         $this->assertNull($user->phone);
         $this->assertNull($user->nif);
         $this->assertNull($user->email_verified_at);

@@ -29,7 +29,7 @@ class CancelExpiredMultibancoCommand extends Command
     public function handle(OrderService $orders): int
     {
         $graceSeconds = (int) config('shop.multibanco.grace_hours', 24) * 3600;
-        $withoutReferenceDays = (int) config('shop.multibanco.cancel_without_reference_days', 10);
+        $withoutReferenceDays = (int) config('shop.multibanco.cancel_without_reference_days', 14);
         $now = now()->getTimestamp();
         $cancelled = 0;
 
