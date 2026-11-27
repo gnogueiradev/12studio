@@ -51,6 +51,18 @@ class StoreProductRequest extends FormRequest
         if ($touched) {
             $this->merge(['variants' => $variants]);
         }
+
+        // O preco de mercado tem a mesma virgula colada. Vazio e "tirar a
+        // referencia": o MCP manda "" sem passar pelo middleware que faz isso
+        // aos pedidos do browser.
+        foreach (['market_price', 'market_price_source'] as $field) {
+            $value = $this->input($field);
+
+            if (is_string($value)) {
+                $value = trim($value);
+                $this->merge([$field => $value === '' ? null : ($field === 'market_price' ? str_replace(',', '.', $value) : $value)]);
+            }
+        }
     }
 
     /**
@@ -80,6 +92,11 @@ class StoreProductRequest extends FormRequest
             'production_time_days' => ['nullable', 'integer', 'min:0', 'max:60'],
             'allow_backorder' => ['boolean'],
             'max_open_production_qty' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            // A referencia de mercado, com IVA. Em euros como os outros
+            // precos; o ProductService passa-a a centimos. Null = sem
+            // referencia, e a calculadora fica so com as regras de custo.
+            'market_price' => ['nullable', 'numeric', 'min:0', 'max:99999.99'],
+            'market_price_source' => ['nullable', 'string', 'max:255'],
             ...$this->variantRules(),
             ...$this->imageRules(),
         ];
@@ -252,6 +269,8 @@ class StoreProductRequest extends FormRequest
             'slug' => 'endereço',
             'category_id' => 'categoria',
             'vat_rate' => 'IVA',
+            'market_price' => 'preço de mercado',
+            'market_price_source' => 'fonte do preço de mercado',
             'tags' => 'etiquetas',
             'images' => 'fotografias',
             'images.*' => 'fotografia',

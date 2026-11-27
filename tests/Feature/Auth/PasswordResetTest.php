@@ -38,6 +38,28 @@ class PasswordResetTest extends TestCase
         Notification::assertSentTo($user, ResetPassword::class);
     }
 
+    public function test_the_reset_link_points_at_the_app_url_whatever_host_the_request_used()
+    {
+        Notification::fake();
+        config(['app.url' => 'https://loja.12studio.test']);
+
+        $user = User::factory()->admin()->create();
+
+        // Um Host forjado (um "default site" do proxy que caia nesta app) e
+        // um X-Forwarded-Host: nenhum deles pode levar o token a outro sitio.
+        $this->post('http://evil.example/forgot-password', ['email' => $user->email], [
+            'X-Forwarded-Host' => 'evil2.example',
+        ]);
+
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user) {
+            $url = (string) $notification->toMail($user)->actionUrl;
+
+            $this->assertStringStartsWith('https://loja.12studio.test/reset-password/'.$notification->token, $url);
+
+            return true;
+        });
+    }
+
     public function test_reset_password_screen_can_be_rendered()
     {
         Notification::fake();

@@ -8,9 +8,9 @@ namespace App\Support;
  * Em MICROS, como o PricingResult. O preco vem com IVA e ja com a terminacao
  * ,49 / ,99; o custo, o lucro e as margens sao sem IVA.
  *
- * O `rule` diz qual das tres regras ganhou — e a primeira coisa a perguntar
- * quando um preco parece alto: se foi a margem, a hora de impressora ou o
- * lucro minimo do trabalho.
+ * O `rule` diz qual das regras ganhou — e a primeira coisa a perguntar
+ * quando um preco parece alto: se foi a margem, a hora de impressora, o
+ * lucro minimo do trabalho ou o preco de mercado.
  */
 final readonly class PriceTier
 {
@@ -32,6 +32,12 @@ final readonly class PriceTier
     /** Custo + lucro minimo do trabalho, a dividir pelas pecas. So orcamentos. */
     public const RULE_MIN_JOB = 'min_job';
 
+    /**
+     * O preco que o mercado paga (sem IVA; x1,15 no Premium). So Recomendado
+     * e Premium: o Minimo e o chao do custo, e o mercado nao o mexe.
+     */
+    public const RULE_MARKET = 'market';
+
     public function __construct(
         public string $name,
         /** Com IVA, ja arredondado para ,49 / ,99. */
@@ -48,9 +54,10 @@ final readonly class PriceTier
         public string $rule,
         /**
          * Os candidatos sem IVA de cada regra, antes de arredondar. Null onde a
-         * regra nao se aplica (o lucro minimo fora dos orcamentos).
+         * regra nao se aplica (o lucro minimo fora dos orcamentos; o mercado
+         * no Minimo, ou sem preco de mercado).
          *
-         * @var array{margin: int, per_hour: int, min_job: int|null}
+         * @var array{margin: int, per_hour: int, min_job: int|null, market: int|null}
          */
         public array $candidatesExVatMicros,
         /** True quando subiu para nao empatar com o nivel de baixo. */

@@ -5,6 +5,7 @@ namespace Tests;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Laravel\Fortify\Features;
 use phpseclib4\Crypt\RSA;
+use Symfony\Component\HttpFoundation\Request;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -16,6 +17,11 @@ abstract class TestCase extends BaseTestCase
         // pagina Inertia nova falha com "Unable to locate file in Vite
         // manifest" ate alguem correr `npm run build` (padrao qrcode).
         $this->withoutVite();
+
+        // Os hosts de confianca do Symfony sao estaticos: um teste que passa o
+        // ambiente a production faz o TrustHosts (bootstrap/app.php) fixa-los,
+        // e os testes seguintes herdavam-nos (um Host de teste dava 400).
+        Request::setTrustedHosts([]);
 
         // O Passport assina os tokens com RSA. Em CI nao ha storage/*.key (e
         // nunca deve haver chaves no repositorio), por isso cada processo de

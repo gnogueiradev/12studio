@@ -69,6 +69,12 @@ class PricingCalculatorController extends Controller
             'result' => $preview['result'],
             // O preco escolhido face aos niveis. Null sem preco ou sem calculo.
             'evaluation' => $result === null || $price === null ? null : $result->evaluate($price)->toArray(),
+            // A pergunta ao contrario: quanto tempo de impressao cabe no
+            // Minimo a este preco. So com preco escolhido; null tambem quando
+            // nem a zero minutos cabe — a pagina distingue pelo `evaluation`.
+            'maxPrintMinutes' => $result === null || $price === null || $simulation['input'] === null
+                ? null
+                : $this->preview->maxPrintMinutes($simulation['input'], $price),
             'hourlyCostMicros' => $preview['hourlyCostMicros'],
             'usingFallbackRate' => $preview['usingFallbackRate'],
             'printers' => PrinterOptions::all($this->settings->electricityPriceMicrosPerKwh()),

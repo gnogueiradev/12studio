@@ -262,6 +262,12 @@ class ProductController extends Controller
                 'sortOrder' => $product->sort_order,
                 'seoTitle' => $product->seo_title,
                 'seoDescription' => $product->seo_description,
+                // Em euros para o input, como os precos da variante. Vazio =
+                // sem referencia de mercado.
+                'marketPrice' => $product->market_price_cents === null
+                    ? null
+                    : Money::toDecimal($product->market_price_cents),
+                'marketPriceSource' => $product->market_price_source,
             ],
             'images' => $this->imageRows($product),
             'variants' => $this->variantRows($product),
@@ -420,6 +426,9 @@ class ProductController extends Controller
                     // precos" usa para escrever, portanto o que se ve e o que fica.
                     'suggestedRetailCents' => $suggested === null ? null : Micros::toCents($suggested->retailPriceMicros),
                     'suggestedWholesaleCents' => $suggested === null ? null : Micros::toCents($suggested->wholesalePriceMicros),
+                    // O mercado (do produto) paga menos do que o Minimo desta
+                    // variante: com este tempo de impressao nao e viavel.
+                    'marketWarning' => $suggested?->marketWarning()['message'] ?? null,
                     'stock' => $variant->stock,
                     'reservedStock' => $variant->reserved_stock,
                     'availableStock' => $variant->available_stock,

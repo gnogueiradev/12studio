@@ -108,6 +108,15 @@ export function PricingBreakdown({
                 </p>
             )}
 
+            {result.marketWarning !== null && (
+                <p
+                    role="alert"
+                    className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning"
+                >
+                    {result.marketWarning.message}
+                </p>
+            )}
+
             <PriceTierCards result={result} />
 
             {afterTiers}

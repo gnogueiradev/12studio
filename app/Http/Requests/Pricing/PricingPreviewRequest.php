@@ -33,7 +33,7 @@ class PricingPreviewRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
-        foreach (['packaging_cost', 'components_cost', 'reference_filament_cost', 'price'] as $field) {
+        foreach (['packaging_cost', 'components_cost', 'reference_filament_cost', 'price', 'market_price'] as $field) {
             $value = $this->input($field);
 
             if (is_string($value) && $value !== '') {
@@ -75,6 +75,9 @@ class PricingPreviewRequest extends FormRequest
             // Um preco escolhido a avaliar, com IVA. Nao muda o calculo. Zero
             // e "nao avaliar" (e o que fica a meio de escrever no campo).
             'price' => ['nullable', 'numeric', 'min:0', 'max:99999.99'],
+            // O que o mercado paga por uma peca destas, com IVA. Sobe o
+            // Recomendado e o Premium, nunca o Minimo. Zero e "sem referencia".
+            'market_price' => ['nullable', 'numeric', 'min:0', 'max:99999.99'],
             // So contam em orcamentos (quote = true); a ficha de variante nao
             // os manda.
             'plates' => ['nullable', 'integer', 'min:1', 'max:100'],
@@ -93,6 +96,7 @@ class PricingPreviewRequest extends FormRequest
             'mode' => 'modo',
             'quote' => 'orçamento',
             'price' => 'preço a avaliar',
+            'market_price' => 'preço de mercado',
             'weight_grams' => 'peso',
             'hours' => 'horas',
             'minutes' => 'minutos',
@@ -118,7 +122,18 @@ class PricingPreviewRequest extends FormRequest
     /** O preco a avaliar, com IVA, em centimos. Null quando nao veio ou e zero. */
     public function priceCents(): ?int
     {
-        $value = $this->input('price');
+        return $this->positiveCents('price');
+    }
+
+    /** O preco de mercado, com IVA, em centimos. Null quando nao veio ou e zero. */
+    public function marketPriceCents(): ?int
+    {
+        return $this->positiveCents('market_price');
+    }
+
+    private function positiveCents(string $field): ?int
+    {
+        $value = $this->input($field);
 
         $cents = (is_string($value) && $value !== '') || is_numeric($value)
             ? Money::fromDecimal((string) $value)
@@ -264,6 +279,7 @@ class PricingPreviewRequest extends FormRequest
      * @return array{
      *     quote: bool,
      *     price: string,
+     *     market_price: string,
      *     mode: string,
      *     weight_grams: int,
      *     hours: int,
@@ -284,10 +300,12 @@ class PricingPreviewRequest extends FormRequest
     {
         $reference = $this->referenceFilamentCostCents();
         $price = $this->priceCents();
+        $market = $this->marketPriceCents();
 
         return [
             'quote' => $this->isQuote(),
             'price' => $price === null ? '' : Money::toDecimal($price),
+            'market_price' => $market === null ? '' : Money::toDecimal($market),
             'plates' => $this->plates(),
             'manual_color_changes' => $this->manualColorChanges(),
             'design_minutes' => $this->designMinutes(),

@@ -8,8 +8,18 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', '/settings/profile');
 
-    Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
+    // Pede a password ao abrir, e nao so ao guardar: pedida so no PATCH, a
+    // volta da confirmacao perdia o que se tinha escrito (reverificacao de
+    // 2026-11-28). Como a pagina de Seguranca.
+    Route::get('settings/profile', [ProfileController::class, 'edit'])
+        ->middleware(RequirePassword::class)
+        ->name('profile.edit');
+    // Pede a password outra vez: uma sessao roubada mudava o email da conta
+    // e, com ele, o destino do proximo email de reset (revisao de seguranca
+    // de 2026-11-27).
+    Route::patch('settings/profile', [ProfileController::class, 'update'])
+        ->middleware(RequirePassword::class)
+        ->name('profile.update');
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {

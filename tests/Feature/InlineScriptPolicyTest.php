@@ -44,14 +44,16 @@ class InlineScriptPolicyTest extends TestCase
     public function test_every_inline_script_is_allowed_by_hash(string $uri, bool $needsAdmin): void
     {
         if ($needsAdmin) {
-            $this->actingAs(User::factory()->admin()->create());
+            // O perfil pede a password ao abrir: confirmada ha pouco.
+            $this->actingAs(User::factory()->admin()->create())
+                ->withSession(['auth.password_confirmed_at' => time()]);
         }
 
         $response = $this->get($uri);
 
         $response->assertOk();
 
-        $policy = (string) $response->headers->get('Content-Security-Policy-Report-Only');
+        $policy = (string) $response->headers->get('Content-Security-Policy');
 
         foreach ($this->inlineScriptsIn($response->getContent()) as $script) {
             $hash = base64_encode(hash('sha256', $script, true));

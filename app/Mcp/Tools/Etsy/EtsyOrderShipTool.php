@@ -53,7 +53,7 @@ class EtsyOrderShipTool extends WriteTool
         $data = $request->validate([
             'carrier' => ['nullable', 'string', 'max:120'],
             'tracking_number' => ['nullable', 'string', 'max:100'],
-            'tracking_url' => ['nullable', 'url', 'max:255'],
+            'tracking_url' => ['nullable', 'url:http,https', 'max:255'],
             'note_to_buyer' => ['nullable', 'string', 'max:500'],
         ]);
 

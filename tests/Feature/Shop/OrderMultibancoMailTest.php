@@ -73,6 +73,25 @@ class OrderMultibancoMailTest extends TestCase
         $this->assertSame([], $this->stripeCalls);
     }
 
+    public function test_the_reference_says_where_the_order_goes_and_who_should_not_pay_it(): void
+    {
+        // Reverificacao de 2026-11-28: uma compra sem conta com o email de
+        // outra pessoa mandava-lhe, do dominio da loja, uma referencia para
+        // pagar — com o nome que quem comprou escreveu e sem dizer para onde
+        // ia a encomenda. A vitima pagava a encomenda de outro.
+        $order = $this->pending([
+            'customer_name' => 'Promocao em evil.example',
+            'shipping_address' => ['name' => 'X', 'line1' => 'Rua 1', 'postalCode' => '4000-123', 'city' => 'Porto', 'country' => 'PT'],
+            'multibanco_reference' => $this->reference(Carbon::parse('2026-12-02 10:49:00')->getTimestamp()),
+        ]);
+
+        $html = (new OrderConfirmationMail($order))->render();
+
+        $this->assertStringNotContainsString('evil.example', $html);
+        $this->assertStringContainsString('4000-123 Porto', $html);
+        $this->assertStringContainsString('Se não fizeste esta encomenda', $html);
+    }
+
     public function test_the_reference_is_asked_to_stripe_when_the_webhook_has_not_stored_it_yet(): void
     {
         $order = $this->pending();

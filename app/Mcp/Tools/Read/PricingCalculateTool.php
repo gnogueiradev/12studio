@@ -33,7 +33,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('pricing_calculate')]
 #[Title('Calculadora de preços')]
-#[Description('Preço de uma peça QUALQUER, sem precisar de variante nem de produto — a calculadora livre do backoffice. Por omissão é uma peça de catálogo (a mesma conta das variantes); com quote=true é um trabalho por encomenda (orçamento) e entram o lucro mínimo por trabalho, o mínimo de mão de obra, as placas, as trocas manuais de cor e os minutos de design. Dás o filamento, o peso e o tempo de impressão; com price (um preço com IVA que estejas a pensar usar) devolve também evaluation: lucro, margem, lucro por hora de impressora e onde cai face aos três níveis, com um aviso só informativo se ficar abaixo do Mínimo. Devolve o custo de produção parcela a parcela (com a mão de obra discriminada), três preços sugeridos em suggested.tiers (minimum, recommended, premium) com o lucro, a margem, o lucro por hora de impressora e a regra que decidiu cada um (margin, per_hour ou min_job), e avisos. suggested.retail_price e suggested.wholesale_price são os do Recomendado. Os preços vêm com IVA incluído (à taxa normal da loja) e terminam em ,49 ou ,99; os custos, lucros e margens são sem IVA. Tudo por unidade, com os totais do trabalho à parte. Não grava nada. Para uma variante que já existe, usa pricing_preview.')]
+#[Description('Preço de uma peça QUALQUER, sem precisar de variante nem de produto — a calculadora livre do backoffice. Por omissão é uma peça de catálogo (a mesma conta das variantes); com quote=true é um trabalho por encomenda (orçamento) e entram o lucro mínimo por trabalho, o mínimo de mão de obra, as placas, as trocas manuais de cor e os minutos de design. Dás o filamento, o peso e o tempo de impressão; com price (um preço com IVA que estejas a pensar usar) devolve também evaluation: lucro, margem, lucro por hora de impressora e onde cai face aos três níveis, com um aviso só informativo se ficar abaixo do Mínimo. Devolve o custo de produção parcela a parcela (com a mão de obra discriminada), três preços sugeridos em suggested.tiers (minimum, recommended, premium) com o lucro, a margem, o lucro por hora de impressora e a regra que decidiu cada um (margin, per_hour, min_job ou market), e avisos. suggested.retail_price e suggested.wholesale_price são os do Recomendado. Os preços vêm com IVA incluído (à taxa normal da loja) e terminam em ,49 ou ,99; os custos, lucros e margens são sem IVA. Tudo por unidade, com os totais do trabalho à parte. Não grava nada. Para uma variante que já existe, usa pricing_preview.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class PricingCalculateTool extends StudioTool
@@ -69,7 +69,9 @@ class PricingCalculateTool extends StudioTool
             'quote' => $schema->boolean()
                 ->description('Trabalho por encomenda (orçamento)? Por omissão false: peça de catálogo. Só com true entram o lucro mínimo por trabalho, o mínimo de mão de obra, as placas, as trocas de cor e o design.'),
             'price' => $schema->string()
-                ->description('Opcional: um preço com IVA a avaliar, ex. "4,99". Devolve evaluation (lucro, margem, lucro por hora, posição face aos níveis). Não muda os níveis sugeridos.'),
+                ->description('Opcional: um preço com IVA a avaliar, ex. "4,99". Devolve evaluation (lucro, margem, lucro por hora, posição face aos níveis) e max_print_minutes: o tempo máximo de impressão para o Mínimo caber neste preço (da mesa toda em batch; null se nem a zero minutos cabe). Não muda os níveis sugeridos.'),
+            'market_price' => $schema->string()
+                ->description('Opcional: o preço que o mercado paga por uma peça destas, com IVA, ex. "22,90". Sobe o Recomendado e o Premium (×1,15) quando paga mais do que o custo pede — regra market — e nunca o Mínimo. Se o Mínimo ficar acima dele, avisa market_below_minimum.'),
             'plates' => $schema->integer()->min(1)->max(100)
                 ->description('Só com quote=true. Placas de impressão (de uma peça em per_unit, da mesa em batch). Por omissão 1. Cada placa a mais soma minutos de trabalho.'),
             'manual_color_changes' => $schema->integer()->min(0)->max(100)
@@ -156,7 +158,10 @@ class PricingCalculateTool extends StudioTool
             'profit' => PricingPresenter::profits($result),
             'margins_percent' => PricingPresenter::margins($result),
             'job' => PricingPresenter::job($result),
-            'evaluation' => $price === null ? null : PricingPresenter::evaluation($result->evaluate($price)),
+            'evaluation' => $price === null || $simulation['input'] === null ? null : [
+                ...PricingPresenter::evaluation($result->evaluate($price)),
+                ...PricingPresenter::maxPrintTime($this->pricing->maxPrintMinutes($simulation['input'], $price)),
+            ],
             'warnings' => $warnings,
         ]);
     }

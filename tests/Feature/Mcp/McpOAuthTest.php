@@ -119,6 +119,17 @@ class McpOAuthTest extends TestCase
         $this->assertSame(0, Passport::client()->newQuery()->count());
     }
 
+    public function test_registration_can_be_closed_once_the_connectors_exist(): void
+    {
+        // Revisao de seguranca de 2026-11-27: o registo e aberto a quem
+        // passar. Com os conectores do Claude ja criados, MCP_OAUTH_REGISTRATION=false
+        // fecha-o; os clientes que ja existem continuam a funcionar.
+        config(['mcp.oauth_registration' => false]);
+
+        $this->register()->assertNotFound();
+        $this->assertSame(0, Passport::client()->newQuery()->count());
+    }
+
     public function test_registration_is_throttled(): void
     {
         for ($i = 0; $i < 5; $i++) {
@@ -192,7 +203,7 @@ class McpOAuthTest extends TestCase
         // para o claude.ai: o CSP tem de o permitir nesta pagina.
         $this->assertStringContainsString(
             'form-action \'self\' https://claude.ai https://claude.com',
-            (string) $response->headers->get('Content-Security-Policy-Report-Only'),
+            (string) $response->headers->get('Content-Security-Policy'),
         );
     }
 

@@ -1,0 +1,128 @@
+<?php
+
+namespace Tests\Unit;
+
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Guarda as escolhas de infraestrutura da revisao de seguranca de
+ * 2026-11-27, irmao do PublicDocumentRootTest e do EnvFilePermissionsTest.
+ * Nesta maquina nao ha Docker: o primeiro build do Jenkins e que as prova a
+ * serio; isto impede que voltem atras sem ninguem dar por isso.
+ */
+class ImageHardeningTest extends TestCase
+{
+    private function file(string $relativePath): string
+    {
+        $path = dirname(__DIR__, 2).DIRECTORY_SEPARATOR.$relativePath;
+        $this->assertFileExists($path);
+
+        return (string) file_get_contents($path);
+    }
+
+    public function test_node_comes_from_the_official_image_and_not_from_a_piped_script(): void
+    {
+        $dockerfile = $this->file('Dockerfile');
+
+        $this->assertDoesNotMatchRegularExpression('/curl[^\n]*\|\s*(ba)?sh/', $dockerfile, 'Um script da rede a correr como root no build.');
+        $this->assertMatchesRegularExpression('/^FROM node:\d+[\w.-]* AS node$/m', $dockerfile);
+        $this->assertStringContainsString('COPY --from=node /usr/local/bin/node /usr/local/bin/node', $dockerfile);
+    }
+
+    public function test_the_code_is_not_writable_by_the_web_user(): void
+    {
+        // Um bug de escrita de ficheiros (upload, importacao) virava codigo
+        // a correr para sempre, se o php-fpm pudesse escrever no /app.
+        $dockerfile = $this->file('Dockerfile');
+        $entrypoint = $this->file('docker/entrypoint-permissions.sh');
+
+        $this->assertDoesNotMatchRegularExpression('/chown\s+-R\s+application:application\s+\/app\s*$/m', $dockerfile);
+        $this->assertDoesNotMatchRegularExpression('/chown\s+-R[^\n]*\/app\/public/', $entrypoint);
+        $this->assertMatchesRegularExpression('/chown\s+-R\s+application:application\s+\/app\/storage\s+\/app\/bootstrap\/cache/', $entrypoint);
+    }
+
+    public function test_the_production_autoloader_has_no_dev_rules(): void
+    {
+        $this->assertStringContainsString('composer dump-autoload --optimize --no-dev', $this->file('Dockerfile'));
+    }
+
+    public function test_the_database_and_backups_are_closed_to_other_accounts(): void
+    {
+        $this->assertMatchesRegularExpression(
+            '/chmod\s+700\s+\/app\/storage\/database\s+\/app\/storage\/backups/',
+            $this->file('docker/entrypoint-permissions.sh'),
+        );
+    }
+
+    public function test_only_main_builds_and_deploys(): void
+    {
+        $jenkinsfile = $this->file('Jenkinsfile');
+
+        foreach (['Build', 'Deploy', 'Health Check'] as $stage) {
+            $this->assertMatchesRegularExpression(
+                "/stage\\('{$stage}'\\)\\s*\\{\\s*when\\s*\\{\\s*expression\\s*\\{\\s*isMain\\(\\)\\s*\\}\\s*\\}/",
+                $jenkinsfile,
+                "O stage {$stage} corre em qualquer ramo.",
+            );
+        }
+    }
+
+    public function test_an_unknown_branch_does_not_deploy(): void
+    {
+        // Falha fechada: sem saber o ramo, nao ha deploy (e o Discord diz
+        // "sem deploy"). Antes, um ramo desconhecido contava como o main.
+        $jenkinsfile = $this->file('Jenkinsfile');
+
+        $this->assertStringNotContainsString("branch == ''", $jenkinsfile);
+        $this->assertStringContainsString('git rev-parse --verify refs/remotes/origin/main', $jenkinsfile);
+        $this->assertDoesNotMatchRegularExpression('/rev-parse\s+origin\/main/', $jenkinsfile);
+    }
+
+    public function test_secrets_stay_off_the_command_line(): void
+    {
+        // A maquina do Jenkins e partilhada: o que vai como argumento aparece
+        // no `ps` de toda a gente.
+        $jenkinsfile = $this->file('Jenkinsfile');
+
+        $this->assertStringNotContainsString('REDIS_PASSWORD="${REDIS_PASSWORD}"', $jenkinsfile);
+        $this->assertDoesNotMatchRegularExpression('/curl[^\n]*-d @\.discord-payload\.json "\$DISCORD_WEBHOOK"/', $jenkinsfile);
+    }
+
+    public function test_the_deploy_does_not_run_composer_as_root_in_the_live_container(): void
+    {
+        $this->assertStringNotContainsString('composer install --no-dev --optimize-autoloader', $this->file('Jenkinsfile'));
+    }
+
+    public function test_the_deploy_does_not_hand_the_bootstrap_code_back_to_the_web_user(): void
+    {
+        // O chown do deploy dava ao php-fpm o bootstrap/ inteiro (app.php,
+        // providers.php e o bundle do SSR), desfazendo o "codigo do root".
+        $jenkinsfile = $this->file('Jenkinsfile');
+
+        $this->assertDoesNotMatchRegularExpression('/chown\s+-R\s+application:application\s+\/app\/bootstrap\s/', $jenkinsfile);
+        $this->assertStringContainsString('chown -R application:application /app/bootstrap/cache /app/storage', $jenkinsfile);
+    }
+
+    public function test_a_failed_build_outside_main_does_not_say_deploy(): void
+    {
+        $this->assertStringContainsString('Testes falharam (sem deploy', $this->file('Jenkinsfile'));
+    }
+
+    public function test_the_ssr_server_only_listens_inside_the_container(): void
+    {
+        // Reverificacao de 2026-11-28: o servidor SSR do Inertia ouvia em
+        // 0.0.0.0:13714, com um /shutdown sem autenticacao, ao alcance dos
+        // outros containers das redes Docker partilhadas. O Laravel so lhe
+        // fala por 127.0.0.1.
+        $this->assertMatchesRegularExpression("/inertia\\(\\{\\s*ssr:\\s*\\{\\s*host:\\s*'127\\.0\\.0\\.1'/", $this->file('vite.config.ts'));
+    }
+
+    public function test_dynamic_oauth_registration_starts_closed(): void
+    {
+        // O registo dinamico aberto deixava um atacante criar um conector e
+        // mandar ao dono um link de "religar o Claude" (phishing de
+        // consentimento). Liga-se so enquanto se cria um conector.
+        $this->assertStringContainsString("env('MCP_OAUTH_REGISTRATION', false)", $this->file('config/mcp.php'));
+        $this->assertStringContainsString('MCP_OAUTH_REGISTRATION=false', $this->file('.env.example'));
+    }
+}

@@ -29,6 +29,16 @@ class ConversationFile implements ValidationRule
 
     public const MAX_FILES = 3;
 
+    /**
+     * O que um cliente pode juntar a uma conversa, ao todo, e o que todos os
+     * clientes juntos podem enviar num dia (segunda ronda da revisao de
+     * seguranca de 2026-11-27): sem isto, respostas com 20 MB de anexos
+     * enchiam o disco da BD e a loja parava. Ver ConversationService.
+     */
+    public const MAX_CONVERSATION_KB = 60 * 1024;
+
+    public const MAX_DAILY_KB = 2 * 1024 * 1024;
+
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         if (! $value instanceof UploadedFile || ! $value->isValid()) {

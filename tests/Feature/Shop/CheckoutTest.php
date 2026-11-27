@@ -20,6 +20,7 @@ use App\Stripe\StripeException;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -518,6 +519,185 @@ class CheckoutTest extends TestCase
 
         $this->assertSame(0, Checkout::query()->count());
         $this->assertSame([], $this->stripe['sessions']);
+    }
+
+    public function test_a_single_use_code_is_not_paid_from_a_second_cart_while_the_first_is_open(): void
+    {
+        // O pen testing de 2026-11-27: o uso so se regista quando a encomenda
+        // fica paga, e cada carrinho novo (ou cada referencia Multibanco)
+        // levava os 5 EUR de boas-vindas outra vez.
+        PromoCode::factory()->create(['code' => 'BEMVINDO', 'value' => 500, 'single_use_per_email' => true]);
+        $first = $this->cartWith();
+        $first->update(['promo_code' => 'BEMVINDO']);
+        $second = $this->cartWith();
+        $second->update(['promo_code' => 'BEMVINDO']);
+
+        $this->pay($first, $this->customer(2500))->assertSessionHasNoErrors();
+
+        $this->pay($second, $this->customer(2500, ['email' => 'ANA@example.com']))
+            ->assertRedirect('/finalizar')
+            ->assertSessionHasErrors(['promo_code' => trans('store.cart.promo.already_used')]);
+        $this->assertSame(1, Checkout::query()->count());
+
+        // O mesmo carrinho pode carregar em "Pagar" outra vez.
+        $this->pay($first, $this->customer(2500))->assertSessionHasNoErrors();
+        $this->assertSame(1, Checkout::query()->where('status', 'open')->count());
+    }
+
+    public function test_two_carts_with_the_same_code_do_not_pay_at_the_same_time(): void
+    {
+        // A contagem dos usos em curso le e depois escreve: um cadeado por
+        // codigo fecha a janela entre dois carrinhos que pagam juntos.
+        PromoCode::factory()->create(['code' => 'DEZ', 'value' => 500, 'max_uses' => 1]);
+        $cart = $this->cartWith();
+        $cart->update(['promo_code' => 'dez']);
+        $lock = Cache::lock('shop-promo:DEZ', 10);
+        $lock->get();
+
+        try {
+            $this->pay($cart, $this->customer(2500))
+                ->assertRedirect('/finalizar')
+                ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.busy')]);
+        } finally {
+            $lock->release();
+        }
+
+        $this->assertSame(0, Checkout::query()->count());
+        $this->pay($cart, $this->customer(2500))->assertSessionHasNoErrors();
+    }
+
+    public function test_a_code_without_limits_is_not_held_by_another_cart(): void
+    {
+        // So os codigos com limite (usos, um por email, pessoal) se contam;
+        // num codigo de campanha sem limite, dois clientes pagam ao mesmo tempo.
+        PromoCode::factory()->create(['code' => 'NATAL10', 'value' => 500]);
+        $cart = $this->cartWith();
+        $cart->update(['promo_code' => 'NATAL10']);
+        $lock = Cache::lock('shop-promo:NATAL10', 10);
+        $lock->get();
+
+        try {
+            $this->pay($cart, $this->customer(2500))->assertSessionHasNoErrors();
+        } finally {
+            $lock->release();
+        }
+
+        $this->assertSame(1, Checkout::query()->count());
+    }
+
+    public function test_applying_codes_is_throttled_so_they_cannot_be_guessed(): void
+    {
+        // Segunda ronda da revisao de seguranca de 2026-11-27: o "aplicar
+        // codigo" ia no limite do carrinho (60 por minuto), e dava para
+        // adivinhar codigos e para saber que emails ja compraram.
+        $cart = $this->cartWith();
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'ADIVINHA'.$i]);
+        }
+
+        $this->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'ADIVINHA99'])->assertTooManyRequests();
+        $this->holding($cart)->from('/finalizar')->post('/finalizar/codigo', ['email' => 'ana@example.com'])->assertTooManyRequests();
+    }
+
+    public function test_ipv6_addresses_of_one_network_share_the_limits(): void
+    {
+        // Reverificacao de 2026-11-28: em IPv6 cada endereco da mesma /64 (a
+        // rede de uma casa ou de um servidor) contava como um cliente, e uma
+        // so maquina tinha milhoes de "IPs" para gastar os limites.
+        $cart = $this->cartWith();
+
+        for ($i = 1; $i <= 10; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => "2001:db8:1:1::{$i}"])
+                ->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'ADIVINHA'.$i]);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:1:ffff::99'])
+            ->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'OUTRO'])
+            ->assertTooManyRequests();
+
+        // Outra /64 e outro cliente.
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:2::1'])
+            ->holding($cart)->from('/carrinho')->post('/carrinho/codigo', ['promo_code' => 'OUTRO'])
+            ->assertRedirect();
+    }
+
+    public function test_the_unpaid_limit_counts_an_ipv6_network_as_one_buyer(): void
+    {
+        $hash = hash_hmac('sha256', '2001:db8:1:1::/64', (string) config('app.key'));
+
+        foreach (range(1, 5) as $i) {
+            $order = Order::factory()->create(['sales_channel' => 'website']);
+            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => $hash]);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:1:abcd::7'])
+            ->pay($this->cartWith(), $this->customer(3000))
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.pending_limit')]);
+    }
+
+    public function test_one_buyer_cannot_hold_stock_with_many_unpaid_multibanco_orders(): void
+    {
+        // Segunda ronda: cada Multibanco gerado prende o stock ate a
+        // referencia expirar. Sem pagar nada, um IP esgotava a loja.
+        $hash = hash_hmac('sha256', '127.0.0.1', (string) config('app.key'));
+
+        foreach (range(1, 5) as $i) {
+            $order = Order::factory()->create(['sales_channel' => 'website', 'email' => "outro{$i}@example.com"]);
+            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => $hash]);
+        }
+
+        $this->pay($this->cartWith(), $this->customer(3000))
+            ->assertRedirect('/finalizar')
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.pending_limit')]);
+        $this->assertSame(5, Checkout::query()->count());
+    }
+
+    public function test_unpaid_orders_made_with_someone_elses_email_do_not_lock_them_out(): void
+    {
+        // So conta o IP: pelo email, qualquer um bloqueava a compra de outra
+        // pessoa com tres Multibancos no email dela.
+        foreach (['ana+1@example.com', 'ANA+2@example.com', 'ana@example.com', 'ana+4@example.com', 'ana+5@example.com'] as $email) {
+            $order = Order::factory()->create(['sales_channel' => 'website', 'email' => $email]);
+            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => 'de-outro-ip']);
+        }
+
+        $this->pay($this->cartWith(), $this->customer(3000))->assertSessionHasNoErrors();
+    }
+
+    public function test_a_limited_code_gets_the_shortest_stripe_session(): void
+    {
+        // A compra aberta segura o codigo enquanto a sessao se pode pagar.
+        // Nos codigos limitados a sessao fica com o minimo do Stripe (30
+        // minutos, e nao a hora de sempre): carrinhos abandonados de
+        // proposito seguram-no menos tempo.
+        PromoCode::factory()->create(['code' => 'VINTE', 'value' => 500, 'max_uses' => 20]);
+        $limited = $this->cartWith();
+        $limited->update(['promo_code' => 'VINTE']);
+
+        $this->pay($limited, $this->customer(2500))->assertSessionHasNoErrors();
+        $this->pay($this->cartWith(), $this->customer(3000))->assertSessionHasNoErrors();
+
+        [$withCode, $without] = Checkout::query()->orderBy('id')->get()->all();
+        // 31 e nao 30: o minimo do Stripe conta a partir de quando ele cria a
+        // sessao, e o pedido demora a chegar.
+        $this->assertEqualsWithDelta(now()->addMinutes(31)->getTimestamp(), $withCode->expires_at?->getTimestamp(), 5);
+        $this->assertEqualsWithDelta(now()->addMinutes(60)->getTimestamp(), $without->expires_at?->getTimestamp(), 5);
+    }
+
+    public function test_paid_and_cancelled_orders_do_not_count_towards_the_unpaid_limit(): void
+    {
+        $hash = hash_hmac('sha256', '127.0.0.1', (string) config('app.key'));
+
+        foreach (range(1, 5) as $i) {
+            $order = Order::factory()->paid()->create(['sales_channel' => 'website']);
+            Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'ip_hash' => $hash]);
+            $cancelled = Order::factory()->create(['sales_channel' => 'website', 'status' => 'cancelled']);
+            Checkout::factory()->create(['order_id' => $cancelled->id, 'status' => 'completed', 'ip_hash' => $hash]);
+        }
+
+        $this->pay($this->cartWith(), $this->customer(3000))->assertSessionHasNoErrors();
+        $this->assertSame($hash, Checkout::query()->latest('id')->value('ip_hash'));
     }
 
     public function test_paying_twice_leaves_one_live_session(): void

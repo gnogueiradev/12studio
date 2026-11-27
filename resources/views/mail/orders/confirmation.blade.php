@@ -1,7 +1,9 @@
 <x-mail::message>
 # Obrigado pela tua encomenda
 
-Olá {{ $order->customer_name }}, registámos a encomenda **{{ $order->order_number }}**.
+{{-- Sem o nome: numa compra sem conta e o que quem comprou escreveu, e o
+email pode nao ser o dele (reverificacao de 2026-11-28). --}}
+Olá, registámos a encomenda **{{ $order->order_number }}**.
 
 <x-mail::table>
 | Artigo | Qt. | Total |
@@ -32,6 +34,12 @@ Referência: **{{ $multibanco['reference'] }}**<br>
 Valor: **{{ $multibanco['amount'] }}**<br>
 Pagar até: **{{ $multibanco['until'] }}**
 </x-mail::panel>
+
+@if (filled($order->shipping_address['postalCode'] ?? null))
+Envio para: **{{ $order->shipping_address['postalCode'] }} {{ $order->shipping_address['city'] ?? '' }}**
+@endif
+
+Se não fizeste esta encomenda, ignora este email e não pagues nada.
 
 @if ($multibanco['url'])
 <x-mail::button :url="$multibanco['url']">

@@ -131,6 +131,8 @@ export default function ProductForm({
         sort_order: editing?.product.sortOrder ?? 0,
         seo_title: editing?.product.seoTitle ?? '',
         seo_description: editing?.product.seoDescription ?? '',
+        market_price: editing?.product.marketPrice ?? '',
+        market_price_source: editing?.product.marketPriceSource ?? '',
         images: [],
         variants: {
             color_ids: [],
@@ -592,7 +594,8 @@ export default function ProductForm({
                                 <summary className="cursor-pointer px-4 py-3 text-sm font-medium select-none">
                                     Avançado
                                     <span className="ml-2 font-normal text-muted-foreground">
-                                        IVA, capacidade em produção
+                                        IVA, capacidade em produção, preço de
+                                        mercado
                                     </span>
                                 </summary>
 
@@ -675,6 +678,62 @@ export default function ProductForm({
                                             Aceitar além da capacidade
                                         </label>
                                     )}
+
+                                    <div className="grid gap-4 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="product-market-price">
+                                                Preço de mercado (com IVA)
+                                            </Label>
+                                            <Input
+                                                id="product-market-price"
+                                                type="number"
+                                                step="0.01"
+                                                min={0}
+                                                placeholder="opcional"
+                                                value={data.market_price}
+                                                onChange={(event) =>
+                                                    setData(
+                                                        'market_price',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                className="tabular-nums"
+                                            />
+                                            <InputError
+                                                message={errors.market_price}
+                                            />
+                                        </div>
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="product-market-source">
+                                                Fonte do preço de mercado
+                                            </Label>
+                                            <Input
+                                                id="product-market-source"
+                                                maxLength={255}
+                                                placeholder="URL ou nota, ex.: LUME ALYQO 22,90"
+                                                value={data.market_price_source}
+                                                onChange={(event) =>
+                                                    setData(
+                                                        'market_price_source',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                            <InputError
+                                                message={
+                                                    errors.market_price_source
+                                                }
+                                            />
+                                        </div>
+                                    </div>
+                                    <p className="-mt-2 text-xs text-muted-foreground">
+                                        Quanto um produto equivalente custa lá
+                                        fora. Sobe o Recomendado e o Premium
+                                        sugeridos às variantes, nunca o Mínimo,
+                                        e avisa quando o Mínimo fica acima dele.
+                                        Os preços gravados só mudam com
+                                        &laquo;Aplicar preços&raquo;.
+                                    </p>
                                 </div>
                             </details>
                         </div>

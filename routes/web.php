@@ -16,7 +16,7 @@ Route::get('sitemap.xml', SitemapController::class)->name('sitemap');
 // visitante sem sessao alcanca — 6/min chega para quem corrige um erro de
 // escrita e nao chega para encher a tabela.
 Route::post('avisar', NotifyController::class)
-    ->middleware('throttle:6,1')
+    ->middleware('throttle:notify')
     ->name('notify');
 
 // O link de pagamento de uma encomenda do backoffice (ver
@@ -27,13 +27,15 @@ Route::get('pagar/{token}', [PaymentLinkController::class, 'show'])
     ->name('payment-link.show');
 Route::post('pagar/{token}', [PaymentLinkController::class, 'pay'])
     ->where('token', '[A-Za-z0-9]{64}')
-    ->middleware('throttle:10,1')
+    ->middleware('throttle:payment-link')
     ->name('payment-link.pay');
 
 // ── Cadeado do login: visitar /acesso/<segredo> grava o cookie que torna as
 //    rotas do Fortify visiveis neste browser. Sem middleware — tem de ser
 //    alcancavel por quem ainda nao tem cookie. ─────────────────────────────────
-Route::get('acesso/{secret}', LoginGateController::class)->name('login-gate');
+Route::get('acesso/{secret}', LoginGateController::class)
+    ->middleware('throttle:login-gate')
+    ->name('login-gate');
 
 // ── Area autenticada (o /dashboard do starter fica para a conta do admin;
 //    /conta de clientes chega na Fase 5) ────────────────────────────────────

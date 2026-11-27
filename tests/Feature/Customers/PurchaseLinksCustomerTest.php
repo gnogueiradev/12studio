@@ -130,8 +130,13 @@ class PurchaseLinksCustomerTest extends TestCase
 
         $customer = User::query()->where('email', 'ana@exemplo.pt')->sole();
         $this->assertSame($customer->id, $order->user_id);
-        $this->assertSame('Ana Silva', $customer->name);
-        $this->assertSame('Rua das Flores 12', $customer->addresses()->sole()->line1);
+        // O nome e a morada ficam na encomenda, nao na conta: o email nao esta
+        // confirmado. A conta nasce com a parte do email.
+        $this->assertSame('ana', $customer->name);
+        $this->assertSame('Ana Silva', $order->customer_name);
+        // A morada fica na encomenda, nao na conta: o email nao esta confirmado.
+        $this->assertSame(0, $customer->addresses()->count());
+        $this->assertSame('Rua das Flores 12', $order->shipping_address['line1'] ?? null);
         Mail::assertQueued(OrderConfirmationMail::class);
     }
 
@@ -271,7 +276,6 @@ class PurchaseLinksCustomerTest extends TestCase
         $found = app(CustomerDirectory::class)->forPurchase(
             'ana@exemplo.pt',
             ['name' => 'Ana', 'email' => 'ana@exemplo.pt', 'phone' => '912345678', 'nif' => null],
-            ['name' => 'Ana', 'line1' => 'Rua 1', 'line2' => null, 'postalCode' => '1000-001', 'city' => 'Lisboa', 'country' => 'PT', 'phone' => '912345678'],
         );
 
         $this->assertTrue($existing->is($found));

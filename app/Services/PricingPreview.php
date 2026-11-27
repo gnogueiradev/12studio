@@ -6,6 +6,7 @@ use App\Http\Requests\Pricing\PricingPreviewRequest;
 use App\Models\PrinterProfile;
 use App\Models\Product;
 use App\Models\Variant;
+use App\Support\Micros;
 use App\Support\PricingInput;
 use App\Support\PricingResult;
 
@@ -68,6 +69,7 @@ class PricingPreview
      *
      * @return array{
      *     result: PricingResult|null,
+     *     input: PricingInput|null,
      *     printer: PrinterProfile|null,
      *     hourlyCostMicros: int,
      * }
@@ -84,8 +86,8 @@ class PricingPreview
         // Sem tempo nao ha calculo: e a regra fundamental desta versao, e um
         // preco calculado com zero minutos era exatamente a estimativa vaga que
         // esta feature veio substituir.
-        $result = $request->isCalculable()
-            ? $this->calculate(
+        $input = $request->isCalculable()
+            ? $this->input(
                 machine: $machine,
                 printerProfileId: $printer?->id,
                 weightGrams: $request->weightGrams(),
@@ -102,11 +104,17 @@ class PricingPreview
                 manualColorChanges: $request->manualColorChanges(),
                 designMinutes: $request->designMinutes(),
                 referenceFilamentCostCents: $request->referenceFilamentCostCents(),
+                // O que veio no pedido; sem ele, o do produto (a ficha de
+                // variante), para o painel dizer o mesmo que o "Aplicar precos".
+                marketPriceCents: $request->marketPriceCents() ?? $product?->market_price_cents,
             )
             : null;
 
         return [
-            'result' => $result,
+            'result' => $input === null ? null : $this->calculator->calculate($input),
+            // A peca tal como entrou na conta, para a pergunta inversa (ver
+            // maxPrintMinutes) ser sobre esta e nao sobre uma remontada.
+            'input' => $input,
             'printer' => $printer,
             // O agregado, so para a pagina poder escrever "0,16 EUR/h". O
             // calculo a serio nao passa por ele: parte dos MINUTOS e faz uma
@@ -139,7 +147,7 @@ class PricingPreview
 
         $printer = $this->printers->resolve($variant->printer_profile_id);
 
-        return $this->calculate(
+        return $this->calculator->calculate($this->input(
             machine: $printer ?? $this->fallbackPrinter(),
             printerProfileId: $printer?->id,
             weightGrams: $grams,
@@ -149,7 +157,21 @@ class PricingPreview
             componentsCostCents: $variant->components_cost_cents ?? 0,
             activeLaborMinutes: $variant->active_labor_minutes,
             vatRateBp: $this->vatRateBp($variant->product),
-        );
+            // A referencia de mercado e do produto. Sobe o Recomendado e o
+            // Premium (e a revenda, que sai do Recomendado); o custo e o
+            // Minimo — o que a Etsy e o travao do MCP leem — nao mexem.
+            marketPriceCents: $variant->product->market_price_cents,
+        ));
+    }
+
+    /**
+     * O tempo maximo de impressao para o Minimo caber num preco (com IVA, em
+     * centimos). Null quando nem a zero minutos cabe. Os minutos seguem o modo
+     * da peca: da mesa toda em batch.
+     */
+    public function maxPrintMinutes(PricingInput $input, int $priceCents): ?int
+    {
+        return $this->calculator->maxPrintMinutesFor($input, Micros::fromCents($priceCents));
     }
 
     /**
@@ -169,7 +191,7 @@ class PricingPreview
         return max(0, $percent) * 100;
     }
 
-    private function calculate(
+    private function input(
         PrinterProfile $machine,
         ?int $printerProfileId,
         int $weightGrams,
@@ -186,8 +208,9 @@ class PricingPreview
         int $manualColorChanges = 0,
         int $designMinutes = 0,
         ?int $referenceFilamentCostCents = null,
-    ): PricingResult {
-        return $this->calculator->calculate(new PricingInput(
+        ?int $marketPriceCents = null,
+    ): PricingInput {
+        return new PricingInput(
             mode: $mode,
             weightGrams: $weightGrams,
             minutes: $minutes,
@@ -207,7 +230,8 @@ class PricingPreview
             manualColorChanges: $manualColorChanges,
             designMinutes: $designMinutes,
             referenceFilamentCostCents: $referenceFilamentCostCents,
-        ));
+            marketPriceCents: $marketPriceCents,
+        );
     }
 
     /**

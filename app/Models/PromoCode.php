@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Normalizer;
 
 /**
  * Um codigo de desconto. A fonte de verdade e o backoffice: o Stripe so ve um
@@ -105,12 +106,54 @@ class PromoCode extends Model
 
     /**
      * A forma unica de comparar emails entre codigos e encomendas.
+     *
+     * Em NFC antes de baixar: o mesmo "á" pode chegar composto ou
+     * decomposto (a + acento), e eram dois emails para um codigo de uma so
+     * vez. Num email so ASCII nao muda nada.
      */
     public static function normalizeEmail(?string $email): ?string
     {
-        $email = Str::lower(trim((string) $email));
+        $email = trim((string) $email);
+        $email = Str::lower(Normalizer::normalize($email, Normalizer::FORM_C) ?: $email);
 
         return $email === '' ? null : $email;
+    }
+
+    /**
+     * A caixa de correio por tras de um email, para os codigos que sao um por
+     * pessoa (as boas-vindas): sem o "+etiqueta" e, no Gmail, sem os pontos
+     * e com googlemail.com como gmail.com. "ana+1@" e "a.n.a@gmail.com"
+     * chegam a mesma caixa e levavam cada um o seu codigo (revisao de
+     * seguranca de 2026-11-27). So para comparar: o codigo continua no
+     * email com que a pessoa se registou.
+     */
+    public static function inboxOf(?string $email): ?string
+    {
+        $email = self::normalizeEmail($email);
+
+        if ($email === null || ! str_contains($email, '@')) {
+            return $email;
+        }
+
+        [$local, $domain] = explode('@', $email, 2);
+        $local = Str::before($local, '+');
+
+        if (in_array($domain, ['gmail.com', 'googlemail.com'], true)) {
+            $local = str_replace('.', '', $local);
+            $domain = 'gmail.com';
+        }
+
+        return $local.'@'.$domain;
+    }
+
+    /**
+     * Tem limite de usos (contados, um por email ou pessoal): os usos em
+     * curso contam, a compra que o aplica fica com a sessao mais curta do
+     * Stripe e o "Pagar" passa por um cadeado do codigo.
+     */
+    public function isLimited(): bool
+    {
+        return $this->max_uses !== null || $this->single_use_per_email || $this->email !== null;
     }
 
     public static function normalizeCode(string $code): string

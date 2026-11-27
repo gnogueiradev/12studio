@@ -184,6 +184,23 @@ class StripeWebhookTest extends TestCase
 
         $this->assertSame('paid', $order->refresh()->payment_status);
         $this->assertTrue($order->statusHistories()->where('note', 'like', '%Atenção: foram pagos 25,00 €%')->exists());
+
+        // Revisao de seguranca de 2026-11-27: pago a menos (uma referencia
+        // antiga, de antes de o total subir) seguia sozinho para producao.
+        // Fica paga mas parada, ate o dono ver.
+        $this->assertSame('paid', $order->status);
+        $this->assertTrue($order->statusHistories()->where('note', 'like', '%Retida%')->exists());
+    }
+
+    public function test_the_right_amount_goes_on_to_production_as_before(): void
+    {
+        $order = $this->order();
+        $this->stripePaymentIntent('pi_123');
+
+        $this->send($this->event('checkout.session.completed', $this->checkoutSession($order)));
+
+        $this->assertNotSame('paid', $order->refresh()->status);
+        $this->assertFalse($order->statusHistories()->where('note', 'like', '%Retida%')->exists());
     }
 
     public function test_refunds_follow_the_charge(): void

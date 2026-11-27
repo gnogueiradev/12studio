@@ -46,7 +46,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'user_id', 'token', 'cart_id', 'order_id', 'items_snapshot', 'customer', 'shipping_address',
     'subtotal_cents', 'shipping_cents', 'discount_cents', 'promo_code_id', 'promo_code', 'total_cents',
-    'locale', 'marketing_opt_out', 'stripe_session_id', 'status', 'expires_at',
+    'locale', 'marketing_opt_out', 'stripe_session_id', 'status', 'expires_at', 'ip_hash',
 ])]
 class Checkout extends Model
 {

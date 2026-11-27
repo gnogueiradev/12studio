@@ -1,7 +1,7 @@
 <x-mail::message>
 # {{ __('store.mail.replied_title') }}
 
-{{ __('store.mail.hello', ['name' => $conversation->name]) }}
+{{ __('store.mail.hello_plain') }}
 
 {{ __('store.mail.replied_body', ['reference' => $conversation->reference()]) }}
 

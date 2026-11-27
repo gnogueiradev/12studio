@@ -127,7 +127,7 @@ final class CartQuoter
             return [null, null, null, 0];
         }
 
-        $result = $this->promoCodes->validate($cart->promo_code, $subtotal, $email, ['cart_id' => $cart->id]);
+        $result = $this->promoCodes->validate($cart->promo_code, $subtotal, $email, ['cart_id' => $cart->id], ignoreCartId: $cart->id);
 
         if ($result->valid) {
             return ['applied', null, $result->promoCode?->id, $result->discountCents];

@@ -4,6 +4,7 @@ namespace App\Stripe;
 
 use App\Models\Checkout;
 use App\Models\Order;
+use App\Models\PromoCode;
 use App\Stripe\StripeCatalog as Catalog;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -36,6 +37,14 @@ class StripeCheckout
      * depois expirar, cupao e sessao.
      */
     public const LOCK_SECONDS = 120;
+
+    /**
+     * O minimo que o Stripe aceita no expires_at de uma sessao e 30 minutos
+     * a contar de quando ELE a cria; o prazo calcula-se aqui antes do pedido
+     * ir pela rede, e 30 certos chegavam la com um segundo a menos (o
+     * Stripe recusava e o cliente nao conseguia pagar). Um minuto de folga.
+     */
+    public const SHORTEST_SESSION_MINUTES = 31;
 
     /** O minimo que o Stripe cobra em euros. */
     private const MINIMUM_CENTS = 50;
@@ -116,7 +125,16 @@ class StripeCheckout
      */
     public function startForCheckout(Checkout $checkout, string $successUrl, string $cancelUrl): string
     {
-        $checkout->expires_at = now()->addMinutes((int) config('shop.checkout.session_minutes'));
+        // Uma compra com um codigo limitado segura-o enquanto a sessao se
+        // pode pagar (PromoCodeValidator): fica com o minimo do Stripe, para
+        // carrinhos abandonados de proposito o segurarem menos tempo
+        // (revisao de seguranca de 2026-11-27).
+        $limited = $checkout->promo_code_id !== null
+            && PromoCode::query()->find($checkout->promo_code_id)?->isLimited() === true;
+
+        $checkout->expires_at = now()->addMinutes($limited
+            ? self::SHORTEST_SESSION_MINUTES
+            : (int) config('shop.checkout.session_minutes'));
 
         $payload = $this->sessionPayload(
             Charge::fromCheckout($checkout, $successUrl, $cancelUrl),

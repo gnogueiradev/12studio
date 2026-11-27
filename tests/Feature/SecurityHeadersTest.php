@@ -48,20 +48,32 @@ class SecurityHeadersTest extends TestCase
             ->assertHeader('X-Content-Type-Options', 'nosniff');
     }
 
-    public function test_the_content_security_policy_starts_in_report_only(): void
+    public function test_the_content_security_policy_is_enforced(): void
     {
+        // Revisao de seguranca de 2026-11-27: em Report-Only nao bloqueava
+        // nada. Passou a valer depois de uma passagem no browser pela montra,
+        // pela compra e pelo backoffice sem violacoes.
+        $response = $this->get('/')->assertOk();
+
+        $response->assertHeader('Content-Security-Policy');
+        $this->assertNull($response->headers->get('Content-Security-Policy-Report-Only'));
+    }
+
+    public function test_the_policy_can_go_back_to_report_only_without_a_deploy(): void
+    {
+        // O travao de emergencia: se uma pagina partir em producao,
+        // CSP_REPORT_ONLY=true no .env volta a so registar.
+        config(['security.csp_report_only' => true]);
+
         $response = $this->get('/')->assertOk();
 
         $response->assertHeader('Content-Security-Policy-Report-Only');
-        $this->assertNull(
-            $response->headers->get('Content-Security-Policy'),
-            'O CSP passou a valer sem antes ter havido uma passagem manual a recolher violacoes.',
-        );
+        $this->assertNull($response->headers->get('Content-Security-Policy'));
     }
 
     public function test_the_policy_closes_the_openings_that_matter(): void
     {
-        $policy = (string) $this->get('/')->headers->get('Content-Security-Policy-Report-Only');
+        $policy = (string) $this->get('/')->headers->get('Content-Security-Policy');
 
         $this->assertStringContainsString("frame-ancestors 'none'", $policy);
         $this->assertStringContainsString("object-src 'none'", $policy);
@@ -77,7 +89,7 @@ class SecurityHeadersTest extends TestCase
     {
         config(['access.store_open' => true]);
         $frames = "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com";
-        $policy = fn ($response): string => (string) $response->headers->get('Content-Security-Policy-Report-Only');
+        $policy = fn ($response): string => (string) $response->headers->get('Content-Security-Policy');
 
         $this->assertStringContainsString($frames, $policy($this->get('/')->assertOk()));
         $this->assertStringContainsString($frames, $policy($this->get('/produtos')->assertOk()));

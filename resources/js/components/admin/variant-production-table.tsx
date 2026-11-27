@@ -440,6 +440,11 @@ function VariantPriceTable({ variants }: { variants: VariantRow[] }) {
                                         <span>{variant.sizeLabel}</span>
                                     )}
                                 </span>
+                                {variant.marketWarning !== null && (
+                                    <span className="mt-1 block max-w-prose text-xs text-warning">
+                                        {variant.marketWarning}
+                                    </span>
+                                )}
                             </td>
                             <PriceCell
                                 retail={variant.suggestedRetailCents}

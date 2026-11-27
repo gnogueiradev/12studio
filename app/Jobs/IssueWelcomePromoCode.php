@@ -7,9 +7,11 @@ use App\Mcp\McpFormat;
 use App\Models\PromoCode;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -45,7 +47,23 @@ class IssueWelcomePromoCode implements ShouldQueue
     public function handle(): void
     {
         $email = (string) PromoCode::normalizeEmail($this->email);
-        $promoCode = $this->promoCodeFor($email);
+
+        // Dois aliases da mesma caixa ao mesmo tempo (mais de um worker)
+        // liam ambos "ainda nao tem": um de cada vez por caixa.
+        $lock = Cache::lock('welcome-inbox:'.PromoCode::inboxOf($email), 30);
+        $lock->block(15);
+
+        try {
+            if ($this->sameInboxHasOne($email)) {
+                $this->log('info', 'Boas-vindas: esta caixa de correio ja recebeu o codigo com outro alias.', null);
+
+                return;
+            }
+
+            $promoCode = $this->promoCodeFor($email);
+        } finally {
+            $lock->release();
+        }
 
         if ($promoCode->notified_at !== null) {
             $this->log('info', 'Boas-vindas: este email ja recebeu o codigo.', $promoCode->getKey());
@@ -103,6 +121,29 @@ class IssueWelcomePromoCode implements ShouldQueue
             // Outro job chegou primeiro. Se nao foi isso, deixa repetir.
             return $this->existing($email) ?? throw $exception;
         }
+    }
+
+    /**
+     * Outro email da mesma caixa ("ana+1@", "a.n.a@gmail.com") ja tem o seu
+     * codigo de boas-vindas. Os do proprio email seguem o caminho de sempre
+     * (o reenvio depois de uma falha).
+     */
+    private function sameInboxHasOne(string $email): bool
+    {
+        $inbox = PromoCode::inboxOf($email);
+        $domain = Str::after((string) $inbox, '@');
+        $domains = $domain === 'gmail.com' ? ['gmail.com', 'googlemail.com'] : [$domain];
+
+        return PromoCode::query()
+            ->where('channel', PromoCode::CHANNEL_WELCOME)
+            ->where('email', '!=', $email)
+            ->where(function (Builder $query) use ($domains): void {
+                foreach ($domains as $domain) {
+                    $query->orWhere('email', 'like', '%@'.$domain);
+                }
+            })
+            ->pluck('email')
+            ->contains(fn (?string $other): bool => PromoCode::inboxOf($other) === $inbox);
     }
 
     private function existing(string $email): ?PromoCode

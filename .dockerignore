@@ -1,11 +1,18 @@
-# O stage `build` do Dockerfile faz `COPY . .`, e o stage Build do Jenkinsfile
-# copia o .env real do servidor para o workspace. Sem esta exclusao os segredos
-# de producao (APP_KEY, SEED_ADMIN_PASSWORD, SMTP) ficam gravados na layer do
-# COPY — o `rm -f .env` do Dockerfile so limpa o filesystem final, nao a layer.
-# Em runtime o .env chega por bind mount (docker-compose.yml), nunca pela imagem.
+# O stage `build` do Dockerfile faz `COPY . .`. Um .env no contexto do build
+# (um `docker compose build` local, por exemplo) ficava gravado na layer do
+# COPY com os segredos — o `rm -f .env` do Dockerfile so limpa o filesystem
+# final, nao a layer. Em runtime o .env chega por bind mount
+# (docker-compose.yml), nunca pela imagem.
 .env
-.env.backup
-.env.production
+.env.*
+!.env.example
+
+# Nada disto e preciso na imagem. Os tests/ ficam: o Jenkins corre a suite
+# dentro da imagem do stage `build`.
+docs
+.claude
+.omc
+instagram
 
 # Instalados dentro da imagem pelos stages `dependencies`/`build`; vir do host
 # so arrisca sobrepor o que foi instalado para a plataforma certa.

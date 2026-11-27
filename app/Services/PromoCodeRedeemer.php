@@ -62,7 +62,9 @@ class PromoCodeRedeemer
             'promo_code_id' => $promoCode->getKey(),
             'order_id' => $order->getKey(),
             'email' => $email,
-            'unique_email' => $promoCode->single_use_per_email ? $email : null,
+            // A caixa de correio, e nao o email: o indice unico tambem trava
+            // "ana+1@" e "ana+2@" (reverificacao de 2026-11-28).
+            'unique_email' => $promoCode->single_use_per_email ? PromoCode::inboxOf($email) : null,
             'discount_cents' => $order->discount_cents,
             'created_at' => now(),
             'updated_at' => now(),

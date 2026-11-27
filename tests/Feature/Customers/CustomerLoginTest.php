@@ -2,10 +2,12 @@
 
 namespace Tests\Feature\Customers;
 
+use App\Customers\LoginLinkBrowser;
 use App\Jobs\IssueWelcomePromoCode;
 use App\Mail\CustomerLoginLinkMail;
 use App\Models\CustomerLoginToken;
 use App\Models\Order;
+use App\Models\PromoCode;
 use App\Models\User;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
@@ -42,7 +44,11 @@ class CustomerLoginTest extends TestCase
     }
 
     /** Um link valido, como o `send` o criaria. */
-    private function tokenFor(string $email): string
+    /**
+     * Um link pedido NESTE browser (o cookie que o pedido deixa): e o caso de
+     * todos os dias. O de outro browser esta nos testes do email escrito.
+     */
+    private function tokenFor(string $email, bool $sameBrowser = true): string
     {
         $token = Str::random(64);
 
@@ -51,6 +57,10 @@ class CustomerLoginTest extends TestCase
             'token_hash' => hash('sha256', $token),
             'expires_at' => now()->addMinutes(20),
         ]);
+
+        if ($sameBrowser) {
+            $this->withCookie(LoginLinkBrowser::COOKIE, (string) PromoCode::normalizeEmail($email));
+        }
 
         return $token;
     }
@@ -117,6 +127,81 @@ class CustomerLoginTest extends TestCase
         $this->from('/entrar')->post('/entrar/enviar', ['email' => 'rui@exemplo.pt'])->assertRedirect('/entrar');
 
         Mail::assertQueued(CustomerLoginLinkMail::class, 4);
+    }
+
+    public function test_aliases_of_one_inbox_share_the_daily_limit(): void
+    {
+        // Segunda ronda da revisao de seguranca de 2026-11-27: "ana+1@" e
+        // "a.n.a@gmail.com" eram emails diferentes para o limite, e com
+        // varios IPs a caixa da vitima levava links sem fim.
+        foreach (range(1, 15) as $i) {
+            $this->withServerVariables(['REMOTE_ADDR' => "203.0.113.{$i}"])
+                ->from('/entrar')->post('/entrar/enviar', ['email' => "ana+{$i}@gmail.com"])
+                ->assertRedirect('/entrar');
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
+            ->from('/entrar')->post('/entrar/enviar', ['email' => 'a.n.a@gmail.com'])
+            ->assertTooManyRequests();
+    }
+
+    public function test_someone_else_using_up_the_short_window_does_not_lock_the_owner_out(): void
+    {
+        // O limite curto (3 em 10 minutos) era so por email: de outro IP,
+        // qualquer um mantinha a pessoa sem conseguir pedir o link.
+        foreach (range(1, 3) as $ignored) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
+                ->from('/entrar')->post('/entrar/enviar', ['email' => 'ana@exemplo.pt']);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.10'])
+            ->from('/entrar')->post('/entrar/enviar', ['email' => 'ana@exemplo.pt'])
+            ->assertRedirect('/entrar');
+    }
+
+    public function test_the_browser_that_asked_for_the_link_enters_without_typing(): void
+    {
+        // Reverificacao de 2026-11-28 (login CSRF): quem pedisse um link para o
+        // seu email e o mandasse a outra pessoa punha-a dentro da conta dele,
+        // e as compras seguintes dela (morada, NIF) iam parar-lhe. O link so
+        // entra sozinho no browser que o pediu.
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $asked = $this->from('/entrar')->post('/entrar/enviar', ['email' => 'Ana@Exemplo.pt'])->assertCookie(LoginLinkBrowser::COOKIE);
+        // Nos testes o cookie de uma resposta nao segue sozinho: e o browser.
+        $this->withCookie(LoginLinkBrowser::COOKIE, (string) $asked->getCookie(LoginLinkBrowser::COOKIE)?->getValue());
+
+        $url = '';
+        Mail::assertQueued(CustomerLoginLinkMail::class, function (CustomerLoginLinkMail $mail) use (&$url): bool {
+            $url = $mail->url;
+
+            return true;
+        });
+        $path = (string) parse_url($url, PHP_URL_PATH);
+
+        $this->get($path)->assertInertia(fn (Assert $page) => $page->where('needsEmail', false));
+        $this->from($path)->post($path.'/confirmar')->assertRedirect('/conta');
+        $this->assertAuthenticatedAs($customer, 'customer');
+    }
+
+    public function test_a_link_opened_in_another_browser_asks_for_the_email(): void
+    {
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $token = $this->tokenFor('ana@exemplo.pt', sameBrowser: false);
+
+        $this->get('/entrar/'.$token)->assertInertia(fn (Assert $page) => $page
+            ->where('needsEmail', true)
+            ->where('email', 'a***@exemplo.pt'));
+
+        // So o botao, sem o email: nao entra e o link nao se gasta.
+        $this->enter($token)->assertSessionHasErrors('email');
+        $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => 'atacante@exemplo.pt'])
+            ->assertSessionHasErrors(['email' => trans('store.account.confirm_email_wrong')]);
+        $this->assertGuest('customer');
+        $this->assertNull(CustomerLoginToken::query()->sole()->used_at);
+
+        $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => ' ANA@exemplo.pt '])
+            ->assertRedirect('/conta');
+        $this->assertAuthenticatedAs($customer, 'customer');
     }
 
     public function test_opening_the_link_does_not_sign_in(): void

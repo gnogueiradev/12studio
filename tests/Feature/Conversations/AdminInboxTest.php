@@ -197,7 +197,9 @@ class AdminInboxTest extends TestCase
 
     public function test_the_thread_page_has_the_product_and_notes(): void
     {
+        // A venda (com uma variante): so esses se ligam a uma conversa.
         $product = Product::factory()->create(['name' => 'Vaso Onda']);
+        Variant::factory()->for($product)->create();
         [$conversation] = $this->conversation(['type' => 'interest', 'product_id' => $product->id]);
         app(ConversationService::class)->reply($conversation, 'Nota', $this->admin, internal: true);
 

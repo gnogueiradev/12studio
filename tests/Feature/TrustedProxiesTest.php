@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\EnsureLoginGate;
+use Illuminate\Http\Middleware\TrustHosts;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
@@ -66,6 +67,91 @@ class TrustedProxiesTest extends TestCase
         $this->get('_test/proxy', ['X-Forwarded-For' => '203.0.113.7'])
             ->assertOk()
             ->assertJsonPath('ip', '203.0.113.7');
+    }
+
+    public function test_a_forwarded_host_header_does_not_change_generated_urls(): void
+    {
+        $this->routeThatReportsTheRequest();
+
+        // O NPM manda o Host verdadeiro e nao toca no X-Forwarded-Host: o que
+        // o cliente pusesse nesse cabecalho chegava ao PHP tal e qual. Visto
+        // no pen testing de 2026-11-27: o email de reset do dono saiu com o
+        // token num link para o dominio do atacante.
+        $response = $this->get('_test/proxy', [
+            'X-Forwarded-Host' => 'evil.example',
+            'X-Forwarded-Port' => '8443',
+        ]);
+
+        $this->assertStringNotContainsString('evil.example', $response->json('url'));
+        $this->assertStringNotContainsString('8443', $response->json('url'));
+    }
+
+    public function test_a_client_cannot_choose_its_own_ip(): void
+    {
+        // Reverificacao de 2026-11-28, visto ao vivo: com '*' o Laravel
+        // confiava em 0.0.0.0/0, todos os saltos eram "proxies", e o IP era o
+        // que o cliente escrevesse no X-Forwarded-For — todos os limites por
+        // IP caiam (o /avisar aceitou 10 pedidos com limite de 6). Por
+        // omissao so as redes privadas (onde vive o NPM) sao proxies.
+        $this->routeThatReportsTheRequest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '1.2.3.4'])
+            ->assertJsonPath('ip', '203.0.113.50');
+    }
+
+    public function test_behind_the_proxy_the_client_is_the_one_the_proxy_saw(): void
+    {
+        // O NPM junta o IP verdadeiro ao fim do que o cliente mandou: conta o
+        // ultimo que nao e um proxy, e nao o primeiro.
+        $this->routeThatReportsTheRequest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '1.2.3.4, 10.0.0.9, 198.51.100.7', 'X-Forwarded-Proto' => 'https'])
+            ->assertJsonPath('ip', '198.51.100.7')
+            ->assertJsonPath('secure', true);
+    }
+
+    public function test_the_default_never_trusts_every_address(): void
+    {
+        $proxies = (string) config('trustedproxy.proxies');
+
+        $this->assertNotSame('*', $proxies);
+        $this->assertStringNotContainsString('0.0.0.0/0', $proxies);
+    }
+
+    public function test_the_trusted_proxies_can_be_narrowed_to_the_proxy_network(): void
+    {
+        // Revisao de seguranca de 2026-11-27: o container esta em redes
+        // Docker partilhadas com outros projetos; com '*' qualquer vizinho
+        // forjava o IP do cliente (e os limites de pedidos por IP).
+        // TRUSTED_PROXIES no .env restringe-os a rede do NPM.
+        $this->routeThatReportsTheRequest();
+        config(['trustedproxy.proxies' => '10.9.8.0/24']);
+
+        $this->get('_test/proxy', ['X-Forwarded-For' => '203.0.113.7', 'X-Forwarded-Proto' => 'https'])
+            ->assertOk()
+            ->assertJsonPath('ip', '127.0.0.1')
+            ->assertJsonPath('secure', false);
+    }
+
+    public function test_the_hosts_are_limited_to_the_app_url_and_the_container_itself(): void
+    {
+        // O Host forjado (um "default site" do proxy que caia nesta app)
+        // deixa de chegar aos links. localhost fica: e por ele que o health
+        // check do Jenkins e do Docker bate no /up.
+        config(['app.url' => 'https://12studio.pt', 'security.trusted_hosts' => 'loja.exemplo.pt']);
+
+        $patterns = app(TrustHosts::class)->hosts();
+        $trusted = fn (string $host): bool => collect($patterns)->contains(fn (string $pattern): bool => (bool) preg_match('{'.$pattern.'}i', $host));
+
+        $this->assertTrue($trusted('12studio.pt'));
+        $this->assertTrue($trusted('www.12studio.pt'));
+        $this->assertTrue($trusted('loja.exemplo.pt'));
+        $this->assertTrue($trusted('localhost'));
+        $this->assertFalse($trusted('evil.example'));
+        $this->assertFalse($trusted('12studio.pt.evil.example'));
+        $this->assertFalse($trusted('evil12studio.pt'));
     }
 
     public function test_a_plain_http_request_stays_insecure(): void

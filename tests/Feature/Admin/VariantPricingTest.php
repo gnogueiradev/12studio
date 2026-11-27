@@ -6,6 +6,7 @@ use App\Models\Material;
 use App\Models\PrinterProfile;
 use App\Models\Product;
 use App\Models\User;
+use App\Models\Variant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
@@ -280,5 +281,114 @@ class VariantPricingTest extends TestCase
                 'low_stock_threshold' => 3,
             ])
             ->assertSessionHasErrors('printing_time_minutes');
+    }
+
+    /** A variante do caso base (45 g, 2h30), gravada no produto. */
+    private function baseVariant(): Variant
+    {
+        return Variant::factory()->for($this->product)->create([
+            'material_id' => $this->material->id,
+            'filament_weight_grams' => 45,
+            'printing_time_minutes' => 150,
+            'price_cents' => 100,
+            'wholesale_price_cents' => null,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function productionRow(Variant $variant): array
+    {
+        $row = [];
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.produtos.edit', $this->product))
+            // Closure a serio e nao `fn`: a seta captura o $row por valor.
+            ->assertInertia(function (AssertableInertia $page) use ($variant, &$row): void {
+                $page->where('editing.variants', function ($variants) use ($variant, &$row): bool {
+                    $row = collect($variants)->keyBy('id')[$variant->id];
+
+                    return true;
+                });
+            });
+
+        return $row;
+    }
+
+    /**
+     * Sem preco de mercado a aba "Producao" sugere o de sempre; com um mercado
+     * acima do custo, sugere o Recomendado pelo mercado (IVA a 0 aqui).
+     */
+    public function test_the_production_tab_suggests_the_market_aware_recommended(): void
+    {
+        $variant = $this->baseVariant();
+
+        $today = $this->productionRow($variant);
+        $this->assertSame(699, $today['suggestedRetailCents']);
+        $this->assertSame(399, $today['suggestedWholesaleCents']);
+        $this->assertNull($today['marketWarning']);
+
+        $this->product->update(['market_price_cents' => 1_290]);
+
+        $market = $this->productionRow($variant);
+        $this->assertSame(1_299, $market['suggestedRetailCents']);
+        // A revenda sai do Recomendado e sobe com ele.
+        $this->assertSame(699, $market['suggestedWholesaleCents']);
+        $this->assertNull($market['marketWarning']);
+    }
+
+    public function test_the_production_tab_warns_when_the_market_pays_less_than_the_minimum(): void
+    {
+        $variant = $this->baseVariant();
+        $this->product->update(['market_price_cents' => 299]);
+
+        $row = $this->productionRow($variant);
+
+        $this->assertIsString($row['marketWarning']);
+        $this->assertStringStartsWith('O mercado paga 2,99 € e o teu Mínimo é ', $row['marketWarning']);
+        $this->assertStringEndsWith('Corta tempo, acrescenta valor (nome, conjunto) ou retira-o.', $row['marketWarning']);
+        // O Recomendado e o de sempre: o mercado so puxa para cima.
+        $this->assertSame(699, $row['suggestedRetailCents']);
+    }
+
+    /** O painel da ficha de variante le o mercado do produto, como o "Aplicar precos". */
+    public function test_the_variant_panel_uses_the_product_market_price(): void
+    {
+        $this->product->update(['market_price_cents' => 1_290]);
+
+        $this->preview([
+            'weight_grams' => 45,
+            'hours' => 2,
+            'minutes' => 30,
+            'material_id' => $this->material->id,
+        ])->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('pricing.result.marketPriceCents', 1_290)
+            ->where('pricing.result.tiers.recommended.rule', 'market')
+            ->where('pricing.result.retailPriceCents', 1_299)
+            // O custo nao mexe: e o que a Etsy e o travao do MCP leem.
+            ->where('pricing.result.productionCostMicros', 1_929_623)
+            ->where('pricing.result.marketBelowMinimum', false)
+        );
+    }
+
+    /**
+     * Nada se aplica sozinho, mas quem carrega em "Aplicar precos" leva o
+     * Recomendado pelo mercado.
+     */
+    public function test_applying_prices_writes_the_market_aware_recommended(): void
+    {
+        $variant = $this->baseVariant();
+        $this->product->update(['market_price_cents' => 1_290]);
+
+        $this->assertSame(100, $variant->refresh()->price_cents, 'nada muda antes de aplicar');
+
+        $this->actingAs($this->admin)
+            ->from(route('admin.produtos.edit', $this->product))
+            ->post(route('admin.produtos.variantes.precos', $this->product))
+            ->assertRedirect(route('admin.produtos.edit', $this->product));
+
+        $this->assertSame(1_299, $variant->refresh()->price_cents);
+        $this->assertSame(699, $variant->wholesale_price_cents);
     }
 }

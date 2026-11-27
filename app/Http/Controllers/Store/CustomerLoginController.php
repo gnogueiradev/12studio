@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Store;
 
 use App\Customers\CustomerLoginLinks;
+use App\Customers\LoginLinkBrowser;
 use App\Http\Controllers\Controller;
 use App\Store\Seo;
 use App\Support\LocalizedUrl;
@@ -40,6 +41,7 @@ class CustomerLoginController extends Controller
         ]);
 
         $this->links->send($data['email']);
+        LoginLinkBrowser::remember($data['email']);
         $this->toast(trans('store.account.sent'));
 
         // Caminho fixo e nao `back()`: a pagina nao manda Referer, e o
@@ -56,12 +58,24 @@ class CustomerLoginController extends Controller
         return $this->private(Inertia::render('store/account/confirm', [
             'token' => $token,
             'email' => $email === null ? null : $this->mask($email),
+            // Aberto noutro browser que nao o que pediu: pede-se o email.
+            'needsEmail' => $email !== null && ! LoginLinkBrowser::asked($request, $email),
         ])->withViewData(['seo' => Seo::make(path: '/entrar', title: trans('store.account.login_title'), index: false)])
             ->toResponse($request));
     }
 
     public function enter(Request $request, string $token): Response
     {
+        // Noutro browser so entra quem escreve o email para onde o link foi:
+        // um link mandado por outra pessoa nao a pode por dentro da conta
+        // dela. Errado, o link nao se gasta.
+        $pending = $this->links->pendingEmail($token);
+
+        if ($pending !== null && ! LoginLinkBrowser::asked($request, $pending) && ! LoginLinkBrowser::typed($request, $pending)) {
+            return $this->private(redirect(LocalizedUrl::path('/entrar/'.$token))
+                ->withErrors(['email' => trans('store.account.confirm_email_wrong')]));
+        }
+
         $user = $this->links->enter($token);
 
         if ($user === null) {

@@ -38,6 +38,8 @@
         <env name="APP_FALLBACK_LOCALE" value="en"/>
         <env name="APP_FAKER_LOCALE" value="pt_PT"/>
         <env name="MAIL_MAILER" value="array"/>
+        <env name="STAFF_TWO_FACTOR_REQUIRED" value="false"/>
+        <env name="MCP_OAUTH_REGISTRATION" value="true"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

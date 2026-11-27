@@ -11,7 +11,15 @@ set -e
 mkdir -p /app/storage/backups /app/storage/database /app/storage/logs \
     /app/storage/app/public /app/storage/framework/{cache,sessions,views}
 
-chown -R application:application /app/storage /app/bootstrap/cache /app/public
+# So o que a app escreve. O resto do /app (codigo, vendor, public/) fica do
+# root: um bug de escrita de ficheiros nao vira codigo a correr (revisao de
+# seguranca de 2026-11-27). O public/storage e um link para
+# storage/app/public, ja coberto.
+chown -R application:application /app/storage /app/bootstrap/cache
+
+# A BD e as copias (clientes, moradas, passwords cifradas) so para o dono do
+# processo.
+chmod 700 /app/storage/database /app/storage/backups
 
 # Chaves do Passport: o league/oauth2-server so aceita 400/440/600/640/660 e
 # verifica a PUBLICA a cada pedido ao /mcp. Com 644 o /mcp respondia 500 a

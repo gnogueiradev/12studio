@@ -64,6 +64,12 @@ $alertOnFailure(Schedule::command('orders:anonymize')
     ->dailyAt('04:55')
     ->withoutOverlapping(), 'orders:anonymize');
 
+// Referencias Multibanco que ja nao se pagam: a encomenda da loja cancela-se,
+// o stock volta e o uso do codigo de desconto fica livre.
+$alertOnFailure(Schedule::command('orders:cancel-expired-multibanco')
+    ->dailyAt('05:05')
+    ->withoutOverlapping(), 'orders:cancel-expired-multibanco');
+
 // Alertas do Discord: o que NAO esta a acontecer (encomendas paradas, bobines,
 // chaves a expirar) e o resumo das leituras do Claude.
 $alertOnFailure(Schedule::command('alerts:check')

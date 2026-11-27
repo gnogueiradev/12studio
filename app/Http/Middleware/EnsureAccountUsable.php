@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Request;
@@ -38,6 +39,18 @@ class EnsureAccountUsable
         'password.confirmation',
         'password.confirm.store',
         'logout',
+    ];
+
+    private const ALLOWED_WHILE_SETTING_UP_TWO_FACTOR = [
+        ...self::ALLOWED_WHILE_CHANGING_PASSWORD,
+        'two-factor.enable',
+        'two-factor.confirm',
+        'two-factor.qr-code',
+        'two-factor.secret-key',
+        'two-factor.recovery-codes',
+        'two-factor.regenerate-recovery-codes',
+        'passkey.registration-options',
+        'passkey.store',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -89,7 +102,30 @@ class EnsureAccountUsable
             return redirect()->route('security.edit');
         }
 
+        if ($this->missingSecondFactor($user) && ! $request->routeIs(...self::ALLOWED_WHILE_SETTING_UP_TWO_FACTOR)) {
+            Inertia::flash('toast', [
+                'type' => 'warning',
+                'message' => 'Antes de continuar, ativa a verificação em dois passos (código da app ou passkey).',
+            ]);
+
+            return redirect()->route('security.edit');
+        }
+
         return $next($request);
+    }
+
+    /**
+     * Dono e admins sem codigo da app confirmado nem passkey (revisao de
+     * seguranca de 2026-11-27): mexem em encomendas, clientes, chaves de API
+     * e definicoes, e um phishing ou uma password repetida bastava. A equipa
+     * de producao fica de fora.
+     */
+    private function missingSecondFactor(User $user): bool
+    {
+        return (bool) config('access.staff_two_factor_required')
+            && $user->isAdmin()
+            && ! $user->hasEnabledTwoFactorAuthentication()
+            && ! $user->passkeys()->exists();
     }
 
     /**

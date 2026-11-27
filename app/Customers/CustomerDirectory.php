@@ -54,13 +54,12 @@ class CustomerDirectory
     /**
      * A conta a que uma compra pertence. Um cliente que ja existe volta como
      * esta: comprar sem entrar nunca lhe altera nada. Se nao existe, nasce
-     * com os dados da compra, sem email verificado e com uma password que
+     * so com o email (e a parte dele como nome), sem email verificado e com uma password que
      * ninguem conhece.
      *
      * @param  array<string, mixed>  $customer
-     * @param  array<string, mixed>  $address
      */
-    public function forPurchase(string $email, array $customer, array $address): ?User
+    public function forPurchase(string $email, array $customer): ?User
     {
         $normalized = PromoCode::normalizeEmail($email);
 
@@ -87,19 +86,17 @@ class CustomerDirectory
         try {
             // Aninhada na transacao do aviso e por isso um savepoint: se o
             // create falhar, so ele recua e a encomenda segue.
-            return DB::transaction(function () use ($normalized, $customer, $address): User {
-                $user = User::query()->create([
-                    'name' => $customer['name'],
-                    'email' => $normalized,
-                    'phone' => $customer['phone'],
-                    'nif' => $customer['nif'] ?? null,
-                    'password' => Hash::make(Str::password(32)),
-                ]);
-
-                $this->saveAddress($user, $address);
-
-                return $user;
-            });
+            // So o email (revisao de seguranca de 2026-11-27): o email de uma
+            // compra sem conta nao esta confirmado, e quem comprasse com o de
+            // outra pessoa deixava o seu nome, telefone, NIF e morada na conta
+            // dela, ja preenchidos no /finalizar dela. Ficam na encomenda; a
+            // conta recebe-os numa compra com a sessao aberta. Ate la o nome
+            // e a parte do email antes do @.
+            return DB::transaction(fn (): User => User::query()->create([
+                'name' => Str::before($normalized, '@'),
+                'email' => $normalized,
+                'password' => Hash::make(Str::password(32)),
+            ]));
         } catch (UniqueConstraintViolationException) {
             // Outro aviso criou a mesma conta entre a procura e o create:
             // passa a ser a que la esta.

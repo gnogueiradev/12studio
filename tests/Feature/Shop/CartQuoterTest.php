@@ -149,8 +149,12 @@ class CartQuoterTest extends TestCase
         $this->assertSame(0, $wrong->discountCents);
         $this->assertSame(trans('store.cart.promo.wrong_email'), $wrong->promoMessage);
 
+        // Uma so mensagem para "e de outro email" e "este email ja o usou"
+        // (segunda ronda da revisao de seguranca de 2026-11-27): a recusa nao
+        // diz se aquele email ja comprou.
         app()->setLocale('en');
-        $this->assertSame('This code is personal and belongs to another email.', $this->quote($cart, 'outra@example.com')->promoMessage);
+        $this->assertSame('This code isn’t valid for this email.', $this->quote($cart, 'outra@example.com')->promoMessage);
+        $this->assertSame(trans('store.cart.promo.already_used'), trans('store.cart.promo.wrong_email'));
     }
 
     public function test_the_minimum_message_carries_the_amount(): void

@@ -4,11 +4,14 @@ namespace App\Shop;
 
 use App\Models\Cart;
 use App\Models\Checkout;
+use App\Models\Order;
+use App\Models\PromoCode;
 use App\Models\User;
 use App\Stripe\StripeCheckout;
 use App\Stripe\StripeClient;
 use App\Stripe\StripeException;
 use App\Support\LocalizedUrl;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -24,6 +27,21 @@ use Illuminate\Validation\ValidationException;
  */
 class CheckoutService
 {
+    /**
+     * Quanto espera quem paga com um codigo que outro carrinho esta a usar.
+     */
+    public const PROMO_LOCK_WAIT_SECONDS = 5;
+
+    /**
+     * Encomendas da loja por pagar (referencias Multibanco) por IP: cada uma
+     * prende o stock ate expirar, e um so IP esgotava a loja sem pagar nada
+     * (segunda ronda da revisao de seguranca de 2026-11-27). So pelo IP:
+     * pelo email, qualquer um bloqueava a compra de outra pessoa com
+     * Multibancos no email dela. Cinco, por causa dos IPs partilhados das
+     * operadoras moveis.
+     */
+    public const MAX_UNPAID_PER_IP = 5;
+
     public function __construct(
         private CartQuoter $quoter,
         private StripeCheckout $stripeCheckout,
@@ -40,7 +58,7 @@ class CheckoutService
      * @throws ValidationException quando o carrinho nao deixa pagar, o codigo nao vale ou o total mudou
      * @throws StripeException
      */
-    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null): string
+    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null, ?string $ip = null): string
     {
         // Dois cliques (ou duas abas) ao mesmo tempo liam a mesma sessao
         // anterior e abriam duas novas, ambas pagaveis. Um de cada vez.
@@ -51,7 +69,76 @@ class CheckoutService
         }
 
         try {
-            return $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut);
+            return $this->withPromoLock($cart, fn (): string => $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, $this->ipHash($ip)));
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * O IP nao se guarda: so um HMAC dele com a APP_KEY, para comparar.
+     */
+    private function ipHash(?string $ip): ?string
+    {
+        return $ip === null || $ip === '' ? null : hash_hmac('sha256', $ip, (string) config('app.key'));
+    }
+
+    /**
+     * Recusa uma compra nova a um IP que ja tem MAX_UNPAID_PER_IP encomendas
+     * da loja por pagar.
+     */
+    private function ensureFewUnpaid(?string $ipHash): void
+    {
+        if ($ipHash === null) {
+            return;
+        }
+
+        $unpaid = Order::query()
+            ->where('orders.status', 'pending_payment')
+            ->where('orders.payment_status', 'pending')
+            ->join('checkouts', 'checkouts.order_id', '=', 'orders.id')
+            ->where('checkouts.ip_hash', $ipHash)
+            ->count();
+
+        if ($unpaid >= self::MAX_UNPAID_PER_IP) {
+            throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.pending_limit')]);
+        }
+    }
+
+    /**
+     * Os usos de um codigo contam-se pelas compras abertas e encomendas por
+     * pagar (PromoCodeValidator): le-se e depois cria-se a compra. Dois
+     * carrinhos com o mesmo codigo a pagar ao mesmo tempo liam ambos "ha
+     * lugar"; com o cadeado do codigo, um de cada vez. So nos codigos com
+     * limite (usos, um por email, pessoal): num codigo de campanha sem limite
+     * nao ha nada a contar, e dois clientes pagam ao mesmo tempo. Quem chega
+     * em segundo espera um pouco antes de ouvir "espera um momento".
+     *
+     * @param  callable(): string  $start
+     */
+    private function withPromoLock(Cart $cart, callable $start): string
+    {
+        if ($cart->promo_code === null || trim($cart->promo_code) === '') {
+            return $start();
+        }
+
+        $code = PromoCode::normalizeCode($cart->promo_code);
+        $promoCode = PromoCode::query()->where('code', $code)->first();
+
+        if ($promoCode === null || ! $promoCode->isLimited()) {
+            return $start();
+        }
+
+        $lock = Cache::lock('shop-promo:'.$code, StripeCheckout::LOCK_SECONDS);
+
+        try {
+            $lock->block(self::PROMO_LOCK_WAIT_SECONDS);
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.busy')]);
+        }
+
+        try {
+            return $start();
         } finally {
             $lock->release();
         }
@@ -61,7 +148,7 @@ class CheckoutService
      * @param  array{name: string, email: string, phone: string, nif: string|null}  $customer
      * @param  array{line1: string, line2: string|null, postal_code: string, city: string}  $address
      */
-    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut): string
+    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash = null): string
     {
         // Ja pago vem primeiro: quem pagou (ou gerou a referencia) e voltou
         // atras vai ver essa compra, mesmo que um preco tenha mudado entretanto.
@@ -86,6 +173,8 @@ class CheckoutService
         if ($quote->totalCents !== $expectedTotalCents) {
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.total_changed')]);
         }
+
+        $this->ensureFewUnpaid($ipHash);
 
         $paid = $this->expire($previous);
 
@@ -130,6 +219,7 @@ class CheckoutService
             'total_cents' => $quote->totalCents,
             'locale' => $locale,
             'status' => 'open',
+            'ip_hash' => $ipHash,
         ]);
 
         try {

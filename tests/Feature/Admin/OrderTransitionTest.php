@@ -217,6 +217,25 @@ class OrderTransitionTest extends TestCase
         $this->assertSame('pending_payment', $order->status);
     }
 
+    public function test_the_tracking_link_only_takes_web_addresses(): void
+    {
+        // Revisao de seguranca de 2026-11-27: a regra `url` aceitava
+        // data:, file: e ftp:, e o link vai para o href do backoffice e para
+        // o botao do email de envio.
+        $order = Order::factory()->paid()->create();
+
+        foreach (['data:text/html,<script>alert(1)</script>', 'file:///etc/passwd', 'ftp://ctt.pt/x', 'javascript://ctt.pt/%0aalert(1)'] as $url) {
+            $this->actingAs($this->admin)
+                ->patch(route('admin.encomendas.detalhes', $order), ['tracking_url' => $url])
+                ->assertSessionHasErrors('tracking_url');
+        }
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.encomendas.detalhes', $order), ['tracking_url' => 'http://ctt.pt/track/1'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('http://ctt.pt/track/1', $order->fresh()?->tracking_url);
+    }
+
     public function test_non_admins_cannot_transition_orders(): void
     {
         $order = Order::factory()->paid()->create();
