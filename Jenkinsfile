@@ -47,11 +47,22 @@ def discord(String title, String level, String description = '') {
 // "abc1234 — mensagem do commit", para os avisos.
 // So o main vai para producao (revisao de seguranca de 2026-11-27). Num job
 // multibranch o ramo vem no BRANCH_NAME; num job de pipeline simples, no
-// GIT_BRANCH ("origin/main"). Sem nenhum dos dois o job e o de sempre, de um
-// so ramo, e continua a fazer deploy.
+// GIT_BRANCH ("origin/main"). Sem nenhum dos dois, o commit tem de ser o do
+// origin/main. Falha fechada: sem saber o ramo nao ha deploy, e o aviso do
+// Discord diz "sem deploy".
 def isMain() {
     def branch = (env.BRANCH_NAME ?: env.GIT_BRANCH ?: '').replaceFirst('^origin/', '')
-    return branch == '' || branch == 'main'
+
+    if (branch != '') {
+        return branch == 'main'
+    }
+
+    def same = sh(
+        script: 'test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main 2>/dev/null)"',
+        returnStatus: true,
+    )
+
+    return same == 0
 }
 
 def commitLabel() {

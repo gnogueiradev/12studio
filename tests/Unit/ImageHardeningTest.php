@@ -67,6 +67,16 @@ class ImageHardeningTest extends TestCase
         }
     }
 
+    public function test_an_unknown_branch_does_not_deploy(): void
+    {
+        // Falha fechada: sem saber o ramo, nao ha deploy (e o Discord diz
+        // "sem deploy"). Antes, um ramo desconhecido contava como o main.
+        $jenkinsfile = $this->file('Jenkinsfile');
+
+        $this->assertStringNotContainsString("branch == ''", $jenkinsfile);
+        $this->assertStringContainsString("git rev-parse origin/main", $jenkinsfile);
+    }
+
     public function test_secrets_stay_off_the_command_line(): void
     {
         // A maquina do Jenkins e partilhada: o que vai como argumento aparece
