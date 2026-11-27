@@ -33,7 +33,9 @@ Route::post('pagar/{token}', [PaymentLinkController::class, 'pay'])
 // ── Cadeado do login: visitar /acesso/<segredo> grava o cookie que torna as
 //    rotas do Fortify visiveis neste browser. Sem middleware — tem de ser
 //    alcancavel por quem ainda nao tem cookie. ─────────────────────────────────
-Route::get('acesso/{secret}', LoginGateController::class)->name('login-gate');
+Route::get('acesso/{secret}', LoginGateController::class)
+    ->middleware('throttle:login-gate')
+    ->name('login-gate');
 
 // ── Area autenticada (o /dashboard do starter fica para a conta do admin;
 //    /conta de clientes chega na Fase 5) ────────────────────────────────────

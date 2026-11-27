@@ -150,6 +150,17 @@ class AppServiceProvider extends ServiceProvider
         ])->toResponse($request);
     }
 
+    /**
+     * A caixa de correio do email do pedido, para as quotas por pessoa: os
+     * aliases ("ana+1@", "a.n.a@gmail.com") contam como a mesma caixa.
+     */
+    private function inbox(Request $request): string
+    {
+        $email = $request->input('email');
+
+        return (string) (is_string($email) ? PromoCode::inboxOf($email) : '');
+    }
+
     protected function configureRateLimiting(): void
     {
         // Por token (e nao por IP): os pedidos do claude.ai vem todos dos
@@ -173,18 +184,33 @@ class AppServiceProvider extends ServiceProvider
         // e para quem a tenta adivinhar — a Etsy fica muito abaixo dele.
         // As conversas da montra: portas publicas. Abrir: 5 por minuto e 20
         // por dia por IP, e 10 por dia por email. Responder: por link.
+        // O email conta pela caixa de correio (PromoCode::inboxOf): "ana+1@"
+        // e "a.n.a@gmail.com" eram quotas diferentes para a mesma caixa
+        // (segunda ronda da revisao de seguranca de 2026-11-27).
         RateLimiter::for('conversations', fn (Request $request): array => [
             Limit::perMinute(5)->by('conversations:ip:'.$request->ip()),
             Limit::perDay(20)->by('conversations:day:'.$request->ip()),
-            Limit::perDay(10)->by('conversations:email:'.mb_strtolower(trim((string) $request->input('email')))),
+            Limit::perDay(10)->by('conversations:inbox:'.$this->inbox($request)),
         ]);
 
         // O carrinho: 60 escritas por minuto por IP (um duplo clique nao chega
-        // la, um robo sim), e 2000 por dia, para um robo lento tambem parar.
+        // la, um robo sim), e 600 por dia, para um robo lento tambem parar
+        // (cada carrinho novo e uma linha na BD).
         RateLimiter::for('cart', fn (Request $request): array => [
             Limit::perMinute(60)->by('cart:'.$request->ip()),
-            Limit::perDay(2000)->by('cart:day:'.$request->ip()),
+            Limit::perDay(600)->by('cart:day:'.$request->ip()),
         ]);
+
+        // Aplicar um codigo de desconto, no carrinho e no "finalizar": no
+        // limite do carrinho dava para adivinhar codigos e para saber que
+        // emails ja compraram (segunda ronda da revisao de seguranca).
+        RateLimiter::for('promo', fn (Request $request): array => [
+            Limit::perMinute(10)->by('promo:'.$request->ip()),
+            Limit::perDay(60)->by('promo:day:'.$request->ip()),
+        ]);
+
+        // O cadeado do login (/acesso/<segredo>): adivinhar o segredo.
+        RateLimiter::for('login-gate', fn (Request $request): Limit => Limit::perMinute(10)->by('login-gate:'.$request->ip()));
 
         // O "Pagar": cada um abre uma sessao no Stripe. Dez por minuto por IP
         // chegam para quem se engana nos dados, nao para um robo; 60 por dia
@@ -194,12 +220,23 @@ class AppServiceProvider extends ServiceProvider
             Limit::perDay(60)->by('checkout:day:'.$request->ip()),
         ]);
 
-        RateLimiter::for('conversation-reply', fn (Request $request): Limit => Limit::perMinute(10)
-            ->by('conversation-reply:'.hash('sha256', (string) $request->route('token'))));
+        // Responder: por link e tambem por IP. So por link, um IP abria duas
+        // conversas e respondia sem parar, com anexos (segunda ronda da
+        // revisao de seguranca; a quota de bytes esta no ConversationService).
+        RateLimiter::for('conversation-reply', function (Request $request): array {
+            $token = hash('sha256', (string) $request->route('token'));
+
+            return [
+                Limit::perMinute(10)->by('conversation-reply:'.$token),
+                Limit::perDay(100)->by('conversation-reply:conv:'.$token),
+                Limit::perMinute(10)->by('conversation-reply:ip:'.$request->ip()),
+                Limit::perDay(60)->by('conversation-reply:day:'.$request->ip()),
+            ];
+        });
 
         RateLimiter::for('conversation-resend', fn (Request $request): array => [
             Limit::perMinute(3)->by('conversation-resend:'.$request->ip()),
-            Limit::perDay(10)->by('conversation-resend:email:'.mb_strtolower(trim((string) $request->input('email')))),
+            Limit::perDay(10)->by('conversation-resend:inbox:'.$this->inbox($request)),
         ]);
 
         // Os links de entrada no email: 3 por 10 minutos por email e 10 por
@@ -208,16 +245,25 @@ class AppServiceProvider extends ServiceProvider
         // nada sobre quem tem conta, e nao sai mais nenhum email. Sem email no
         // pedido (o "guardar os dados" da pagina da compra), conta o link da
         // compra a partir daquele IP.
+        //
+        // Segunda ronda da revisao de seguranca de 2026-11-27: o limite curto
+        // passa a email + IP (so por email, qualquer um de outro IP mantinha a
+        // pessoa sem conseguir pedir o link) e ha um teto diario pela caixa de
+        // correio (os aliases "ana+1@" contavam como emails diferentes).
         RateLimiter::for('customer-login', function (Request $request): array {
             $email = $request->input('email');
-            $email = is_string($email) ? PromoCode::normalizeEmail($email) : null;
+            $inbox = is_string($email) ? PromoCode::inboxOf($email) : null;
 
-            return [
-                Limit::perHour(10)->by('customer-login:ip:'.$request->ip()),
-                $email !== null
-                    ? Limit::perMinutes(10, 3)->by('customer-login:email:'.$email)
-                    : Limit::perMinutes(10, 3)->by('customer-login:link:'.$request->ip().':'.hash('sha256', (string) $request->route('token'))),
-            ];
+            return $inbox !== null
+                ? [
+                    Limit::perHour(10)->by('customer-login:ip:'.$request->ip()),
+                    Limit::perMinutes(10, 3)->by('customer-login:email:'.$inbox.'|'.$request->ip()),
+                    Limit::perDay(15)->by('customer-login:inbox:'.$inbox),
+                ]
+                : [
+                    Limit::perHour(10)->by('customer-login:ip:'.$request->ip()),
+                    Limit::perMinutes(10, 3)->by('customer-login:link:'.$request->ip().':'.hash('sha256', (string) $request->route('token'))),
+                ];
         });
 
         RateLimiter::for('etsy-webhook', fn (Request $request): Limit => Limit::perMinute(120)->by('etsy-webhook:'.$request->ip()));

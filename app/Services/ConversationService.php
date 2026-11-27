@@ -6,17 +6,21 @@ use App\Alerts\ConversationAlerts;
 use App\Mail\ConversationOpenedMail;
 use App\Mail\ConversationRepliedMail;
 use App\Models\Conversation;
+use App\Models\ConversationAttachment;
 use App\Models\ConversationMessage;
 use App\Models\ConversationToken;
 use App\Models\OrderDraft;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use App\Rules\ConversationFile;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
@@ -115,8 +119,12 @@ class ConversationService
             return $message;
         });
 
+        // Um alerta por conversa a cada 10 minutos: uma conversa a responder
+        // sem parar inundava o canal do Discord.
         if ($staff === null) {
-            $this->alerts->customerReplied($conversation, $message);
+            if (Cache::add('conversation-replied-alert:'.$conversation->id, true, now()->addMinutes(10))) {
+                $this->alerts->customerReplied($conversation, $message);
+            }
         } elseif (! $internal) {
             $token = $this->issueToken($conversation);
             Mail::to($conversation->email)->locale($conversation->locale)->queue(new ConversationRepliedMail($conversation, $token));
@@ -288,6 +296,10 @@ class ConversationService
      */
     private function message(Conversation $conversation, string $author, string $body, ?User $user, array $files, bool $internal = false): ConversationMessage
     {
+        if ($author === 'customer' && $files !== []) {
+            $this->ensureUploadQuota($conversation, $files);
+        }
+
         $message = $conversation->messages()->create([
             'author' => $author,
             'user_id' => $user?->id,
@@ -313,6 +325,33 @@ class ConversationService
         }
 
         return $message;
+    }
+
+    /**
+     * Os anexos de um cliente cabem na quota da conversa e na do dia de toda
+     * a loja (ConversationFile::MAX_CONVERSATION_KB e MAX_DAILY_KB).
+     *
+     * @param  array<int, UploadedFile>  $files
+     *
+     * @throws ValidationException
+     */
+    private function ensureUploadQuota(Conversation $conversation, array $files): void
+    {
+        $incoming = array_sum(array_map(fn (UploadedFile $file): int => (int) $file->getSize(), $files));
+
+        $inConversation = (int) ConversationAttachment::query()
+            ->where('conversation_id', $conversation->id)
+            ->sum('size');
+
+        $today = (int) ConversationAttachment::query()
+            ->where('created_at', '>=', now()->startOfDay())
+            ->whereHas('message', fn ($query) => $query->where('author', 'customer'))
+            ->sum('size');
+
+        if ($inConversation + $incoming > ConversationFile::MAX_CONVERSATION_KB * 1024
+            || $today + $incoming > ConversationFile::MAX_DAILY_KB * 1024) {
+            throw ValidationException::withMessages(['files' => trans('store.conversation.quota')]);
+        }
     }
 
     private function subject(string $type, ?Product $product): string

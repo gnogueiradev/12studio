@@ -45,15 +45,26 @@ class ThrottlePasswordReset
 
     public function handle(Request $request, Closure $next): Response
     {
+        // A confirmacao de password (o Fortify tambem nao a limita) e a
+        // ultima porta antes da equipa, das chaves de API e do consentimento
+        // OAuth: com uma sessao roubada, tentava-se sem fim (segunda ronda da
+        // revisao de seguranca de 2026-11-27). Por conta e por IP.
+        if ($request->isMethod('POST') && $request->routeIs('password.confirm.store')) {
+            return $this->throttle($request, $next, 'password-confirm|'.$request->user()?->getAuthIdentifier().'|'.$request->ip());
+        }
+
         if (! $this->isPasswordReset($request)) {
             return $next($request);
         }
 
-        $key = $this->throttleKey($request);
+        return $this->throttle($request, $next, $this->throttleKey($request));
+    }
 
+    private function throttle(Request $request, Closure $next, string $key): Response
+    {
         if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
             throw new ThrottleRequestsException(
-                'Demasiados pedidos de reposicao de password. Tenta daqui a pouco.',
+                'Demasiadas tentativas. Tenta daqui a pouco.',
                 null,
                 ['Retry-After' => RateLimiter::availableIn($key)],
             );

@@ -108,16 +108,22 @@ class FortifyServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->session()->get('login.id'));
         });
 
+        // Email + IP por minuto, e 20 por hora so pelo email: com muitos IPs,
+        // as tentativas contra a mesma conta eram sem fim (segunda ronda da
+        // revisao de seguranca de 2026-11-27).
         RateLimiter::for('login', function (Request $request) {
-            $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
+            $email = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
 
-            return Limit::perMinute(5)->by($throttleKey);
+            return [
+                Limit::perMinute(5)->by($email.'|'.$request->ip()),
+                Limit::perHour(20)->by('login:email:'.$email),
+            ];
         });
 
+        // Por IP: o credential.id vem do cliente, e um id novo por pedido
+        // fazia o limite nunca chegar.
         RateLimiter::for('passkeys', function (Request $request) {
-            return Limit::perMinute(10)->by(
-                ($request->input('credential.id') ?: $request->session()->getId()).'|'.$request->ip(),
-            );
+            return Limit::perMinute(10)->by('passkeys:'.$request->ip());
         });
     }
 }

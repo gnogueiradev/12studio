@@ -119,6 +119,36 @@ class CustomerLoginTest extends TestCase
         Mail::assertQueued(CustomerLoginLinkMail::class, 4);
     }
 
+    public function test_aliases_of_one_inbox_share_the_daily_limit(): void
+    {
+        // Segunda ronda da revisao de seguranca de 2026-11-27: "ana+1@" e
+        // "a.n.a@gmail.com" eram emails diferentes para o limite, e com
+        // varios IPs a caixa da vitima levava links sem fim.
+        foreach (range(1, 15) as $i) {
+            $this->withServerVariables(['REMOTE_ADDR' => "203.0.113.{$i}"])
+                ->from('/entrar')->post('/entrar/enviar', ['email' => "ana+{$i}@gmail.com"])
+                ->assertRedirect('/entrar');
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
+            ->from('/entrar')->post('/entrar/enviar', ['email' => 'a.n.a@gmail.com'])
+            ->assertTooManyRequests();
+    }
+
+    public function test_someone_else_using_up_the_short_window_does_not_lock_the_owner_out(): void
+    {
+        // O limite curto (3 em 10 minutos) era so por email: de outro IP,
+        // qualquer um mantinha a pessoa sem conseguir pedir o link.
+        foreach (range(1, 3) as $ignored) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
+                ->from('/entrar')->post('/entrar/enviar', ['email' => 'ana@exemplo.pt']);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.10'])
+            ->from('/entrar')->post('/entrar/enviar', ['email' => 'ana@exemplo.pt'])
+            ->assertRedirect('/entrar');
+    }
+
     public function test_opening_the_link_does_not_sign_in(): void
     {
         $token = $this->tokenFor('ana@exemplo.pt');

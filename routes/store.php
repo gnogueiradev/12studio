@@ -62,7 +62,7 @@ $storefront = function (): void {
             ->middleware('throttle:cart')
             ->name('store.cart.remove');
         Route::post('carrinho/codigo', [CartController::class, 'promo'])
-            ->middleware('throttle:cart')
+            ->middleware(['throttle:cart', 'throttle:promo'])
             ->name('store.cart.promo');
         Route::delete('carrinho/codigo/remover', [CartController::class, 'removePromo'])
             ->middleware('throttle:cart')
@@ -71,7 +71,7 @@ $storefront = function (): void {
         // A compra: abrir nao cria nada; o "Pagar" congela-a e abre o Stripe.
         Route::get('finalizar', [CheckoutController::class, 'show'])->name('store.checkout');
         Route::post('finalizar/codigo', [CheckoutController::class, 'promo'])
-            ->middleware('throttle:cart')
+            ->middleware(['throttle:cart', 'throttle:promo'])
             ->name('store.checkout.promo');
         Route::post('finalizar/pagar', [CheckoutController::class, 'pay'])
             ->middleware('throttle:checkout')

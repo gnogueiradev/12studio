@@ -339,17 +339,17 @@ class CartTest extends TestCase
     {
         $variant = Variant::factory()->create(['stock' => 0]);
 
-        // Duas mil escritas a serio demoravam demais: o dia do limite enche-se
+        // Seiscentas escritas a serio demoravam demais: o dia do limite enche-se
         // pela mesma chave que o throttle usa, e o limite por minuto fica
         // intacto.
         $day = collect(RateLimiter::limiter('cart')(Request::create('/carrinho/itens', 'POST', server: ['REMOTE_ADDR' => '127.0.0.1'])))
             ->firstWhere('decaySeconds', 86400);
         $this->assertNotNull($day);
-        $this->assertSame(2000, $day->maxAttempts);
+        $this->assertSame(600, $day->maxAttempts);
 
         $this->post('/carrinho/itens', ['variant_id' => $variant->id, 'qty' => 1])->assertSessionHasErrors('qty');
 
-        RateLimiter::increment(md5('cart'.$day->key), 86400, 1999);
+        RateLimiter::increment(md5('cart'.$day->key), 86400, 599);
 
         $this->post('/carrinho/itens', ['variant_id' => $variant->id, 'qty' => 1])->assertStatus(429);
     }
