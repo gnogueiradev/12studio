@@ -35,6 +35,15 @@ trait FakesStripe
     private array $stripeIdempotency = [];
 
     /**
+     * Caminhos cuja resposta se perde DEPOIS de o Stripe fazer o pedido: o
+     * objeto fica criado (e a chave de idempotencia gravada), e quem pediu
+     * recebe uma ligacao falhada.
+     *
+     * @var array<int, string>
+     */
+    protected array $stripeLostResponses = [];
+
+    /**
      * Montada aqui e nao escrita por extenso, para o secret scanning do GitHub
      * nao a tomar por uma chave verdadeira.
      */
@@ -121,6 +130,10 @@ trait FakesStripe
             ];
         }
 
+        if (in_array($path, $this->stripeLostResponses, true)) {
+            return Http::failedConnection('A resposta do Stripe perdeu-se.');
+        }
+
         return Http::response($body, $answer->getStatusCode());
     }
 
@@ -160,7 +173,7 @@ trait FakesStripe
     private function updateStripe(string $kind, string $id, array $data): mixed
     {
         if (! isset($this->stripe[$kind][$id])) {
-            return $this->stripeError(404, "No such {$kind}: '{$id}'");
+            return $this->stripeError(404, "No such {$kind}: '{$id}'", 'resource_missing');
         }
 
         $this->stripe[$kind][$id] = [...$this->stripe[$kind][$id], ...$data];
@@ -172,7 +185,7 @@ trait FakesStripe
     {
         return isset($this->stripe[$kind][$id])
             ? Http::response($this->stripe[$kind][$id])
-            : $this->stripeError(404, "No such {$kind}: '{$id}'");
+            : $this->stripeError(404, "No such {$kind}: '{$id}'", 'resource_missing');
     }
 
     /**
@@ -294,7 +307,7 @@ trait FakesStripe
         $session = $this->stripe['sessions'][$id] ?? null;
 
         if ($session === null) {
-            return $this->stripeError(404, "No such checkout.session: '{$id}'");
+            return $this->stripeError(404, "No such checkout.session: '{$id}'", 'resource_missing');
         }
 
         if ($session['status'] !== 'open') {
@@ -306,8 +319,16 @@ trait FakesStripe
         return Http::response($this->stripe['sessions'][$id]);
     }
 
-    private function stripeError(int $status, string $message): mixed
+    /**
+     * O Stripe manda tambem um `code` em muitos erros; o que o codigo le e o
+     * `resource_missing` de um objeto que nao existe para a chave em uso.
+     */
+    private function stripeError(int $status, string $message, ?string $code = null): mixed
     {
-        return Http::response(['error' => ['message' => $message, 'type' => 'invalid_request_error']], $status);
+        return Http::response(['error' => array_filter([
+            'message' => $message,
+            'type' => 'invalid_request_error',
+            'code' => $code,
+        ])], $status);
     }
 }

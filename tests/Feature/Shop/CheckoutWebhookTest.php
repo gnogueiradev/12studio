@@ -22,6 +22,7 @@ use App\Models\WebhookEvent;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
 use App\Stripe\Charge;
+use App\Stripe\MultibancoReference;
 use App\Stripe\StripeCheckout;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
@@ -493,11 +494,50 @@ class CheckoutWebhookTest extends TestCase
         $this->assertSame('pending_payment', $order->status);
         $this->assertNull($order->stripe_session_id);
         $this->assertNull($order->stripe_payment_intent_id);
-        // A referencia que expirou ja nao serve: nao se mostra mais.
-        $this->assertNull($order->multibanco_reference);
+        // A referencia que expirou ja nao serve: nao se mostra mais, mas fica
+        // vencida desde o aviso, para o cancelamento automatico contar a folga.
+        $this->assertNull(MultibancoReference::current($order));
+        $this->assertSame('123456789', $order->multibanco_reference['reference'] ?? null);
+        $this->assertLessThanOrEqual(now()->getTimestamp(), $order->multibanco_reference['expires_at'] ?? PHP_INT_MAX);
         Mail::assertNotQueued(OrderPaymentReceivedMail::class);
         $this->assertTrue(StripeCheckout::payable($order));
         $this->assertSame($order->id, $checkout->fresh()?->order_id);
+    }
+
+    public function test_a_late_failure_of_an_old_session_leaves_the_newer_payment_alone(): void
+    {
+        $checkout = $this->pay($this->cartWith(), 3000);
+        $this->stripePaymentIntent('pi_123', $this->multibancoIntent(now()->addDays(7)->getTimestamp()));
+        $this->send($this->event('checkout.session.completed', $this->stripeSession($checkout, ['payment_status' => 'unpaid'])))->assertNoContent();
+
+        // Entretanto o dono mandou o link e o cliente gerou outra referencia.
+        $fresh = ['entity' => '54321', 'reference' => '987654321', 'expires_at' => now()->addDays(3)->getTimestamp(), 'voucher_url' => null];
+        $this->onlyOrder()->forceFill(['stripe_session_id' => 'cs_test_do_link', 'stripe_payment_intent_id' => 'pi_do_link', 'multibanco_reference' => $fresh])->save();
+
+        $this->send($this->event('checkout.session.async_payment_failed', $this->stripeSession($checkout, ['payment_status' => 'unpaid'])))->assertNoContent();
+
+        $order = $this->onlyOrder();
+        $this->assertSame('cs_test_do_link', $order->stripe_session_id);
+        $this->assertSame('pi_do_link', $order->stripe_payment_intent_id);
+        $this->assertSame($fresh, $order->multibanco_reference);
+    }
+
+    public function test_a_failed_multibanco_is_cancelled_after_the_grace_period_not_two_weeks(): void
+    {
+        $checkout = $this->pay($this->cartWith(), 3000);
+        $this->stripePaymentIntent('pi_123', $this->multibancoIntent(now()->addDays(7)->getTimestamp()));
+
+        $this->send($this->event('checkout.session.completed', $this->stripeSession($checkout, ['payment_status' => 'unpaid'])))->assertNoContent();
+        $this->send($this->event('checkout.session.async_payment_failed', $this->stripeSession($checkout, ['payment_status' => 'unpaid'])))->assertNoContent();
+
+        // Ainda dentro da folga: o dono pode mandar o link.
+        $this->artisan('orders:cancel-expired-multibanco')->assertSuccessful();
+        $this->assertSame('pending_payment', $this->onlyOrder()->status);
+
+        $this->travel((int) config('shop.multibanco.grace_hours', 24) + 1)->hours();
+        $this->artisan('orders:cancel-expired-multibanco')->assertSuccessful();
+
+        $this->assertSame('cancelled', $this->onlyOrder()->status);
     }
 
     public function test_a_failed_payment_without_an_order_creates_none(): void

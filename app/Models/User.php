@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Str;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -224,5 +225,18 @@ class User extends Authenticatable implements OAuthenticatable, PasskeyUser
     public function isCompany(): bool
     {
         return $this->customer_type === 'empresa';
+    }
+
+    /**
+     * O nome que o cliente escreveu, ou '' se ainda nao escreveu nenhum. A
+     * conta criada numa compra sem sessao tem por nome a parte do email antes
+     * do @ (CustomerDirectory): nao e um nome, e nao se mostra nem se
+     * preenche com ele — ia parar a etiqueta de envio.
+     */
+    public function givenName(): string
+    {
+        $name = (string) $this->name;
+
+        return $name === Str::before((string) $this->email, '@') ? '' : $name;
     }
 }

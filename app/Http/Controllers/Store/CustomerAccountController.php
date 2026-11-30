@@ -45,7 +45,8 @@ class CustomerAccountController extends Controller
 
         return $this->private(Inertia::render('store/account/index', [
             'account' => [
-                'name' => (string) $user->name,
+                // Vazio enquanto for so a parte do email antes do @.
+                'name' => $user->givenName(),
                 'email' => (string) $user->email,
                 'phone' => (string) $user->phone,
                 'nif' => (string) $user->nif,

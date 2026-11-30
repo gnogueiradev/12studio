@@ -1,6 +1,7 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { EyeOff } from 'lucide-react';
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 import { AnnouncementBar } from '@/components/store/announcement-bar';
 import { ContactFab } from '@/components/store/contact-fab';
 import { StoreFooter } from '@/components/store/store-footer';
@@ -71,6 +72,27 @@ export default function StoreLayout({
             document.documentElement.lang = defaultLang;
         };
     }, [lang, defaultLang]);
+
+    // Um envio (Pagar, carrinho, pedir o link) que bate na sessão expirada
+    // (419) ou num limite de pedidos (429): a resposta crua do Laravel, em
+    // inglês, abria num modal. Fica um aviso traduzido e o formulário como
+    // estava — o 419 já renovou o token, por isso basta reenviar. As visitas
+    // GET recebem a página de erro da montra (StoreErrorPage).
+    useEffect(() => {
+        return router.on('httpException', (event) => {
+            const status = event.detail.response.status;
+
+            if (status !== 419 && status !== 429) {
+                return;
+            }
+
+            event.preventDefault();
+            toast.error(t(`error.title_${status}`), {
+                description: t(`error.toast_${status}`),
+            });
+        });
+    }, [t]);
+
     // Na conversa, o cliente já está a falar connosco: sem o botão.
     const conversationPage = component === 'store/conversation';
 

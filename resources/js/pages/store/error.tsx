@@ -9,7 +9,11 @@ import { useLocalizedUrl, useT } from '@/lib/i18n';
  * Os erros da montra (StoreErrorPage) com o layout dela: quem chega a um link
  * partido continua na loja, com a pesquisa e o caminho de volta à mão.
  */
-export default function StoreError({ status }: { status: 404 | 500 | 503 }) {
+export default function StoreError({
+    status,
+}: {
+    status: 404 | 419 | 429 | 500 | 503;
+}) {
     const t = useT();
     const localized = useLocalizedUrl();
     const [query, setQuery] = useState('');

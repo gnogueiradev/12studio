@@ -51,6 +51,7 @@ class StripeCheckout
 
     public function __construct(
         private StripeClient $stripe,
+        private Catalog $catalog,
     ) {}
 
     /**
@@ -288,7 +289,9 @@ class StripeCheckout
 
         $variant = $chargeLine->variant;
         $product = $variant?->product;
-        if ($variant !== null && $product !== null && Catalog::sellable($product) && $product->stripe_product_id !== null) {
+        // Os ids do catalogo so se os da chave em uso: um id do outro modo
+        // (teste/producao) fazia o Stripe recusar a sessao inteira.
+        if ($variant !== null && $product !== null && Catalog::sellable($product) && $product->stripe_product_id !== null && $this->catalog->idsMatchKey()) {
             // O preco normal da variante: o Price dela, que os relatorios do
             // Stripe agrupam.
             if (! $priceData && $variant->active && $variant->stripe_price_id !== null && $variant->stripe_price_cents === $unit && $qty === $chargeLine->qty) {

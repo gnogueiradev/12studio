@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Variant;
+use App\Services\SettingService;
 use App\Stripe\StripeCatalog;
 use App\Support\OrderPresenter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -90,6 +91,24 @@ class PaymentLinkTest extends TestCase
         $this->assertStringNotContainsString('Rua Secreta', $response->getContent());
         $this->assertStringNotContainsString('cliente@example.com', $response->getContent());
         $this->assertStringNotContainsString('912345678', $response->getContent());
+    }
+
+    public function test_catalog_ids_of_the_other_key_mode_stay_out_of_the_session(): void
+    {
+        $order = $this->order();
+        // Os ids gravados sao do modo live (a chave em uso e de teste): o
+        // Stripe recusava a sessao inteira por um Price que nao conhece.
+        app(SettingService::class)->set(StripeCatalog::MODE_KEY, 'live');
+
+        $this->post($this->link($order));
+
+        $request = $this->stripe['sessions'][$order->refresh()->stripe_session_id]['request'];
+
+        foreach ($request['line_items'] as $line) {
+            $this->assertArrayNotHasKey('price', $line);
+            $this->assertArrayNotHasKey('product', $line['price_data']);
+            $this->assertNotEmpty($line['price_data']['product_data']['name']);
+        }
     }
 
     public function test_a_wrong_token_or_stripe_disabled_is_a_404(): void

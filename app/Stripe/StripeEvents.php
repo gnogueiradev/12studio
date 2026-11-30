@@ -19,7 +19,8 @@ use Throwable;
  *   checkout.session.completed            pago ja (cartao, MB WAY) → paga;
  *                                         por pagar (Multibanco) → fica a espera
  *   checkout.session.async_payment_succeeded   o Multibanco foi pago → paga
- *   checkout.session.async_payment_failed      nao foi → nota, e o link volta a servir
+ *   checkout.session.async_payment_failed      nao foi → nota, o link volta a servir e,
+ *                                         passada a folga, a encomenda cancela-se
  *   charge.refunded                       reembolso total ou parcial
  *
  * Uma compra da loja ainda nao tem encomenda quando o cliente paga: nasce no
@@ -84,6 +85,10 @@ class StripeEvents
         $order->forceFill([
             'stripe_session_id' => (string) $session['id'],
             'stripe_payment_intent_id' => $this->string($session['payment_intent'] ?? null),
+            // Uma referencia vencida de uma tentativa anterior (o link mandado
+            // depois de o Multibanco expirar) sai: e de outra sessao, e o
+            // cancelamento automatico contava o prazo por ela.
+            'multibanco_reference' => MultibancoReference::current($order),
         ])->save();
 
         $this->orders->notePayment($order, 'Stripe: pagamento iniciado, a aguardar confirmação.');
@@ -192,9 +197,34 @@ class StripeEvents
             return;
         }
 
-        // Nao se cancela: o cliente pode tentar outra vez pelo mesmo link. A
-        // sessao falhada e esquecida, para o link criar uma nova.
-        $order->forceFill(['stripe_session_id' => null, 'stripe_payment_intent_id' => null, 'multibanco_reference' => null])->save();
+        // Um aviso atrasado de uma sessao antiga nao mexe na que esta em
+        // curso (o link mandado depois, com outra referencia por pagar).
+        $sessionId = $this->string($session['id'] ?? null);
+
+        if ($order->stripe_session_id !== null && $order->stripe_session_id !== $sessionId) {
+            $this->orders->notePayment($order, 'Stripe: uma sessão antiga falhou ou expirou. O pagamento em curso não mudou.');
+
+            return;
+        }
+
+        // Nao se cancela ja: o dono pode mandar o link de pagamento. A sessao
+        // falhada e esquecida, para o link criar uma nova.
+        //
+        // A referencia fica, vencida a partir de agora: deixa de se mostrar
+        // (MultibancoReference::current) e o orders:cancel-expired-multibanco
+        // cancela a encomenda depois da folga. Apaga-la deixava a encomenda
+        // na regra de quem nunca teve referencia, 14 dias com o stock e o
+        // codigo de desconto presos (verificacao de 2026-11-30).
+        $reference = $order->multibanco_reference;
+        $now = now()->getTimestamp();
+
+        $order->forceFill([
+            'stripe_session_id' => null,
+            'stripe_payment_intent_id' => null,
+            'multibanco_reference' => is_array($reference)
+                ? [...$reference, 'expires_at' => min((int) $reference['expires_at'], $now)]
+                : null,
+        ])->save();
 
         $this->orders->notePayment($order, 'Stripe: o pagamento falhou ou expirou. O link de pagamento continua a servir.');
     }
