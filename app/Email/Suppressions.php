@@ -48,10 +48,17 @@ class Suppressions
         // createOrFirst tolera dois webhooks em simultaneo (o indice unico
         // decide, o perdedor le a linha do vencedor).
         DB::transaction(function () use ($hash, $reason, $source, $normalized, $erasure): void {
+            // Depois de apagada, a pessoa nunca mais volta a ter o endereco
+            // guardado: um bounce tardio cria a linha so com o hash.
+            $forgotten = $erasure || EmailSuppression::query()
+                ->where('email_hash', $hash)
+                ->where('reason', EmailSuppression::REASON_ERASURE)
+                ->exists();
+
             EmailSuppression::query()->createOrFirst(
                 ['email_hash' => $hash, 'reason' => $reason],
                 [
-                    'email' => $erasure ? null : $normalized,
+                    'email' => $forgotten ? null : $normalized,
                     'source' => $source,
                 ],
             );

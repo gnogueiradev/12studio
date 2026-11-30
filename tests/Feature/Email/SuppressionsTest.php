@@ -100,6 +100,18 @@ class SuppressionsTest extends TestCase
         );
     }
 
+    public function test_a_bounce_after_an_erasure_does_not_store_the_address_again(): void
+    {
+        $suppressions = new Suppressions;
+        $suppressions->suppress('ana@x.pt', EmailSuppression::REASON_ERASURE);
+
+        $suppressions->suppress('Ana@X.pt', EmailSuppression::REASON_HARD_BOUNCE);
+
+        $row = EmailSuppression::query()->where('reason', EmailSuppression::REASON_HARD_BOUNCE)->sole();
+        $this->assertNull($row->email);
+        $this->assertTrue($suppressions->blocks('ana@x.pt', EmailFamily::TRANSACTIONAL));
+    }
+
     public function test_lift_removes_only_that_reason(): void
     {
         $suppressions = new Suppressions;
