@@ -11,7 +11,9 @@ use Illuminate\Support\Facades\Log;
  * A supressao na hora de sair, para os emails que nao passam pela caixa de
  * saida: um email que esperou na fila e cancelado se entretanto o endereco
  * deu um hard bounce ou se queixou. O Laravel cancela o envio quando um
- * listener do `MessageSending` devolve `false`.
+ * listener do `MessageSending` devolve `false`. Um email com varios
+ * destinatarios e cancelado inteiro se um deles estiver bloqueado (hoje todos
+ * os Mailables tem um so).
  *
  * Nunca devolve `true`: o `until` do dispatcher para no primeiro valor nao
  * nulo, e os outros listeners ficavam por correr.
@@ -35,6 +37,11 @@ class GuardDirectMail
         // Sem familia (o reset da password, um email avulso) conta como
         // transacional: so o hard bounce o bloqueia.
         $family = $headers->get(EmailFamily::HEADER)?->getBodyAsString() ?: EmailFamily::TRANSACTIONAL;
+
+        // O interno nunca se bloqueia: nem se procura a equipa nem a supressao.
+        if ($family === EmailFamily::INTERNAL) {
+            return null;
+        }
 
         foreach (DirectRecipients::of($event->message) as $email) {
             if ($this->suppressions->blocks($email, $family)) {

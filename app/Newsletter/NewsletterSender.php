@@ -349,21 +349,26 @@ class NewsletterSender
             return true;
         }
 
-        $mail = new NewsletterMail(
-            $newsletter->subject,
-            (string) $newsletter->preheader,
-            (string) $newsletter->html,
-            (string) $newsletter->text,
-            $this->subscriptions->unsubscribeUrl($subscription),
-        );
-
-        // A marca da caixa de saida: o gate ja decidiu e a linha ja existe,
-        // por isso os listeners dos emails diretos (GuardDirectMail,
-        // RecordDirectMail) deixam-no passar sem o registar outra vez.
-        $mail->withSymfonyMessage(fn (Email $message) => $message->getHeaders()
-            ->addTextHeader(EmailFamily::OUTBOX_HEADER, (string) $delivery->id));
-
         try {
+            // Dentro do try: um erro a montar o email (o link de saida
+            // assinado) passa pelo failed() como os outros, e a linha nunca
+            // fica presa em `sending`.
+            $mail = new NewsletterMail(
+                $newsletter->subject,
+                (string) $newsletter->preheader,
+                (string) $newsletter->html,
+                (string) $newsletter->text,
+                $this->subscriptions->unsubscribeUrl($subscription),
+            );
+
+            // A marca da caixa de saida: o gate ja decidiu e a linha ja
+            // existe, por isso os listeners dos emails diretos
+            // (GuardDirectMail, RecordDirectMail) deixam-no passar sem o
+            // registar outra vez. So conta a presenca: o valor nao leva o id
+            // da linha, que e sequencial, a quem recebe.
+            $mail->withSymfonyMessage(fn (Email $message) => $message->getHeaders()
+                ->addTextHeader(EmailFamily::OUTBOX_HEADER, '1'));
+
             // Para o endereco congelado na linha, o que o gate verificou; a
             // inscricao so da o link para sair.
             $sent = Mail::to($delivery->email)->send($mail);

@@ -30,8 +30,9 @@ final class EmailFamily
     public const KIND_HEADER = 'X-Email-Kind';
 
     /**
-     * O cabecalho dos envios da caixa de saida, com o id da linha. O gate ja
-     * decidiu e a linha ja existe: nem se bloqueia nem se regista outra vez.
+     * O cabecalho dos envios da caixa de saida. So conta a presenca (o valor
+     * e sempre `1`): o gate ja decidiu e a linha ja existe, nem se bloqueia
+     * nem se regista outra vez.
      */
     public const OUTBOX_HEADER = 'X-Outbox-Id';
 

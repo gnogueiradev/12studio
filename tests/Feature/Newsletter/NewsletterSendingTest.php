@@ -26,7 +26,9 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Tests\Feature\Alerts\FakesDiscord;
@@ -897,5 +899,24 @@ class NewsletterSendingTest extends TestCase
         $this->assertSame(5, config('newsletter.max_attempts'));
         $this->assertSame(15, config('newsletter.stale_minutes'));
         $this->assertSame(25, config('newsletter.warn_days'));
+    }
+
+    public function test_an_error_building_the_mail_goes_through_failed_and_never_leaves_the_row_reserved(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $newsletter = $this->started();
+
+        // O link de saida (assinado) rebenta antes de o email existir.
+        $subscriptions = Mockery::mock(Subscriptions::class);
+        $subscriptions->shouldReceive('unsubscribeUrl')->andThrow(new RuntimeException('Sem APP_KEY'));
+        $this->app->instance(Subscriptions::class, $subscriptions);
+
+        $this->sender()->sendBatch();
+
+        $delivery = $this->delivery($ana)->refresh();
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $delivery->status);
+        $this->assertSame(1, $delivery->attempts);
+        $this->assertSame([], $this->transport->handedOver);
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->refresh()->status);
     }
 }

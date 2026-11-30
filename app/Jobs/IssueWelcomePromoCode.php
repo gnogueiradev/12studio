@@ -2,6 +2,8 @@
 
 namespace App\Jobs;
 
+use App\Email\EmailFamily;
+use App\Email\Suppressions;
 use App\Mail\WelcomePromoCodeMail;
 use App\Mcp\McpFormat;
 use App\Models\PromoCode;
@@ -72,11 +74,19 @@ class IssueWelcomePromoCode implements ShouldQueue
         }
 
         try {
-            Mail::to($email)->send(new WelcomePromoCodeMail($promoCode));
+            $sent = Mail::to($email)->send(new WelcomePromoCodeMail($promoCode));
         } catch (Throwable $exception) {
             // As recusas de SMTP trazem o destinatario, e o que falha num job
             // acaba no log. Sem `previous` de proposito: levava o email com ela.
             throw new RuntimeException('O email de boas-vindas falhou: '.$this->withoutEmails($exception->getMessage()));
+        }
+
+        // Sem SentMessage e com o endereco suprimido, foi o GuardDirectMail
+        // que o cancelou: nao saiu, e nao fica dado como enviado.
+        if ($sent === null && app(Suppressions::class)->blocks($email, EmailFamily::REQUEST)) {
+            $this->log('info', 'Boas-vindas: email cancelado (supressao).', $promoCode->getKey());
+
+            return;
         }
 
         $promoCode->forceFill(['notified_at' => now()])->save();

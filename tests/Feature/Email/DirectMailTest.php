@@ -4,6 +4,7 @@ namespace Tests\Feature\Email;
 
 use App\Email\EmailFamily;
 use App\Email\Suppressions;
+use App\Jobs\IssueWelcomePromoCode;
 use App\Mail\ApiKeyCreatedMail;
 use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Mail\CustomerLoginLinkMail;
@@ -30,6 +31,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Mockery;
 use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\Mailer\SentMessage;
@@ -282,6 +284,8 @@ class DirectMailTest extends TestCase
 
     public function test_outbox_sends_are_not_recorded_twice(): void
     {
+        // Uma linha antes, para a da newsletter nao ter o id 1.
+        $earlier = OutboundEmail::factory()->create(['email' => 'rui@exemplo.pt', 'family' => EmailFamily::TRANSACTIONAL, 'kind' => 'teste']);
         $subscription = NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
         $newsletter = Newsletter::factory()->create(['subject' => 'Novidades']);
 
@@ -290,12 +294,14 @@ class DirectMailTest extends TestCase
         $sender->sendBatch();
 
         $this->assertSame(['ana@exemplo.pt'], $this->sentTo());
-        $row = OutboundEmail::query()->sole();
+        $row = OutboundEmail::query()->whereKeyNot($earlier->id)->sole();
+        $this->assertNotSame(1, $row->id);
         $this->assertSame($subscription->id, $row->newsletter_subscription_id);
         $this->assertSame(OutboundEmail::STATUS_SENT, $row->status);
 
         $message = $this->sentMessages()->sole();
-        $this->assertSame((string) $row->id, $message->getOriginalMessage()->getHeaders()->get('X-Outbox-Id')?->getBodyAsString());
+        // So conta a presenca: o valor nao diz o id da linha (sequencial) a quem recebe.
+        $this->assertSame('1', $message->getOriginalMessage()->getHeaders()->get('X-Outbox-Id')?->getBodyAsString());
         $this->assertSame(EmailFamily::MARKETING, $message->getOriginalMessage()->getHeaders()->get('X-Email-Family')?->getBodyAsString());
         $this->assertSame($message->getMessageId(), $row->provider_message_id);
 
@@ -305,7 +311,7 @@ class DirectMailTest extends TestCase
             ->assertRedirect();
 
         $this->assertCount(2, $this->sentMessages());
-        $this->assertSame(1, OutboundEmail::query()->count());
+        $this->assertSame(2, OutboundEmail::query()->count());
     }
 
     public function test_the_recorded_email_is_normalized(): void
@@ -338,5 +344,22 @@ class DirectMailTest extends TestCase
         Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => ($context['mailable'] ?? null) === OrderConfirmationMail::class
             && ($context['exception'] ?? null) === RuntimeException::class
             && ! str_contains((string) json_encode($context), 'ana@'))->once();
+    }
+
+    public function test_a_welcome_code_cancelled_by_the_suppression_is_not_marked_as_sent(): void
+    {
+        $log = Log::spy();
+        $log->shouldReceive('channel')->with('queue')->andReturnSelf();
+        $this->suppress('ana@exemplo.pt', EmailSuppression::REASON_COMPLAINT);
+
+        (new IssueWelcomePromoCode(7, 'ana@exemplo.pt'))->handle();
+
+        $this->assertSame([], $this->sentTo());
+        $this->assertNull(PromoCode::query()->sole()->notified_at);
+        $this->assertSame(0, OutboundEmail::query()->count());
+
+        $log->shouldHaveReceived('log')->withArgs(fn (string $level, string $message, array $context): bool => $message === 'Boas-vindas: email cancelado (supressao).'
+            && ! str_contains((string) json_encode($context), 'ana@exemplo.pt'))->once();
+        $log->shouldNotHaveReceived('log', ['info', 'Boas-vindas: codigo enviado.', Mockery::any()]);
     }
 }
