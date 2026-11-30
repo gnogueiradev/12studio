@@ -8,6 +8,11 @@ use Illuminate\Mail\Mailables\Content;
 /** Para o cliente: a conversa esta aberta, e este e o link para a seguir. */
 class ConversationOpenedMail extends ConversationMail
 {
+    protected function emailKind(): string
+    {
+        return 'conversation_opened';
+    }
+
     protected function subjectKey(): string
     {
         return 'store.mail.opened_subject';

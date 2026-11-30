@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Newsletter\NewsletterRenderer;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -18,6 +20,8 @@ use Illuminate\Mail\Mailables\Headers;
  */
 class NewsletterMail extends Mailable
 {
+    use DeclaresEmailFamily;
+
     public function __construct(
         string $subject,
         public string $preheader,
@@ -28,6 +32,16 @@ class NewsletterMail extends Mailable
         $this->subject = $subject;
     }
 
+    protected function emailFamily(): string
+    {
+        return EmailFamily::MARKETING;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'newsletter';
+    }
+
     public function envelope(): Envelope
     {
         return new Envelope(subject: (string) $this->subject);
@@ -36,6 +50,7 @@ class NewsletterMail extends Mailable
     public function headers(): Headers
     {
         return new Headers(text: [
+            ...$this->familyHeaders(),
             'List-Unsubscribe' => "<{$this->unsubscribeUrl}>",
             'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
         ]);

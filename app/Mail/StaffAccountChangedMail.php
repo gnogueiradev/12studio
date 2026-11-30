@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Models\User;
 use App\Services\BrandSettings;
 use Illuminate\Bus\Queueable;
@@ -17,7 +19,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class StaffAccountChangedMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels;
 
     public function __construct(
         public User $staff,
@@ -25,6 +27,16 @@ class StaffAccountChangedMail extends Mailable implements ShouldQueue
         public string $change,
     ) {
         $this->afterCommit();
+    }
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::INTERNAL;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'staff_account_changed';
     }
 
     public function envelope(): Envelope

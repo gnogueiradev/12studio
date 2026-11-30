@@ -91,6 +91,22 @@ class OutboundEmail extends Model
         ];
     }
 
+    /**
+     * O Message-ID como se guarda em `provider_message_id`: sem espacos e sem
+     * os `<>` a volta, que uns servidores poem e outros nao. Os avisos do
+     * servidor de email (bounces, queixas) comparam-se assim.
+     */
+    public static function normalizeMessageId(?string $messageId): ?string
+    {
+        $messageId = trim((string) $messageId);
+
+        if (str_starts_with($messageId, '<') && str_ends_with($messageId, '>')) {
+            $messageId = trim(substr($messageId, 1, -1));
+        }
+
+        return $messageId === '' ? null : $messageId;
+    }
+
     /** @return BelongsTo<NewsletterSubscription, $this> */
     public function subscription(): BelongsTo
     {

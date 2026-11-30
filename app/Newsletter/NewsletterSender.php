@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
+use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Throwable;
 
@@ -348,25 +349,35 @@ class NewsletterSender
             return true;
         }
 
+        $mail = new NewsletterMail(
+            $newsletter->subject,
+            (string) $newsletter->preheader,
+            (string) $newsletter->html,
+            (string) $newsletter->text,
+            $this->subscriptions->unsubscribeUrl($subscription),
+        );
+
+        // A marca da caixa de saida: o gate ja decidiu e a linha ja existe,
+        // por isso os listeners dos emails diretos (GuardDirectMail,
+        // RecordDirectMail) deixam-no passar sem o registar outra vez.
+        $mail->withSymfonyMessage(fn (Email $message) => $message->getHeaders()
+            ->addTextHeader(EmailFamily::OUTBOX_HEADER, (string) $delivery->id));
+
         try {
             // Para o endereco congelado na linha, o que o gate verificou; a
             // inscricao so da o link para sair.
-            Mail::to($delivery->email)->send(new NewsletterMail(
-                $newsletter->subject,
-                (string) $newsletter->preheader,
-                (string) $newsletter->html,
-                (string) $newsletter->text,
-                $this->subscriptions->unsubscribeUrl($subscription),
-            ));
+            $sent = Mail::to($delivery->email)->send($mail);
         } catch (Throwable $exception) {
             return $this->failed($newsletter, $delivery, $exception);
         }
 
         // Fora do try de proposito: se isto falhar, o email ja saiu, e a
         // linha fica em `sending` ate passar a `unknown`. Nunca volta a fila.
+        // O Message-ID e o que os avisos do servidor (bounces, queixas) trazem.
         $delivery->forceFill([
             'status' => OutboundEmail::STATUS_SENT,
             'sent_at' => now(),
+            'provider_message_id' => OutboundEmail::normalizeMessageId($sent?->getSymfonySentMessage()->getMessageId()),
         ])->save();
 
         return true;

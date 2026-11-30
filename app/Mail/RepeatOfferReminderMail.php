@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Models\PromoCode;
 use App\Services\BrandSettings;
 use Illuminate\Bus\Queueable;
@@ -19,7 +21,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class RepeatOfferReminderMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels;
 
     public function __construct(
         public PromoCode $promoCode,
@@ -28,6 +30,16 @@ class RepeatOfferReminderMail extends Mailable implements ShouldQueue
     ) {
         // O lembrete so fica marcado depois do commit.
         $this->afterCommit();
+    }
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::CUSTOMER;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'repeat_offer_reminder';
     }
 
     public function envelope(): Envelope
@@ -40,6 +52,7 @@ class RepeatOfferReminderMail extends Mailable implements ShouldQueue
     public function headers(): Headers
     {
         return new Headers(text: [
+            ...$this->familyHeaders(),
             'List-Unsubscribe' => "<{$this->unsubscribeUrl}>",
             'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
         ]);

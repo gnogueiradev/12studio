@@ -23,6 +23,18 @@ final class EmailFamily
     /** Equipa e chaves API: nunca se regista nem se bloqueia. */
     public const INTERNAL = 'internal';
 
+    /** O cabecalho com a familia de cada email (`App\Mail\Concerns\DeclaresEmailFamily`). */
+    public const HEADER = 'X-Email-Family';
+
+    /** O cabecalho com o tipo de email: o nome da classe em snake_case, sem `_mail`. */
+    public const KIND_HEADER = 'X-Email-Kind';
+
+    /**
+     * O cabecalho dos envios da caixa de saida, com o id da linha. O gate ja
+     * decidiu e a linha ja existe: nem se bloqueia nem se regista outra vez.
+     */
+    public const OUTBOX_HEADER = 'X-Outbox-Id';
+
     public const ALL = [
         self::TRANSACTIONAL,
         self::REQUEST,

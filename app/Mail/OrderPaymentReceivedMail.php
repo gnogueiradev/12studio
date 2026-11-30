@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Models\Order;
 use App\Services\BrandSettings;
 use Illuminate\Bus\Queueable;
@@ -17,12 +19,22 @@ use Illuminate\Queue\SerializesModels;
  */
 class OrderPaymentReceivedMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels;
 
     public function __construct(
         public Order $order,
     ) {
         $this->afterCommit();
+    }
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::TRANSACTIONAL;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'order_payment_received';
     }
 
     public function envelope(): Envelope
