@@ -114,6 +114,8 @@ class NginxVhostConfigTest extends TestCase
         }
 
         $this->assertSame(0, preg_match($regex, '/newsletter/'), 'So os enderecos com segredo.');
+        $this->assertSame(0, preg_match($regex, '/webhooks/stripe/x'));
+        $this->assertSame(0, preg_match($regex, '/webhooks/etsy'));
     }
 
     /**

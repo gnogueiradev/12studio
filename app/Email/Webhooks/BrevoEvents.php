@@ -5,6 +5,7 @@ namespace App\Email\Webhooks;
 use App\Email\Suppressions;
 use App\Models\EmailSuppression;
 use App\Models\OutboundEmail;
+use App\Models\PromoCode;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -72,9 +73,11 @@ class BrevoEvents
             : null;
 
         $marked = 0;
-        if ($messageId !== null) {
+        // So marca a linha do proprio destinatario, e com um id plausivel.
+        if ($messageId !== null && mb_strlen($messageId) <= 255) {
             $marked = OutboundEmail::query()
                 ->where('provider_message_id', $messageId)
+                ->where('email', PromoCode::normalizeEmail($email))
                 // A queixa e mais forte: nao se sobrepoe com um hard_bounce.
                 ->when($problem !== 'complaint', fn ($query) => $query->where(
                     fn ($inner) => $inner->whereNull('problem')->orWhere('problem', '!=', 'complaint')

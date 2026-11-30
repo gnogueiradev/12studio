@@ -74,7 +74,7 @@ class EmailWebhookTest extends TestCase
 
     public function test_invalid_email_counts_as_a_hard_bounce(): void
     {
-        $mail = OutboundEmail::factory()->create(['provider_message_id' => 'abc@relay']);
+        $mail = OutboundEmail::factory()->create(['email' => 'ana@x.pt', 'provider_message_id' => 'abc@relay']);
 
         $this->hook(['event' => 'invalid_email', 'email' => 'ana@x.pt', 'message-id' => 'abc@relay'])->assertOk();
 
@@ -84,7 +84,7 @@ class EmailWebhookTest extends TestCase
 
     public function test_a_spam_complaint_suppresses_as_complaint(): void
     {
-        $mail = OutboundEmail::factory()->create(['provider_message_id' => 'abc@relay']);
+        $mail = OutboundEmail::factory()->create(['email' => 'ana@x.pt', 'provider_message_id' => 'abc@relay']);
 
         $this->hook(['event' => 'spam', 'email' => 'ana@x.pt', 'message-id' => '<abc@relay>'])->assertOk();
 
@@ -108,7 +108,7 @@ class EmailWebhookTest extends TestCase
 
     public function test_soft_bounces_blocked_and_unknown_events_change_nothing(): void
     {
-        $mail = OutboundEmail::factory()->create(['provider_message_id' => 'abc@relay']);
+        $mail = OutboundEmail::factory()->create(['email' => 'ana@x.pt', 'provider_message_id' => 'abc@relay']);
 
         foreach (['soft_bounce', 'blocked', 'unsubscribed', 'delivered', 'opened', 'qualquer_coisa'] as $event) {
             $this->hook(['event' => $event, 'email' => 'ana@x.pt', 'message-id' => 'abc@relay'])->assertOk();
@@ -120,7 +120,7 @@ class EmailWebhookTest extends TestCase
 
     public function test_a_repeated_event_is_harmless(): void
     {
-        OutboundEmail::factory()->create(['provider_message_id' => 'abc@relay']);
+        OutboundEmail::factory()->create(['email' => 'ana@x.pt', 'provider_message_id' => 'abc@relay']);
         $payload = ['event' => 'hard_bounce', 'email' => 'ana@x.pt', 'message-id' => 'abc@relay'];
 
         $this->hook($payload)->assertOk();
@@ -131,13 +131,28 @@ class EmailWebhookTest extends TestCase
 
     public function test_a_complaint_is_not_overwritten_by_a_hard_bounce(): void
     {
-        $mail = OutboundEmail::factory()->create(['provider_message_id' => 'abc@relay', 'problem' => 'hard_bounce']);
+        $mail = OutboundEmail::factory()->create(['email' => 'ana@x.pt', 'provider_message_id' => 'abc@relay', 'problem' => 'hard_bounce']);
 
         $this->hook(['event' => 'spam', 'email' => 'ana@x.pt', 'message-id' => 'abc@relay'])->assertOk();
         $this->assertSame('complaint', $mail->fresh()->problem);
 
         $this->hook(['event' => 'hard_bounce', 'email' => 'ana@x.pt', 'message-id' => 'abc@relay'])->assertOk();
         $this->assertSame('complaint', $mail->fresh()->problem);
+    }
+
+    public function test_only_the_recipients_own_email_is_marked(): void
+    {
+        $theirs = OutboundEmail::factory()->create(['email' => 'outra@x.pt', 'provider_message_id' => 'abc@relay']);
+        $mine = OutboundEmail::factory()->create(['email' => 'ana@x.pt', 'provider_message_id' => 'abc@relay']);
+
+        $this->hook(['event' => 'hard_bounce', 'email' => 'Ana@X.pt', 'message-id' => 'abc@relay'])->assertOk();
+
+        $this->assertNull($theirs->fresh()->problem);
+        $this->assertSame('hard_bounce', $mine->fresh()->problem);
+
+        $long = str_repeat('a', 256);
+        $this->hook(['event' => 'hard_bounce', 'email' => 'bia@x.pt', 'message-id' => $long])->assertOk();
+        $this->assertTrue((new Suppressions)->blocks('bia@x.pt', EmailFamily::TRANSACTIONAL));
     }
 
     public function test_a_list_of_events_and_malformed_bodies_are_accepted(): void
