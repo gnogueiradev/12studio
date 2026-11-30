@@ -4,8 +4,8 @@ namespace Tests\Feature\Newsletter;
 
 use App\Alerts\AlertChannel;
 use App\Models\Newsletter;
-use App\Models\NewsletterDelivery;
 use App\Models\NewsletterSubscription;
+use App\Models\OutboundEmail;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
@@ -74,9 +74,9 @@ class NewsletterSendingTest extends TestCase
         return $newsletter->refresh();
     }
 
-    private function delivery(NewsletterSubscription $subscription): NewsletterDelivery
+    private function delivery(NewsletterSubscription $subscription): OutboundEmail
     {
-        return NewsletterDelivery::query()
+        return OutboundEmail::query()
             ->where('newsletter_subscription_id', $subscription->id)
             ->sole();
     }
@@ -140,8 +140,8 @@ class NewsletterSendingTest extends TestCase
         $this->assertStringContainsString('Porta-chaves Lua', (string) $newsletter->html);
         $this->assertStringContainsString('12,90', (string) $newsletter->html);
         $this->assertStringContainsString('Porta-chaves Lua', (string) $newsletter->text);
-        $this->assertSame([$ana->id], NewsletterDelivery::query()->pluck('newsletter_subscription_id')->all());
-        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
+        $this->assertSame([$ana->id], OutboundEmail::query()->pluck('newsletter_subscription_id')->all());
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $this->delivery($ana)->status);
         $this->assertSame(0, $this->delivery($ana)->attempts);
 
         $html = $newsletter->html;
@@ -171,8 +171,8 @@ class NewsletterSendingTest extends TestCase
         $this->sender()->sendBatch();
 
         $this->assertCount(2, $this->transport->sent);
-        $this->assertSame(2, $newsletter->deliveries()->where('status', NewsletterDelivery::STATUS_SENT)->count());
-        $this->assertSame(1, $newsletter->deliveries()->where('status', NewsletterDelivery::STATUS_QUEUED)->count());
+        $this->assertSame(2, $newsletter->deliveries()->where('status', OutboundEmail::STATUS_SENT)->count());
+        $this->assertSame(1, $newsletter->deliveries()->where('status', OutboundEmail::STATUS_QUEUED)->count());
         $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
 
         $this->sender()->sendBatch();
@@ -202,7 +202,7 @@ class NewsletterSendingTest extends TestCase
             $this->assertStringNotContainsString('__UNSUBSCRIBE_URL__', (string) $email->getTextBody());
             $this->assertSame("<{$url}>", $email->getHeaders()->get('List-Unsubscribe')?->getBodyAsString());
             $this->assertSame('List-Unsubscribe=One-Click', $email->getHeaders()->get('List-Unsubscribe-Post')?->getBodyAsString());
-            $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($subscription)->status);
+            $this->assertSame(OutboundEmail::STATUS_SENT, $this->delivery($subscription)->status);
             $this->assertNotNull($this->delivery($subscription)->sent_at);
         }
     }
@@ -217,8 +217,8 @@ class NewsletterSendingTest extends TestCase
         $this->sender()->sendBatch();
 
         $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
-        $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($ana)->status);
-        $this->assertSame(NewsletterDelivery::STATUS_SKIPPED, $this->delivery($rui)->status);
+        $this->assertSame(OutboundEmail::STATUS_SENT, $this->delivery($ana)->status);
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $this->delivery($rui)->status);
         $this->assertNull($this->delivery($rui)->sent_at);
     }
 
@@ -230,13 +230,13 @@ class NewsletterSendingTest extends TestCase
 
         // Um crash a meio: reservada ha 16 minutos e nunca marcada.
         $this->delivery($crashed)->forceFill([
-            'status' => NewsletterDelivery::STATUS_SENDING,
+            'status' => OutboundEmail::STATUS_SENDING,
             'reserved_at' => now()->subMinutes(16),
             'attempts' => 1,
         ])->save();
         // Outra corrida ainda a meio deste email: fica como esta.
         $this->delivery($running)->forceFill([
-            'status' => NewsletterDelivery::STATUS_SENDING,
+            'status' => OutboundEmail::STATUS_SENDING,
             'reserved_at' => now()->subMinutes(5),
             'attempts' => 1,
         ])->save();
@@ -244,8 +244,8 @@ class NewsletterSendingTest extends TestCase
         $this->sender()->sendBatch();
 
         $this->assertSame([], $this->transport->sent);
-        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($crashed)->status);
-        $this->assertSame(NewsletterDelivery::STATUS_SENDING, $this->delivery($running)->status);
+        $this->assertSame(OutboundEmail::STATUS_UNKNOWN, $this->delivery($crashed)->status);
+        $this->assertSame(OutboundEmail::STATUS_SENDING, $this->delivery($running)->status);
         $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
 
         // Nem o "tentar outra vez os falhados" a repoe.
@@ -256,8 +256,8 @@ class NewsletterSendingTest extends TestCase
         $this->sender()->sendBatch();
 
         $this->assertSame([], $this->transport->sent);
-        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($crashed)->status);
-        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($running)->status);
+        $this->assertSame(OutboundEmail::STATUS_UNKNOWN, $this->delivery($crashed)->status);
+        $this->assertSame(OutboundEmail::STATUS_UNKNOWN, $this->delivery($running)->status);
         $newsletter->refresh();
         $this->assertSame(Newsletter::STATUS_SENT, $newsletter->status);
         $this->assertSame(2, $newsletter->unknown_count);
@@ -285,8 +285,8 @@ class NewsletterSendingTest extends TestCase
         // Uma linha ja reservada por outra corrida nao volta a sair.
         $carla = $this->subscriber('carla@exemplo.pt');
         $other = $this->started(Newsletter::factory()->create());
-        NewsletterDelivery::query()->whereKey($this->deliveryOf($other, $carla)->id)->update([
-            'status' => NewsletterDelivery::STATUS_SENDING,
+        OutboundEmail::query()->whereKey($this->deliveryOf($other, $carla)->id)->update([
+            'status' => OutboundEmail::STATUS_SENDING,
             'reserved_at' => now(),
         ]);
 
@@ -295,7 +295,7 @@ class NewsletterSendingTest extends TestCase
         $this->assertNotContains('carla@exemplo.pt', $this->transport->recipients());
     }
 
-    private function deliveryOf(Newsletter $newsletter, NewsletterSubscription $subscription): NewsletterDelivery
+    private function deliveryOf(Newsletter $newsletter, NewsletterSubscription $subscription): OutboundEmail
     {
         return $newsletter->deliveries()->where('newsletter_subscription_id', $subscription->id)->sole();
     }
@@ -308,12 +308,12 @@ class NewsletterSendingTest extends TestCase
 
         $this->sender()->sendBatch();
 
-        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $this->delivery($ana)->status);
         $this->assertSame(1, $this->delivery($ana)->attempts);
 
         $this->sender()->sendBatch();
 
-        $this->assertSame(NewsletterDelivery::STATUS_FAILED, $this->delivery($ana)->status);
+        $this->assertSame(OutboundEmail::STATUS_FAILED, $this->delivery($ana)->status);
         $this->assertSame(2, $this->delivery($ana)->attempts);
         $this->assertSame([], $this->transport->sent);
         $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
@@ -329,13 +329,13 @@ class NewsletterSendingTest extends TestCase
 
         foreach (range(1, 4) as $attempt) {
             $this->sender()->sendBatch();
-            $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
+            $this->assertSame(OutboundEmail::STATUS_QUEUED, $this->delivery($ana)->status);
             $this->assertSame($attempt, $this->delivery($ana)->attempts);
         }
 
         $this->sender()->sendBatch();
 
-        $this->assertSame(NewsletterDelivery::STATUS_FAILED, $this->delivery($ana)->status);
+        $this->assertSame(OutboundEmail::STATUS_FAILED, $this->delivery($ana)->status);
         $this->assertSame(5, $this->delivery($ana)->attempts);
     }
 
@@ -378,9 +378,9 @@ class NewsletterSendingTest extends TestCase
             $this->sender()->sendBatch();
 
             $this->assertSame([], $this->transport->recipients());
-            $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($ana)->status);
+            $this->assertSame(OutboundEmail::STATUS_QUEUED, $this->delivery($ana)->status);
             $this->assertSame(0, $this->delivery($ana)->attempts, "minuto {$minute}");
-            $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($rui)->status);
+            $this->assertSame(OutboundEmail::STATUS_QUEUED, $this->delivery($rui)->status);
             $this->assertSame(0, $this->delivery($rui)->attempts);
         }
 
@@ -408,7 +408,7 @@ class NewsletterSendingTest extends TestCase
 
         $this->sender()->sendBatch();
 
-        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($ana)->status);
+        $this->assertSame(OutboundEmail::STATUS_UNKNOWN, $this->delivery($ana)->status);
         $this->assertSame(1, $this->delivery($ana)->attempts);
         // Um servidor que nao responde: os outros esperam pelo minuto seguinte.
         $this->assertSame(['ana@exemplo.pt'], $this->transport->handedOver);
@@ -417,8 +417,8 @@ class NewsletterSendingTest extends TestCase
             $this->sender()->sendBatch();
         }
 
-        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($carla)->status);
-        $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($rui)->status);
+        $this->assertSame(OutboundEmail::STATUS_UNKNOWN, $this->delivery($carla)->status);
+        $this->assertSame(OutboundEmail::STATUS_SENT, $this->delivery($rui)->status);
         // Cada um chegou ao servidor uma so vez.
         $this->assertSame(['ana@exemplo.pt', 'carla@exemplo.pt', 'rui@exemplo.pt'], $this->transport->handedOver);
 
@@ -482,7 +482,7 @@ class NewsletterSendingTest extends TestCase
         $failed = $this->subscriber('falhado@exemplo.pt');
         $this->subscriber('ultimo@exemplo.pt');
         $newsletter = $this->started();
-        $this->delivery($failed)->forceFill(['status' => NewsletterDelivery::STATUS_FAILED, 'attempts' => 1])->save();
+        $this->delivery($failed)->forceFill(['status' => OutboundEmail::STATUS_FAILED, 'attempts' => 1])->save();
         // O pedido do admin leu a newsletter quando ainda estava a sair.
         $seenByTheAdmin = $newsletter->fresh();
 
@@ -491,7 +491,7 @@ class NewsletterSendingTest extends TestCase
         $fired = false;
         DB::listen(function (QueryExecuted $query) use (&$fired, $seenByTheAdmin): void {
             $sql = strtolower($query->sql);
-            if (! $fired && str_contains($sql, 'exists') && str_contains($sql, 'newsletter_deliveries')) {
+            if (! $fired && str_contains($sql, 'exists') && str_contains($sql, 'outbound_emails')) {
                 $fired = true;
                 $this->sender()->retryFailed($seenByTheAdmin);
             }
@@ -501,7 +501,7 @@ class NewsletterSendingTest extends TestCase
 
         $this->assertTrue($fired);
         $this->assertSame(['ultimo@exemplo.pt'], $this->transport->recipients());
-        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($failed)->status);
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $this->delivery($failed)->status);
         // Linhas na fila: a newsletter continua (ou volta) a sair.
         $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
         $this->assertNull($newsletter->fresh()->finished_at);
@@ -532,7 +532,7 @@ class NewsletterSendingTest extends TestCase
         $this->sender()->sendBatch();
         $this->sender()->sendBatch();
 
-        $this->assertSame(NewsletterDelivery::STATUS_FAILED, $this->delivery($refused)->status);
+        $this->assertSame(OutboundEmail::STATUS_FAILED, $this->delivery($refused)->status);
         $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
 
         Exceptions::assertNothingReported();
@@ -559,7 +559,7 @@ class NewsletterSendingTest extends TestCase
 
         app(Subscriptions::class)->unsubscribe($skipped);
         $this->delivery($unknown)->forceFill([
-            'status' => NewsletterDelivery::STATUS_SENDING,
+            'status' => OutboundEmail::STATUS_SENDING,
             'reserved_at' => now()->subMinutes(20),
         ])->save();
         $this->transport->beforeSend = null;
@@ -577,8 +577,8 @@ class NewsletterSendingTest extends TestCase
         $this->assertSame(1, $newsletter->sent_count);
         $this->assertSame(1, $newsletter->failed_count);
         $this->assertSame(1, $newsletter->unknown_count);
-        $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($sent)->status);
-        $this->assertSame(NewsletterDelivery::STATUS_FAILED, $this->delivery($failed)->status);
+        $this->assertSame(OutboundEmail::STATUS_SENT, $this->delivery($sent)->status);
+        $this->assertSame(OutboundEmail::STATUS_FAILED, $this->delivery($failed)->status);
 
         $embed = $this->alertEmbed(AlertChannel::SYSTEM, 'Newsletter');
         $text = $this->embedText($embed);
@@ -600,10 +600,10 @@ class NewsletterSendingTest extends TestCase
         $newsletter = $this->started();
 
         foreach ([
-            [$failed, NewsletterDelivery::STATUS_FAILED],
-            [$unknown, NewsletterDelivery::STATUS_UNKNOWN],
-            [$skipped, NewsletterDelivery::STATUS_SKIPPED],
-            [$sent, NewsletterDelivery::STATUS_SENT],
+            [$failed, OutboundEmail::STATUS_FAILED],
+            [$unknown, OutboundEmail::STATUS_UNKNOWN],
+            [$skipped, OutboundEmail::STATUS_SKIPPED],
+            [$sent, OutboundEmail::STATUS_SENT],
         ] as [$subscription, $status]) {
             $this->delivery($subscription)->forceFill(['status' => $status, 'attempts' => 5])->save();
         }
@@ -614,11 +614,11 @@ class NewsletterSendingTest extends TestCase
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
-        $this->assertSame(NewsletterDelivery::STATUS_QUEUED, $this->delivery($failed)->status);
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $this->delivery($failed)->status);
         $this->assertSame(0, $this->delivery($failed)->attempts);
-        $this->assertSame(NewsletterDelivery::STATUS_UNKNOWN, $this->delivery($unknown)->status);
-        $this->assertSame(NewsletterDelivery::STATUS_SKIPPED, $this->delivery($skipped)->status);
-        $this->assertSame(NewsletterDelivery::STATUS_SENT, $this->delivery($sent)->status);
+        $this->assertSame(OutboundEmail::STATUS_UNKNOWN, $this->delivery($unknown)->status);
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $this->delivery($skipped)->status);
+        $this->assertSame(OutboundEmail::STATUS_SENT, $this->delivery($sent)->status);
         $newsletter->refresh();
         $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->status);
         $this->assertNull($newsletter->finished_at);

@@ -69,10 +69,15 @@ class Newsletter extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
-    /** @return HasMany<NewsletterDelivery, $this> */
+    /**
+     * Os emails desta newsletter, na caixa de saida.
+     *
+     * @return HasMany<OutboundEmail, $this>
+     */
     public function deliveries(): HasMany
     {
-        return $this->hasMany(NewsletterDelivery::class);
+        return $this->hasMany(OutboundEmail::class, 'source_id')
+            ->where('source_type', OutboundEmail::SOURCE_NEWSLETTER);
     }
 
     public function isEditable(): bool
@@ -99,11 +104,11 @@ class Newsletter extends Model
 
         return [
             'recipients' => array_sum($byStatus),
-            'pending' => ($byStatus[NewsletterDelivery::STATUS_QUEUED] ?? 0) + ($byStatus[NewsletterDelivery::STATUS_SENDING] ?? 0),
-            'sent' => $byStatus[NewsletterDelivery::STATUS_SENT] ?? 0,
-            'failed' => $byStatus[NewsletterDelivery::STATUS_FAILED] ?? 0,
-            'unknown' => $byStatus[NewsletterDelivery::STATUS_UNKNOWN] ?? 0,
-            'skipped' => $byStatus[NewsletterDelivery::STATUS_SKIPPED] ?? 0,
+            'pending' => ($byStatus[OutboundEmail::STATUS_QUEUED] ?? 0) + ($byStatus[OutboundEmail::STATUS_SENDING] ?? 0),
+            'sent' => $byStatus[OutboundEmail::STATUS_SENT] ?? 0,
+            'failed' => $byStatus[OutboundEmail::STATUS_FAILED] ?? 0,
+            'unknown' => $byStatus[OutboundEmail::STATUS_UNKNOWN] ?? 0,
+            'skipped' => $byStatus[OutboundEmail::STATUS_SKIPPED] ?? 0,
         ];
     }
 }

@@ -3,10 +3,11 @@
 namespace App\Newsletter;
 
 use App\Alerts\SystemAlerts;
+use App\Email\EmailFamily;
 use App\Mail\NewsletterMail;
 use App\Models\Newsletter;
-use App\Models\NewsletterDelivery;
 use App\Models\NewsletterSubscription;
+use App\Models\OutboundEmail;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -130,12 +131,16 @@ class NewsletterSender
             $recipients = 0;
             NewsletterSubscription::query()
                 ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
-                ->select('id')
+                ->select(['id', 'email'])
                 ->chunkById(500, function ($subscriptions) use ($newsletter, $now, &$recipients): void {
-                    NewsletterDelivery::query()->insert($subscriptions->map(fn (NewsletterSubscription $subscription): array => [
-                        'newsletter_id' => $newsletter->id,
+                    OutboundEmail::query()->insert($subscriptions->map(fn (NewsletterSubscription $subscription): array => [
+                        'email' => $subscription->email,
+                        'family' => EmailFamily::MARKETING,
+                        'kind' => OutboundEmail::KIND_NEWSLETTER,
+                        'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+                        'source_id' => $newsletter->id,
                         'newsletter_subscription_id' => $subscription->id,
-                        'status' => NewsletterDelivery::STATUS_QUEUED,
+                        'status' => OutboundEmail::STATUS_QUEUED,
                         'attempts' => 0,
                         'created_at' => $now,
                         'updated_at' => $now,
@@ -172,7 +177,7 @@ class NewsletterSender
         }
 
         $ids = $newsletter->deliveries()
-            ->where('status', NewsletterDelivery::STATUS_QUEUED)
+            ->where('status', OutboundEmail::STATUS_QUEUED)
             ->orderBy('id')
             ->limit(max(1, (int) config('newsletter.per_minute')))
             ->pluck('id');
@@ -202,9 +207,9 @@ class NewsletterSender
             }
 
             $requeued = $newsletter->deliveries()
-                ->where('status', NewsletterDelivery::STATUS_FAILED)
+                ->where('status', OutboundEmail::STATUS_FAILED)
                 ->update([
-                    'status' => NewsletterDelivery::STATUS_QUEUED,
+                    'status' => OutboundEmail::STATUS_QUEUED,
                     'attempts' => 0,
                     'reserved_at' => null,
                     'updated_at' => now(),
@@ -277,12 +282,16 @@ class NewsletterSender
             ->exists();
     }
 
+    /**
+     * Para toda a caixa de saida, nao so a newsletter: uma linha reservada ha
+     * mais de `newsletter.stale_minutes` pode ter saido e nunca se reenvia.
+     */
     private function markStaleAsUnknown(): void
     {
-        NewsletterDelivery::query()
-            ->where('status', NewsletterDelivery::STATUS_SENDING)
+        OutboundEmail::query()
+            ->where('status', OutboundEmail::STATUS_SENDING)
             ->where('reserved_at', '<', now()->subMinutes((int) config('newsletter.stale_minutes')))
-            ->update(['status' => NewsletterDelivery::STATUS_UNKNOWN, 'updated_at' => now()]);
+            ->update(['status' => OutboundEmail::STATUS_UNKNOWN, 'updated_at' => now()]);
     }
 
     /**
@@ -292,11 +301,11 @@ class NewsletterSender
     {
         // A reserva: so uma corrida consegue passar esta linha de `queued` a
         // `sending`. Quem nao a conseguiu nao manda nada.
-        $claimed = NewsletterDelivery::query()
+        $claimed = OutboundEmail::query()
             ->whereKey($deliveryId)
-            ->where('status', NewsletterDelivery::STATUS_QUEUED)
+            ->where('status', OutboundEmail::STATUS_QUEUED)
             ->update([
-                'status' => NewsletterDelivery::STATUS_SENDING,
+                'status' => OutboundEmail::STATUS_SENDING,
                 'reserved_at' => now(),
                 'attempts' => DB::raw('attempts + 1'),
                 'updated_at' => now(),
@@ -306,11 +315,11 @@ class NewsletterSender
             return true;
         }
 
-        $delivery = NewsletterDelivery::query()->with('subscription')->findOrFail($deliveryId);
+        $delivery = OutboundEmail::query()->with('subscription')->findOrFail($deliveryId);
         $subscription = $delivery->subscription;
 
         if ($subscription === null || $subscription->status !== NewsletterSubscription::STATUS_CONFIRMED) {
-            $delivery->forceFill(['status' => NewsletterDelivery::STATUS_SKIPPED])->save();
+            $delivery->forceFill(['status' => OutboundEmail::STATUS_SKIPPED])->save();
 
             return true;
         }
@@ -330,7 +339,7 @@ class NewsletterSender
         // Fora do try de proposito: se isto falhar, o email ja saiu, e a
         // linha fica em `sending` ate passar a `unknown`. Nunca volta a fila.
         $delivery->forceFill([
-            'status' => NewsletterDelivery::STATUS_SENT,
+            'status' => OutboundEmail::STATUS_SENT,
             'sent_at' => now(),
         ])->save();
 
@@ -341,23 +350,23 @@ class NewsletterSender
      * Devolve false para parar a corrida: so uma recusa definitiva deste
      * destinatario deixa seguir para o proximo.
      */
-    private function failed(Newsletter $newsletter, NewsletterDelivery $delivery, Throwable $exception): bool
+    private function failed(Newsletter $newsletter, OutboundEmail $delivery, Throwable $exception): bool
     {
         $kind = $this->classify($exception);
 
         $status = match (true) {
-            $kind === self::ERROR_UNCERTAIN => NewsletterDelivery::STATUS_UNKNOWN,
-            $kind === self::ERROR_PERMANENT => NewsletterDelivery::STATUS_FAILED,
-            $kind === self::ERROR_TEMPORARY && $delivery->attempts >= (int) config('newsletter.max_attempts') => NewsletterDelivery::STATUS_FAILED,
-            default => NewsletterDelivery::STATUS_QUEUED,
+            $kind === self::ERROR_UNCERTAIN => OutboundEmail::STATUS_UNKNOWN,
+            $kind === self::ERROR_PERMANENT => OutboundEmail::STATUS_FAILED,
+            $kind === self::ERROR_TEMPORARY && $delivery->attempts >= (int) config('newsletter.max_attempts') => OutboundEmail::STATUS_FAILED,
+            default => OutboundEmail::STATUS_QUEUED,
         };
 
         // So se ainda esta reservada por esta corrida. Um erro da sessao nao
         // e culpa do destinatario: a tentativa que a reserva contou e
         // devolvida, e nunca chega a `failed` por tentativas.
-        NewsletterDelivery::query()
+        OutboundEmail::query()
             ->whereKey($delivery->id)
-            ->where('status', NewsletterDelivery::STATUS_SENDING)
+            ->where('status', OutboundEmail::STATUS_SENDING)
             ->update([
                 'status' => $status,
                 ...($kind === self::ERROR_SESSION ? ['attempts' => DB::raw('attempts - 1')] : []),
@@ -422,9 +431,10 @@ class NewsletterSender
             ->where('status', Newsletter::STATUS_SENDING)
             ->whereNotExists(fn ($query) => $query
                 ->selectRaw('1')
-                ->from('newsletter_deliveries')
-                ->where('newsletter_deliveries.newsletter_id', $newsletter->id)
-                ->whereIn('newsletter_deliveries.status', [NewsletterDelivery::STATUS_QUEUED, NewsletterDelivery::STATUS_SENDING]))
+                ->from('outbound_emails')
+                ->where('outbound_emails.source_type', OutboundEmail::SOURCE_NEWSLETTER)
+                ->where('outbound_emails.source_id', $newsletter->id)
+                ->whereIn('outbound_emails.status', [OutboundEmail::STATUS_QUEUED, OutboundEmail::STATUS_SENDING]))
             ->update([
                 'status' => Newsletter::STATUS_SENT,
                 'finished_at' => now(),
