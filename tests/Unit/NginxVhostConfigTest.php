@@ -108,6 +108,7 @@ class NginxVhostConfigTest extends TestCase
             '/newsletter/confirmar/x',
             '/newsletter/sair/1',
             '/en/newsletter/sair/1',
+            '/webhooks/email/segredo',
         ] as $uri) {
             $this->assertSame(1, preg_match($regex, $uri), "{$uri} devia ficar fora do access log.");
         }

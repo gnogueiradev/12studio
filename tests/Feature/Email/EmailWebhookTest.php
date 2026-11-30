@@ -129,6 +129,17 @@ class EmailWebhookTest extends TestCase
         $this->assertSame(1, EmailSuppression::query()->count());
     }
 
+    public function test_a_complaint_is_not_overwritten_by_a_hard_bounce(): void
+    {
+        $mail = OutboundEmail::factory()->create(['provider_message_id' => 'abc@relay', 'problem' => 'hard_bounce']);
+
+        $this->hook(['event' => 'spam', 'email' => 'ana@x.pt', 'message-id' => 'abc@relay'])->assertOk();
+        $this->assertSame('complaint', $mail->fresh()->problem);
+
+        $this->hook(['event' => 'hard_bounce', 'email' => 'ana@x.pt', 'message-id' => 'abc@relay'])->assertOk();
+        $this->assertSame('complaint', $mail->fresh()->problem);
+    }
+
     public function test_a_list_of_events_and_malformed_bodies_are_accepted(): void
     {
         $this->hook([

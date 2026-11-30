@@ -75,6 +75,10 @@ class BrevoEvents
         if ($messageId !== null) {
             $marked = OutboundEmail::query()
                 ->where('provider_message_id', $messageId)
+                // A queixa e mais forte: nao se sobrepoe com um hard_bounce.
+                ->when($problem !== 'complaint', fn ($query) => $query->where(
+                    fn ($inner) => $inner->whereNull('problem')->orWhere('problem', '!=', 'complaint')
+                ))
                 ->update(['problem' => $problem]);
         }
 
