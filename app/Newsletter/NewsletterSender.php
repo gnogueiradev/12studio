@@ -4,6 +4,8 @@ namespace App\Newsletter;
 
 use App\Alerts\SystemAlerts;
 use App\Email\EmailFamily;
+use App\Email\GateDecision;
+use App\Email\OutboxGate;
 use App\Mail\NewsletterMail;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
@@ -28,6 +30,8 @@ use Throwable;
  *   atomica antes de ir ao servidor; o que ficar reservado de um crash passa a
  *   `unknown` e nunca se reenvia, como o que caiu depois de o servidor aceitar
  *   o DATA (pode ter sido entregue).
+ * - Depois de reservado, cada email passa pelo `OutboxGate`: salta (com o
+ *   `skip_reason`) ou espera ate `next_attempt_at` sem gastar tentativas.
  * - `retryFailed` repoe as que falharam de vez, e so essas.
  *
  * Nenhum erro de envio sobe nem vai ao report(): a mensagem de um SMTP traz
@@ -77,6 +81,7 @@ class NewsletterSender
         private NewsletterRenderer $renderer,
         private Subscriptions $subscriptions,
         private SystemAlerts $alerts,
+        private OutboxGate $gate,
     ) {}
 
     /**
@@ -176,8 +181,11 @@ class NewsletterSender
             return;
         }
 
+        // As que esperam (horas de silencio, limite diario) ficam de fora
+        // ate chegar a hora delas.
         $ids = $newsletter->deliveries()
             ->where('status', OutboundEmail::STATUS_QUEUED)
+            ->where(fn ($query) => $query->whereNull('next_attempt_at')->orWhere('next_attempt_at', '<=', now()))
             ->orderBy('id')
             ->limit(max(1, (int) config('newsletter.per_minute')))
             ->pluck('id');
@@ -318,8 +326,24 @@ class NewsletterSender
         $delivery = OutboundEmail::query()->with('subscription')->findOrFail($deliveryId);
         $subscription = $delivery->subscription;
 
-        if ($subscription === null || $subscription->status !== NewsletterSubscription::STATUS_CONFIRMED) {
-            $delivery->forceFill(['status' => OutboundEmail::STATUS_SKIPPED])->save();
+        // As regras na hora de sair: quem saiu da newsletter (ou foi
+        // suprimido) depois do "Enviar" salta; fora de horas ou com o email
+        // do dia ja dado, espera. Sem a inscricao nao ha link para sair.
+        $decision = $subscription === null
+            ? GateDecision::skip(GateDecision::REASON_NO_CONSENT)
+            : $this->gate->check($delivery, CarbonImmutable::now());
+
+        if ($subscription === null || $decision->action !== GateDecision::SEND) {
+            $this->release($delivery, $decision->action === GateDecision::DEFER
+                // Esperar nao e tentar: a tentativa que a reserva contou e
+                // devolvida, e a corrida segue com a seguinte.
+                ? [
+                    'status' => OutboundEmail::STATUS_QUEUED,
+                    'attempts' => DB::raw('attempts - 1'),
+                    'reserved_at' => null,
+                    'next_attempt_at' => $decision->until,
+                ]
+                : ['status' => OutboundEmail::STATUS_SKIPPED, 'skip_reason' => $decision->reason]);
 
             return true;
         }
@@ -344,6 +368,19 @@ class NewsletterSender
         ])->save();
 
         return true;
+    }
+
+    /**
+     * Larga a reserva desta corrida, e so se ainda e dela.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function release(OutboundEmail $delivery, array $values): void
+    {
+        OutboundEmail::query()
+            ->whereKey($delivery->id)
+            ->where('status', OutboundEmail::STATUS_SENDING)
+            ->update([...$values, 'updated_at' => now()]);
     }
 
     /**

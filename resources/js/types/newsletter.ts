@@ -64,6 +64,8 @@ export type DeliveryCounts = {
     recipients: number;
     /** À espera ou a sair. */
     pending: number;
+    /** Dos `pending`, os que esperam pelas 09:00 (horas de silêncio ou limite diário). */
+    waiting: number;
     sent: number;
     failed: number;
     /** Ficaram a meio de uma falha: podem ter chegado e não se reenviam. */

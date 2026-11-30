@@ -3,6 +3,10 @@
 namespace Tests\Feature\Newsletter;
 
 use App\Alerts\AlertChannel;
+use App\Email\EmailFamily;
+use App\Email\GateDecision;
+use App\Email\Suppressions;
+use App\Models\EmailSuppression;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
@@ -11,6 +15,7 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Newsletter\NewsletterSender;
 use App\Newsletter\Subscriptions;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -45,6 +50,10 @@ class NewsletterSendingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Uma quarta as 10:00 (Lisboa = UTC em dezembro): dentro das horas de
+        // envio. Os travel() dos testes partem daqui.
+        CarbonImmutable::setTestNow('2026-12-02 10:00:00');
 
         $this->transport = new ScriptedTransport;
         Mail::extend('scripted', fn (): ScriptedTransport => $this->transport);
@@ -143,6 +152,12 @@ class NewsletterSendingTest extends TestCase
         $this->assertSame([$ana->id], OutboundEmail::query()->pluck('newsletter_subscription_id')->all());
         $this->assertSame(OutboundEmail::STATUS_QUEUED, $this->delivery($ana)->status);
         $this->assertSame(0, $this->delivery($ana)->attempts);
+        $row = $this->delivery($ana);
+        $this->assertSame('ana@exemplo.pt', $row->email);
+        $this->assertSame(EmailFamily::MARKETING, $row->family);
+        $this->assertSame(OutboundEmail::KIND_NEWSLETTER, $row->kind);
+        $this->assertSame(OutboundEmail::SOURCE_NEWSLETTER, $row->source_type);
+        $this->assertSame($newsletter->id, $row->source_id);
 
         $html = $newsletter->html;
         $product->update(['name' => 'Outro nome']);
@@ -219,7 +234,91 @@ class NewsletterSendingTest extends TestCase
         $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
         $this->assertSame(OutboundEmail::STATUS_SENT, $this->delivery($ana)->status);
         $this->assertSame(OutboundEmail::STATUS_SKIPPED, $this->delivery($rui)->status);
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->delivery($rui)->skip_reason);
         $this->assertNull($this->delivery($rui)->sent_at);
+    }
+
+    public function test_a_deferred_row_spends_no_attempt_and_goes_out_after_9h(): void
+    {
+        $this->subscriber('ana@exemplo.pt');
+        $rui = $this->subscriber('rui@exemplo.pt');
+        // Ao Rui ja saiu hoje outro email de marketing: espera pelo limite.
+        OutboundEmail::factory()->create([
+            'email' => 'rui@exemplo.pt',
+            'family' => EmailFamily::MARKETING,
+            'kind' => 'oferta',
+            'status' => OutboundEmail::STATUS_SENT,
+            'sent_at' => now()->subHour(),
+        ]);
+        $newsletter = $this->started();
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $this->delivery($rui)->status);
+        $this->assertSame(0, $this->delivery($rui)->attempts);
+        $this->assertNull($this->delivery($rui)->reserved_at);
+        $this->assertSame('2026-12-03 09:00:00', $this->delivery($rui)->next_attempt_at?->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
+
+        // A noite toda: a linha nem chega a ser reservada.
+        foreach (['2026-12-02 21:30:00', '2026-12-03 08:59:00'] as $moment) {
+            CarbonImmutable::setTestNow($moment);
+            $this->sender()->sendBatch();
+
+            $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
+            $this->assertSame(0, $this->delivery($rui)->attempts);
+        }
+
+        CarbonImmutable::setTestNow('2026-12-03 09:00:00');
+        $this->sender()->sendBatch();
+
+        $this->assertSame(['ana@exemplo.pt', 'rui@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(OutboundEmail::STATUS_SENT, $this->delivery($rui)->status);
+        $this->assertSame(1, $this->delivery($rui)->attempts);
+        $newsletter->refresh();
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->status);
+        $this->assertSame(2, $newsletter->sent_count);
+    }
+
+    public function test_someone_who_unsubscribes_after_send_is_pressed_is_skipped(): void
+    {
+        // Carregou-se em "Enviar" as 21:30: nada sai antes das 09:00.
+        CarbonImmutable::setTestNow('2026-12-02 21:30:00');
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $rui = $this->subscriber('rui@exemplo.pt');
+        $newsletter = $this->started();
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame([], $this->transport->recipients());
+        $this->assertSame([0, 0], $newsletter->deliveries()->orderBy('id')->pluck('attempts')->all());
+        $this->assertSame(2, $newsletter->deliveries()->where('status', OutboundEmail::STATUS_QUEUED)->count());
+
+        // Durante a noite, o Rui sai da newsletter.
+        app(Subscriptions::class)->unsubscribe($rui);
+
+        CarbonImmutable::setTestNow('2026-12-03 09:01:00');
+        $this->sender()->sendBatch();
+
+        $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(OutboundEmail::STATUS_SENT, $this->delivery($ana)->status);
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $this->delivery($rui)->status);
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->delivery($rui)->skip_reason);
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
+    }
+
+    public function test_a_suppressed_subscriber_is_skipped_as_suppressed(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $this->started();
+        app(Suppressions::class)->suppress('ana@exemplo.pt', EmailSuppression::REASON_COMPLAINT);
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame([], $this->transport->recipients());
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $this->delivery($ana)->status);
+        $this->assertSame(GateDecision::REASON_SUPPRESSED, $this->delivery($ana)->skip_reason);
     }
 
     public function test_a_stale_sending_row_becomes_unknown_and_is_never_resent(): void
@@ -737,7 +836,32 @@ class NewsletterSendingTest extends TestCase
                 ->where('delivery.recipients', 2)
                 ->where('delivery.sent', 1)
                 ->where('delivery.failed', 1)
-                ->where('delivery.pending', 0));
+                ->where('delivery.pending', 0)
+                ->where('delivery.waiting', 0));
+    }
+
+    public function test_the_admin_sees_how_many_are_waiting(): void
+    {
+        $this->subscriber('ana@exemplo.pt');
+        $this->subscriber('rui@exemplo.pt');
+        $newsletter = $this->started();
+        CarbonImmutable::setTestNow('2026-12-02 22:00:00');
+        $this->sender()->sendBatch();
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('admin.newsletter.edit', $newsletter))
+            ->assertInertia(fn ($page) => $page
+                ->where('newsletter.status', Newsletter::STATUS_SENDING)
+                ->where('delivery.pending', 2)
+                ->where('delivery.waiting', 2));
+
+        // Chegou a hora: deixam de estar a espera, mesmo antes de sairem.
+        CarbonImmutable::setTestNow('2026-12-03 09:00:00');
+
+        $this->get(route('admin.newsletter.edit', $newsletter))
+            ->assertInertia(fn ($page) => $page
+                ->where('delivery.pending', 2)
+                ->where('delivery.waiting', 0));
     }
 
     public function test_the_command_is_scheduled_every_minute_in_the_background_without_overlapping(): void

@@ -16,15 +16,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * familias (`App\Email\EmailFamily`); a newsletter tem uma linha por inscricao.
  * Antes um email perdido do que um repetido:
  *
- * - `queued`: a espera;
+ * - `queued`: a espera (com `next_attempt_at`, so a partir dessa hora: horas
+ *   de silencio ou limite diario, ver `App\Email\OutboxGate`);
  * - `sending`: reservado de forma atomica mesmo antes de ir ao servidor;
  * - `sent`: o servidor aceitou;
  * - `failed`: falhou de vez (o admin pode repor as `failed` da newsletter);
  * - `unknown`: ficou em `sending` mais do que `newsletter.stale_minutes` (um
  *   crash a meio), ou caiu depois de o servidor aceitar o DATA. Nunca se
  *   reenvia;
- * - `skipped`: nao saiu de proposito (na newsletter, a pessoa saiu entre o
- *   "Enviar" e a vez dela).
+ * - `skipped`: nao saiu de proposito; o motivo fica em `skip_reason` (os
+ *   `REASON_*` de `App\Email\GateDecision`).
  *
  * Sai ao fim de 24 meses, contados do envio (ou da criacao, se nunca saiu).
  *
