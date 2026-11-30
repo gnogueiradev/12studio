@@ -55,7 +55,16 @@ class Contacts
      * `suppressed: true` (e aparece em `suppressed: false`). A flag
      * `suppression` da linha compara pelo hash e mostra-o na mesma.
      *
-     * @param  array<string, bool>  $filters  `subscribed`, `in_customer_base`, `suppressed`
+     * Os valores dos filtros leem-se como booleanos (`"false"`, `"0"`, `0`
+     * tambem, como chegam de uma query string); um valor que nao o e (ou
+     * null) e uma chave desconhecida dao InvalidArgumentException.
+     *
+     * Limite da pesquisa no nome: o LIKE do SQLite so ignora as maiusculas
+     * ASCII. Compara-se o termo como foi escrito e tambem em minusculas, o
+     * que apanha "Álvaro" em "Álvaro Sá" e "Élia" em "élia costa", mas nao
+     * "álvaro" nem "ÁLVARO" em "Álvaro Sá".
+     *
+     * @param  array<string, mixed>  $filters  `subscribed`, `in_customer_base`, `suppressed`
      * @return LengthAwarePaginator<int, ContactRow>
      */
     public function list(?string $search, int $page, int $perPage = 25, array $filters = []): LengthAwarePaginator
@@ -109,6 +118,7 @@ class Contacts
                 ->first(),
             subscription: NewsletterSubscription::query()
                 ->whereRaw('lower(trim(email)) = ?', [$email])
+                ->orderBy('id')
                 ->first(),
             orders: Order::query()
                 ->whereRaw('lower(trim(email)) = ?', [$email])
@@ -158,6 +168,7 @@ class Contacts
             ->groupByRaw('lower(trim(email))');
 
         // O nome de quem nao tem conta: o da encomenda valida mais recente.
+        // O row_number() precisa do SQLite 3.25+ (ou MySQL 8).
         $latest = DB::query()
             ->fromSub(
                 $this->validOrders()->selectRaw(
@@ -217,15 +228,21 @@ class Contacts
             return;
         }
 
-        $term = '%'.mb_strtolower($search).'%';
+        // O LIKE do SQLite so ignora as maiusculas ASCII (como nas outras
+        // pesquisas do backoffice): o termo vai como foi escrito, para
+        // "Álvaro" em "Álvaro Sá", e em minusculas, para "Élia" em "élia".
+        $typed = '%'.$search.'%';
+        $lowered = '%'.mb_strtolower($search).'%';
 
         $query->where(fn (Builder $inner) => $inner
-            ->where('contacts.email', 'like', $term)
-            ->orWhereRaw('lower(coalesce(account_users.name, latest.customer_name)) like ?', [$term]));
+            ->where('contacts.email', 'like', $typed)
+            ->orWhere('contacts.email', 'like', $lowered)
+            ->orWhereRaw('coalesce(account_users.name, latest.customer_name) like ?', [$typed])
+            ->orWhereRaw('lower(coalesce(account_users.name, latest.customer_name)) like ?', [$lowered]));
     }
 
     /**
-     * @param  array<string, bool>  $filters
+     * @param  array<string, mixed>  $filters
      */
     private function filter(Builder $query, array $filters): void
     {
@@ -234,6 +251,18 @@ class Contacts
         if ($unknown !== []) {
             throw new InvalidArgumentException('Filtro de contactos desconhecido: '.implode(', ', $unknown).'.');
         }
+
+        // Um "talvez" lido como false (ou um null como "sem filtro") trocava
+        // em silencio a lista que se exporta.
+        $filters = array_map(function (mixed $value): bool {
+            $bool = $value === null ? null : filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+
+            if ($bool === null) {
+                throw new InvalidArgumentException('Os filtros de contactos sao true ou false.');
+            }
+
+            return $bool;
+        }, $filters);
 
         if (array_key_exists('subscribed', $filters)) {
             $filters['subscribed']

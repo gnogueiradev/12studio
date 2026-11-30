@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use InvalidArgumentException;
 
 /**
  * Uma nota da equipa sobre um contacto (`App\Marketing\Contacts`). Prende-se
@@ -30,12 +31,21 @@ class ContactNote extends Model
     }
 
     /**
-     * Guardado como se compara: minusculas e sem espacos.
+     * Guardado como se compara: minusculas e sem espacos. Uma nota sem email
+     * nao e de ninguem.
      *
      * @return Attribute<string, string>
      */
     protected function email(): Attribute
     {
-        return Attribute::make(set: fn (string $value): string => (string) PromoCode::normalizeEmail($value));
+        return Attribute::make(set: function (string $value): string {
+            $email = PromoCode::normalizeEmail($value);
+
+            if ($email === null) {
+                throw new InvalidArgumentException('Uma nota de contacto precisa de um email.');
+            }
+
+            return $email;
+        });
     }
 }

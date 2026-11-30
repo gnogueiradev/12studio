@@ -14,6 +14,7 @@ use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 /**
@@ -57,7 +58,7 @@ class ContactsTest extends TestCase
     }
 
     /**
-     * @param  array<string, bool>  $filters
+     * @param  array<string, mixed>  $filters
      * @return list<string>
      */
     private function emails(?string $search = null, array $filters = []): array
@@ -166,6 +167,59 @@ class ContactsTest extends TestCase
         $this->assertSame(['diana@exemplo.pt'], $this->emails('exemplo'));
         $this->assertSame([], $this->emails('ninguem'));
         $this->assertCount(3, $this->emails('  '));
+    }
+
+    public function test_search_finds_names_with_accented_capitals(): void
+    {
+        User::factory()->create(['name' => 'Álvaro Sá', 'email' => 'alvaro@x.pt']);
+        $this->order('guest@x.pt', ['customer_name' => 'élia costa']);
+
+        // O LIKE do SQLite ignora so as maiusculas ASCII: o termo vai como
+        // foi escrito e tambem em minusculas.
+        $this->assertSame(['alvaro@x.pt'], $this->emails('Álvaro'));
+        $this->assertSame(['alvaro@x.pt'], $this->emails('Sá'));
+        $this->assertSame(['alvaro@x.pt'], $this->emails('sá'));
+        $this->assertSame(['guest@x.pt'], $this->emails('Élia'));
+        $this->assertSame(['guest@x.pt'], $this->emails('élia COSTA'));
+    }
+
+    public function test_filter_values_are_read_as_booleans(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => 'inscrita@x.pt']);
+        $this->order('compra@x.pt');
+
+        // Como chegam de uma query string.
+        $this->assertSame(['compra@x.pt'], $this->emails(filters: ['subscribed' => 'false']));
+        $this->assertSame(['inscrita@x.pt'], $this->emails(filters: ['subscribed' => '1']));
+        $this->assertSame(['compra@x.pt'], $this->emails(filters: ['subscribed' => 0]));
+    }
+
+    public function test_a_non_boolean_filter_value_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->contacts()->list(null, 1, 25, ['subscribed' => 'talvez']);
+    }
+
+    public function test_a_null_filter_value_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->contacts()->list(null, 1, 25, ['suppressed' => null]);
+    }
+
+    public function test_an_unknown_filter_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->contacts()->list(null, 1, 25, ['subscribe' => true]);
+    }
+
+    public function test_a_note_with_a_blank_email_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        ContactNote::query()->create(['email' => '   ', 'body' => 'Sem dono.']);
     }
 
     public function test_the_subscribed_filter(): void
