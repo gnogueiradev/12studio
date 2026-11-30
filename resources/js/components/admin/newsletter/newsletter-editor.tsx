@@ -1,0 +1,411 @@
+import { Link, router, useForm } from '@inertiajs/react';
+import { ArrowDown, ArrowUp, Eye, Send, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { SectionEditor } from '@/components/admin/newsletter/section-editor';
+import { SendPanel } from '@/components/admin/newsletter/send-panel';
+import { Panel } from '@/components/admin/panel';
+import InputError from '@/components/input-error';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Spinner } from '@/components/ui/spinner';
+import {
+    destroy,
+    index,
+    preview,
+    store,
+    test,
+    update,
+} from '@/routes/admin/newsletter';
+import { MAX_SECTIONS, SECTION_TYPES } from '@/types/newsletter';
+import type {
+    DeliveryCounts,
+    KnownMedia,
+    KnownProducts,
+    NewsletterDetail,
+    NewsletterFormData,
+    NewsletterSection,
+    SectionType,
+} from '@/types/newsletter';
+import type { MediaItem, ProductOption } from '@/types/page-builder';
+
+type Props = {
+    newsletter: NewsletterDetail | null;
+    knownProducts?: KnownProducts;
+    knownMedia?: KnownMedia;
+    /** Só na edição: quantos recebem se sair agora. */
+    confirmedCount?: number;
+    /** Só depois de "Enviar": os emails por estado. */
+    delivery?: DeliveryCounts | null;
+};
+
+const UNSUBSCRIBE_MARKER = '__UNSUBSCRIBE_URL__';
+
+function blank(type: SectionType): NewsletterSection {
+    switch (type) {
+        case 'heading':
+            return { type, text: '' };
+        case 'text':
+            return { type, html: '' };
+        case 'image':
+            return { type, media_id: null, alt: '' };
+        case 'button':
+            return { type, label: '', url: '' };
+        case 'products':
+            return { type, product_ids: [] };
+    }
+}
+
+let counter = 0;
+const nextKey = () => `section-${(counter += 1)}`;
+
+/**
+ * Escrever a newsletter: assunto, pré-cabeçalho e uma lista de secções (título,
+ * texto, imagem, botão, produtos). A pré-visualização e o teste gravam primeiro
+ * e usam o email tal como o servidor o monta.
+ */
+export function NewsletterEditor({
+    newsletter,
+    knownProducts = {},
+    knownMedia = {},
+    confirmedCount = 0,
+    delivery = null,
+}: Props) {
+    const editable = newsletter?.editable ?? true;
+    const form = useForm<NewsletterFormData>({
+        subject: newsletter?.subject ?? '',
+        preheader: newsletter?.preheader ?? '',
+        sections: newsletter?.sections ?? [],
+    });
+    const [keys, setKeys] = useState<string[]>(() =>
+        (newsletter?.sections ?? []).map(nextKey),
+    );
+    const [products, setProducts] = useState<KnownProducts>(knownProducts);
+    const [media, setMedia] = useState<KnownMedia>(knownMedia);
+    const [srcDoc, setSrcDoc] = useState<string | null>(null);
+    const [busy, setBusy] = useState<'preview' | 'test' | 'send' | null>(null);
+
+    const errors = form.errors as Record<string, string | undefined>;
+
+    const setSections = (sections: NewsletterSection[]) =>
+        form.setData('sections', sections);
+
+    const add = (type: SectionType) => {
+        setKeys((current) => [...current, nextKey()]);
+        setSections([...form.data.sections, blank(type)]);
+    };
+
+    const change = (position: number, section: NewsletterSection) =>
+        setSections(
+            form.data.sections.map((current, at) =>
+                at === position ? section : current,
+            ),
+        );
+
+    const remove = (position: number) => {
+        setKeys((current) => current.filter((_, at) => at !== position));
+        setSections(form.data.sections.filter((_, at) => at !== position));
+    };
+
+    const move = (position: number, by: -1 | 1) => {
+        const target = position + by;
+
+        if (target < 0 || target >= form.data.sections.length) {
+            return;
+        }
+
+        const swap = <T,>(list: T[]): T[] => {
+            const copy = [...list];
+            [copy[position], copy[target]] = [copy[target], copy[position]];
+
+            return copy;
+        };
+
+        setKeys(swap);
+        setSections(swap(form.data.sections));
+    };
+
+    const save = (event: React.FormEvent) => {
+        event.preventDefault();
+
+        if (newsletter === null) {
+            form.post(store().url);
+        } else {
+            form.put(update(newsletter.id).url, { preserveScroll: true });
+        }
+    };
+
+    /** Grava e depois corre `after` — o que se vê e se testa é o que está gravado. */
+    const saveThen = (kind: 'preview' | 'test' | 'send', after: () => void) => {
+        if (newsletter === null) {
+            return;
+        }
+
+        setBusy(kind);
+        form.put(update(newsletter.id).url, {
+            preserveScroll: true,
+            onSuccess: after,
+            onFinish: () => setBusy(null),
+        });
+    };
+
+    const showPreview = () =>
+        saveThen('preview', () => {
+            fetch(preview(newsletter!.id).url, {
+                credentials: 'same-origin',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            })
+                .then((response) => response.text())
+                .then((html) =>
+                    // O link de saída só existe para cada destinatário.
+                    setSrcDoc(html.split(UNSUBSCRIBE_MARKER).join('#')),
+                )
+                .catch(() => setSrcDoc(null));
+        });
+
+    const sendTest = () =>
+        saveThen('test', () => {
+            router.post(test(newsletter!.id).url, {}, { preserveScroll: true });
+        });
+
+    const destroyDraft = () => {
+        if (
+            newsletter !== null &&
+            window.confirm('Apagar este rascunho? Não se pode desfazer.')
+        ) {
+            router.delete(destroy(newsletter.id).url);
+        }
+    };
+
+    return (
+        <form
+            onSubmit={save}
+            className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]"
+        >
+            <fieldset disabled={!editable} className="grid min-w-0 gap-4">
+                <Panel title="Assunto">
+                    <div className="grid gap-4">
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="subject">Assunto</Label>
+                            <Input
+                                id="subject"
+                                value={form.data.subject}
+                                maxLength={150}
+                                onChange={(event) =>
+                                    form.setData('subject', event.target.value)
+                                }
+                            />
+                            <InputError message={errors.subject} />
+                        </div>
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="preheader">
+                                Pré-cabeçalho (a frase a seguir ao assunto na
+                                caixa de entrada)
+                            </Label>
+                            <Input
+                                id="preheader"
+                                value={form.data.preheader}
+                                maxLength={150}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'preheader',
+                                        event.target.value,
+                                    )
+                                }
+                            />
+                            <InputError message={errors.preheader} />
+                        </div>
+                    </div>
+                </Panel>
+
+                <InputError message={errors.sections} />
+
+                {form.data.sections.map((section, position) => {
+                    const id = keys[position];
+                    const label =
+                        SECTION_TYPES.find(
+                            (type) => type.value === section.type,
+                        )?.label ?? section.type;
+
+                    return (
+                        <Panel
+                            key={id}
+                            title={`${position + 1}. ${label}`}
+                            aside={
+                                editable && (
+                                    <div className="flex items-center gap-1">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="size-7"
+                                            aria-label="Subir secção"
+                                            disabled={position === 0}
+                                            onClick={() => move(position, -1)}
+                                        >
+                                            <ArrowUp />
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="size-7"
+                                            aria-label="Descer secção"
+                                            disabled={
+                                                position ===
+                                                form.data.sections.length - 1
+                                            }
+                                            onClick={() => move(position, 1)}
+                                        >
+                                            <ArrowDown />
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="size-7"
+                                            aria-label="Tirar secção"
+                                            onClick={() => remove(position)}
+                                        >
+                                            <Trash2 />
+                                        </Button>
+                                    </div>
+                                )
+                            }
+                        >
+                            <SectionEditor
+                                id={id}
+                                path={`sections.${position}`}
+                                section={section}
+                                errors={errors}
+                                knownProducts={products}
+                                knownMedia={media}
+                                onKnownProduct={(product: ProductOption) =>
+                                    setProducts((current) => ({
+                                        ...current,
+                                        [product.id]: product,
+                                    }))
+                                }
+                                onKnownMedia={(picked: MediaItem) =>
+                                    setMedia((current) => ({
+                                        ...current,
+                                        [picked.id]: picked,
+                                    }))
+                                }
+                                onChange={(next) => change(position, next)}
+                            />
+                        </Panel>
+                    );
+                })}
+
+                {editable && (
+                    <Panel
+                        title="Juntar secção"
+                        description={`${form.data.sections.length} de ${MAX_SECTIONS}.`}
+                    >
+                        <div className="flex flex-wrap gap-2">
+                            {SECTION_TYPES.map((type) => (
+                                <Button
+                                    key={type.value}
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={
+                                        form.data.sections.length >=
+                                        MAX_SECTIONS
+                                    }
+                                    onClick={() => add(type.value)}
+                                >
+                                    {type.label}
+                                </Button>
+                            ))}
+                        </div>
+                    </Panel>
+                )}
+            </fieldset>
+
+            <aside className="grid min-w-0 gap-4 lg:sticky lg:top-4">
+                <Panel title="Ações">
+                    <div className="flex flex-wrap gap-2">
+                        {editable ? (
+                            <Button
+                                type="submit"
+                                className="rounded-full"
+                                disabled={form.processing}
+                            >
+                                {form.processing && busy === null && (
+                                    <Spinner />
+                                )}
+                                Guardar rascunho
+                            </Button>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                Esta newsletter já saiu e não se pode alterar.
+                            </p>
+                        )}
+                        {newsletter !== null && editable && (
+                            <>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={form.processing}
+                                    onClick={showPreview}
+                                >
+                                    {busy === 'preview' ? <Spinner /> : <Eye />}
+                                    Pré-visualizar
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={form.processing}
+                                    onClick={sendTest}
+                                >
+                                    {busy === 'test' ? <Spinner /> : <Send />}
+                                    Enviar teste para mim
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    onClick={destroyDraft}
+                                >
+                                    Apagar rascunho
+                                </Button>
+                            </>
+                        )}
+                        <Button type="button" variant="ghost" asChild>
+                            <Link href={index()}>Voltar à lista</Link>
+                        </Button>
+                    </div>
+                    {newsletter === null && (
+                        <p className="mt-3 text-sm text-muted-foreground">
+                            Guarda o rascunho para pré-visualizar e enviar um
+                            teste.
+                        </p>
+                    )}
+                </Panel>
+
+                {newsletter !== null && (
+                    <SendPanel
+                        key={newsletter.status}
+                        newsletter={newsletter}
+                        confirmedCount={confirmedCount}
+                        delivery={delivery}
+                        saveThen={(after) => saveThen('send', after)}
+                        disabled={form.processing}
+                    />
+                )}
+
+                {srcDoc !== null && (
+                    <Panel title="Pré-visualização">
+                        <iframe
+                            title="Pré-visualização da newsletter"
+                            srcDoc={srcDoc}
+                            sandbox=""
+                            className="h-[70vh] w-full rounded-md border border-border/60 bg-background"
+                        />
+                    </Panel>
+                )}
+            </aside>
+        </form>
+    );
+}

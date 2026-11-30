@@ -1,0 +1,248 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Newsletter\SaveNewsletterRequest;
+use App\Mail\NewsletterMail;
+use App\Models\Media;
+use App\Models\Newsletter;
+use App\Models\NewsletterSubscription;
+use App\Models\Product;
+use App\Newsletter\NewsletterRenderer;
+use App\Newsletter\NewsletterSender;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * A newsletter mensal: escrever, pre-visualizar, enviar um teste para o
+ * proprio admin e carregar em "Enviar". Os emails a serio saem pelo
+ * NewsletterSender, a cada minuto.
+ */
+class NewsletterController extends Controller
+{
+    public function index(): Response
+    {
+        $newsletters = Newsletter::query()
+            ->latest('id')
+            ->get()
+            ->map(function (Newsletter $newsletter): array {
+                // A que esta a sair conta-se ao vivo; as outras guardaram os
+                // numeros ao acabar.
+                $live = $newsletter->status === Newsletter::STATUS_SENDING ? $newsletter->deliveryCounts() : null;
+
+                return [
+                    'id' => $newsletter->id,
+                    'subject' => $newsletter->subject,
+                    'status' => $newsletter->status,
+                    'recipientsCount' => $newsletter->recipients_count,
+                    'sentCount' => $live['sent'] ?? $newsletter->sent_count,
+                    'failedCount' => $live['failed'] ?? $newsletter->failed_count,
+                    'unknownCount' => $live['unknown'] ?? $newsletter->unknown_count,
+                    'createdAt' => $newsletter->created_at?->format('Y-m-d H:i'),
+                    'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
+                ];
+            })
+            ->all();
+
+        $lastSent = Newsletter::query()
+            ->whereNotNull('finished_at')
+            ->latest('finished_at')
+            ->first();
+
+        return Inertia::render('admin/newsletter/index', [
+            'newsletters' => $newsletters,
+            'confirmedCount' => $this->confirmedCount(),
+            'lastSentAt' => $lastSent?->finished_at?->format('Y-m-d H:i'),
+        ]);
+    }
+
+    public function create(): Response
+    {
+        return Inertia::render('admin/newsletter/create');
+    }
+
+    public function store(SaveNewsletterRequest $request): RedirectResponse
+    {
+        $newsletter = Newsletter::query()->create([
+            ...$request->attributesForModel(),
+            'status' => Newsletter::STATUS_DRAFT,
+            'created_by' => $request->user()?->id,
+        ]);
+
+        $this->toast('Rascunho criado.');
+
+        return to_route('admin.newsletter.edit', $newsletter);
+    }
+
+    public function edit(Newsletter $newsletter): Response
+    {
+        $productIds = collect($newsletter->sections)
+            ->where('type', 'products')
+            ->flatMap(fn (array $section): array => (array) ($section['product_ids'] ?? []))
+            ->all();
+        $mediaIds = collect($newsletter->sections)->where('type', 'image')->pluck('media_id')->filter()->all();
+
+        return Inertia::render('admin/newsletter/edit', [
+            'newsletter' => [
+                'id' => $newsletter->id,
+                'subject' => $newsletter->subject,
+                'preheader' => $newsletter->preheader,
+                'sections' => $newsletter->sections,
+                'status' => $newsletter->status,
+                'editable' => $newsletter->isEditable(),
+                'startedAt' => $newsletter->started_at?->format('Y-m-d H:i'),
+                'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
+            ],
+            'confirmedCount' => $this->confirmedCount(),
+            'delivery' => $newsletter->isEditable() ? null : $newsletter->deliveryCounts(),
+            'knownProducts' => Product::query()
+                ->whereIn('id', $productIds)
+                ->with('images')
+                ->get()
+                ->map(fn (Product $product): array => [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'status' => $product->status,
+                    'image' => $product->images->first()?->responsive($product->name)['src'],
+                    'href' => '/produtos/'.$product->slug,
+                ])
+                ->keyBy('id')
+                ->all(),
+            'knownMedia' => Media::query()
+                ->whereIn('id', $mediaIds)
+                ->get()
+                ->map(fn (Media $media): array => [
+                    'id' => $media->id,
+                    'name' => $media->original_name,
+                    'alt' => $media->alt,
+                    'width' => $media->width,
+                    'height' => $media->height,
+                    'size' => $media->size,
+                    'image' => $media->responsive($media->alt ?? ''),
+                ])
+                ->keyBy('id')
+                ->all(),
+        ]);
+    }
+
+    public function update(SaveNewsletterRequest $request, Newsletter $newsletter): RedirectResponse
+    {
+        $newsletter->update($request->attributesForModel());
+
+        $this->toast('Rascunho guardado.');
+
+        return back();
+    }
+
+    public function destroy(Request $request, Newsletter $newsletter): RedirectResponse
+    {
+        abort_unless($request->user()?->isAdmin() && $newsletter->isEditable(), 403);
+
+        $newsletter->delete();
+
+        $this->toast('Rascunho apagado.');
+
+        return to_route('admin.newsletter.index');
+    }
+
+    /**
+     * O email como vai sair, para o iframe do editor. O marcador do link de
+     * saida fica por trocar.
+     */
+    public function preview(Request $request, Newsletter $newsletter, NewsletterRenderer $renderer): HttpResponse
+    {
+        abort_unless($request->user()?->isAdmin() === true, 403);
+
+        return response($renderer->render($newsletter)['html'], 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'X-Frame-Options' => 'SAMEORIGIN',
+            'X-Robots-Tag' => 'noindex, nofollow',
+        ]);
+    }
+
+    /**
+     * Um teste, so para o admin que o pede, e na hora. Nao toca em
+     * destinatarios nem em inscricoes. O link de saida do teste e o da loja:
+     * o admin nao tem inscricao.
+     */
+    public function test(Request $request, Newsletter $newsletter, NewsletterRenderer $renderer): RedirectResponse
+    {
+        $admin = $request->user();
+        abort_unless($admin?->isAdmin() === true, 403);
+
+        $rendered = $renderer->render($newsletter);
+
+        Mail::to($admin->email)->send(new NewsletterMail(
+            '[Teste] '.$newsletter->subject,
+            (string) $newsletter->preheader,
+            $rendered['html'],
+            $rendered['text'],
+            rtrim((string) config('app.url'), '/').'/',
+        ));
+
+        $this->toast("Teste enviado para {$admin->email}.");
+
+        return back();
+    }
+
+    /**
+     * "Enviar": congela o conteudo e a lista. Se a ultima saiu ha menos de
+     * `newsletter.warn_days`, pede uma segunda confirmacao (`confirm_recent`).
+     */
+    public function send(Request $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
+    {
+        abort_unless($request->user()?->isAdmin() === true, 403);
+
+        $request->validate(['confirm_recent' => ['sometimes', 'boolean']]);
+
+        // Primeiro o que nao tem volta (outra a sair, esta ja saiu): nao vale
+        // a pena pedir a segunda confirmacao para depois recusar.
+        $sender->ensureCanStart($newsletter);
+
+        $days = $sender->daysSinceLastStart($newsletter);
+
+        if ($days !== null && $days < (int) config('newsletter.warn_days') && ! $request->boolean('confirm_recent')) {
+            throw ValidationException::withMessages([
+                'confirm_recent' => 'A caixa promete 1 email por mês; a última saiu há '.($days === 1 ? '1 dia' : "{$days} dias").'.',
+            ]);
+        }
+
+        $sender->start($newsletter);
+
+        $count = $newsletter->refresh()->recipients_count;
+        $this->toast($count === 1
+            ? 'A newsletter vai sair para 1 pessoa.'
+            : "A newsletter vai sair para {$count} pessoas.");
+
+        return back();
+    }
+
+    /** "Tentar outra vez os falhados": so as `failed`, nunca as `unknown`. */
+    public function retry(Request $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
+    {
+        abort_unless($request->user()?->isAdmin() === true, 403);
+
+        $count = $sender->retryFailed($newsletter);
+
+        $this->toast(match ($count) {
+            0 => 'Não há emails falhados para repetir.',
+            1 => '1 email volta a sair.',
+            default => "{$count} emails voltam a sair.",
+        });
+
+        return back();
+    }
+
+    private function confirmedCount(): int
+    {
+        return NewsletterSubscription::query()
+            ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
+            ->count();
+    }
+}

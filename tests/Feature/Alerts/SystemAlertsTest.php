@@ -18,6 +18,8 @@ use Illuminate\Support\Str;
 use Mockery;
 use PDOException;
 use RuntimeException;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Tests\TestCase;
 
 class SystemAlertsTest extends TestCase
@@ -184,6 +186,44 @@ class SystemAlertsTest extends TestCase
         $text = $this->embedText($this->alertEmbed(AlertChannel::SYSTEM, 'Tarefa da fila falhou — OrderShippedMail'));
         $this->assertStringContainsString('database is locked', $text);
         $this->assertStringNotContainsString('ana@example.com', $text);
+    }
+
+    /** Como um SMTP a serio: a mensagem traz o email do destinatario. */
+    private function smtpRefusal(): UnexpectedResponseException
+    {
+        return new UnexpectedResponseException('Expected response code "250/251/252" but got code "550", with message "550 5.1.1 <ana@exemplo.pt>: User unknown".', 550);
+    }
+
+    public function test_a_mail_server_error_reaches_discord_without_its_message(): void
+    {
+        report($this->smtpRefusal());
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::SYSTEM, 'Erro — UnexpectedResponseException'));
+        $this->assertStringContainsString(UnexpectedResponseException::class, $text);
+        $this->assertStringContainsString('550', $text);
+        $this->assertStringNotContainsString('exemplo.pt', $text);
+        $this->assertStringNotContainsString('User unknown', $text);
+    }
+
+    public function test_a_failed_mail_job_reaches_discord_without_the_server_message(): void
+    {
+        foreach ([$this->smtpRefusal(), new TransportException('Connection to smtp lost while sending to ana@exemplo.pt')] as $exception) {
+            app(SystemAlerts::class)->jobFailed(new JobFailed('database', $this->job('App\\Mail\\NewsletterInviteMail'), $exception));
+        }
+
+        $texts = Http::recorded()
+            ->map(fn (array $pair): string => $this->embedText((array) data_get($pair[0]->data(), 'embeds.0')))
+            ->values();
+
+        $this->assertCount(2, $texts);
+        foreach ($texts as $text) {
+            $this->assertStringContainsString('Tarefa da fila falhou — NewsletterInviteMail', $text);
+            $this->assertStringNotContainsString('exemplo.pt', $text);
+            $this->assertStringNotContainsString('User unknown', $text);
+        }
+        $this->assertStringContainsString(UnexpectedResponseException::class, $texts[0]);
+        $this->assertStringContainsString('550', $texts[0]);
+        $this->assertStringContainsString(TransportException::class, $texts[1]);
     }
 
     public function test_a_lost_discord_alert_does_not_alert_about_itself(): void

@@ -13,6 +13,7 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property string $email
+ * @property Carbon|null $invited_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -21,4 +22,12 @@ class NotifySubscription extends Model
 {
     /** @use HasFactory<NotifySubscriptionFactory> */
     use HasFactory;
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return ['invited_at' => 'datetime'];
+    }
 }

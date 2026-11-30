@@ -113,6 +113,22 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->parameters(['codigos' => 'promoCode'])
             ->except(['show', 'destroy']);
 
+        // A newsletter mensal. `update` e `destroy` so em rascunho (o Form
+        // Request e o controller recusam o resto); o teste vai so para o
+        // proprio admin e tem travao.
+        Route::get('newsletter/{newsletter}/previsualizar', [Admin\NewsletterController::class, 'preview'])
+            ->name('newsletter.preview');
+        Route::post('newsletter/{newsletter}/teste', [Admin\NewsletterController::class, 'test'])
+            ->middleware('throttle:10,1')
+            ->name('newsletter.test');
+        // "Enviar" so congela a lista; os emails saem pelo `newsletter:send`.
+        Route::post('newsletter/{newsletter}/enviar', [Admin\NewsletterController::class, 'send'])
+            ->name('newsletter.send');
+        Route::post('newsletter/{newsletter}/falhados', [Admin\NewsletterController::class, 'retry'])
+            ->name('newsletter.retry');
+        Route::resource('newsletter', Admin\NewsletterController::class)
+            ->except(['show']);
+
         // Cliente = User::scopeCustomers(). Sem `create` nem `edit`: os dois
         // acontecem no modal da listagem, que chega ao cliente certo por
         // `?editar={id}` — como nos produtos.

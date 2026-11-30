@@ -62,6 +62,8 @@ export type PurchaseData = {
         expiresAt: string;
         voucherUrl: string | null;
     } | null;
+    /** Paga, com email válido e sem estar inscrito na newsletter. */
+    canJoinNewsletter: boolean;
 };
 
 /**
@@ -101,6 +103,8 @@ export type AccountData = {
     city: string;
     /** O interruptor das ofertas: ligado = recebe. */
     offers: boolean;
+    /** O interruptor da newsletter mensal: ligado = inscrito. */
+    newsletter: boolean;
 };
 
 /** Uma linha da lista de encomendas da conta. */

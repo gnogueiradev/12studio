@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Store;
 use App\Customers\CustomerDirectory;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Shop\UpdateCustomerDetailsRequest;
+use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\PromoCode;
 use App\Models\User;
+use App\Newsletter\Subscriptions;
 use App\Shop\CartCookie;
 use App\Shop\CartService;
 use App\Shop\Reorder;
@@ -32,6 +35,7 @@ class CustomerAccountController extends Controller
         private CustomerDirectory $customers,
         private CartService $carts,
         private Reorder $reorder,
+        private Subscriptions $newsletter,
     ) {}
 
     public function show(Request $request): Response
@@ -50,6 +54,7 @@ class CustomerAccountController extends Controller
                 'postalCode' => (string) $address?->postal_code,
                 'city' => (string) $address?->city,
                 'offers' => $user->marketing_opt_out_at === null,
+                'newsletter' => $this->newsletter->isSubscribed((string) $user->email),
             ],
             'orders' => Order::query()
                 ->where('user_id', $user->id)
@@ -117,6 +122,32 @@ class CustomerAccountController extends Controller
         // forceFill: a recusa não está no #[Fillable] da conta.
         $this->user()->forceFill(['marketing_opt_out_at' => $enabled ? null : now()])->save();
         $this->toast(trans($enabled ? 'store.account.offers_on' : 'store.account.offers_off'));
+
+        return $this->private(redirect(LocalizedUrl::path('/conta')));
+    }
+
+    /**
+     * A newsletter mensal, à parte das ofertas. A conta tem o email provado
+     * (entrou por link ou pelo Google): ligar inscreve logo, sem confirmação.
+     */
+    public function updateNewsletter(Request $request): Response
+    {
+        $enabled = $request->validate(['enabled' => ['required', 'boolean']])['enabled'];
+        $user = $this->user();
+
+        if ($enabled) {
+            $this->newsletter->subscribeVerified((string) $user->email, NewsletterSubscription::SOURCE_ACCOUNT, $user);
+        } else {
+            $subscription = NewsletterSubscription::query()
+                ->where('email', PromoCode::normalizeEmail((string) $user->email))
+                ->first();
+
+            if ($subscription !== null) {
+                $this->newsletter->unsubscribe($subscription);
+            }
+        }
+
+        $this->toast(trans($enabled ? 'store.account.newsletter_on' : 'store.account.newsletter_off'));
 
         return $this->private(redirect(LocalizedUrl::path('/conta')));
     }

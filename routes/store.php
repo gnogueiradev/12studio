@@ -6,7 +6,9 @@ use App\Http\Controllers\Store\CheckoutController;
 use App\Http\Controllers\Store\ConversationController;
 use App\Http\Controllers\Store\CustomerAccountController;
 use App\Http\Controllers\Store\CustomerLoginController;
+use App\Http\Controllers\Store\GoogleLoginController;
 use App\Http\Controllers\Store\LandingPageController;
+use App\Http\Controllers\Store\NewsletterSubscriptionController;
 use App\Http\Controllers\Store\PageController;
 use App\Http\Controllers\Store\ProductController;
 use App\Http\Controllers\Store\PurchaseController;
@@ -90,6 +92,12 @@ $storefront = function (): void {
             ->where('token', '[A-Za-z0-9]{64}')
             ->middleware('throttle:login-link-enter')
             ->name('store.login.enter');
+
+        // Entrar com o Google: o POST leva a caixa da newsletter e manda para
+        // o Google. O regresso esta la em baixo, uma so vez e sem idioma.
+        Route::post('entrar/google', [GoogleLoginController::class, 'redirect'])
+            ->middleware('throttle:google-login')
+            ->name('store.login.google');
     });
 
     // Sair nunca da 404: fora do `shop.open`, para se poder sair com as
@@ -106,6 +114,8 @@ $storefront = function (): void {
             ->name('store.account.details');
         Route::patch('conta/ofertas', [CustomerAccountController::class, 'updateOffers'])
             ->name('store.account.offers');
+        Route::patch('conta/newsletter', [CustomerAccountController::class, 'updateNewsletter'])
+            ->name('store.account.newsletter');
         Route::post('conta/encomendas/{number}/comprar-outra-vez', [CustomerAccountController::class, 'reorder'])
             ->middleware('throttle:cart')
             ->name('store.account.reorder');
@@ -156,6 +166,13 @@ $conversations = function (): void {
         ->middleware('throttle:customer-login')
         ->name('store.purchase.account');
 
+    // "Quero a newsletter": o email da compra nao esta provado, por isso fica
+    // por confirmar e recebe o link. O limite e o mesmo da entrada por link.
+    Route::post('compra/{token}/newsletter', [PurchaseController::class, 'joinNewsletter'])
+        ->where('token', '[A-Za-z0-9]{64}')
+        ->middleware('throttle:customer-login')
+        ->name('store.purchase.newsletter');
+
     // Deixar de receber ofertas, pelo link dos emails. O mesmo endereco para
     // o GET (a pagina com o botao) e o POST (a recusa de um clique do RFC
     // 8058, que vai para o endereco do List-Unsubscribe e chega sem token de
@@ -168,6 +185,24 @@ $conversations = function (): void {
         ->whereNumber('user')
         ->middleware('signed:relative')
         ->name('store.offers.unsubscribe.store');
+
+    // A newsletter: confirmar a inscricao (o segredo no endereco; o GET so
+    // mostra o botao) e sair (assinado, o POST e a recusa de um clique).
+    // Tambem fora do `shop.open`.
+    Route::get('newsletter/confirmar/{token}', [NewsletterSubscriptionController::class, 'confirm'])
+        ->where('token', '[A-Za-z0-9]{64}')
+        ->name('store.newsletter.confirm');
+    Route::post('newsletter/confirmar/{token}', [NewsletterSubscriptionController::class, 'confirmStore'])
+        ->where('token', '[A-Za-z0-9]{64}')
+        ->name('store.newsletter.confirm.store');
+    Route::get('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribe'])
+        ->whereNumber('subscription')
+        ->middleware('signed:relative')
+        ->name('store.newsletter.unsubscribe');
+    Route::post('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribeStore'])
+        ->whereNumber('subscription')
+        ->middleware('signed:relative')
+        ->name('store.newsletter.unsubscribe.store');
 };
 
 // Um endereco de landing: minusculas, numeros e hifens (PageBuilderService).
@@ -186,6 +221,13 @@ Route::prefix('{locale}')
     ->group($conversations);
 
 Route::middleware($middleware)->group($storefront);
+
+// Onde o Google devolve quem entrou: um so endereco, sem prefixo de idioma,
+// para registar na consola do Google. O idioma vem da sessao (o POST de
+// `store.login.google` guardou-o). Antes das landing pages.
+Route::get('entrar/google/retorno', [GoogleLoginController::class, 'callback'])
+    ->middleware([...$middleware, 'shop.open'])
+    ->name('store.login.google.callback');
 
 Route::prefix('{locale}')
     ->where(['locale' => $locales])

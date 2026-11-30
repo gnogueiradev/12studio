@@ -28,6 +28,18 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Entrar com o Google (laravel/socialite). Sem as duas chaves, o botao
+    // nao aparece em /entrar. O retorno e um caminho relativo: o Socialite
+    // junta-lhe o APP_URL, nunca o Host do pedido. Um so endereco, sem
+    // idioma, para registar na consola do Google.
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_CLIENT_SECRET'),
+        'redirect' => '/entrar/google/retorno',
+        // Um Google lento nao prende um worker do PHP: falha e volta a /entrar.
+        'guzzle' => ['connect_timeout' => 5, 'timeout' => 10],
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

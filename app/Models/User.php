@@ -27,6 +27,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string $name
  * @property string|null $email
  * @property CarbonImmutable|null $email_verified_at
+ * @property string|null $google_id
  * @property string $password
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes

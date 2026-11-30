@@ -9,6 +9,7 @@ use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
@@ -71,6 +72,13 @@ class SystemAlerts
      */
     private function message(Throwable $exception): string
     {
+        // Um SMTP que recusa ("550 5.1.1 <x@y>: User unknown") traz quase
+        // sempre o email do destinatario, e nem sempre no formato que o
+        // scrub apanha: dessas vai so a classe e o codigo.
+        if ($exception instanceof TransportExceptionInterface) {
+            return 'Erro do servidor de email: '.$exception::class.', código '.$exception->getCode().'. A mensagem fica de fora (traz o email do destinatário).';
+        }
+
         // Tambem embrulhado noutro (o erro de uma view copia a mensagem do
         // de dentro, com a consulta e os valores).
         for ($cause = $exception; $cause !== null; $cause = $cause->getPrevious()) {
@@ -172,6 +180,29 @@ class SystemAlerts
         $this->sender->sendNow(AlertChannel::SYSTEM, DiscordMessage::make('🚨 Backup falhou', DiscordMessage::DANGER)
             ->description($reason === null ? 'O comando db:backup terminou com erro.' : $this->scrub($reason))
             ->field('Consequência', 'Sem backup de hoje: o último bom é o de ontem, se existir.', inline: false));
+    }
+
+    /**
+     * A newsletter acabou de sair. So o assunto e as contagens: nada de quem
+     * recebeu nem do que os servidores de email disseram.
+     */
+    public function newsletterFinished(string $subject, int $sent, int $failed, int $unknown): void
+    {
+        try {
+            $subject = Str::limit($subject, 150);
+            $message = DiscordMessage::make("📬 Newsletter «{$subject}»: {$sent} enviados, {$failed} falhados", $failed + $unknown > 0 ? DiscordMessage::WARNING : DiscordMessage::SUCCESS);
+
+            if ($failed > 0) {
+                $message->field('Falhados', 'Backoffice → Newsletter → "Tentar outra vez os falhados".', inline: false);
+            }
+
+            if ($unknown > 0) {
+                $message->field('Incertos', "{$unknown}: ficaram a meio de um crash e podem ter saído. Não se reenviam.", inline: false);
+            }
+
+            $this->sender->sendNow(AlertChannel::SYSTEM, $message);
+        } catch (Throwable) {
+        }
     }
 
     public function scheduledTaskFailed(string $task, ?string $output): void

@@ -1,0 +1,191 @@
+<?php
+
+namespace App\Newsletter;
+
+use App\Models\Media;
+use App\Models\Product;
+use Illuminate\Validation\ValidationException;
+use Mews\Purifier\Facades\Purifier;
+
+/**
+ * Valida e limpa as seccoes de uma newsletter antes de as gravar. O que sai
+ * daqui e o que o NewsletterRenderer poe no email, por isso nada passa sem ser
+ * conhecido: tipos e campos fixos, rich text pelo HTMLPurifier (perfil `page`)
+ * e links so internos (`/...`) ou https. Os erros vem com o caminho do campo
+ * ("sections.3.url"), para o editor os por ao lado dele.
+ */
+class NewsletterSections
+{
+    public const MAX_SECTIONS = 30;
+
+    public const MAX_PRODUCTS = 6;
+
+    public const TYPES = ['heading', 'text', 'image', 'button', 'products'];
+
+    /**
+     * @param  array<mixed>  $sections
+     * @return array<int, array<string, mixed>>
+     *
+     * @throws ValidationException
+     */
+    public static function clean(array $sections): array
+    {
+        if (count($sections) > self::MAX_SECTIONS) {
+            throw ValidationException::withMessages([
+                'sections' => 'Uma newsletter tem no máximo '.self::MAX_SECTIONS.' secções.',
+            ]);
+        }
+
+        $errors = [];
+        $clean = [];
+
+        foreach (array_values($sections) as $index => $section) {
+            $path = "sections.{$index}";
+
+            if (! is_array($section) || ! in_array($section['type'] ?? null, self::TYPES, true)) {
+                $errors["{$path}.type"] = 'Este tipo de secção não existe.';
+
+                continue;
+            }
+
+            $clean[] = match ($section['type']) {
+                'heading' => self::heading($section, $path, $errors),
+                'text' => self::text($section),
+                'image' => self::image($section, $path, $errors),
+                'button' => self::button($section, $path, $errors),
+                'products' => self::products($section, $path, $errors),
+            };
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return $clean;
+    }
+
+    /**
+     * @param  array<string, mixed>  $section
+     * @param  array<string, string>  $errors
+     * @return array<string, mixed>
+     */
+    private static function heading(array $section, string $path, array &$errors): array
+    {
+        $text = self::string($section['text'] ?? null);
+
+        if ($text === '' || mb_strlen($text) > 150) {
+            $errors["{$path}.text"] = 'O título tem de ter entre 1 e 150 caracteres.';
+        }
+
+        return ['type' => 'heading', 'text' => $text];
+    }
+
+    /**
+     * @param  array<string, mixed>  $section
+     * @return array<string, mixed>
+     */
+    private static function text(array $section): array
+    {
+        $html = is_string($section['html'] ?? null) ? $section['html'] : '';
+
+        return ['type' => 'text', 'html' => trim((string) Purifier::clean($html, 'page'))];
+    }
+
+    /**
+     * @param  array<string, mixed>  $section
+     * @param  array<string, string>  $errors
+     * @return array<string, mixed>
+     */
+    private static function image(array $section, string $path, array &$errors): array
+    {
+        $mediaId = filter_var($section['media_id'] ?? null, FILTER_VALIDATE_INT);
+        $alt = self::string($section['alt'] ?? null);
+
+        if ($mediaId === false || ! Media::query()->whereKey($mediaId)->exists()) {
+            $errors["{$path}.media_id"] = 'Escolhe uma imagem da biblioteca.';
+        }
+
+        if (mb_strlen($alt) > 150) {
+            $errors["{$path}.alt"] = 'O texto alternativo tem no máximo 150 caracteres.';
+        }
+
+        return ['type' => 'image', 'media_id' => $mediaId === false ? null : $mediaId, 'alt' => $alt];
+    }
+
+    /**
+     * @param  array<string, mixed>  $section
+     * @param  array<string, string>  $errors
+     * @return array<string, mixed>
+     */
+    private static function button(array $section, string $path, array &$errors): array
+    {
+        $label = self::string($section['label'] ?? null);
+        $url = self::string($section['url'] ?? null);
+
+        if ($label === '' || mb_strlen($label) > 60) {
+            $errors["{$path}.label"] = 'O texto do botão tem de ter entre 1 e 60 caracteres.';
+        }
+
+        if (! self::isAllowedUrl($url)) {
+            $errors["{$path}.url"] = 'O endereço tem de começar por / (uma página da loja) ou por https://.';
+        }
+
+        return ['type' => 'button', 'label' => $label, 'url' => $url];
+    }
+
+    /**
+     * @param  array<string, mixed>  $section
+     * @param  array<string, string>  $errors
+     * @return array<string, mixed>
+     */
+    private static function products(array $section, string $path, array &$errors): array
+    {
+        $raw = $section['product_ids'] ?? null;
+        $ids = [];
+
+        if (is_array($raw)) {
+            foreach ($raw as $id) {
+                $int = filter_var($id, FILTER_VALIDATE_INT);
+
+                if ($int === false || $int < 1) {
+                    $ids = [];
+                    $raw = null;
+
+                    break;
+                }
+
+                $ids[$int] = $int;
+            }
+        }
+
+        $ids = array_values($ids);
+
+        if ($raw === null || $ids === [] || count($ids) > self::MAX_PRODUCTS) {
+            $errors["{$path}.product_ids"] = 'Escolhe entre 1 e '.self::MAX_PRODUCTS.' produtos.';
+        } elseif (Product::query()->whereIn('id', $ids)->count() !== count($ids)) {
+            $errors["{$path}.product_ids"] = 'Há produtos que já não existem.';
+        }
+
+        return ['type' => 'products', 'product_ids' => $ids];
+    }
+
+    /** Um caminho da loja (`/x`, nunca `//x` nem `/\x`) ou um endereco https. */
+    public static function isAllowedUrl(string $url): bool
+    {
+        if ($url === '' || preg_match('/[\x00-\x20]/', $url) === 1 || str_contains($url, '\\')) {
+            return false;
+        }
+
+        if (str_starts_with($url, '/')) {
+            return ! str_starts_with($url, '//');
+        }
+
+        return str_starts_with(strtolower($url), 'https://')
+            && filter_var($url, FILTER_VALIDATE_URL) !== false;
+    }
+
+    private static function string(mixed $value): string
+    {
+        return is_string($value) ? trim(strip_tags($value)) : '';
+    }
+}

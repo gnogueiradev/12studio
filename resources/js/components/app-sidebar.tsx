@@ -6,6 +6,7 @@ import {
     Factory,
     FolderTree,
     LayoutGrid,
+    Mail,
     MessagesSquare,
     Package,
     Palette,
@@ -85,6 +86,11 @@ const backofficeNavItems: NavItem[] = [
         title: 'Códigos',
         href: '/admin/codigos',
         icon: TicketPercent,
+    },
+    {
+        title: 'Newsletter',
+        href: '/admin/newsletter',
+        icon: Mail,
     },
     {
         title: 'Materiais',

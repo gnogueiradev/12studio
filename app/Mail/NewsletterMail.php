@@ -1,0 +1,57 @@
+<?php
+
+namespace App\Mail;
+
+use App\Newsletter\NewsletterRenderer;
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Content;
+use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\Mailables\Headers;
+
+/**
+ * Uma newsletter para um destinatario. O html e o texto ja vem prontos (os que
+ * o envio congelou); aqui so se troca o marcador pelo link de saida desta
+ * pessoa. Nao vai para a fila de proposito: o NewsletterSender e que a
+ * controla, um email de cada vez, e regista o resultado de cada um.
+ *
+ * E marketing: leva a recusa de um clique no cabecalho (RFC 8058) e no rodape.
+ */
+class NewsletterMail extends Mailable
+{
+    public function __construct(
+        string $subject,
+        public string $preheader,
+        public string $issueHtml,
+        public string $issueText,
+        public string $unsubscribeUrl,
+    ) {
+        $this->subject = $subject;
+    }
+
+    public function envelope(): Envelope
+    {
+        return new Envelope(subject: (string) $this->subject);
+    }
+
+    public function headers(): Headers
+    {
+        return new Headers(text: [
+            'List-Unsubscribe' => "<{$this->unsubscribeUrl}>",
+            'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+        ]);
+    }
+
+    public function content(): Content
+    {
+        return new Content(
+            htmlString: $this->withUnsubscribeUrl($this->issueHtml),
+            text: 'mail.newsletter.plain',
+            with: ['body' => $this->withUnsubscribeUrl($this->issueText)],
+        );
+    }
+
+    private function withUnsubscribeUrl(string $content): string
+    {
+        return str_replace(NewsletterRenderer::UNSUBSCRIBE_MARKER, $this->unsubscribeUrl, $content);
+    }
+}

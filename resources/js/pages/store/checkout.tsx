@@ -405,6 +405,18 @@ export default function CheckoutPage({
                         <ArrowLeft aria-hidden="true" className="size-4" />
                         {t('checkout.back')}
                     </Link>
+                    {/* Só sem sessão: volta-se aqui depois de entrar. */}
+                    {account === null && (
+                        <p className="basis-full text-sm text-muted-foreground">
+                            {t('checkout.have_account')}{' '}
+                            <Link
+                                href={`${url('/entrar')}?voltar=${encodeURIComponent(url('/finalizar'))}`}
+                                className="font-medium text-foreground underline underline-offset-4"
+                            >
+                                {t('account.enter')}
+                            </Link>
+                        </p>
+                    )}
                 </div>
 
                 <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-12">

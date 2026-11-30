@@ -6,6 +6,7 @@ use App\Customers\LoginLinkBrowser;
 use App\Jobs\IssueWelcomePromoCode;
 use App\Mail\CustomerLoginLinkMail;
 use App\Models\CustomerLoginToken;
+use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
@@ -443,5 +444,117 @@ class CustomerLoginTest extends TestCase
 
         $token = $this->tokenFor('ana@exemplo.pt');
         $this->from('/en/entrar/'.$token)->post('/en/entrar/'.$token.'/confirmar')->assertRedirect('/en/conta');
+    }
+
+    /** O link que `send` mandou, como o cliente o abre, devolvido como o token. */
+    private function sentToken(string $returnTo, string $email = 'ana@exemplo.pt'): string
+    {
+        $asked = $this->from('/entrar')->post('/entrar/enviar', ['email' => $email, 'voltar' => $returnTo])->assertRedirect('/entrar');
+        $this->keepLinkBrowserCookie($asked);
+
+        return $this->sentTokenFromQueue();
+    }
+
+    public function test_the_link_returns_where_the_person_came_from(): void
+    {
+        $token = $this->sentToken('/en/checkout');
+
+        $this->assertSame('/en/checkout', CustomerLoginToken::query()->sole()->return_to);
+        $this->get('/entrar/'.$token)->assertOk();
+        $this->enter($token)->assertRedirect('/en/checkout');
+    }
+
+    public function test_the_login_page_passes_the_return_path_on(): void
+    {
+        $this->get('/entrar?voltar=/finalizar')
+            ->assertInertia(fn (Assert $page) => $page->where('returnTo', '/finalizar'));
+
+        $this->get('/entrar?voltar=//evil.com')
+            ->assertInertia(fn (Assert $page) => $page->where('returnTo', null));
+
+        $this->get('/entrar')
+            ->assertInertia(fn (Assert $page) => $page->where('returnTo', null));
+    }
+
+    public function test_a_forged_return_path_goes_to_the_account(): void
+    {
+        // Um email por tentativa: o limite do formulario e de 3 por email.
+        foreach (['//evil.com', '/\\evil.com', 'https://evil.com', '/admin'] as $index => $forged) {
+            CustomerLoginToken::query()->delete();
+            Mail::fake();
+
+            $token = $this->sentToken($forged, "ana{$index}@exemplo.pt");
+
+            $this->assertNull(CustomerLoginToken::query()->sole()->return_to);
+            $this->enter($token)->assertRedirect('/conta');
+            Auth::guard('customer')->logout();
+        }
+    }
+
+    public function test_a_return_path_written_straight_into_the_table_is_checked_again(): void
+    {
+        $token = $this->tokenFor('ana@exemplo.pt');
+        CustomerLoginToken::query()->update(['return_to' => '//evil.com']);
+
+        $this->enter($token)->assertRedirect('/conta');
+    }
+
+    public function test_entering_with_the_box_ticked_subscribes_confirmed(): void
+    {
+        $token = $this->tokenFor('ana@exemplo.pt');
+
+        $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['newsletter' => '1'])->assertRedirect('/conta');
+
+        $subscription = NewsletterSubscription::query()->sole();
+        $this->assertSame('ana@exemplo.pt', $subscription->email);
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->status);
+        $this->assertSame(NewsletterSubscription::SOURCE_LOGIN_LINK, $subscription->source);
+        $this->assertSame(User::query()->where('email', 'ana@exemplo.pt')->value('id'), $subscription->user_id);
+    }
+
+    public function test_entering_without_the_box_subscribes_nothing(): void
+    {
+        $token = $this->tokenFor('ana@exemplo.pt');
+
+        $this->enter($token)->assertRedirect('/conta');
+
+        $this->assertSame(0, NewsletterSubscription::query()->count());
+    }
+
+    public function test_a_spent_link_with_the_box_ticked_subscribes_nothing(): void
+    {
+        $this->from('/entrar/x')->post('/entrar/'.str_repeat('a', 64).'/confirmar', ['newsletter' => '1']);
+
+        $this->assertSame(0, NewsletterSubscription::query()->count());
+    }
+
+    public function test_the_box_typed_at_entrar_does_not_travel_with_the_link(): void
+    {
+        $asked = $this->from('/entrar')->post('/entrar/enviar', ['email' => 'ana@exemplo.pt', 'newsletter' => '1'])->assertRedirect('/entrar');
+        $this->keepLinkBrowserCookie($asked);
+
+        $this->assertSame(0, NewsletterSubscription::query()->count());
+        $this->enter($this->sentTokenFromQueue())->assertRedirect('/conta');
+        $this->assertSame(0, NewsletterSubscription::query()->count());
+    }
+
+    /**
+     * O browser que pediu o link guarda o cookie e abre-o no mesmo browser.
+     * O cliente de testes nao guarda cookies entre pedidos.
+     *
+     * @param  TestResponse<Response>  $asked
+     */
+    private function keepLinkBrowserCookie(TestResponse $asked): void
+    {
+        $asked->assertCookie(LoginLinkBrowser::COOKIE);
+        $this->withCookie(LoginLinkBrowser::COOKIE, (string) $asked->getCookie(LoginLinkBrowser::COOKIE)?->getValue());
+    }
+
+    private function sentTokenFromQueue(): string
+    {
+        $mail = Mail::queued(CustomerLoginLinkMail::class)->sole();
+        preg_match('#/entrar/([A-Za-z0-9]{64})$#', $mail->url, $found);
+
+        return $found[1];
     }
 }
