@@ -210,6 +210,6 @@ class RepeatOffers
      */
     private function acceptsOffers(Builder $query): Builder
     {
-        return $query->scopes('customers')->whereNull('marketing_opt_out_at');
+        return CustomerBase::constrainUser($query);
     }
 }
