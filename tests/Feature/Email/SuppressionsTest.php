@@ -53,6 +53,22 @@ class SuppressionsTest extends TestCase
         $suppressions->suppress(' Ana@x.pt', EmailSuppression::REASON_MANUAL);
 
         $this->assertSame(1, EmailSuppression::query()->count());
+        $this->assertSame('ana@x.pt', EmailSuppression::query()->value('email'));
+    }
+
+    public function test_a_blank_address_is_never_stored_nor_blocked(): void
+    {
+        $suppressions = new Suppressions;
+        $suppressions->suppress('  ', EmailSuppression::REASON_HARD_BOUNCE);
+        $suppressions->suppress('', EmailSuppression::REASON_ERASURE);
+
+        $this->assertSame(0, EmailSuppression::query()->count());
+        $this->assertFalse($suppressions->blocks('', EmailFamily::MARKETING));
+        $this->assertFalse($suppressions->blocks(' ', EmailFamily::TRANSACTIONAL));
+        $this->assertNull($suppressions->reasonFor(' '));
+
+        $suppressions->lift(' ', EmailSuppression::REASON_MANUAL);
+        $this->assertSame(0, EmailSuppression::query()->count());
     }
 
     public function test_a_hard_bounce_after_a_complaint_still_blocks_transactional(): void
@@ -104,6 +120,9 @@ class SuppressionsTest extends TestCase
         $suppressions->suppress('ana@x.pt', EmailSuppression::REASON_MANUAL);
         $suppressions->suppress('ana@x.pt', EmailSuppression::REASON_ERASURE);
         $this->assertSame(EmailSuppression::REASON_ERASURE, $suppressions->reasonFor('ana@x.pt'));
+
+        $suppressions->suppress('ana@x.pt', EmailSuppression::REASON_COMPLAINT);
+        $this->assertSame(EmailSuppression::REASON_COMPLAINT, $suppressions->reasonFor('ana@x.pt'));
 
         $suppressions->suppress('ana@x.pt', EmailSuppression::REASON_HARD_BOUNCE);
         $this->assertSame(EmailSuppression::REASON_HARD_BOUNCE, $suppressions->reasonFor('ana@x.pt'));

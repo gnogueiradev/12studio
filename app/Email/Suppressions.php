@@ -4,6 +4,7 @@ namespace App\Email;
 
 use App\Models\EmailSuppression;
 use App\Models\PromoCode;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A lista de supressao: quem nao recebe emails e porque. Uma linha por motivo.
@@ -34,26 +35,37 @@ class Suppressions
 
     public function suppress(string $email, string $reason, ?string $source = null): void
     {
+        // Um endereco em branco nao e ninguem: todos colidiam no mesmo hash.
+        $normalized = PromoCode::normalizeEmail($email);
+        if ($normalized === null) {
+            return;
+        }
+
         $hash = self::hash($email);
         $erasure = $reason === EmailSuppression::REASON_ERASURE;
 
-        EmailSuppression::query()->firstOrCreate(
-            ['email_hash' => $hash, 'reason' => $reason],
-            [
-                'email' => $erasure ? null : PromoCode::normalizeEmail($email),
-                'source' => $source,
-            ],
-        );
+        // Atomico: ou ficam a criada e as outras sem email, ou nada. O
+        // createOrFirst tolera dois webhooks em simultaneo (o indice unico
+        // decide, o perdedor le a linha do vencedor).
+        DB::transaction(function () use ($hash, $reason, $source, $normalized, $erasure): void {
+            EmailSuppression::query()->createOrFirst(
+                ['email_hash' => $hash, 'reason' => $reason],
+                [
+                    'email' => $erasure ? null : $normalized,
+                    'source' => $source,
+                ],
+            );
 
-        // Apagar e esquecer: nenhuma linha desta pessoa guarda o endereco.
-        if ($erasure) {
-            EmailSuppression::query()->where('email_hash', $hash)->update(['email' => null]);
-        }
+            // Apagar e esquecer: nenhuma linha desta pessoa guarda o endereco.
+            if ($erasure) {
+                EmailSuppression::query()->where('email_hash', $hash)->update(['email' => null]);
+            }
+        });
     }
 
     public function blocks(string $email, string $family): bool
     {
-        if ($family === EmailFamily::INTERNAL) {
+        if ($family === EmailFamily::INTERNAL || PromoCode::normalizeEmail($email) === null) {
             return false;
         }
 
@@ -70,6 +82,10 @@ class Suppressions
 
     public function reasonFor(string $email): ?string
     {
+        if (PromoCode::normalizeEmail($email) === null) {
+            return null;
+        }
+
         $reasons = EmailSuppression::query()
             ->where('email_hash', self::hash($email))
             ->pluck('reason')
@@ -86,6 +102,10 @@ class Suppressions
 
     public function lift(string $email, string $reason): void
     {
+        if (PromoCode::normalizeEmail($email) === null) {
+            return;
+        }
+
         EmailSuppression::query()
             ->where('email_hash', self::hash($email))
             ->where('reason', $reason)
