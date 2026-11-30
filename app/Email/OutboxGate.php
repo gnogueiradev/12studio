@@ -19,8 +19,8 @@ use Carbon\CarbonImmutable;
  * 3. horas de silencio (`email.quiet_hours`, em `email.timezone`): espera
  *    pelas 09:00 seguintes;
  * 4. limite diario (`email.daily_cap`), um so para `marketing` e `customer`
- *    juntos, por endereco e por dia de Lisboa: espera pelas 09:00 do dia
- *    seguinte.
+ *    juntos, por endereco e por dia de Lisboa (contam os `sent`, `sending` e
+ *    `unknown`): espera pelas 09:00 do dia seguinte.
  *
  * `request` e `transactional` so passam pela supressao: nao esperam nem
  * contam para o limite. Saltar e de vez; esperar nunca perde o email.
@@ -88,9 +88,10 @@ class OutboxGate
     }
 
     /**
-     * Os `marketing` e `customer` deste endereco que sairam (ou estao a sair)
-     * neste dia de Lisboa, tirando a propria linha. Uma linha `sending` ainda
-     * nao tem `sent_at`: conta pela reserva.
+     * Os `marketing` e `customer` deste endereco que sairam, estao a sair ou
+     * podem ter saido (`unknown`) neste dia de Lisboa, tirando a propria
+     * linha: antes um email perdido do que um repetido. Uma linha `sending`
+     * ou `unknown` pode nao ter `sent_at`: conta pela reserva.
      */
     private function sentOn(OutboundEmail $email, CarbonImmutable $localDay): int
     {
@@ -102,7 +103,7 @@ class OutboxGate
             ->whereKeyNot($email->id)
             ->whereIn('email', $addresses)
             ->whereIn('family', self::PACED)
-            ->whereIn('status', [OutboundEmail::STATUS_SENT, OutboundEmail::STATUS_SENDING])
+            ->whereIn('status', [OutboundEmail::STATUS_SENT, OutboundEmail::STATUS_SENDING, OutboundEmail::STATUS_UNKNOWN])
             ->whereRaw('coalesce(sent_at, reserved_at) >= ?', [$from])
             ->whereRaw('coalesce(sent_at, reserved_at) < ?', [$until])
             ->count();

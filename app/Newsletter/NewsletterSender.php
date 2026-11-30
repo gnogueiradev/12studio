@@ -349,7 +349,9 @@ class NewsletterSender
         }
 
         try {
-            Mail::to($subscription->email)->send(new NewsletterMail(
+            // Para o endereco congelado na linha, o que o gate verificou; a
+            // inscricao so da o link para sair.
+            Mail::to($delivery->email)->send(new NewsletterMail(
                 $newsletter->subject,
                 (string) $newsletter->preheader,
                 (string) $newsletter->html,

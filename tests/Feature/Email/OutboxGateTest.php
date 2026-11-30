@@ -232,6 +232,28 @@ class OutboxGateTest extends TestCase
         $this->assertDeferred($this->gate()->check($self, $now), '2026-12-03 09:00:00', GateDecision::REASON_DAILY_CAP);
     }
 
+    public function test_an_unknown_row_the_same_lisbon_day_counts_for_the_cap(): void
+    {
+        $now = $this->at('2026-12-02 15:00:00');
+        // Ficou a meio de uma falha as 10:00: pode ter sido entregue.
+        $this->row(EmailFamily::MARKETING, 'ana@exemplo.pt', [
+            'status' => OutboundEmail::STATUS_UNKNOWN,
+            'reserved_at' => '2026-12-02 10:00:00',
+            'kind' => 'incerto',
+        ]);
+
+        $this->assertDeferred($this->gate()->check($this->marketing('ana@exemplo.pt'), $now), '2026-12-03 09:00:00', GateDecision::REASON_DAILY_CAP);
+    }
+
+    public function test_the_morning_of_the_summer_time_change_waits_for_9h_lisbon(): void
+    {
+        // 28 de marco de 2027: Lisboa passa a UTC+1 a 01:00 UTC. As 07:30 UTC
+        // sao 08:30 em Lisboa.
+        $now = $this->at('2027-03-28 07:30:00');
+
+        $this->assertDeferred($this->gate()->check($this->marketing(), $now), '2027-03-28 08:00:00', GateDecision::REASON_QUIET_HOURS);
+    }
+
     public function test_the_day_of_the_cap_is_counted_in_lisbon(): void
     {
         // 23:30 UTC de 30 de junho ja e 1 de julho em Lisboa.

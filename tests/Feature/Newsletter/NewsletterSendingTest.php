@@ -308,6 +308,20 @@ class NewsletterSendingTest extends TestCase
         $this->assertSame(Newsletter::STATUS_SENT, $newsletter->fresh()->status);
     }
 
+    public function test_the_email_goes_to_the_address_the_gate_checked(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $this->started();
+        // A inscricao muda de endereco depois do "Enviar": sai para o da
+        // linha, o que o gate viu (e a supressao verificou).
+        NewsletterSubscription::query()->whereKey($ana->id)->update(['email' => 'outra@exemplo.pt']);
+
+        $this->sender()->sendBatch();
+
+        $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(OutboundEmail::STATUS_SENT, $this->delivery($ana)->status);
+    }
+
     public function test_a_suppressed_subscriber_is_skipped_as_suppressed(): void
     {
         $ana = $this->subscriber('ana@exemplo.pt');

@@ -179,7 +179,7 @@ export function SendPanel({
         {
             label: 'Saltados',
             value: delivery.skipped,
-            hint: 'Saíram da newsletter antes de chegar a vez deles.',
+            hint: 'Saíram da newsletter, ou o endereço foi suprimido, antes de chegar a vez deles.',
         },
     ];
 

@@ -70,7 +70,7 @@ export type DeliveryCounts = {
     failed: number;
     /** Ficaram a meio de uma falha: podem ter chegado e não se reenviam. */
     unknown: number;
-    /** A pessoa saiu da newsletter entre o "Enviar" e a vez dela. */
+    /** Não saíram de propósito: a pessoa saiu da newsletter ou o endereço foi suprimido (queixa, bounce, apagamento) entre o "Enviar" e a vez dela. */
     skipped: number;
 };
 
