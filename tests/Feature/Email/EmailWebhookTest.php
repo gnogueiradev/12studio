@@ -151,7 +151,9 @@ class EmailWebhookTest extends TestCase
         $this->assertSame('hard_bounce', $mine->fresh()->problem);
 
         $long = str_repeat('a', 256);
+        $bia = OutboundEmail::factory()->create(['email' => 'bia@x.pt', 'provider_message_id' => $long]);
         $this->hook(['event' => 'hard_bounce', 'email' => 'bia@x.pt', 'message-id' => $long])->assertOk();
+        $this->assertNull($bia->fresh()->problem);
         $this->assertTrue((new Suppressions)->blocks('bia@x.pt', EmailFamily::TRANSACTIONAL));
     }
 
