@@ -95,6 +95,15 @@ pipeline {
         REDIS_PASSWORD = credentials('12studio-redis-password')
     }
 
+    options {
+        // Um build de cada vez (verificacao de 2026-11-30). Dois pushes
+        // seguidos punham o segundo num `workspace@2`, que para o compose e
+        // outro projeto: nascia um segundo `app` sobre o mesmo storage/ e a
+        // mesma SQLite, com dois agendadores e dois workers (emails e backups
+        // em duplicado). O segundo build espera pelo primeiro.
+        disableConcurrentBuilds()
+    }
+
     stages {
         stage('Test Unit') {
             steps {
@@ -210,6 +219,12 @@ pipeline {
 
         stage('Deploy') {
             when { expression { isMain() } }
+            options {
+                // Com um build de cada vez (disableConcurrentBuilds), um
+                // migrate preso num tranco da SQLite parava todos os builds
+                // seguintes. Um deploy normal leva um ou dois minutos.
+                timeout(time: 15, unit: 'MINUTES')
+            }
             steps {
                 script {
                     discord('🚀 Deploy começou', 'info', commitLabel())
@@ -242,7 +257,17 @@ pipeline {
                     #    (cada upload faz as suas); apanha as anteriores a elas e
                     #    as que falharam. Antes do queue:restart, para o worker
                     #    novo as pegar.
-                    docker compose exec -T app sh -c '
+                    #
+                    #    Se um destes passos falhar, o stage falha e o Health
+                    #    Check nem corre: ficava no ar o container novo, a
+                    #    meio, sem rollback e sem o chown do passo 3 (ficheiros
+                    #    do root que o php-fpm nao escreve). Por isso o `if`:
+                    #    o chown corre sempre, e uma falha volta a imagem
+                    #    anterior como o Health Check faz (verificacao de
+                    #    2026-11-30). As migracoes que ja correram NAO se
+                    #    revertem — sao aditivas, e o backup do passo 2 e o
+                    #    ponto de restauro.
+                    if docker compose exec -T app sh -c '
                         php artisan db:backup &&
                         php artisan migrate --force &&
                         php artisan mcp:install &&
@@ -252,12 +277,38 @@ pipeline {
                         php artisan optimize &&
                         php artisan images:variants &&
                         php artisan queue:restart
-                    '
+                    '; then
+                        steps_ok=1
+                    else
+                        steps_ok=0
+                    fi
 
                     # 3. Ownership dos mounts partilhados.
                     #    So a cache do bootstrap/: o resto (app.php, providers.php,
                     #    o bundle do SSR) e codigo e fica do root.
-                    docker compose exec -T app chown -R application:application /app/bootstrap/cache /app/storage
+                    docker compose exec -T app chown -R application:application /app/bootstrap/cache /app/storage || steps_ok=0
+
+                    if [ "$steps_ok" -eq 1 ]; then
+                        exit 0
+                    fi
+
+                    echo "Um passo do deploy falhou. Estado e logs do container:"
+                    docker compose ps app || true
+                    docker compose logs --tail 50 app || true
+
+                    # A mesma guarda do Health Check: no primeiro deploy nao ha
+                    # :previous para onde voltar.
+                    if docker image inspect ${IMAGE_NAME}:previous > /dev/null 2>&1; then
+                        echo "Rollback para ${IMAGE_NAME}:previous."
+                        docker tag ${IMAGE_NAME}:previous ${IMAGE_NAME}:latest
+                        docker compose up -d --remove-orphans
+                        docker compose exec -T app chown -R application:application /app/bootstrap/cache /app/storage || true
+                        touch .deploy-rolled-back
+                    else
+                        echo "Nao existe ${IMAGE_NAME}:previous (primeiro deploy) — nao ha para onde reverter."
+                    fi
+
+                    exit 1
                 '''
             }
         }
@@ -330,7 +381,7 @@ pipeline {
                     rolledBack ? '↩️ Deploy falhou — rollback feito' : (isMain() ? '❌ Deploy falhou' : '❌ Testes falharam (sem deploy: não é o main)'),
                     'danger',
                     commitLabel() + '\n' + (rolledBack
-                        ? 'O health check falhou e o container voltou à imagem anterior. As migrações NÃO foram revertidas.'
+                        ? 'Um passo do deploy ou o health check falhou e o container voltou à imagem anterior. As migrações NÃO foram revertidas. '
                         : 'Ver a consola do Jenkins: ') + (env.BUILD_URL ?: '')
                 )
             }

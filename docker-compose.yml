@@ -23,6 +23,8 @@
 #
 # Colisao de chaves com os outros projetos nao e problema: o config/database.php
 # poe o prefixo `12studio-database-` em TODAS as connections (bloco `options`).
+# O prefixo NAO protege do `cache:clear`, que faz FLUSHDB a base inteira: por
+# isso o cache vive numa base so deste projeto (REDIS_CACHE_DB, 12 por omissao).
 #
 # A instancia tem `--requirepass`, logo o .env do servidor precisa de
 # REDIS_PASSWORD — sem ela e NOAUTH em cada pedido.

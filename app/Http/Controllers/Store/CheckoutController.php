@@ -72,7 +72,8 @@ class CheckoutController extends Controller
         $address = $account->addresses()->where('is_default', true)->first();
 
         return [
-            'name' => (string) $account->name,
+            // Vazio enquanto for so a parte do email antes do @.
+            'name' => $account->givenName(),
             'email' => $account->email,
             'phone' => (string) $account->phone,
             'nif' => (string) $account->nif,

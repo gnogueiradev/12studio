@@ -37,6 +37,16 @@ class StripeSyncProductsCommand extends Command
 
         $ids = array_map('intval', (array) $this->option('product'));
 
+        // A chave mudou de modo (teste ↔ producao) desde a ultima vez: os ids
+        // gravados sao do outro. Cada produto nasce de novo neste quando o
+        // Stripe responde que nao o conhece (StripeCatalog); os apagados
+        // so os esquecem. So numa sincronizacao completa, que e a que regista
+        // o modo no fim.
+        if ($ids === [] && $catalog->modeChanged()) {
+            $deleted = $catalog->forgetDeletedIds();
+            $this->warn("A chave do Stripe mudou de modo: o catálogo vai ser criado de novo neste modo ({$deleted} produtos apagados esquecidos).");
+        }
+
         $products = Product::withTrashed()
             ->when($ids !== [], fn ($query) => $query->whereKey($ids))
             // Um apagado que nunca la esteve nao tem nada para arquivar.
@@ -54,6 +64,12 @@ class StripeSyncProductsCommand extends Command
                 $failed++;
                 $this->warn("✗ {$product->name}: {$exception->getMessage()}");
             }
+        }
+
+        // Com tudo sincronizado, os ids sao do modo desta chave e as sessoes
+        // de pagamento podem usa-los (StripeCatalog::idsMatchKey).
+        if ($ids === [] && $failed === 0) {
+            $catalog->rememberMode();
         }
 
         $this->info(sprintf('Produtos: %d. Falhados: %d.', $products->count(), $failed));

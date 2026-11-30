@@ -65,7 +65,11 @@ class StripeClient
         return $this->keyMode() === 'test';
     }
 
-    private function keyMode(): ?string
+    /**
+     * O modo da chave em uso: 'test', 'live', ou null se o prefixo nao se
+     * conhece.
+     */
+    public function keyMode(): ?string
     {
         $key = (string) config('stripe.secret');
 

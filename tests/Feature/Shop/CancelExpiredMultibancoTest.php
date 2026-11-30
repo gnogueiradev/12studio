@@ -50,8 +50,8 @@ class CancelExpiredMultibancoTest extends TestCase
 
     public function test_a_store_order_without_a_reference_is_cancelled_once_too_old(): void
     {
-        // A referencia que falhou ou expirou apaga-se da encomenda (aviso do
-        // Stripe); conta entao a idade.
+        // Sem referencia nenhuma guardada conta a idade. (A que o aviso do
+        // Stripe da como falhada fica, vencida: ver o CheckoutWebhookTest.)
         $old = $this->storeOrder(['multibanco_reference' => null, 'created_at' => now()->subDays(15)]);
         // Uma referencia que nao se chegou a gravar (o Stripe nao respondeu)
         // pode estar viva ate ao prazo dela: so passados 14 dias.

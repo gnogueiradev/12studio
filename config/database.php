@@ -182,7 +182,12 @@ return [
             'username' => env('REDIS_USERNAME'),
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
-            'database' => env('REDIS_CACHE_DB', '1'),
+            // Uma base so do 12studio na instancia partilhada, e nao a 1 de
+            // todos os Laravel: o `cache:clear` faz FLUSHDB a base inteira e
+            // o prefixo nao o trava. Na 1, cada deploy daqui apagava a cache
+            // dos outros projetos, e cada deploy deles os trancos e limites
+            // de pedidos daqui (verificacao de 2026-11-30).
+            'database' => env('REDIS_CACHE_DB', '12'),
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),

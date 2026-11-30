@@ -8,14 +8,18 @@ use App\Services\StoreSettings;
 use Inertia\ExceptionResponse;
 
 /**
- * Os erros da montra (404, 500, 503) com o layout dela — header, pesquisa,
- * rodape — em vez da pagina crua do Laravel. So para pedidos de paginas da
- * montra com a loja aberta; o backoffice, as APIs e o modo de debug ficam
- * como estavam.
+ * Os erros da montra (404, 419, 429, 500, 503) com o layout dela — header,
+ * pesquisa, rodape — em vez da pagina crua do Laravel, que e em ingles. So
+ * para pedidos de paginas da montra com a loja aberta; o backoffice, as APIs
+ * e o modo de debug ficam como estavam.
+ *
+ * O 419 e o /finalizar aberto mais do que a vida da sessao; o 429 sao os
+ * limites de pedidos (entrar, carrinho, pagar). Ambos entraram na verificacao
+ * de 2026-11-30.
  */
 class StoreErrorPage
 {
-    public const STATUSES = [404, 500, 503];
+    public const STATUSES = [404, 419, 429, 500, 503];
 
     /** Caminhos que nunca sao da montra. */
     private const OUTSIDE = [
@@ -35,6 +39,11 @@ class StoreErrorPage
 
         if (! in_array($status, self::STATUSES, true)
             || $request->expectsJson()
+            // Um envio (o "Pagar", o carrinho, o "Entrar") com 419/429 fica
+            // na sua pagina: troca-la pela de erro perdia o formulario e
+            // deixava no historico o URL do POST. O store-layout mostra um
+            // aviso traduzido (httpException).
+            || (in_array($status, [419, 429], true) && ! $request->isMethodSafe())
             || $request->is(...self::OUTSIDE)
             || ($status >= 500 && config('app.debug'))
             || ! $this->store->isOpen()) {

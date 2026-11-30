@@ -11,6 +11,7 @@ use App\Services\SettingService;
 use App\Services\StoreSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -78,6 +79,40 @@ class SitemapAndErrorsTest extends TestCase
         $this->get('/en/nada/aqui')->assertNotFound()->assertInertia(fn (Assert $page) => $page
             ->component('store/error')
             ->where('locale.current', 'en'));
+    }
+
+    public function test_an_expired_page_and_too_many_requests_use_the_store_layout_too(): void
+    {
+        // A pagina crua do Laravel e em ingles ("Page Expired"): quem deixa o
+        // /finalizar aberto mais do que a sessao, ou bate num limite, ficava
+        // com ela (verificacao de 2026-11-30).
+        Route::middleware('web')->get('/teste-erro/{status}', fn (int $status) => abort($status));
+
+        foreach ([419, 429] as $status) {
+            $this->get("/teste-erro/{$status}")->assertStatus($status)->assertInertia(fn (Assert $page) => $page
+                ->component('store/error')
+                ->where('status', $status)
+                ->where('locale.current', 'pt'));
+        }
+
+        $this->assertSame('A página expirou', trans('store.error.title_419', [], 'pt'));
+    }
+
+    public function test_a_form_sent_by_inertia_keeps_its_page_on_419_and_429(): void
+    {
+        // Um envio a meio do /finalizar nao pode trocar a pagina pela de
+        // erro: o formulario perdia-se e o URL ficava o do POST. O layout da
+        // montra mostra um aviso traduzido (httpException) e o formulario
+        // fica como estava.
+        Route::middleware('web')->post('/teste-erro/{status}', fn (int $status) => abort($status));
+
+        foreach ([419, 429] as $status) {
+            $response = $this->post("/teste-erro/{$status}", [], ['X-Inertia' => 'true']);
+
+            $response->assertStatus($status);
+            $this->assertFalse($response->headers->has('X-Inertia'));
+            $response->assertDontSee('store/error');
+        }
     }
 
     public function test_backoffice_and_json_errors_are_left_alone(): void
