@@ -64,7 +64,14 @@ class Suppressions
             );
 
             // Apagar e esquecer: nenhuma linha desta pessoa guarda o endereco.
-            if ($erasure) {
+            // Volta-se a ver depois do insert: uma erasure que entrou entre a
+            // verificacao de cima e o insert deixava a linha nova com o email.
+            $erased = $erasure || EmailSuppression::query()
+                ->where('email_hash', $hash)
+                ->where('reason', EmailSuppression::REASON_ERASURE)
+                ->exists();
+
+            if ($erased) {
                 EmailSuppression::query()->where('email_hash', $hash)->update(['email' => null]);
             }
         });
@@ -107,6 +114,11 @@ class Suppressions
         return null;
     }
 
+    /**
+     * Levantar a ERASURE significa que as supressoes seguintes voltam a
+     * guardar o endereco: so se usa quando a pessoa o da outra vez, com uma
+     * nova subscricao confirmada.
+     */
     public function lift(string $email, string $reason): void
     {
         if (PromoCode::normalizeEmail($email) === null) {

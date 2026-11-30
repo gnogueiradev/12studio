@@ -112,6 +112,24 @@ class SuppressionsTest extends TestCase
         $this->assertTrue($suppressions->blocks('ana@x.pt', EmailFamily::TRANSACTIONAL));
     }
 
+    public function test_every_suppression_sweeps_the_address_of_an_erased_person(): void
+    {
+        $suppressions = new Suppressions;
+        $suppressions->suppress('ana@x.pt', EmailSuppression::REASON_HARD_BOUNCE);
+
+        // Uma erasure que entrou sem passar por suppress() (a corrida).
+        EmailSuppression::factory()->create([
+            'email' => 'ana@x.pt',
+            'email_hash' => Suppressions::hash('ana@x.pt'),
+            'reason' => EmailSuppression::REASON_ERASURE,
+        ]);
+
+        $suppressions->suppress('ana@x.pt', EmailSuppression::REASON_COMPLAINT);
+
+        $this->assertSame(3, EmailSuppression::query()->count());
+        $this->assertSame(0, EmailSuppression::query()->whereNotNull('email')->count());
+    }
+
     public function test_lift_removes_only_that_reason(): void
     {
         $suppressions = new Suppressions;
