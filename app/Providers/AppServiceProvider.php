@@ -310,6 +310,9 @@ class AppServiceProvider extends ServiceProvider
         // Os avisos do Stripe: o mesmo, com mais folga — um reembolso ou um
         // lote de pagamentos manda varios de seguida.
         RateLimiter::for('stripe-webhook', fn (Request $request): Limit => Limit::perMinute(300)->by('stripe-webhook:'.ClientIp::key($request)));
+
+        // Os avisos da Brevo: um lote de devolucoes chega de seguida.
+        RateLimiter::for('email-webhook', fn (Request $request): Limit => Limit::perMinute(300)->by('email-webhook:'.ClientIp::key($request)));
     }
 
     /**

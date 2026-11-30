@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\EmailWebhookController;
 use App\Http\Controllers\EtsyWebhookController;
 use App\Http\Controllers\StripeWebhookController;
 use Illuminate\Support\Facades\Route;
@@ -21,3 +22,10 @@ Route::post('webhooks/etsy', EtsyWebhookController::class)
 Route::post('webhooks/stripe', StripeWebhookController::class)
     ->middleware('throttle:stripe-webhook')
     ->name('webhooks.stripe');
+
+// A Brevo avisa quando um email nao chegou (endereco inexistente) ou foi
+// marcado como spam. Nao assina os pedidos: o segredo vai no caminho. Ver
+// EmailWebhookController.
+Route::post('webhooks/email/{secret}', EmailWebhookController::class)
+    ->middleware('throttle:email-webhook')
+    ->name('webhooks.email');
