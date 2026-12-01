@@ -9,10 +9,14 @@ use App\Email\Templates\TemplateCatalog;
 use App\Models\EmailTemplate;
 use App\Models\EmailTemplateRevision;
 use App\Models\User;
+use App\Services\BrandSettings;
+use App\Services\SettingService;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use PDOException;
 use Tests\TestCase;
 
 class EmailTemplatesTest extends TestCase
@@ -52,6 +56,41 @@ class EmailTemplatesTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         TemplateCatalog::get('nao_existe');
+    }
+
+    public function test_the_brand_fallback_comes_from_the_brand_settings(): void
+    {
+        app(SettingService::class)->set(BrandSettings::KEY_NAME, 'Loja Nova');
+
+        $this->assertSame('Loja Nova', TemplateCatalog::get('order_shipped')->variables['marca']['fallback']);
+    }
+
+    public function test_a_locked_database_on_save_is_stale_not_a_500(): void
+    {
+        $templates = $this->templates();
+        $templates->saveLayered('order_shipped', ['intro' => 'Primeira'], 0, null);
+
+        // Outra escrita tem a BD presa (SQLite BUSY_SNAPSHOT) quando esta grava.
+        $armed = true;
+        DB::connection()->beforeExecuting(function (string $query, array $bindings) use (&$armed): void {
+            if ($armed && str_starts_with($query, 'update "email_templates"')) {
+                $armed = false;
+
+                throw new QueryException('sqlite', $query, $bindings, new PDOException('SQLSTATE[HY000]: General error: 5 database is locked'));
+            }
+        });
+
+        try {
+            $templates->saveLayered('order_shipped', ['intro' => 'Segunda'], 1, null);
+            $this->fail('Devia recusar com a versão antiga.');
+        } catch (StaleTemplateException $e) {
+            $this->assertSame(StaleTemplateException::MESSAGE, $e->getMessage());
+        }
+
+        $this->assertFalse($armed);
+        $this->assertSame('Primeira', $templates->value('order_shipped', 'intro'));
+        $this->assertSame(1, EmailTemplate::query()->sole()->version);
+        $this->assertSame(1, EmailTemplateRevision::query()->count());
     }
 
     public function test_an_unknown_field_is_refused(): void

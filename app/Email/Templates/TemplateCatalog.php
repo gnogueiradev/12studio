@@ -3,6 +3,7 @@
 namespace App\Email\Templates;
 
 use App\Email\EmailFamily;
+use App\Services\BrandSettings;
 use InvalidArgumentException;
 
 /**
@@ -27,7 +28,7 @@ final class TemplateCatalog
                     'nome' => self::variable('Nome do cliente', 'Ana Silva', 'cliente'),
                     'encomenda' => self::variable('Número da encomenda', '2026-0042'),
                     'total' => self::variable('Total da encomenda', '42,50 €'),
-                    'marca' => self::variable('Nome da loja', '12studio', (string) config('shop.name', '12studio')),
+                    'marca' => self::variable('Nome da loja', '12studio', app(BrandSettings::class)->name()),
                 ],
                 defaults: [
                     'subject' => 'A tua encomenda {{encomenda}} seguiu viagem',

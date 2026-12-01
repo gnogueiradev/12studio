@@ -43,6 +43,12 @@ final class TemplateText
                 ]);
             }
 
+            if ($match[2] !== null && (str_contains($match[2], "\n") || str_contains($match[2], "\r"))) {
+                throw ValidationException::withMessages([
+                    $field => "O texto de recurso de {{{$match[1]}}} tem de caber numa só linha.",
+                ]);
+            }
+
             if ($match[2] !== null && mb_strlen($match[2]) > self::MAX_FALLBACK) {
                 throw ValidationException::withMessages([
                     $field => "O texto de recurso de {{{$match[1]}}} tem no máximo ".self::MAX_FALLBACK.' caracteres.',

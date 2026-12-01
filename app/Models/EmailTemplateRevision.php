@@ -34,6 +34,7 @@ class EmailTemplateRevision extends Model
     protected function casts(): array
     {
         return [
+            'email_template_id' => 'integer',
             'content' => 'array',
             'version' => 'integer',
         ];

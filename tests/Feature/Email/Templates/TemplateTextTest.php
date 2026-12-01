@@ -21,6 +21,8 @@ class TemplateTextTest extends TestCase
             'Olá {{Nome}}' => '{{',
             'Olá {{nome|a|b}}' => '{{',
             'Olá {{nome|'.str_repeat('a', 41).'}}' => '40',
+            "Olá {{nome|a\nb}}" => 'linha',
+            "Olá {{nome|a\rb}}" => 'linha',
         ] as $text => $hint) {
             try {
                 TemplateText::validate($text, $allowed, 'intro');

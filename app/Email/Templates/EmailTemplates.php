@@ -7,11 +7,13 @@ use App\Models\EmailTemplateRevision;
 use App\Models\User;
 use App\Newsletter\NewsletterSections;
 use Closure;
+use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use PDOException;
 
 /**
  * Le e grava os templates. Sem cache em memoria: o worker da fila vive muito
@@ -20,10 +22,13 @@ use InvalidArgumentException;
  * Cada escrita leva a `version` que se leu (0 se nada estava gravado) e corre
  * numa transacao: um `update ... where version = ?` (0 linhas = versao antiga)
  * ou, na primeira gravacao, um `insert` cuja chave unica apanha a corrida de
- * duas abas; depois a revisao e o corte nas ultimas 20.
+ * duas abas; depois a revisao e o corte nas ultimas 20. A BD presa por outra
+ * escrita conta tambem como versao antiga.
  */
 class EmailTemplates
 {
+    use DetectsConcurrencyErrors;
+
     public const MAX_LINE = 150;
 
     public const MAX_TEXT = 2000;
@@ -340,6 +345,16 @@ class EmailTemplates
             });
         } catch (UniqueConstraintViolationException) {
             throw new StaleTemplateException;
+        } catch (PDOException $e) {
+            // A BD presa por outra escrita (SQLite BUSY_SNAPSHOT, "database is
+            // locked") e outra gravacao ao mesmo tempo: o dono recarrega, nao
+            // ve um 500. Dentro de outra transacao chega como DeadlockException,
+            // que tambem e uma PDOException.
+            if ($this->causedByConcurrencyError($e)) {
+                throw new StaleTemplateException;
+            }
+
+            throw $e;
         }
     }
 }
