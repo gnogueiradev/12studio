@@ -25,6 +25,14 @@ final class TemplateCatalog
             'marca' => self::variable('Nome da loja', '12studio', $brand),
         ];
         $customer = ['nome' => self::variable('Nome do cliente', 'Ana Silva', 'cliente')];
+        // Sem nome: o RepeatOffersTest confere que o nome nao vai na oferta.
+        $offer = [
+            'encomenda' => $order['encomenda'],
+            'codigo' => self::variable('Código de desconto', 'VOLTA-ABCD1234'),
+            'valor' => self::variable('Desconto', '10 %'),
+            'validade' => self::variable('Válido até', '16/12/2026'),
+            'marca' => $order['marca'],
+        ];
 
         $definitions = [
             new TemplateDefinition(
@@ -69,6 +77,74 @@ final class TemplateCatalog
                 defaults: [
                     'subject' => 'A tua encomenda {{encomenda}} seguiu viagem',
                     'intro' => 'Olá {{nome}}, a encomenda **{{encomenda}}** já saiu daqui.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            // Nas ofertas e nas boas-vindas, o painel do codigo, as condicoes
+            // (com a validade) e a recusa ficam fixos no Blade.
+            new TemplateDefinition(
+                key: 'repeat_offer',
+                family: EmailFamily::CUSTOMER,
+                label: 'Oferta para voltar a comprar',
+                fields: self::layeredFields(),
+                variables: $offer,
+                defaults: [
+                    'subject' => 'Obrigado pela tua compra: {{valor}} na próxima',
+                    'intro' => 'Esperamos que estejas a gostar da encomenda **{{encomenda}}**. Para a próxima, tens este código:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'repeat_offer_reminder',
+                family: EmailFamily::CUSTOMER,
+                label: 'Lembrete da oferta para voltar a comprar',
+                fields: self::layeredFields(),
+                variables: $offer,
+                defaults: [
+                    'subject' => 'O teu código de {{valor}} está quase a expirar',
+                    'intro' => 'Depois da encomenda **{{encomenda}}**, deixámos-te este código para a próxima compra. Ainda vais a tempo:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'welcome_promo_code',
+                family: EmailFamily::REQUEST,
+                label: 'Desconto de boas-vindas',
+                fields: self::layeredFields(),
+                // O nome da loja fica escrito, como hoje.
+                variables: [
+                    'codigo' => self::variable('Código de desconto', 'BEMVINDO-XY12'),
+                    'valor' => self::variable('Desconto', '5,00 €'),
+                    'validade' => self::variable('Válido até', '24/01/2027'),
+                ],
+                defaults: [
+                    'subject' => 'Tens um desconto de boas-vindas na 12studio',
+                    'intro' => 'Obrigado por teres criado conta. Para a primeira compra, tens este código:',
+                    'outro' => "Obrigado,\n12studio",
+                ],
+            ),
+            // Na newsletter, o botao de confirmar e o prazo do link ficam fixos.
+            new TemplateDefinition(
+                key: 'newsletter_confirmation',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Confirmar a inscrição na newsletter',
+                fields: self::layeredFields(),
+                variables: ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Confirma a tua inscrição na newsletter',
+                    'intro' => 'Pediste para receber novidades e promoções da {{marca}} por email, 1 por mês. Carrega no botão para confirmares:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'newsletter_invite',
+                family: EmailFamily::REQUEST,
+                label: 'Convite da lista "em breve"',
+                fields: self::layeredFields(),
+                variables: ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'A loja abriu: queres receber as novidades?',
+                    'intro' => "Deixaste-nos o teu email para saberes quando a {{marca}} abrisse. Já abriu!\n\nSe quiseres, também podes receber as novidades e promoções da {{marca}} por email, 1 por mês. Carrega no botão para confirmares:",
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),

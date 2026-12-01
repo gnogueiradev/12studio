@@ -1,7 +1,9 @@
 <x-mail::message>
 # Bem-vindo à 12studio
 
-Obrigado por teres criado conta. Para a primeira compra, tens este código:
+{{-- A introducao e o fecho vem do template (App\Mail\Concerns\UsesEmailTemplate).
+O codigo e as condicoes (com a validade) ficam fixos aqui. --}}
+{!! $intro !!}
 
 <x-mail::panel>
 **{{ $promoCode->code }}**
@@ -14,6 +16,5 @@ Vale **{{ number_format($promoCode->value / 100, 2, ',', ' ') }} €** de descon
 - só funciona com este email e só uma vez;
 - não acumula com outros códigos.
 
-Obrigado,<br>
-12studio
+{!! $outro !!}
 </x-mail::message>
