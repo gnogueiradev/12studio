@@ -79,12 +79,14 @@ export default function ContactsIndex({ contacts, filters }: Props) {
     const [search, setSearch] = useState(filters.q);
 
     /*
-     * Pesquisa ao vivo, como nos Clientes. A guarda `search === filters.q`
-     * trava o pedido na montagem e depois de cada resposta — sem ela a página
-     * que volta do servidor voltava a disparar a pesquisa que a produziu.
+     * Pesquisa ao vivo, como nos Clientes. A guarda `search.trim() ===
+     * filters.q` trava o pedido na montagem e depois de cada resposta — sem
+     * ela a página que volta do servidor voltava a disparar a pesquisa que a
+     * produziu. O `trim()` porque o servidor devolve o termo aparado: com um
+     * espaço no fim, a comparação nunca batia e a pesquisa repetia-se em ciclo.
      */
     useEffect(() => {
-        if (search === filters.q) {
+        if (search.trim() === filters.q) {
             return;
         }
 

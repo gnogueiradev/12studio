@@ -27,6 +27,7 @@ import type {
 } from '@/types/marketing';
 import {
     EMAIL_FAMILIES,
+    EMAIL_KINDS,
     EMAIL_STATUSES,
     MAX_NOTE_LENGTH,
     SKIP_REASONS,
@@ -77,7 +78,8 @@ export default function ContactShow({
 }: Props) {
     return (
         <>
-            <Head title={`Contacto · ${contact.name ?? contact.email}`} />
+            {/* Sem nome nem email: o título fica no histórico do browser. */}
+            <Head title="Contacto" />
             <div className="flex h-full w-full max-w-[1400px] flex-1 flex-col gap-4 p-6 pb-10">
                 <div className="flex flex-wrap items-start gap-3">
                     <Button variant="ghost" size="icon" asChild>
@@ -342,7 +344,9 @@ function Emails({ emails }: { emails: ContactEmail[] }) {
                                 {email.sentAt ?? email.createdAt ?? '—'}
                             </td>
                             <td className="px-3 py-2">
-                                <span className="block">{email.kind}</span>
+                                <span className="block">
+                                    {label(EMAIL_KINDS, email.kind)}
+                                </span>
                                 <span className="block text-xs text-muted-foreground">
                                     {label(EMAIL_FAMILIES, email.family)}
                                 </span>
@@ -360,7 +364,12 @@ function Emails({ emails }: { emails: ContactEmail[] }) {
                             <td className="py-2 pl-3 break-words text-muted-foreground">
                                 {email.skipReason !== null
                                     ? label(SKIP_REASONS, email.skipReason)
-                                    : (email.problem ?? '—')}
+                                    : email.problem !== null
+                                      ? label(
+                                            SUPPRESSION_REASONS,
+                                            email.problem,
+                                        )
+                                      : '—'}
                             </td>
                         </tr>
                     ))}

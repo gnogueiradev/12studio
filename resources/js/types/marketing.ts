@@ -65,7 +65,10 @@ export type ContactEmail = {
     status: string;
     /** Porque não saiu de propósito (`App\Email\GateDecision::REASON_*`). */
     skipReason: string | null;
-    /** O erro de uma falha. */
+    /**
+     * O aviso da Brevo depois de sair: `hard_bounce` ou `complaint` (os
+     * mesmos valores de `SUPPRESSION_REASONS`). Não é uma mensagem de erro.
+     */
     problem: string | null;
     createdAt: string | null;
     sentAt: string | null;
@@ -86,6 +89,25 @@ export const SUPPRESSION_REASONS = [
     { value: 'complaint', label: 'Queixa de spam' },
     { value: 'manual', label: 'Manual' },
     { value: 'erasure', label: 'Apagamento (RGPD)' },
+] as const;
+
+/** Os `kind` da caixa de saída (o `emailKind()` de cada Mailable). */
+export const EMAIL_KINDS = [
+    { value: 'order_confirmation', label: 'Confirmação de encomenda' },
+    { value: 'order_payment_received', label: 'Pagamento recebido' },
+    { value: 'order_shipped', label: 'Encomenda enviada' },
+    { value: 'newsletter', label: 'Newsletter' },
+    { value: 'newsletter_confirmation', label: 'Confirmação da newsletter' },
+    { value: 'newsletter_invite', label: 'Convite para a newsletter' },
+    { value: 'customer_login_link', label: 'Link de entrada' },
+    { value: 'welcome_promo_code', label: 'Código de boas-vindas' },
+    { value: 'repeat_offer', label: 'Oferta de nova compra' },
+    { value: 'repeat_offer_reminder', label: 'Lembrete da oferta' },
+    { value: 'conversation_opened', label: 'Conversa aberta' },
+    { value: 'conversation_replied', label: 'Resposta a conversa' },
+    { value: 'api_key_created', label: 'Chave API criada' },
+    { value: 'staff_account_changed', label: 'Conta da equipa alterada' },
+    { value: 'unknown', label: 'Desconhecido' },
 ] as const;
 
 export const SUBSCRIPTION_STATUSES = [
