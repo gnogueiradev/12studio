@@ -234,6 +234,23 @@ class MarketingToolsTest extends TestCase
             ->assertDontSee('bruno.costa@exemplo.pt');
     }
 
+    public function test_a_guest_account_does_not_leak_the_email_through_its_name(): void
+    {
+        $guest = User::factory()->create(['name' => 'goncalo', 'email' => 'goncalo@hotmail.com']);
+        Order::factory()->paid()->create([
+            'email' => 'goncalo@hotmail.com',
+            'user_id' => $guest->id,
+            'status' => 'shipped',
+            'customer_name' => 'Gonçalo Ribeiro',
+        ]);
+        User::factory()->create(['name' => 'rui', 'email' => 'rui@exemplo.pt']);
+
+        $this->server()->tool(ContactsListTool::class)
+            ->assertOk()
+            ->assertDontSee('goncalo')
+            ->assertDontSee('"rui"');
+    }
+
     public function test_a_name_with_several_emails_or_a_phone_never_reaches_the_model(): void
     {
         User::factory()->create(['name' => 'a@x.pt b@y.pt', 'email' => 'carla@exemplo.pt']);

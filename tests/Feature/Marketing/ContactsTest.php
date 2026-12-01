@@ -156,6 +156,31 @@ class ContactsTest extends TestCase
         $this->assertSame('Nome Novo', $this->contacts()->list(null, 1)->items()[0]->name);
     }
 
+    public function test_a_guest_account_named_after_its_email_takes_the_name_of_the_paid_order(): void
+    {
+        // O que o checkout de convidado grava: o nome e o que vem antes do @.
+        $guest = User::factory()->create(['name' => 'goncalo', 'email' => 'goncalo@hotmail.com']);
+        $this->order('goncalo@hotmail.com', ['user_id' => $guest->id, 'customer_name' => 'Gonçalo Ribeiro']);
+
+        $this->assertSame('Gonçalo Ribeiro', $this->contacts()->find('goncalo@hotmail.com')?->row->name);
+        $this->assertSame('Gonçalo Ribeiro', $this->contacts()->list('Ribeiro', 1)->first()?->name);
+    }
+
+    public function test_an_account_with_a_real_name_keeps_it(): void
+    {
+        $user = User::factory()->create(['name' => 'Ana Maria', 'email' => 'ana@exemplo.pt']);
+        $this->order('ana@exemplo.pt', ['user_id' => $user->id, 'customer_name' => 'Outro Nome']);
+
+        $this->assertSame('Ana Maria', $this->contacts()->find('ana@exemplo.pt')?->row->name);
+    }
+
+    public function test_a_guest_account_without_a_paid_order_has_no_name(): void
+    {
+        User::factory()->create(['name' => 'rui', 'email' => 'rui@exemplo.pt']);
+
+        $this->assertNull($this->contacts()->find('rui@exemplo.pt')?->row->name);
+    }
+
     public function test_search_matches_email_or_name(): void
     {
         User::factory()->create(['name' => 'Beatriz Lopes', 'email' => 'bea@x.pt']);

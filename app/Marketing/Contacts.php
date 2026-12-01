@@ -43,6 +43,14 @@ class Contacts
     /** Quantos emails da caixa de saida mostra a ficha. */
     public const PROFILE_EMAILS = 100;
 
+    /**
+     * O nome do contacto: o da conta, ou o da encomenda paga mais recente.
+     * Uma conta nascida num checkout de convidado leva por nome o que vem
+     * antes do @ (`User::givenName()`), que nao e um nome: conta como nenhum.
+     * A comparacao e a mesma, exata e sem trim, para as duas nao divergirem.
+     */
+    private const NAME = "coalesce(nullif(account_users.name, substr(account_users.email, 1, instr(account_users.email, '@') - 1)), latest.customer_name)";
+
     public function __construct(private readonly Suppressions $suppressions) {}
 
     /**
@@ -203,7 +211,7 @@ class Contacts
             ->leftJoinSub($subscribed, 'subscribed', 'subscribed.email', '=', 'contacts.email')
             ->select([
                 'contacts.email',
-                DB::raw('coalesce(account_users.name, latest.customer_name) as name'),
+                DB::raw(self::NAME.' as name'),
                 DB::raw('case when subscribed.email is null then 0 else 1 end as subscribed'),
                 DB::raw('coalesce(totals.orders_count, 0) as orders_count'),
                 DB::raw('coalesce(totals.total_cents, 0) as total_cents'),
@@ -237,8 +245,8 @@ class Contacts
         $query->where(fn (Builder $inner) => $inner
             ->where('contacts.email', 'like', $typed)
             ->orWhere('contacts.email', 'like', $lowered)
-            ->orWhereRaw('coalesce(account_users.name, latest.customer_name) like ?', [$typed])
-            ->orWhereRaw('lower(coalesce(account_users.name, latest.customer_name)) like ?', [$lowered]));
+            ->orWhereRaw(self::NAME.' like ?', [$typed])
+            ->orWhereRaw('lower('.self::NAME.') like ?', [$lowered]));
     }
 
     /**

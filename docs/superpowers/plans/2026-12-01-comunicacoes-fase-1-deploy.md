@@ -1,8 +1,10 @@
 # Comunicações, Fase 1: notas de deploy
 
 O deploy é à mão: push para o `main` e o Jenkins faz o resto
-(`docker compose up -d`, depois `db:backup`, `migrate`, `optimize`,
-`queue:restart`). Esta lista é o que fica de fora do pipeline.
+(`docker compose up -d`, depois `db:backup`, `migrate`, `mcp:install`,
+`db:seed`, `cache:clear`, `storage:link`, `optimize`, `images:variants` e
+`queue:restart`; se um destes passos falhar, ou o health check, volta à imagem
+anterior sem reverter migrações). Esta lista é o que fica de fora do pipeline.
 
 ## Antes do push
 
@@ -18,9 +20,15 @@ O deploy é à mão: push para o `main` e o Jenkins faz o resto
    `select id, status from newsletters where status = 'sending';` e tem de
    vir vazio. Com as horas de silêncio e o limite diário, uma newsletter pode
    ficar em `sending` durante a noite.
-   - Não faças deploy, rollback nem novo deploy por cima de um rollback
-     enquanto houver uma a sair: o código antigo lê `newsletter_deliveries` e
-     o novo lê `outbound_emails`, e a mesma pessoa pode receber duas vezes.
+   - Não faças deploy enquanto houver uma a sair: o código antigo lê
+     `newsletter_deliveries` e o novo lê `outbound_emails`, e a mesma pessoa
+     pode receber duas vezes.
+   - O Jenkins volta sozinho à imagem anterior se um passo do deploy ou o
+     health check falhar, e as migrações ficam. Se o Discord disser
+     "rollback feito", o código antigo está no ar sobre `outbound_emails` já
+     migrado: não envies newsletters, não voltes a fazer deploy por cima com
+     uma em `sending`, e corre `php artisan queue:failed` (jobs da fila postos
+     pelo código novo podem falhar no antigo).
    - A migração copia as entregas de `newsletter_deliveries` para
      `outbound_emails` e não apaga nada (é aditiva).
 
@@ -31,8 +39,9 @@ O deploy é à mão: push para o `main` e o Jenkins faz o resto
    `NewsletterConfirmationMail` e o `NewsletterInviteMail` têm `tries=1`.
    Depois do deploy:
    - `php artisan queue:failed` para ver se há algum;
-   - `php artisan queue:retry all` (ou pelo id) para os repor;
-   - `php artisan queue:restart`.
+   - `php artisan queue:retry all` (ou pelo id) para os repor.
+
+   O `queue:restart` já corre no pipeline, por isso não o repitas à mão.
 
 ## Brevo
 
