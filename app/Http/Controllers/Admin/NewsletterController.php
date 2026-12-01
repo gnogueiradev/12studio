@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Email\Templates\EmailTemplates;
+use App\Email\Templates\StaleTemplateException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Newsletter\SaveNewsletterRequest;
 use App\Mail\NewsletterMail;
+use App\Models\EmailTemplate;
 use App\Models\Media;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
@@ -24,6 +27,9 @@ use Inertia\Response;
  * A newsletter mensal: escrever, pre-visualizar, enviar um teste para o
  * proprio admin e carregar em "Enviar". Os emails a serio saem pelo
  * NewsletterSender, a cada minuto.
+ *
+ * Uma newsletter guarda-se como modelo (EmailTemplate do tipo `blocks`) e uma
+ * nova pode comecar de um modelo (`create?modelo=<id>`).
  */
 class NewsletterController extends Controller
 {
@@ -63,9 +69,36 @@ class NewsletterController extends Controller
         ]);
     }
 
-    public function create(): Response
+    /**
+     * Em branco, ou com o assunto, o pre-cabecalho e as seccoes de um modelo
+     * (`?modelo=<id>`). Um id que nao e de um modelo ignora-se: comeca em
+     * branco, como sem ele.
+     */
+    public function create(Request $request): Response
     {
-        return Inertia::render('admin/newsletter/create');
+        $id = filter_var($request->query('modelo'), FILTER_VALIDATE_INT);
+        $template = $id === false ? null : EmailTemplate::query()
+            ->where('type', EmailTemplate::TYPE_BLOCKS)
+            ->find($id);
+        $sections = $template === null ? [] : (array) ($template->content['sections'] ?? []);
+
+        return Inertia::render('admin/newsletter/create', [
+            'templates' => EmailTemplate::query()
+                ->where('type', EmailTemplate::TYPE_BLOCKS)
+                ->orderBy('name')
+                ->orderBy('id')
+                ->get(['id', 'name'])
+                ->map(fn (EmailTemplate $model): array => ['id' => $model->id, 'name' => (string) $model->name])
+                ->all(),
+            'fromTemplate' => $template === null ? null : [
+                'id' => $template->id,
+                'name' => (string) $template->name,
+                'subject' => $template->subject,
+                'preheader' => $template->preheader,
+                'sections' => $sections,
+            ],
+            ...$this->known($sections),
+        ]);
     }
 
     public function store(SaveNewsletterRequest $request): RedirectResponse
@@ -83,12 +116,6 @@ class NewsletterController extends Controller
 
     public function edit(Newsletter $newsletter): Response
     {
-        $productIds = collect($newsletter->sections)
-            ->where('type', 'products')
-            ->flatMap(fn (array $section): array => (array) ($section['product_ids'] ?? []))
-            ->all();
-        $mediaIds = collect($newsletter->sections)->where('type', 'image')->pluck('media_id')->filter()->all();
-
         return Inertia::render('admin/newsletter/edit', [
             'newsletter' => [
                 'id' => $newsletter->id,
@@ -110,34 +137,38 @@ class NewsletterController extends Controller
                     ->where('next_attempt_at', '>', now())
                     ->count(),
             ],
-            'knownProducts' => Product::query()
-                ->whereIn('id', $productIds)
-                ->with('images')
-                ->get()
-                ->map(fn (Product $product): array => [
-                    'id' => $product->id,
-                    'name' => $product->name,
-                    'status' => $product->status,
-                    'image' => $product->images->first()?->responsive($product->name)['src'],
-                    'href' => '/produtos/'.$product->slug,
-                ])
-                ->keyBy('id')
-                ->all(),
-            'knownMedia' => Media::query()
-                ->whereIn('id', $mediaIds)
-                ->get()
-                ->map(fn (Media $media): array => [
-                    'id' => $media->id,
-                    'name' => $media->original_name,
-                    'alt' => $media->alt,
-                    'width' => $media->width,
-                    'height' => $media->height,
-                    'size' => $media->size,
-                    'image' => $media->responsive($media->alt ?? ''),
-                ])
-                ->keyBy('id')
-                ->all(),
+            ...$this->known($newsletter->sections),
         ]);
+    }
+
+    /**
+     * "Guardar como modelo": o que esta gravado na newsletter (o editor grava
+     * antes), com o nome dado. Pode ser de uma que ja saiu.
+     */
+    public function saveAsTemplate(Request $request, Newsletter $newsletter, EmailTemplates $templates): RedirectResponse
+    {
+        $admin = $request->user();
+        abort_unless($admin?->isAdmin() === true, 403);
+
+        $name = $request->input('name');
+
+        try {
+            $template = $templates->saveBlocks(
+                null,
+                is_string($name) ? $name : '',
+                $newsletter->subject,
+                $newsletter->preheader,
+                $newsletter->sections,
+                0,
+                $admin,
+            );
+        } catch (StaleTemplateException $e) {
+            throw ValidationException::withMessages(['name' => $e->getMessage()]);
+        }
+
+        $this->toast("Modelo \"{$template->name}\" guardado.");
+
+        return back();
     }
 
     public function update(SaveNewsletterRequest $request, Newsletter $newsletter): RedirectResponse
@@ -246,6 +277,53 @@ class NewsletterController extends Controller
         });
 
         return back();
+    }
+
+    /**
+     * Os produtos e as imagens que as seccoes ja escolheram, para o editor os
+     * mostrar sem os ir buscar.
+     *
+     * @param  array<mixed>  $sections
+     * @return array{knownProducts: array<int|string, array<string, mixed>>, knownMedia: array<int|string, array<string, mixed>>}
+     */
+    private function known(array $sections): array
+    {
+        $sections = collect($sections)->filter(fn (mixed $section): bool => is_array($section));
+        $productIds = $sections
+            ->where('type', 'products')
+            ->flatMap(fn (array $section): array => (array) ($section['product_ids'] ?? []))
+            ->all();
+        $mediaIds = $sections->where('type', 'image')->pluck('media_id')->filter()->all();
+
+        return [
+            'knownProducts' => Product::query()
+                ->whereIn('id', $productIds)
+                ->with('images')
+                ->get()
+                ->map(fn (Product $product): array => [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'status' => $product->status,
+                    'image' => $product->images->first()?->responsive($product->name)['src'],
+                    'href' => '/produtos/'.$product->slug,
+                ])
+                ->keyBy('id')
+                ->all(),
+            'knownMedia' => Media::query()
+                ->whereIn('id', $mediaIds)
+                ->get()
+                ->map(fn (Media $media): array => [
+                    'id' => $media->id,
+                    'name' => $media->original_name,
+                    'alt' => $media->alt,
+                    'width' => $media->width,
+                    'height' => $media->height,
+                    'size' => $media->size,
+                    'image' => $media->responsive($media->alt ?? ''),
+                ])
+                ->keyBy('id')
+                ->all(),
+        ];
     }
 
     private function confirmedCount(): int

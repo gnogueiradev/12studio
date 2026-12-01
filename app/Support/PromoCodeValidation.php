@@ -28,6 +28,9 @@ final readonly class PromoCodeValidation
 
     public const ALREADY_USED = 'already_used';
 
+    /** Pessoal ou automatico, onde so serve um codigo publico (a newsletter). */
+    public const PERSONAL = 'personal';
+
     private function __construct(
         public bool $valid,
         public ?PromoCode $promoCode,

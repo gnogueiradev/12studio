@@ -58,23 +58,33 @@ class PromoCodeValidator
         return $refusal ?? Validation::accepted($promoCode, $promoCode->discountFor($subtotalCents));
     }
 
+    /**
+     * Um codigo para toda a gente (o que a newsletter anuncia): existe, nao e
+     * pessoal nem automatico, e hoje serve (ativo, em vigor, com usos). Nao
+     * olha ao subtotal nem ao email, que so a compra conhece, e nao regista
+     * nada. Valido, o desconto vem a 0.
+     */
+    public function forEveryone(string $code): Validation
+    {
+        $promoCode = PromoCode::query()->where('code', PromoCode::normalizeCode($code))->first();
+
+        if ($promoCode === null) {
+            return Validation::refused(Validation::NOT_FOUND, 'Este código não existe.');
+        }
+
+        if ($promoCode->email !== null || $promoCode->isAutomatic()) {
+            return Validation::refused(Validation::PERSONAL, 'Este código é pessoal: a newsletter só leva códigos públicos.', $promoCode);
+        }
+
+        return $this->unavailable($promoCode, null) ?? Validation::accepted($promoCode, 0);
+    }
+
     private function refusal(PromoCode $promoCode, int $subtotalCents, ?string $email, ?int $ignoreCartId): ?Validation
     {
-        if (! $promoCode->is_active) {
-            return Validation::refused(Validation::INACTIVE, 'Este código não está ativo.', $promoCode);
-        }
+        $unavailable = $this->unavailable($promoCode, $ignoreCartId);
 
-        if ($promoCode->starts_at?->isFuture()) {
-            return Validation::refused(Validation::NOT_STARTED, 'Este código ainda não está em vigor.', $promoCode);
-        }
-
-        if ($promoCode->expires_at?->isPast()) {
-            return Validation::refused(Validation::EXPIRED, 'Este código já expirou.', $promoCode);
-        }
-
-        if ($promoCode->max_uses !== null
-            && $promoCode->uses_count + $this->unpaidOrders($promoCode)->count() + $this->openCheckouts($promoCode, $ignoreCartId)->count() >= $promoCode->max_uses) {
-            return Validation::refused(Validation::EXHAUSTED, 'Este código já foi usado o número máximo de vezes.', $promoCode);
+        if ($unavailable !== null) {
+            return $unavailable;
         }
 
         if ($subtotalCents < $promoCode->min_subtotal_cents) {
@@ -94,6 +104,29 @@ class PromoCodeValidator
 
         if ($promoCode->single_use_per_email && $this->usedBy($promoCode, (string) $email, $ignoreCartId)) {
             return Validation::refused(Validation::ALREADY_USED, 'Este email já usou este código.', $promoCode);
+        }
+
+        return null;
+    }
+
+    /** O que vale para qualquer compra: ativo, em vigor e com usos por gastar. */
+    private function unavailable(PromoCode $promoCode, ?int $ignoreCartId): ?Validation
+    {
+        if (! $promoCode->is_active) {
+            return Validation::refused(Validation::INACTIVE, 'Este código não está ativo.', $promoCode);
+        }
+
+        if ($promoCode->starts_at?->isFuture()) {
+            return Validation::refused(Validation::NOT_STARTED, 'Este código ainda não está em vigor.', $promoCode);
+        }
+
+        if ($promoCode->expires_at?->isPast()) {
+            return Validation::refused(Validation::EXPIRED, 'Este código já expirou.', $promoCode);
+        }
+
+        if ($promoCode->max_uses !== null
+            && $promoCode->uses_count + $this->unpaidOrders($promoCode)->count() + $this->openCheckouts($promoCode, $ignoreCartId)->count() >= $promoCode->max_uses) {
+            return Validation::refused(Validation::EXHAUSTED, 'Este código já foi usado o número máximo de vezes.', $promoCode);
         }
 
         return null;

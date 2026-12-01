@@ -4,6 +4,8 @@ namespace App\Newsletter;
 
 use App\Models\Media;
 use App\Models\Product;
+use App\Models\PromoCode;
+use App\Services\PromoCodeValidator;
 use Illuminate\Validation\ValidationException;
 use Mews\Purifier\Facades\Purifier;
 
@@ -13,6 +15,10 @@ use Mews\Purifier\Facades\Purifier;
  * conhecido: tipos e campos fixos, rich text pelo HTMLPurifier (perfil `page`)
  * e links so internos (`/...`) ou https. Os erros vem com o caminho do campo
  * ("sections.3.url"), para o editor os por ao lado dele.
+ *
+ * O cupao so leva um codigo publico que sirva hoje (PromoCodeValidator::
+ * forEveryone); o NewsletterRenderer volta a confirmar quando a newsletter
+ * comeca a sair.
  */
 class NewsletterSections
 {
@@ -20,7 +26,9 @@ class NewsletterSections
 
     public const MAX_PRODUCTS = 6;
 
-    public const TYPES = ['heading', 'text', 'image', 'button', 'products'];
+    public const MAX_COUPON_TEXT = 200;
+
+    public const TYPES = ['heading', 'text', 'image', 'button', 'products', 'coupon', 'divider'];
 
     /**
      * @param  array<mixed>  $sections
@@ -54,6 +62,8 @@ class NewsletterSections
                 'image' => self::image($section, $path, $errors),
                 'button' => self::button($section, $path, $errors),
                 'products' => self::products($section, $path, $errors),
+                'coupon' => self::coupon($section, $path, $errors),
+                'divider' => ['type' => 'divider'],
             };
         }
 
@@ -167,6 +177,33 @@ class NewsletterSections
         }
 
         return ['type' => 'products', 'product_ids' => $ids];
+    }
+
+    /**
+     * @param  array<string, mixed>  $section
+     * @param  array<string, string>  $errors
+     * @return array<string, mixed>
+     */
+    private static function coupon(array $section, string $path, array &$errors): array
+    {
+        $code = PromoCode::normalizeCode(self::string($section['code'] ?? null));
+        $text = self::string($section['text'] ?? null);
+
+        if ($code === '') {
+            $errors["{$path}.code"] = 'Escreve o código.';
+        } else {
+            $check = app(PromoCodeValidator::class)->forEveryone($code);
+
+            if (! $check->valid) {
+                $errors["{$path}.code"] = (string) $check->message;
+            }
+        }
+
+        if (mb_strlen($text) > self::MAX_COUPON_TEXT) {
+            $errors["{$path}.text"] = 'O texto do cupão tem no máximo '.self::MAX_COUPON_TEXT.' caracteres.';
+        }
+
+        return ['type' => 'coupon', 'code' => $code, 'text' => $text];
     }
 
     /** Um caminho da loja (`/x`, nunca `//x` nem `/\x`) ou um endereco https. */

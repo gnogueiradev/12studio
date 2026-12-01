@@ -7,7 +7,8 @@ import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { MAX_PRODUCTS } from '@/types/newsletter';
+import { Textarea } from '@/components/ui/textarea';
+import { MAX_COUPON_TEXT, MAX_PRODUCTS } from '@/types/newsletter';
 import type {
     KnownMedia,
     KnownProducts,
@@ -192,6 +193,59 @@ export function SectionEditor({
                     />
                     <InputError message={errors[`${path}.product_ids`]} />
                 </div>
+            );
+
+        case 'coupon':
+            return (
+                <div className="grid gap-3">
+                    <div className="grid gap-1.5">
+                        <Label htmlFor={`${id}-code`}>Código</Label>
+                        <Input
+                            id={`${id}-code`}
+                            value={section.code}
+                            maxLength={40}
+                            autoCapitalize="characters"
+                            className="font-mono uppercase"
+                            onChange={(event) =>
+                                onChange({
+                                    ...section,
+                                    code: event.target.value.toUpperCase(),
+                                })
+                            }
+                        />
+                        <p className="text-xs text-muted-foreground">
+                            Só um código público, ativo e dentro da validade. Se
+                            deixar de servir antes de a newsletter sair, o cupão
+                            não aparece.
+                        </p>
+                        <InputError message={errors[`${path}.code`]} />
+                    </div>
+                    <div className="grid gap-1.5">
+                        <Label htmlFor={`${id}-text`}>
+                            Texto por cima do código (opcional)
+                        </Label>
+                        <Textarea
+                            id={`${id}-text`}
+                            value={section.text}
+                            maxLength={MAX_COUPON_TEXT}
+                            rows={2}
+                            onChange={(event) =>
+                                onChange({
+                                    ...section,
+                                    text: event.target.value,
+                                })
+                            }
+                        />
+                        <InputError message={errors[`${path}.text`]} />
+                    </div>
+                </div>
+            );
+
+        case 'divider':
+            return (
+                <p className="text-sm text-muted-foreground">
+                    Uma linha a separar o que vem antes do que vem depois.
+                </p>
             );
     }
 }

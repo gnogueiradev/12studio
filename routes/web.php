@@ -126,6 +126,9 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('newsletter.send');
         Route::post('newsletter/{newsletter}/falhados', [Admin\NewsletterController::class, 'retry'])
             ->name('newsletter.retry');
+        // "Guardar como modelo": um EmailTemplate `blocks` para comecar outras.
+        Route::post('newsletter/{newsletter}/modelo', [Admin\NewsletterController::class, 'saveAsTemplate'])
+            ->name('newsletter.save-template');
         Route::resource('newsletter', Admin\NewsletterController::class)
             ->except(['show']);
 
