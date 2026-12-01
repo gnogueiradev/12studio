@@ -4,6 +4,7 @@ namespace App\Marketing;
 
 use App\Customers\CustomerBase;
 use App\Email\Suppressions;
+use App\Models\AutomationRun;
 use App\Models\ContactNote;
 use App\Models\EmailSuppression;
 use App\Models\NewsletterSubscription;
@@ -53,6 +54,7 @@ class ContactPrivacy
      *     offers: array<int, array<string, mixed>>,
      *     promo_codes: array<int, array<string, mixed>>,
      *     emails: array<int, array<string, mixed>>,
+     *     automation_runs: array<int, array<string, mixed>>,
      *     notes: array<int, array<string, mixed>>,
      *     suppression: string|null,
      * }
@@ -139,6 +141,19 @@ class ContactPrivacy
                     'created_at' => $this->date($outbound->created_at),
                     'sent_at' => $this->date($outbound->sent_at),
                 ])->values()->all(),
+            'automation_runs' => $this->byEmail(AutomationRun::query(), $email)
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (AutomationRun $run): array => [
+                    'automation' => $run->automation,
+                    'subject_type' => $run->subject_type,
+                    'subject_id' => $run->subject_id,
+                    'step' => $run->step,
+                    'family' => $run->family,
+                    'skip_reason' => $run->skip_reason,
+                    'created_at' => $this->date($run->created_at),
+                ])->values()->all(),
             'notes' => $this->byEmail(ContactNote::query(), $email)
                 ->with('author:id,name')
                 ->orderBy('created_at')
@@ -179,7 +194,10 @@ class ContactPrivacy
             $this->byEmail(NewsletterSubscription::query(), $email)->delete();
             $this->byEmail(NotifySubscription::query(), $email)->delete();
             $this->byEmail(ContactNote::query(), $email)->delete();
+            // As linhas da caixa de saida antes das corridas: a
+            // `automation_run_id` nao tem chave estrangeira (ver a migracao).
             $this->byEmail(OutboundEmail::query(), $email)->delete();
+            $this->byEmail(AutomationRun::query(), $email)->delete();
 
             // Os pessoais por usar deixam de servir; os usados ficam, presos a
             // uma encomenda.

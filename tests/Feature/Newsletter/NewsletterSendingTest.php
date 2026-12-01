@@ -883,8 +883,9 @@ class NewsletterSendingTest extends TestCase
 
     public function test_the_command_is_scheduled_every_minute_in_the_background_without_overlapping(): void
     {
+        // O `emails:send` manda as automacoes e depois a newsletter.
         $event = collect(app(Schedule::class)->events())
-            ->first(fn ($event): bool => str_contains((string) $event->command, 'newsletter:send'));
+            ->first(fn ($event): bool => str_contains((string) $event->command, 'emails:send'));
 
         $this->assertNotNull($event);
         $this->assertSame('* * * * *', $event->expression);

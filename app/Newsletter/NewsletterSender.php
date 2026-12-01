@@ -37,13 +37,7 @@ class NewsletterSender
 
     private const ANOTHER_SENDING = 'Já há uma newsletter a sair. Espera que acabe.';
 
-    /**
-     * Mailers que nao mandam cada email uma so vez: o `log` e o `array` nao
-     * entregam a ninguem, e o `failover` e o `roundrobin`, depois de um
-     * timeout a seguir ao DATA, tentam o mesmo email no transporte seguinte.
-     */
-    private const MAILERS_UNFIT_TO_SEND = ['log', 'array', 'failover', 'roundrobin'];
-
+    /** Ver `OutboxDelivery::mailerSendsOnce`. */
     private const MAILER_UNFIT = 'O serviço de email não está configurado para a newsletter (MAIL_MAILER=%s). Escolhe um servidor de email no .env antes de enviar.';
 
     public function __construct(
@@ -252,15 +246,8 @@ class NewsletterSender
      */
     private function ensureMailerSendsOnce(): void
     {
-        if (! app()->isProduction()) {
-            return;
-        }
-
-        $mailer = (string) config('mail.default');
-        $transport = (string) config("mail.mailers.{$mailer}.transport", $mailer);
-
-        if (in_array($mailer, self::MAILERS_UNFIT_TO_SEND, true) || in_array($transport, self::MAILERS_UNFIT_TO_SEND, true)) {
-            throw ValidationException::withMessages(['send' => sprintf(self::MAILER_UNFIT, $mailer)]);
+        if (! $this->delivery->mailerSendsOnce()) {
+            throw ValidationException::withMessages(['send' => sprintf(self::MAILER_UNFIT, (string) config('mail.default'))]);
         }
     }
 

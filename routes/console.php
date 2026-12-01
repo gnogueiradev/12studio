@@ -1,6 +1,7 @@
 <?php
 
 use App\Alerts\SystemAlerts;
+use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\Conversation;
@@ -51,8 +52,8 @@ $alertOnFailure(Schedule::command('mcp:prune-clients')
 // parados ha mais dias do que o cookie vive; compras que nao chegaram a
 // encomenda ao fim de 30 dias (sao dados pessoais de quem nao comprou);
 // ligacoes de entrada usadas ou expiradas ha mais de um dia; emails da caixa
-// de saida com mais de 24 meses.
-$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class]])
+// de saida e corridas das automacoes com mais de 24 meses.
+$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class, AutomationRun::class]])
     ->dailyAt('04:45')
     ->withoutOverlapping(), 'model:prune');
 
@@ -118,16 +119,25 @@ $alertOnFailure(Schedule::command('offers:send')
     ->between('9:00', '20:00')
     ->withoutOverlapping(), 'offers:send');
 
-// A newsletter que esta a sair: uma leva por minuto, ao ritmo do servidor de
-// email (config/newsletter.php). E o scheduler, e nao uma fila, que a manda:
-// o --tries=3 do worker nunca pode repetir um envio. A trava expira aos 10
+// As automacoes que dependem do tempo: agenda os emails que ja podem sair
+// (cada um uma so vez, pelo indice unico das corridas). Com a loja fechada o
+// comando sai logo; quem manda e o emails:send.
+$alertOnFailure(Schedule::command('automations:scan')
+    ->everyTenMinutes()
+    ->withoutOverlapping(), 'automations:scan');
+
+// A caixa de saida: primeiro as automacoes, depois a newsletter que esta a
+// sair, com um so orcamento por minuto, ao ritmo do servidor de email
+// (config/newsletter.php). E o scheduler, e nao uma fila, que os manda: o
+// --tries=3 do worker nunca pode repetir um envio. A trava expira aos 10
 // minutos para um crash nao parar o envio um dia inteiro; mesmo que duas
 // corridas se cruzem, a reserva de cada email e atomica. Em segundo plano: um
 // SMTP lento nao atrasa as tarefas seguintes do minuto, o batimento incluido.
-$alertOnFailure(Schedule::command('newsletter:send')
+// O newsletter:send fica como comando, mas ja nao se agenda.
+$alertOnFailure(Schedule::command('emails:send')
     ->everyMinute()
     ->withoutOverlapping(10)
-    ->runInBackground(), 'newsletter:send');
+    ->runInBackground(), 'emails:send');
 
 // Batimento: o /up (healthcheck do Docker) avisa se isto parar.
 Schedule::call(fn () => app(SystemAlerts::class)->heartbeat())

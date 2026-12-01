@@ -147,4 +147,8 @@ export const SKIP_REASONS = [
     { value: 'no_customer_base', label: 'Fora da base de clientes' },
     { value: 'quiet_hours', label: 'Horas de silêncio' },
     { value: 'daily_cap', label: 'Limite diário' },
+    { value: 'automation_first', label: 'Uma automação primeiro' },
+    { value: 'automation_off', label: 'Automação desligada' },
+    { value: 'no_longer_applies', label: 'Já não se aplicava' },
+    { value: 'no_base', label: 'Sem base legal' },
 ] as const;

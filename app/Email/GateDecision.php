@@ -31,6 +31,22 @@ final readonly class GateDecision
     /** Ja saiu o do dia (de Lisboa) para este endereco: espera. */
     public const REASON_DAILY_CAP = 'daily_cap';
 
+    /**
+     * Uma linha da newsletter cujo endereco tem hoje um email de automacao
+     * (`marketing` ou `customer`) por sair: espera pelo dia seguinte, para o
+     * limite diario nao o empurrar.
+     */
+    public const REASON_AUTOMATION_FIRST = 'automation_first';
+
+    /** A automacao foi desligada depois de a linha entrar na fila. */
+    public const REASON_AUTOMATION_OFF = 'automation_off';
+
+    /** Ja nao faz sentido (pagou, o sujeito desapareceu): o `stillApplies` da automacao. */
+    public const REASON_NO_LONGER_APPLIES = 'no_longer_applies';
+
+    /** Sem base legal para o mandar (nem cliente, nem inscrito): a corrida fica, sem email. */
+    public const REASON_NO_BASE = 'no_base';
+
     private function __construct(
         public string $action,
         public ?string $reason = null,

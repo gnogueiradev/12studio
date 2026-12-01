@@ -8,6 +8,7 @@ use App\Mail\NewsletterConfirmationMail;
 use App\Marketing\ContactKey;
 use App\Marketing\ContactPrivacy;
 use App\Models\Address;
+use App\Models\AutomationRun;
 use App\Models\ContactNote;
 use App\Models\EmailSuppression;
 use App\Models\NewsletterSubscription;
@@ -111,7 +112,7 @@ class ContactPrivacyTest extends TestCase
 
         $this->assertSame([
             'email', 'account', 'newsletter', 'waitlist', 'customer_base', 'orders',
-            'offers', 'promo_codes', 'emails', 'notes', 'suppression',
+            'offers', 'promo_codes', 'emails', 'automation_runs', 'notes', 'suppression',
         ], array_keys($export));
 
         $this->assertSame('ana@exemplo.pt', $export['email']);
@@ -304,6 +305,44 @@ class ContactPrivacyTest extends TestCase
         // A oferta e o uso do codigo estao ligados a uma encomenda: ficam.
         $this->assertNotNull($offer->fresh());
         $this->assertDatabaseHas('promo_code_redemptions', ['promo_code_id' => $used->id]);
+    }
+
+    public function test_automation_runs_are_exported_and_erased(): void
+    {
+        $run = AutomationRun::factory()->create([
+            'automation' => 'care_tips',
+            'subject_type' => 'order',
+            'subject_id' => 42,
+            'email' => 'ana@exemplo.pt',
+            'family' => EmailFamily::CUSTOMER,
+            'created_at' => '2026-11-20 10:00:00',
+        ]);
+        OutboundEmail::factory()->create([
+            'email' => 'ana@exemplo.pt',
+            'family' => EmailFamily::CUSTOMER,
+            'kind' => 'care_tips',
+            'source_type' => OutboundEmail::SOURCE_AUTOMATION,
+            'source_id' => $run->id,
+            'automation_run_id' => $run->id,
+        ]);
+        AutomationRun::factory()->create(['email' => 'ana@exemplo.pt', 'automation' => 'abandoned_payment', 'family' => null, 'skip_reason' => 'no_base', 'created_at' => '2026-11-21 10:00:00']);
+        $others = AutomationRun::factory()->create(['email' => 'bia@exemplo.pt']);
+
+        $export = $this->privacy()->export('Ana@Exemplo.pt');
+
+        $this->assertCount(2, $export['automation_runs']);
+        $this->assertSame('care_tips', $export['automation_runs'][0]['automation']);
+        $this->assertSame('order', $export['automation_runs'][0]['subject_type']);
+        $this->assertSame(1, $export['automation_runs'][0]['step']);
+        $this->assertSame(EmailFamily::CUSTOMER, $export['automation_runs'][0]['family']);
+        $this->assertStringStartsWith('2026-11-20T10:00:00', (string) $export['automation_runs'][0]['created_at']);
+        $this->assertSame('no_base', $export['automation_runs'][1]['skip_reason']);
+
+        $this->privacy()->erase('ana@exemplo.pt');
+
+        $this->assertDatabaseMissing('automation_runs', ['email' => 'ana@exemplo.pt']);
+        $this->assertDatabaseMissing('outbound_emails', ['email' => 'ana@exemplo.pt']);
+        $this->assertModelExists($others);
     }
 
     public function test_staff_cannot_be_erased_here(): void

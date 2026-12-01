@@ -18,7 +18,10 @@ use Carbon\CarbonImmutable;
  *    `customer` da base de `CustomerBase`. Salta;
  * 3. horas de silencio (`email.quiet_hours`, em `email.timezone`): espera
  *    pelas 09:00 seguintes;
- * 4. limite diario (`email.daily_cap`), um so para `marketing` e `customer`
+ * 4. a newsletter cede a vez: uma linha da newsletter cujo endereco tem hoje
+ *    um email de automacao `marketing` ou `customer` por sair espera pelas
+ *    09:00 do dia seguinte;
+ * 5. limite diario (`email.daily_cap`), um so para `marketing` e `customer`
  *    juntos, por endereco e por dia de Lisboa (contam os `sent`, `sending` e
  *    `unknown`): espera pelas 09:00 do dia seguinte.
  *
@@ -62,6 +65,10 @@ class OutboxGate
         }
 
         $today = $local->startOfDay();
+
+        if ($email->source_type === OutboundEmail::SOURCE_NEWSLETTER && $this->automationDueOn($email, $today)) {
+            return GateDecision::defer($this->toApp($today->addDay()->setTime($opens, 0)), GateDecision::REASON_AUTOMATION_FIRST);
+        }
 
         if ($this->sentOn($email, $today) >= (int) config('email.daily_cap')) {
             return GateDecision::defer($this->toApp($today->addDay()->setTime($opens, 0)), GateDecision::REASON_DAILY_CAP);
@@ -107,6 +114,27 @@ class OutboxGate
             ->whereRaw('coalesce(sent_at, reserved_at) >= ?', [$from])
             ->whereRaw('coalesce(sent_at, reserved_at) < ?', [$until])
             ->count();
+    }
+
+    /**
+     * Um email de automacao `marketing` ou `customer` deste endereco, na
+     * fila, que sai ainda neste dia de Lisboa (sem hora marcada, ou antes do
+     * fim do dia). A newsletter pode sair amanha; a automacao (o carrinho, o
+     * cuidado com a peca) perde o sentido.
+     */
+    private function automationDueOn(OutboundEmail $email, CarbonImmutable $localDay): bool
+    {
+        $addresses = array_values(array_unique(array_filter([$email->email, PromoCode::normalizeEmail($email->email)])));
+        $until = $this->toApp($localDay->addDay())->format('Y-m-d H:i:s');
+
+        return OutboundEmail::query()
+            ->whereKeyNot($email->id)
+            ->whereIn('email', $addresses)
+            ->where('source_type', OutboundEmail::SOURCE_AUTOMATION)
+            ->whereIn('family', self::PACED)
+            ->where('status', OutboundEmail::STATUS_QUEUED)
+            ->where(fn ($query) => $query->whereNull('next_attempt_at')->orWhere('next_attempt_at', '<', $until))
+            ->exists();
     }
 
     /** As datas guardam-se no fuso da aplicacao. */

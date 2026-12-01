@@ -60,10 +60,34 @@ class OutboxDelivery
      */
     private const DATA_ACCEPTED = '/\] < 354(?!\d)/';
 
+    /**
+     * Mailers que nao mandam cada email uma so vez: o `log` e o `array` nao
+     * entregam a ninguem, e o `failover` e o `roundrobin`, depois de um
+     * timeout a seguir ao DATA, tentam o mesmo email no transporte seguinte.
+     */
+    private const MAILERS_UNFIT_TO_SEND = ['log', 'array', 'failover', 'roundrobin'];
+
     public function __construct(
         private OutboxGate $gate,
         private EmailTemplates $templates,
     ) {}
+
+    /**
+     * Em producao, a caixa de saida so sai por um servidor de email a serio,
+     * e um de cada vez. Fora de producao (local, testes) qualquer um serve.
+     */
+    public function mailerSendsOnce(): bool
+    {
+        if (! app()->isProduction()) {
+            return true;
+        }
+
+        $mailer = (string) config('mail.default');
+        $transport = (string) config("mail.mailers.{$mailer}.transport", $mailer);
+
+        return ! in_array($mailer, self::MAILERS_UNFIT_TO_SEND, true)
+            && ! in_array($transport, self::MAILERS_UNFIT_TO_SEND, true);
+    }
 
     /**
      * Para toda a caixa de saida: uma linha reservada ha mais de
@@ -251,15 +275,21 @@ class OutboxDelivery
 
     /**
      * Os ids para o registo, sem o email: a origem da linha (`newsletter_id`
-     * numa newsletter, `automation_id` numa automacao, com o `source_id`) e a
-     * propria linha.
+     * numa newsletter, `automation_run_id` numa automacao, com o
+     * `source_id`) e a propria linha.
      *
      * @return array<string, int|null>
      */
     private function context(OutboundEmail $row): array
     {
+        $source = match ($row->source_type) {
+            null => null,
+            OutboundEmail::SOURCE_AUTOMATION => 'automation_run_id',
+            default => $row->source_type.'_id',
+        };
+
         return [
-            ...($row->source_type !== null ? [$row->source_type.'_id' => $row->source_id] : []),
+            ...($source !== null ? [$source => $row->source_id] : []),
             'delivery_id' => $row->id,
         ];
     }
