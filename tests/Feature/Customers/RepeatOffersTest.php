@@ -402,6 +402,26 @@ class RepeatOffersTest extends TestCase
         Mail::assertNothingOutgoing();
     }
 
+    public function test_an_offer_whose_code_expired_before_leaving_is_skipped(): void
+    {
+        $this->shippedOrder();
+        $this->artisan('offers:send')->assertSuccessful();
+        $run = AutomationRun::query()->sole();
+
+        // A linha ficou presa (servidor em baixo, limite diario) ate depois
+        // de o codigo expirar: mandar um codigo que ja nao serve e ruido.
+        PromoCode::query()->sole()->update(['expires_at' => now()->subMinute()]);
+
+        $this->assertFalse($this->automation()->stillApplies($run));
+
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
     /**
      * O que muda entre o agendamento e a saida e que tira o direito ao email
      * (a oferta ou o lembrete).

@@ -156,8 +156,9 @@ class RepeatOffers
      * Na hora de sair, a oferta (ou o lembrete) ainda faz sentido? A
      * encomenda paga e nao cancelada nem reembolsada, sem outra compra paga
      * do mesmo email depois dela, de um cliente (nunca a equipa) que nao
-     * recusou, e o codigo ainda ativo. No lembrete, o codigo tambem por usar
-     * e por expirar.
+     * recusou, e o codigo ainda ativo e por expirar (uma oferta presa na
+     * fila ate depois do fim do codigo ja nao sai). No lembrete, o codigo
+     * tambem por usar.
      */
     public function stillApplies(int $orderId, bool $reminder = false): bool
     {
@@ -176,10 +177,10 @@ class RepeatOffers
         return RepeatOffer::query()
             ->where('order_id', $orderId)
             ->whereHas('promoCode', function (Builder $query) use ($reminder): void {
-                $query->where('is_active', true);
+                $query->where('is_active', true)->where('expires_at', '>', now());
 
                 if ($reminder) {
-                    $query->where('expires_at', '>', now())->whereDoesntHave('redemptions');
+                    $query->whereDoesntHave('redemptions');
                 }
             })
             ->exists();
