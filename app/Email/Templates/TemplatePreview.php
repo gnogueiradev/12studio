@@ -52,11 +52,16 @@ class TemplatePreview
     }
 
     /**
+     * `$overrides` (campo => texto) e o texto proposto, por cima do gravado,
+     * so neste Mailable: a pre-visualizacao antes de gravar. Nada muda no
+     * container nem na BD.
+     *
+     * @param  array<string, string>  $overrides
      * @return array{mail: OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
-    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT): array
+    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT, array $overrides = []): array
     {
         if (! array_key_exists($variant, self::variants($key))) {
             throw new InvalidArgumentException("O template {$key} não tem a variante {$variant}.");
@@ -97,6 +102,7 @@ class TemplatePreview
         };
 
         $mail->inertLinks = true;
+        $mail->templateOverrides = $overrides;
 
         return ['mail' => $mail, 'sample' => $sample];
     }

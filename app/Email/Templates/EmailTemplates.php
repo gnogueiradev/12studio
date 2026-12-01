@@ -78,7 +78,7 @@ class EmailTemplates
      */
     public function saveLayered(string $key, array $fields, int $expectedVersion, ?User $by): EmailTemplate
     {
-        $clean = $this->cleanLayered(TemplateCatalog::get($key), $fields);
+        $clean = $this->cleanLayered($key, $fields);
 
         return $this->write(
             null,
@@ -218,13 +218,18 @@ class EmailTemplates
     }
 
     /**
+     * Os campos dados, validados e limpos como na gravacao. So os que vieram
+     * (`['intro' => '']` nao e o mesmo que `[]`), pela ordem do catalogo; os
+     * nomes que o template nao tem ficam de fora.
+     *
      * @param  array<string, mixed>  $fields
      * @return array<string, string>
      *
      * @throws ValidationException
      */
-    private function cleanLayered(TemplateDefinition $definition, array $fields): array
+    public function cleanLayered(string $key, array $fields): array
     {
+        $definition = TemplateCatalog::get($key);
         $clean = [];
         $errors = [];
         $allowed = array_keys($definition->variables);

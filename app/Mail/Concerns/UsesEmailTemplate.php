@@ -24,6 +24,15 @@ trait UsesEmailTemplate
     /** Na pre-visualizacao e no teste, os links levam so a loja (`link()`). */
     public bool $inertLinks = false;
 
+    /**
+     * So na pre-visualizacao de um texto por gravar (o template_save do MCP):
+     * campo => texto proposto, por cima do que esta gravado. No envio fica
+     * vazio.
+     *
+     * @var array<string, string>
+     */
+    public array $templateOverrides = [];
+
     /** A chave do `TemplateCatalog`. */
     abstract protected function templateKey(): string;
 
@@ -37,7 +46,7 @@ trait UsesEmailTemplate
     protected function templateSubject(string $field = 'subject'): string
     {
         return $this->subjectPrefix.TemplateText::line(
-            app(EmailTemplates::class)->value($this->templateKey(), $field),
+            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field),
             $this->templateValues(),
             TemplateCatalog::get($this->templateKey())->fallbacks(),
         );
@@ -46,7 +55,7 @@ trait UsesEmailTemplate
     protected function templateHtml(string $field): string
     {
         return TemplateText::html(
-            app(EmailTemplates::class)->value($this->templateKey(), $field),
+            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field),
             $this->templateValues(),
             TemplateCatalog::get($this->templateKey())->fallbacks(),
         );
@@ -60,7 +69,7 @@ trait UsesEmailTemplate
      */
     protected function templateProse(string ...$fields): array
     {
-        $texts = app(EmailTemplates::class)->state($this->templateKey())['fields'];
+        $texts = [...app(EmailTemplates::class)->state($this->templateKey())['fields'], ...$this->templateOverrides];
         $values = $this->templateValues();
         $fallbacks = TemplateCatalog::get($this->templateKey())->fallbacks();
         $prose = [];

@@ -19,7 +19,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('template_preview')]
 #[Title('Pré-visualizar um template de email')]
-#[Description('O assunto e o texto simples com que o email sai agora (com o que está gravado), sempre com dados de exemplo e nunca de uma pessoa real. Sem HTML. Mostra-o ao dono antes e depois de template_save. A "variant" só existe em order_confirmation ("multibanco").')]
+#[Description('O assunto e o texto simples com que o email sai agora (com o que está gravado), sempre com dados de exemplo e nunca de uma pessoa real. Sem HTML. Usa-o antes e depois de template_save: antes, para o dono ver o que está; depois, para confirmar o que ficou. O texto proposto (por gravar) vem na resposta do primeiro passo de template_save. A "variant" só existe em order_confirmation ("multibanco").')]
 #[IsReadOnly]
 #[IsIdempotent]
 class TemplatePreviewTool extends StudioTool

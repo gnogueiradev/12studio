@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Mcp;
 
+use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\TemplateGetTool;
@@ -9,10 +10,13 @@ use App\Mcp\Tools\Read\TemplatePreviewTool;
 use App\Mcp\Tools\Read\TemplatesListTool;
 use App\Mcp\Tools\Write\TemplateSaveTool;
 use App\Models\EmailTemplate;
+use App\Models\EmailTemplateRevision;
 use App\Models\User;
 use App\Services\ApiKeyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Mcp\Server\Testing\PendingTestResponse;
+use Laravel\Mcp\Server\Testing\TestResponse;
 use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
@@ -30,11 +34,12 @@ class TemplateToolsTest extends TestCase
         $this->admin = User::factory()->admin()->create();
     }
 
-    private function writer(): PendingTestResponse
+    private function writer(?User $as = null): PendingTestResponse
     {
-        Passport::actingAs($this->admin, ['mcp:read', 'mcp:write']);
+        $as ??= $this->admin;
+        Passport::actingAs($as, ['mcp:read', 'mcp:write']);
 
-        return StudioServer::actingAs($this->admin);
+        return StudioServer::actingAs($as);
     }
 
     private function reader(): PendingTestResponse
@@ -92,9 +97,166 @@ class TemplateToolsTest extends TestCase
         $this->reader()->tool(TemplatePreviewTool::class, ['key' => 'order_confirmation', 'variant' => 'x'])->assertHasErrors();
     }
 
-    public function test_save_validates_and_bumps_the_version(): void
+    /**
+     * O primeiro passo: devolve a confirmacao da pre-visualizacao.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    private function ask(array $arguments, ?User $as = null): string
+    {
+        $token = null;
+
+        $this->writer($as)->tool(TemplateSaveTool::class, $arguments)
+            ->assertOk()
+            ->assertStructuredContent(function (AssertableJson $json) use (&$token): void {
+                $token = $json->toArray()['confirmacao'] ?? null;
+                $json->whereType('preview.subject', 'string')->whereType('preview.text', 'string')->has('expira_em')->etc();
+            });
+
+        $this->assertIsString($token);
+
+        return $token;
+    }
+
+    /**
+     * Os dois passos: pre-visualizar e confirmar.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    private function save(array $arguments): TestResponse
+    {
+        $token = $this->ask($arguments);
+
+        return $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'confirmacao' => $token]);
+    }
+
+    public function test_the_first_call_saves_nothing_and_previews_the_proposed_text(): void
     {
         $this->writer()->tool(TemplateSaveTool::class, [
+            'key' => 'order_confirmation',
+            'fields' => ['subject' => 'Proposta {{encomenda}}', 'intro' => 'Texto **novo** com {{total}}.'],
+            'version' => 0,
+        ])->assertOk()
+            ->assertSee('Nada foi gravado')
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('preview.subject', 'Proposta 2026-0042')
+                ->where('preview.text', fn (string $text): bool => str_contains($text, 'Texto **novo** com 42,50 €.'))
+                ->where('outras_variantes.multibanco.subject', fn (string $subject): bool => str_contains($subject, '2026-0042'))
+                ->whereType('confirmacao', 'string')
+                ->etc());
+
+        $this->assertSame(0, EmailTemplate::query()->count());
+        $this->assertSame(0, EmailTemplateRevision::query()->count());
+
+        // O que sai agora continua o mesmo.
+        $this->reader()->tool(TemplatePreviewTool::class, ['key' => 'order_confirmation'])->assertDontSee('Proposta');
+    }
+
+    public function test_confirming_with_the_token_saves(): void
+    {
+        $this->save([
+            'key' => 'order_shipped',
+            'fields' => ['subject' => 'A caminho', 'intro' => ''],
+            'version' => 0,
+        ])->assertOk()->assertStructuredContent(fn ($json) => $json->where('version', 1)->etc());
+
+        $content = EmailTemplate::query()->where('key', 'order_shipped')->value('content');
+        $this->assertSame(['subject' => 'A caminho', 'intro' => ''], $content);
+    }
+
+    public function test_the_token_is_refused_when_the_fields_change(): void
+    {
+        $token = $this->ask(['key' => 'order_shipped', 'fields' => ['intro' => ''], 'version' => 0]);
+
+        // Outro texto, e ate a mesma chave sem o campo vazio, nao e o mesmo pedido.
+        $this->writer()->tool(TemplateSaveTool::class, [
+            'key' => 'order_shipped',
+            'fields' => ['intro' => 'Outra coisa'],
+            'version' => 0,
+            'confirmacao' => $token,
+        ])->assertHasErrors([TemplateSaveTool::EXPIRED_MESSAGE]);
+
+        $token = $this->ask(['key' => 'order_shipped', 'fields' => ['intro' => ''], 'version' => 0]);
+
+        $this->writer()->tool(TemplateSaveTool::class, [
+            'key' => 'order_shipped',
+            'fields' => ['outro' => ''],
+            'version' => 0,
+            'confirmacao' => $token,
+        ])->assertHasErrors([TemplateSaveTool::EXPIRED_MESSAGE]);
+
+        $this->assertSame(0, EmailTemplate::query()->count());
+    }
+
+    public function test_the_token_is_refused_when_the_version_changed(): void
+    {
+        $arguments = ['key' => 'order_shipped', 'fields' => ['subject' => 'Primeiro'], 'version' => 0];
+        $token = $this->ask($arguments);
+
+        // Entretanto, o backoffice grava.
+        app(EmailTemplates::class)->saveLayered('order_shipped', ['subject' => 'Do backoffice'], 0, $this->admin);
+
+        $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'confirmacao' => $token])
+            ->assertHasErrors([StaleTemplateException::MESSAGE]);
+
+        // E com a versao nova o token antigo tambem nao serve.
+        $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'version' => 1, 'confirmacao' => $token])
+            ->assertHasErrors([TemplateSaveTool::EXPIRED_MESSAGE]);
+
+        $this->assertSame('Do backoffice', EmailTemplate::query()->where('key', 'order_shipped')->value('content')['subject'] ?? null);
+    }
+
+    public function test_the_token_is_refused_for_another_user(): void
+    {
+        $arguments = ['key' => 'order_shipped', 'fields' => ['subject' => 'Meu'], 'version' => 0];
+        $token = $this->ask($arguments);
+
+        $other = User::factory()->admin()->create();
+
+        $this->writer($other)->tool(TemplateSaveTool::class, [...$arguments, 'confirmacao' => $token])
+            ->assertHasErrors([TemplateSaveTool::EXPIRED_MESSAGE]);
+
+        $this->assertSame(0, EmailTemplate::query()->count());
+    }
+
+    public function test_the_token_expires_after_ten_minutes(): void
+    {
+        $arguments = ['key' => 'order_shipped', 'fields' => ['subject' => 'Tarde'], 'version' => 0];
+        $token = $this->ask($arguments);
+
+        $this->travel(11)->minutes();
+
+        $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'confirmacao' => $token])
+            ->assertHasErrors([TemplateSaveTool::EXPIRED_MESSAGE]);
+
+        $this->assertSame(0, EmailTemplate::query()->count());
+    }
+
+    public function test_the_token_is_single_use(): void
+    {
+        $arguments = ['key' => 'order_shipped', 'fields' => ['subject' => 'Uma vez'], 'version' => 0];
+        $token = $this->ask($arguments);
+
+        $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'confirmacao' => $token])->assertOk();
+
+        $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'version' => 1, 'confirmacao' => $token])
+            ->assertHasErrors([TemplateSaveTool::EXPIRED_MESSAGE]);
+
+        $this->assertSame(1, EmailTemplate::query()->where('key', 'order_shipped')->value('version'));
+    }
+
+    public function test_empty_fields_are_a_clear_error(): void
+    {
+        $this->writer()->tool(TemplateSaveTool::class, [
+            'key' => 'order_shipped',
+            'fields' => [],
+            'version' => 0,
+        ])->assertHasErrors(['Não há nada para gravar.']);
+    }
+
+    public function test_save_validates_and_bumps_the_version(): void
+    {
+        $this->save([
             'key' => 'order_confirmation',
             'fields' => ['subject' => 'Recebemos a encomenda {{encomenda}}'],
             'version' => 0,
@@ -123,7 +285,7 @@ class TemplateToolsTest extends TestCase
 
     public function test_save_with_a_stale_version_is_a_tool_error(): void
     {
-        $this->writer()->tool(TemplateSaveTool::class, [
+        $this->save([
             'key' => 'order_shipped',
             'fields' => ['subject' => 'A caminho'],
             'version' => 0,
