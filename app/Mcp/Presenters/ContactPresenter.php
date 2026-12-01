@@ -29,7 +29,7 @@ final class ContactPresenter
         return [
             'key' => ContactKey::encode($row->email),
             'email' => McpFormat::mask($row->email),
-            'name' => McpFormat::untrusted(McpFormat::shortName($row->name)),
+            'name' => self::name($row->name),
             'subscribed' => $row->subscribed,
             'in_customer_base' => $row->inCustomerBase,
             'suppression' => $row->suppression,
@@ -65,13 +65,42 @@ final class ContactPresenter
                 ])->values()->all(),
             // Texto livre da equipa: pode ter sido copiado de uma mensagem de
             // um cliente, por isso vai embrulhado como o resto.
-            'notes' => $profile->notes
+            'notes' => $profile->notes->take(self::PROFILE_LIMIT)
                 ->map(fn (ContactNote $note): array => [
-                    'body' => McpFormat::untrusted($note->body),
-                    'author' => McpFormat::shortName($note->author?->name),
+                    'body' => McpFormat::untrusted(self::redact($note->body)),
+                    'author' => self::name($note->author?->name),
                     'created_at' => $note->created_at?->format('Y-m-d H:i'),
                 ])->values()->all(),
         ];
+    }
+
+    /**
+     * Nome curto e embrulhado. Um nome que e um email (acontece) sai mascarado
+     * como email, nunca como "primeiro nome".
+     */
+    private static function name(?string $name): ?string
+    {
+        if ($name !== null && str_contains($name, '@')) {
+            return McpFormat::untrusted(McpFormat::mask(trim($name)));
+        }
+
+        return McpFormat::untrusted(McpFormat::shortName($name));
+    }
+
+    /**
+     * Texto livre sem emails nem telefones: a promessa de "so mascarado" tem
+     * de valer tambem para o que a equipa escreve nas notas.
+     */
+    private static function redact(?string $text): ?string
+    {
+        if ($text === null) {
+            return null;
+        }
+
+        $text = preg_replace('/[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/iu', '[email]', $text) ?? '';
+
+        // 9 ou mais digitos, com espacos, pontos ou tracos pelo meio e +pais opcional.
+        return preg_replace('/\+?\d(?:[ .\-]?\d){8,}/', '[telefone]', $text) ?? '';
     }
 
     /**

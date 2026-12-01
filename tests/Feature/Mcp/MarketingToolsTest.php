@@ -184,6 +184,56 @@ class MarketingToolsTest extends TestCase
                 ->etc());
     }
 
+    public function test_notes_arrive_without_emails_or_phone_numbers(): void
+    {
+        $this->aContact();
+        ContactNote::query()->create([
+            'email' => 'ana.ferreira@exemplo.pt',
+            'user_id' => $this->admin->id,
+            'body' => 'ligar para +351 912 345 678 ou escrever para ana.silva@x.pt',
+        ]);
+
+        $this->server()->tool(ContactGetTool::class, ['key' => ContactKey::encode('ana.ferreira@exemplo.pt')])
+            ->assertOk()
+            ->assertDontSee('912 345 678')
+            ->assertDontSee('351')
+            ->assertDontSee('ana.silva@x.pt')
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('notes.0.body', '<dados_cliente>ligar para [telefone] ou escrever para [email]</dados_cliente>')
+                ->etc());
+    }
+
+    public function test_notes_are_capped_and_the_author_is_wrapped(): void
+    {
+        $this->aContact();
+
+        foreach (range(1, 21) as $n) {
+            ContactNote::query()->create([
+                'email' => 'ana.ferreira@exemplo.pt',
+                'user_id' => $this->admin->id,
+                'body' => "nota {$n}",
+            ]);
+        }
+
+        $this->server()->tool(ContactGetTool::class, ['key' => ContactKey::encode('ana.ferreira@exemplo.pt')])
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json
+                ->has('notes', 20)
+                ->where('notes.0.body', '<dados_cliente>nota 21</dados_cliente>')
+                ->where('notes.0.author', fn ($author): bool => str_starts_with((string) $author, '<dados_cliente>'))
+                ->etc());
+    }
+
+    public function test_a_name_that_is_an_email_shows_masked(): void
+    {
+        User::factory()->create(['name' => 'bruno.costa@exemplo.pt', 'email' => 'bruno.costa@exemplo.pt']);
+
+        $this->server()->tool(ContactsListTool::class)
+            ->assertOk()
+            ->assertSee('b***@exemplo.pt')
+            ->assertDontSee('bruno.costa@exemplo.pt');
+    }
+
     public function test_marketing_overview_counts(): void
     {
         $this->aContact();
