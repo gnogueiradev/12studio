@@ -17,7 +17,9 @@ arranca-os sozinho (`autostart=true`).
 
 O stop tenta durante até um minuto, porque o supervisor pode ainda estar a
 arrancar. Se o build for interrompido (abort ou timeout), o `post { aborted }`
-volta a arrancar os dois e avisa no Discord ("Build interrompido"). O worker
+só volta a arrancar os dois quando já não há migrações pendentes; com uma a
+meio, ficam parados e o aviso no Discord ("Build interrompido") diz que é preciso
+correr o migrate e o `supervisorctl start` no container. O worker
 corre com `--backoff=60`: um job que apanhe a janela tenta outra vez um minuto
 depois, já com as tabelas novas.
 

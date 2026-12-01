@@ -426,15 +426,26 @@ pipeline {
         // Um build interrompido (abort a mao ou o timeout de 15 minutos do
         // deploy, por exemplo um migrate preso num tranco da SQLite) nao passa
         // pelo `failure`. Se parou entre o stop e o start do worker, os emails
-        // ficavam na fila sem ninguem os mandar e sem aviso: volta a arrancar
-        // os dois (no-op se ja estavam a correr) e avisa.
+        // ficavam na fila sem ninguem os mandar e sem aviso. So volta a
+        // arrancar os dois (no-op se ja estavam a correr) quando ja nao ha
+        // migracoes pendentes — com uma a meio, o codigo novo falhava os
+        // emails contra tabelas que ainda nao existem; ai ficam parados e o
+        // aviso pede para intervir. O abort mata o `docker compose exec`, nao
+        // o migrate dentro do container: pode ainda estar a correr.
         aborted {
             script {
                 if (isMain()) {
-                    sh '''
-                        docker compose exec -T app supervisorctl start 'queue-worker:*' 'scheduler:*' || true
-                    '''
-                    discord('⏹️ Build interrompido', 'danger', commitLabel() + '\nO build foi interrompido. Se o deploy já tinha parado o worker e o agendador, voltaram a arrancar. Uma migração pode ainda estar a correr dentro do container: ver a consola do Jenkins e confirmar as migrações antes de voltar a fazer deploy. ' + (env.BUILD_URL ?: ''))
+                    def started = sh(returnStatus: true, script: '''
+                        if docker compose exec -T app php artisan migrate:status --pending --no-ansi 2>/dev/null | grep -q 'No pending migrations'; then
+                            docker compose exec -T app chown -R application:application /app/bootstrap/cache /app/storage || true
+                            docker compose exec -T app supervisorctl start 'queue-worker:*' 'scheduler:*'
+                        else
+                            exit 1
+                        fi
+                    ''') == 0
+                    discord('⏹️ Build interrompido', 'danger', commitLabel() + '\nO build foi interrompido. ' + (started
+                        ? 'Não há migrações pendentes: o worker e o agendador estão a correr. '
+                        : 'O worker e o agendador podem estar PARADOS (há migrações pendentes, ou o container não respondeu): os emails ficam na fila até alguém intervir. Correr o migrate e depois `supervisorctl start` no container. ') + (env.BUILD_URL ?: ''))
                 }
             }
         }

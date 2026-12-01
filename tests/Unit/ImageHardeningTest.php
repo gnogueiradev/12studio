@@ -142,10 +142,18 @@ class ImageHardeningTest extends TestCase
         $aborted = strpos($jenkinsfile, 'aborted {');
 
         $this->assertNotFalse($aborted, 'O pipeline nao trata o build interrompido.');
-        $block = substr($jenkinsfile, $aborted, 900);
+        $block = substr($jenkinsfile, $aborted, 1800);
         $this->assertStringContainsString("supervisorctl start 'queue-worker:*' 'scheduler:*'", $block);
         $this->assertStringContainsString('Build interrompido', $block);
         $this->assertStringContainsString('isMain()', $block);
+
+        // So arranca sem migracoes pendentes: com uma a meio, o codigo novo
+        // falhava os emails. Senao fica parado e o aviso diz isso.
+        $pending = strpos($block, 'migrate:status --pending');
+        $start = strpos($block, 'supervisorctl start');
+        $this->assertNotFalse($pending, 'O abort arranca o worker sem ver as migracoes.');
+        $this->assertLessThan($start, $pending);
+        $this->assertStringContainsString('PARADOS', $block);
     }
 
     public function test_a_retry_waits_for_the_migrations_and_the_stop_has_time(): void
