@@ -39,6 +39,9 @@ use App\Mcp\Tools\Etsy\EtsyTransactionsListTool;
 use App\Mcp\Tools\Etsy\EtsyUserGetTool;
 use App\Mcp\Tools\Read\CategoriesListTool;
 use App\Mcp\Tools\Read\ColorsListTool;
+use App\Mcp\Tools\Read\ContactGetTool;
+use App\Mcp\Tools\Read\ContactsListTool;
+use App\Mcp\Tools\Read\MarketingOverviewTool;
 use App\Mcp\Tools\Read\MaterialsListTool;
 use App\Mcp\Tools\Read\OrderGetTool;
 use App\Mcp\Tools\Read\OrdersListTool;
@@ -170,6 +173,10 @@ TXT;
         PagesListTool::class,
         PageGetTool::class,
         TranslationsMissingTool::class,
+        // Marketing — leitura
+        ContactsListTool::class,
+        ContactGetTool::class,
+        MarketingOverviewTool::class,
         // Etsy — leitura
         EtsyStatusTool::class,
         EtsyUserGetTool::class,
