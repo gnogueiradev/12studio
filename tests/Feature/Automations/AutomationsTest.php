@@ -8,9 +8,12 @@ use App\Automations\OptOutLink;
 use App\Customers\RepeatOffers;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
+use App\Email\Suppressions;
+use App\Marketing\ContactPrivacy;
 use App\Models\Automation as AutomationState;
 use App\Models\AutomationRun;
 use App\Models\Checkout;
+use App\Models\EmailSuppression;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
@@ -154,6 +157,76 @@ class AutomationsTest extends TestCase
         $this->assertSame(1, $this->automations()->dueCount(TestAutomation::KEY, CarbonImmutable::now()));
         $this->assertSame([TestAutomation::KEY => 1], $this->automations()->scan(CarbonImmutable::now()));
         $this->assertSame(0, $this->automations()->dueCount(TestAutomation::KEY, CarbonImmutable::now()));
+    }
+
+    public function test_an_erased_address_is_never_scheduled_again(): void
+    {
+        $this->automations()->enable(TestAutomation::KEY, null);
+        $this->automation->candidates = [
+            $this->candidate(1),
+            $this->candidate(2, family: EmailFamily::TRANSACTIONAL),
+            $this->candidate(3, family: null),
+            $this->candidate(4, email: 'rui@exemplo.pt'),
+            $this->candidate(5, family: EmailFamily::TRANSACTIONAL, email: 'bia@exemplo.pt'),
+        ];
+
+        $this->assertSame([TestAutomation::KEY => 4], $this->automations()->scan(CarbonImmutable::now()));
+
+        // Um hard_bounce e mais forte do que a erasure: nao a pode esconder.
+        app(Suppressions::class)->suppress('bia@exemplo.pt', EmailSuppression::REASON_HARD_BOUNCE);
+        app(ContactPrivacy::class)->erase(' Ana@Exemplo.pt ');
+        app(ContactPrivacy::class)->erase('bia@exemplo.pt');
+        $this->assertSame(0, AutomationRun::query()->whereIn('email', ['ana@exemplo.pt', 'bia@exemplo.pt'])->count());
+
+        // Os sujeitos continuam na janela do due(): o varrimento seguinte
+        // nao pode voltar a escrever o endereco apagado.
+        $this->assertSame([TestAutomation::KEY => 0], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertNull($this->automations()->schedule($this->automation, $this->candidate(1)));
+        $this->assertNull($this->automations()->schedule($this->automation, $this->candidate(2, family: EmailFamily::TRANSACTIONAL)));
+
+        $this->assertSame(0, AutomationRun::query()->whereIn('email', ['ana@exemplo.pt', 'bia@exemplo.pt'])->count());
+        $this->assertSame(0, OutboundEmail::query()->whereIn('email', ['ana@exemplo.pt', 'bia@exemplo.pt'])->count());
+
+        // Quem nao foi apagado fica como estava.
+        $this->assertSame(1, AutomationRun::query()->where('email', 'rui@exemplo.pt')->count());
+        $this->assertSame(1, OutboundEmail::query()->where('email', 'rui@exemplo.pt')->count());
+    }
+
+    public function test_due_count_ignores_erased_addresses(): void
+    {
+        $this->automation->candidates = [
+            $this->candidate(1),
+            $this->candidate(2, family: EmailFamily::TRANSACTIONAL),
+            $this->candidate(3, email: 'rui@exemplo.pt'),
+        ];
+
+        $this->assertSame(3, $this->automations()->dueCount(TestAutomation::KEY, CarbonImmutable::now()));
+
+        app(ContactPrivacy::class)->erase('ana@exemplo.pt');
+
+        $this->assertSame(1, $this->automations()->dueCount(TestAutomation::KEY, CarbonImmutable::now()));
+
+        $this->automations()->enable(TestAutomation::KEY, null);
+        $this->assertSame([TestAutomation::KEY => 1], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertSame(0, $this->automations()->dueCount(TestAutomation::KEY, CarbonImmutable::now()));
+    }
+
+    public function test_a_failing_outbound_insert_rolls_back_the_run(): void
+    {
+        $this->automations()->enable(TestAutomation::KEY, null);
+        OutboundEmail::creating(function (): void {
+            throw new RuntimeException('A caixa de saida recusou a linha.');
+        });
+
+        try {
+            $this->automations()->schedule($this->automation, $this->candidate(1));
+            $this->fail('A linha da caixa de saida devia ter falhado.');
+        } catch (RuntimeException) {
+            // Esperado.
+        }
+
+        $this->assertDatabaseCount('automation_runs', 0);
+        $this->assertDatabaseCount('outbound_emails', 0);
     }
 
     public function test_scheduled_runs_inside_the_transaction(): void

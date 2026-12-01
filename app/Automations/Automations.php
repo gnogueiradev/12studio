@@ -3,6 +3,7 @@
 namespace App\Automations;
 
 use App\Email\GateDecision;
+use App\Email\Suppressions;
 use App\Models\Automation as AutomationState;
 use App\Models\AutomationRun;
 use App\Models\OutboundEmail;
@@ -36,6 +37,8 @@ class Automations
 
     /** @var array<string, Automation>|null */
     private ?array $automations = null;
+
+    public function __construct(private readonly Suppressions $suppressions) {}
 
     /**
      * Todas, pela chave.
@@ -116,14 +119,15 @@ class Automations
 
     /**
      * Quantos emails saem se se ligar agora: os candidatos com familia que
-     * ainda nao tem corrida. Nao escreve nada, nem olha para o interruptor.
+     * ainda nao tem corrida, sem os enderecos apagados (o `schedule` salta-os).
+     * Nao escreve nada, nem olha para o interruptor.
      */
     public function dueCount(string $key, CarbonImmutable $now): int
     {
         $count = 0;
 
         foreach ($this->get($key)->due($now) as $candidate) {
-            if ($candidate->sends() && ! $this->hasRun($key, $candidate)) {
+            if ($candidate->sends() && ! $this->hasRun($key, $candidate) && ! $this->suppressions->erased($candidate->email)) {
                 $count++;
             }
         }
@@ -189,12 +193,18 @@ class Automations
      * corrida (`insertOrIgnore`: se ja existia, nao faz nada e devolve null)
      * e, com familia, o `scheduled()` da automacao e a linha `queued` da
      * caixa de saida. Sem familia, a corrida fica com o motivo e sem email.
+     *
+     * Um endereco apagado (RGPD) nao se agenda: nem corrida nem linha, que
+     * voltavam a guardar o email que o apagamento so deixou em hash. Sem
+     * isto, um sujeito ainda na janela do `due()` voltava no varrimento
+     * seguinte, e num transacional (a erasure nao o bloqueia no gate) o
+     * email repetia-se.
      */
     public function schedule(Automation $automation, AutomationCandidate $candidate): ?AutomationRun
     {
         $key = $automation->key();
 
-        if (! $this->enabled($key)) {
+        if (! $this->enabled($key) || $this->suppressions->erased($candidate->email)) {
             return null;
         }
 
@@ -292,8 +302,8 @@ class Automations
     }
 
     /**
-     * A lista do codigo. Pelo tipo e nao pelo valor: enquanto nenhuma tarefa
-     * juntou a sua, a constante esta vazia.
+     * A lista do codigo, pelo tipo declarado da constante (o PHPStan nao
+     * estreita a lista ao valor de hoje, que cresce com cada tarefa).
      *
      * @return list<class-string<Automation>>
      */

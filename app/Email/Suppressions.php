@@ -115,6 +115,22 @@ class Suppressions
     }
 
     /**
+     * Se o endereco foi apagado (RGPD). Pergunta-se a parte do `reasonFor`:
+     * um hard_bounce e mais forte e esconderia a erasure.
+     */
+    public function erased(string $email): bool
+    {
+        if (PromoCode::normalizeEmail($email) === null) {
+            return false;
+        }
+
+        return EmailSuppression::query()
+            ->where('email_hash', self::hash($email))
+            ->where('reason', EmailSuppression::REASON_ERASURE)
+            ->exists();
+    }
+
+    /**
      * Levantar a ERASURE significa que as supressoes seguintes voltam a
      * guardar o endereco: so se usa quando a pessoa o da outra vez, com uma
      * nova subscricao confirmada.
