@@ -1,0 +1,95 @@
+# Comunicações, Fase 1: notas de deploy
+
+O deploy é à mão: push para o `main` e o Jenkins faz o resto
+(`docker compose up -d`, depois `db:backup`, `migrate`, `optimize`,
+`queue:restart`). Esta lista é o que fica de fora do pipeline.
+
+## Antes do push
+
+1. **Segredo do webhook no `.env` de produção, antes do push.** Gera um valor
+   longo e aleatório (por exemplo `openssl rand -hex 32`) e põe-no em
+   `BREVO_WEBHOOK_SECRET`. O pipeline corre `php artisan optimize`, que
+   guarda a configuração em cache: se o segredo entrar depois, é preciso
+   correr outra vez `php artisan optimize` no container.
+2. **Versão do SQLite ≥ 3.25.** Os Contactos usam `row_number()`. Confirma no
+   container com `sqlite3 --version` ou, no `php artisan tinker`,
+   `DB::select('select sqlite_version() as v')`.
+3. **Nenhuma newsletter a sair.** Corre
+   `select id, status from newsletters where status = 'sending';` e tem de
+   vir vazio. Com as horas de silêncio e o limite diário, uma newsletter pode
+   ficar em `sending` durante a noite.
+   - Não faças deploy, rollback nem novo deploy por cima de um rollback
+     enquanto houver uma a sair: o código antigo lê `newsletter_deliveries` e
+     o novo lê `outbound_emails`, e a mesma pessoa pode receber duas vezes.
+   - A migração copia as entregas de `newsletter_deliveries` para
+     `outbound_emails` e não apaga nada (é aditiva).
+
+## Durante e depois do deploy
+
+4. **Jobs que falharam na troca.** Os containers trocam antes do `migrate`.
+   Um email que a fila tente nesse intervalo pode falhar, e o
+   `NewsletterConfirmationMail` e o `NewsletterInviteMail` têm `tries=1`.
+   Depois do deploy:
+   - `php artisan queue:failed` para ver se há algum;
+   - `php artisan queue:retry all` (ou pelo id) para os repor;
+   - `php artisan queue:restart`.
+
+## Brevo
+
+5. **Criar o webhook transacional** na Brevo para
+   `https://<domínio>/webhooks/email/<segredo>` (o mesmo valor de
+   `BREVO_WEBHOOK_SECRET`), com os eventos `hard_bounce`, `invalid_email` e
+   `spam`.
+6. Se as definições da Brevo deixarem mandar um cabeçalho próprio ou um
+   bearer token, é preferível passar o segredo para aí mais tarde (sai do
+   caminho e dos logs).
+7. **Um envio a sério para confirmar.** Manda um email real e compara o
+   `outbound_emails.provider_message_id` dessa linha com o `message-id` que o
+   webhook da Brevo traz. A supressão funciona pelo endereço mesmo que não
+   batam, mas marcar o problema (`problem`) na linha do email certo depende
+   disto.
+
+## Logs
+
+8. O nginx de dentro do container já não regista `/webhooks/email/…`, mas o
+   **Nginx Proxy Manager** do host regista. Regista também o `?q=<email>` da
+   pesquisa dos Contactos. Desliga o registo desses caminhos no proxy host do
+   NPM (Advanced, com um `location` e `access_log off;`).
+   - Se não der, aceita e roda o segredo se algum log sair para fora.
+   - O `error_log` do nginx pode levar o caminho num 502/504, com o segredo.
+
+## Chaves
+
+9. **Nunca rodes o `APP_KEY` sem saber o que se perde.** O `Suppressions::hash`
+   usa-o: as supressões de apagamento (`erasure`) deixam de bater com o
+   email, e a pessoa que pediu para ser apagada volta a poder receber. Os
+   links das fichas de contacto (`ContactKey`) também deixam de abrir.
+
+## Política de privacidade
+
+10. A política de privacidade (`docs/paginas-legais*`, fora desta fase) tem de
+    falar da lista de supressão (fica só um hash do email, para não voltar a
+    escrever a quem pediu) e do registo dos emails enviados, guardado 24
+    meses (`outbound_emails`, apagado pelo `model:prune`).
+
+## Pedidos do RGPD sem ficha de contacto
+
+11. Quem só está na lista "em breve" (`notify_subscriptions`) ou só tem
+    encomendas por pagar não aparece nos Contactos, por isso não há botões
+    de exportar nem de apagar. Faz-se à mão, no container, com o mesmo código
+    da ficha:
+    - `php artisan tinker`
+    - acesso: `app(App\Marketing\ContactPrivacy::class)->export('email@exemplo.pt')`
+    - apagamento: `app(App\Marketing\ContactPrivacy::class)->erase('email@exemplo.pt')`
+
+    O `erase` apaga `newsletter_subscriptions`, `notify_subscriptions`,
+    `contact_notes` e `outbound_emails`, desativa os `promo_codes` pessoais
+    por usar, marca `users.marketing_opt_out_at` e deixa uma supressão
+    `erasure` em `email_suppressions` (só o hash).
+
+    Ficam de fora e decidem-se caso a caso:
+    - `orders` (e as linhas delas): registo fiscal até ao `orders:anonymize`.
+      Uma encomenda nunca paga não é registo fiscal: se a pessoa pedir, apaga-se
+      ou anonimiza-se à mão;
+    - `conversations` (as conversas por email), que o `export` não traz: num
+      pedido de acesso, junta-as à mão.

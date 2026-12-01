@@ -8,6 +8,7 @@ use App\Models\ConversationAttachment;
 use App\Models\CustomerLoginToken;
 use App\Models\McpActivity;
 use App\Models\NewsletterSubscription;
+use App\Models\OutboundEmail;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Stringable;
@@ -49,8 +50,9 @@ $alertOnFailure(Schedule::command('mcp:prune-clients')
 // fechadas ha mais de 24 meses e os anexos delas ao fim de 6 (RGPD); carrinhos
 // parados ha mais dias do que o cookie vive; compras que nao chegaram a
 // encomenda ao fim de 30 dias (sao dados pessoais de quem nao comprou);
-// ligacoes de entrada usadas ou expiradas ha mais de um dia.
-$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class]])
+// ligacoes de entrada usadas ou expiradas ha mais de um dia; emails da caixa
+// de saida com mais de 24 meses.
+$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class]])
     ->dailyAt('04:45')
     ->withoutOverlapping(), 'model:prune');
 

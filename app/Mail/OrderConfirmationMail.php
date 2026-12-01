@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Models\Order;
 use App\Services\BrandSettings;
 use App\Stripe\MultibancoReference;
@@ -20,7 +22,7 @@ use Illuminate\Support\Carbon;
  */
 class OrderConfirmationMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels;
 
     /** @var array{entity: string, reference: string, amount: string, until: string, url: string|null}|null */
     private ?array $multibanco = null;
@@ -33,6 +35,16 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
         // O worker so pode ler a encomenda depois do commit da transacao
         // que a criou (config/queue.php ja usa after_commit).
         $this->afterCommit();
+    }
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::TRANSACTIONAL;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'order_confirmation';
     }
 
     public function envelope(): Envelope

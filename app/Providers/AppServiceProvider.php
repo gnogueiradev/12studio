@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Alerts\AuthEventSubscriber;
 use App\Alerts\SystemAlerts;
+use App\Email\Listeners\GuardDirectMail;
+use App\Email\Listeners\RecordDirectMail;
 use App\Mcp\CurrentToken;
 use App\Models\PromoCode;
 use App\Models\User;
@@ -17,6 +19,8 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Events\DiagnosingHealth;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Mail\Markdown;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Date;
@@ -70,6 +74,7 @@ class AppServiceProvider extends ServiceProvider
         $this->configurePassport();
         $this->configureRateLimiting();
         $this->configureAlerts();
+        $this->configureDirectMail();
 
         // Os erros da montra (404, 500) com o layout dela; o resto fica igual.
         Inertia::handleExceptionsUsing(fn (ExceptionResponse $response) => app(StoreErrorPage::class)($response));
@@ -87,6 +92,17 @@ class AppServiceProvider extends ServiceProvider
         Queue::failing(fn (JobFailed $event) => app(SystemAlerts::class)->jobFailed($event));
 
         Event::listen(DiagnosingHealth::class, fn () => app(SystemAlerts::class)->checkHeartbeat());
+    }
+
+    /**
+     * Os emails que nao passam pela caixa de saida: a supressao cancela-os na
+     * hora de sair e cada envio fica em `outbound_emails`. A mao, porque o
+     * auto-discovery so ve `app/Listeners`.
+     */
+    protected function configureDirectMail(): void
+    {
+        Event::listen(MessageSending::class, GuardDirectMail::class);
+        Event::listen(MessageSent::class, RecordDirectMail::class);
     }
 
     /**
@@ -294,6 +310,9 @@ class AppServiceProvider extends ServiceProvider
         // Os avisos do Stripe: o mesmo, com mais folga — um reembolso ou um
         // lote de pagamentos manda varios de seguida.
         RateLimiter::for('stripe-webhook', fn (Request $request): Limit => Limit::perMinute(300)->by('stripe-webhook:'.ClientIp::key($request)));
+
+        // Os avisos da Brevo: um lote de devolucoes chega de seguida.
+        RateLimiter::for('email-webhook', fn (Request $request): Limit => Limit::perMinute(300)->by('email-webhook:'.ClientIp::key($request)));
     }
 
     /**

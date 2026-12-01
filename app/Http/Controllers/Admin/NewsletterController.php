@@ -8,6 +8,7 @@ use App\Mail\NewsletterMail;
 use App\Models\Media;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
+use App\Models\OutboundEmail;
 use App\Models\Product;
 use App\Newsletter\NewsletterRenderer;
 use App\Newsletter\NewsletterSender;
@@ -100,7 +101,15 @@ class NewsletterController extends Controller
                 'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
             ],
             'confirmedCount' => $this->confirmedCount(),
-            'delivery' => $newsletter->isEditable() ? null : $newsletter->deliveryCounts(),
+            'delivery' => $newsletter->isEditable() ? null : [
+                ...$newsletter->deliveryCounts(),
+                // Dos `pending`, os que esperam pelas 09:00 (horas de
+                // silencio ou limite diario): nao estao presos.
+                'waiting' => $newsletter->deliveries()
+                    ->where('status', OutboundEmail::STATUS_QUEUED)
+                    ->where('next_attempt_at', '>', now())
+                    ->count(),
+            ],
             'knownProducts' => Product::query()
                 ->whereIn('id', $productIds)
                 ->with('images')

@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Models\PromoCode;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -13,9 +15,21 @@ use Illuminate\Mail\Mailables\Envelope;
  */
 class WelcomePromoCodeMail extends Mailable
 {
+    use DeclaresEmailFamily;
+
     public function __construct(
         public PromoCode $promoCode,
     ) {}
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::REQUEST;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'welcome_promo_code';
+    }
 
     public function envelope(): Envelope
     {

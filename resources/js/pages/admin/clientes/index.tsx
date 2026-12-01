@@ -123,13 +123,14 @@ export default function CustomersIndex({
         visit({ ...filters, search, ...changes });
 
     /*
-     * Pesquisa ao vivo, como no design. A guarda `search === filters.search`
-     * trava o pedido na montagem e, sobretudo, depois de cada resposta — sem
-     * ela a página que volta do servidor voltava a disparar a pesquisa que a
-     * produziu, em ciclo.
+     * Pesquisa ao vivo, como no design. A guarda `search.trim() ===
+     * filters.search` trava o pedido na montagem e, sobretudo, depois de cada
+     * resposta — sem ela a página que volta do servidor voltava a disparar a
+     * pesquisa que a produziu, em ciclo. O `trim()` porque o servidor devolve o
+     * termo aparado: com um espaço no fim, a comparação nunca batia.
      */
     useEffect(() => {
-        if (search === filters.search) {
+        if (search.trim() === filters.search) {
             return;
         }
 

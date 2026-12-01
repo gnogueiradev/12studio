@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
+    BookUser,
     Boxes,
     Calculator,
     ExternalLink,
@@ -91,6 +92,12 @@ const backofficeNavItems: NavItem[] = [
         title: 'Newsletter',
         href: '/admin/newsletter',
         icon: Mail,
+    },
+    {
+        // Uma pessoa por email: clientes, inscritos e quem comprou.
+        title: 'Contactos',
+        href: '/admin/marketing/contactos',
+        icon: BookUser,
     },
     {
         title: 'Materiais',

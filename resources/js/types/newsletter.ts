@@ -64,11 +64,13 @@ export type DeliveryCounts = {
     recipients: number;
     /** À espera ou a sair. */
     pending: number;
+    /** Dos `pending`, os que esperam pelas 09:00 (horas de silêncio ou limite diário). */
+    waiting: number;
     sent: number;
     failed: number;
     /** Ficaram a meio de uma falha: podem ter chegado e não se reenviam. */
     unknown: number;
-    /** A pessoa saiu da newsletter entre o "Enviar" e a vez dela. */
+    /** Não saíram de propósito: a pessoa saiu da newsletter ou o endereço foi suprimido (queixa, bounce, apagamento) entre o "Enviar" e a vez dela. */
     skipped: number;
 };
 

@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Models\User;
 use App\Services\BrandSettings;
 use Carbon\CarbonInterface;
@@ -18,7 +20,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class ApiKeyCreatedMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels;
 
     public function __construct(
         public User $user,
@@ -27,6 +29,16 @@ class ApiKeyCreatedMail extends Mailable implements ShouldQueue
         public ?CarbonInterface $expiresAt,
     ) {
         $this->afterCommit();
+    }
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::INTERNAL;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'api_key_created';
     }
 
     public function envelope(): Envelope

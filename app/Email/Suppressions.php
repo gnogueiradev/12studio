@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Email;
+
+use App\Models\EmailSuppression;
+use App\Models\PromoCode;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * A lista de supressao: quem nao recebe emails e porque. Uma linha por motivo.
+ */
+class Suppressions
+{
+    /**
+     * Os motivos do mais forte para o mais fraco.
+     */
+    private const STRENGTH = [
+        EmailSuppression::REASON_HARD_BOUNCE,
+        EmailSuppression::REASON_COMPLAINT,
+        EmailSuppression::REASON_ERASURE,
+        EmailSuppression::REASON_MANUAL,
+    ];
+
+    /**
+     * HMAC-SHA256 do email normalizado, com a APP_KEY. Um sha256 simples
+     * revertia-se com um dicionario de emails.
+     *
+     * ATENCAO: rodar a APP_KEY muda todos os hashes e deixa os apagamentos
+     * (que so guardam o hash) sem efeito. Fica nas notas de deploy.
+     */
+    public static function hash(string $email): string
+    {
+        return hash_hmac('sha256', (string) PromoCode::normalizeEmail($email), (string) config('app.key'));
+    }
+
+    public function suppress(string $email, string $reason, ?string $source = null): void
+    {
+        // Um endereco em branco nao e ninguem: todos colidiam no mesmo hash.
+        $normalized = PromoCode::normalizeEmail($email);
+        if ($normalized === null) {
+            return;
+        }
+
+        $hash = self::hash($email);
+        $erasure = $reason === EmailSuppression::REASON_ERASURE;
+
+        // Atomico: ou ficam a criada e as outras sem email, ou nada. O
+        // createOrFirst tolera dois webhooks em simultaneo (o indice unico
+        // decide, o perdedor le a linha do vencedor).
+        DB::transaction(function () use ($hash, $reason, $source, $normalized, $erasure): void {
+            // Depois de apagada, a pessoa nunca mais volta a ter o endereco
+            // guardado: um bounce tardio cria a linha so com o hash.
+            $forgotten = $erasure || EmailSuppression::query()
+                ->where('email_hash', $hash)
+                ->where('reason', EmailSuppression::REASON_ERASURE)
+                ->exists();
+
+            EmailSuppression::query()->createOrFirst(
+                ['email_hash' => $hash, 'reason' => $reason],
+                [
+                    'email' => $forgotten ? null : $normalized,
+                    'source' => $source,
+                ],
+            );
+
+            // Apagar e esquecer: nenhuma linha desta pessoa guarda o endereco.
+            // Volta-se a ver depois do insert: uma erasure que entrou entre a
+            // verificacao de cima e o insert deixava a linha nova com o email.
+            $erased = $erasure || EmailSuppression::query()
+                ->where('email_hash', $hash)
+                ->where('reason', EmailSuppression::REASON_ERASURE)
+                ->exists();
+
+            if ($erased) {
+                EmailSuppression::query()->where('email_hash', $hash)->update(['email' => null]);
+            }
+        });
+    }
+
+    public function blocks(string $email, string $family): bool
+    {
+        if ($family === EmailFamily::INTERNAL || PromoCode::normalizeEmail($email) === null) {
+            return false;
+        }
+
+        $query = EmailSuppression::query()->where('email_hash', self::hash($email));
+
+        // Nos transacionais so um hard_bounce bloqueia: ninguem fica sem a
+        // fatura por se ter queixado de uma newsletter.
+        if ($family === EmailFamily::TRANSACTIONAL) {
+            $query->where('reason', EmailSuppression::REASON_HARD_BOUNCE);
+        }
+
+        return $query->exists();
+    }
+
+    public function reasonFor(string $email): ?string
+    {
+        if (PromoCode::normalizeEmail($email) === null) {
+            return null;
+        }
+
+        $reasons = EmailSuppression::query()
+            ->where('email_hash', self::hash($email))
+            ->pluck('reason')
+            ->all();
+
+        foreach (self::STRENGTH as $reason) {
+            if (in_array($reason, $reasons, true)) {
+                return $reason;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Levantar a ERASURE significa que as supressoes seguintes voltam a
+     * guardar o endereco: so se usa quando a pessoa o da outra vez, com uma
+     * nova subscricao confirmada.
+     */
+    public function lift(string $email, string $reason): void
+    {
+        if (PromoCode::normalizeEmail($email) === null) {
+            return;
+        }
+
+        EmailSuppression::query()
+            ->where('email_hash', self::hash($email))
+            ->where('reason', $reason)
+            ->delete();
+    }
+}

@@ -1,0 +1,290 @@
+<?php
+
+namespace Tests\Feature\Email;
+
+use App\Email\EmailFamily;
+use App\Email\GateDecision;
+use App\Email\OutboxGate;
+use App\Email\Suppressions;
+use App\Models\Checkout;
+use App\Models\EmailSuppression;
+use App\Models\NewsletterSubscription;
+use App\Models\Order;
+use App\Models\OutboundEmail;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * As regras de cada email, na hora de sair: supressao e base legal saltam de
+ * vez; horas de silencio e limite diario fazem esperar, nunca saltar.
+ */
+class OutboxGateTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function gate(): OutboxGate
+    {
+        return app(OutboxGate::class);
+    }
+
+    private function at(string $utc): CarbonImmutable
+    {
+        $now = CarbonImmutable::parse($utc, 'UTC');
+        CarbonImmutable::setTestNow($now);
+
+        return $now;
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function marketing(string $email = 'ana@exemplo.pt', array $attributes = []): OutboundEmail
+    {
+        $subscription = NewsletterSubscription::query()->where('email', $email)->first()
+            ?? NewsletterSubscription::factory()->create(['email' => $email]);
+
+        return OutboundEmail::factory()->create([
+            'email' => $email,
+            'family' => EmailFamily::MARKETING,
+            'kind' => OutboundEmail::KIND_NEWSLETTER,
+            'newsletter_subscription_id' => $subscription->id,
+            ...$attributes,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function row(string $family, string $email = 'ana@exemplo.pt', array $attributes = []): OutboundEmail
+    {
+        return OutboundEmail::factory()->create([
+            'email' => $email,
+            'family' => $family,
+            'kind' => 'teste',
+            ...$attributes,
+        ]);
+    }
+
+    /** Um cliente da base (`CustomerBase`): comprou na loja sem marcar a caixa. */
+    private function customer(string $email): User
+    {
+        $user = User::factory()->create(['email' => $email]);
+        $order = Order::factory()->paid()->channel('website')->create([
+            'user_id' => $user->id,
+            'email' => $email,
+            'status' => 'shipped',
+        ]);
+        Checkout::factory()->create([
+            'user_id' => $user->id,
+            'order_id' => $order->id,
+            'status' => 'completed',
+            'marketing_opt_out' => false,
+        ]);
+
+        return $user;
+    }
+
+    private function assertDeferred(GateDecision $decision, string $untilUtc, string $reason): void
+    {
+        $this->assertSame(GateDecision::DEFER, $decision->action);
+        $this->assertSame($reason, $decision->reason);
+        $this->assertNotNull($decision->until);
+        $this->assertSame($untilUtc, $decision->until->utc()->format('Y-m-d H:i:s'));
+    }
+
+    public function test_the_rules_are_configurable(): void
+    {
+        $this->assertSame('Europe/Lisbon', config('email.timezone'));
+        $this->assertSame([9, 20], config('email.quiet_hours'));
+        $this->assertSame(1, config('email.daily_cap'));
+    }
+
+    public function test_a_suppressed_address_is_skipped(): void
+    {
+        $now = $this->at('2026-12-02 10:00:00');
+        $suppressions = app(Suppressions::class);
+        $suppressions->suppress('ana@exemplo.pt', EmailSuppression::REASON_COMPLAINT);
+
+        $decision = $this->gate()->check($this->marketing('ana@exemplo.pt'), $now);
+
+        $this->assertSame(GateDecision::SKIP, $decision->action);
+        $this->assertSame(GateDecision::REASON_SUPPRESSED, $decision->reason);
+        $this->assertNull($decision->until);
+
+        // Nos transacionais so o hard_bounce bloqueia (a regra das supressoes).
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->row(EmailFamily::TRANSACTIONAL), $now)->action);
+        $suppressions->suppress('ana@exemplo.pt', EmailSuppression::REASON_HARD_BOUNCE);
+        $this->assertSame(GateDecision::REASON_SUPPRESSED, $this->gate()->check($this->row(EmailFamily::TRANSACTIONAL), $now)->reason);
+        $this->assertSame(GateDecision::REASON_SUPPRESSED, $this->gate()->check($this->row(EmailFamily::REQUEST), $now)->reason);
+    }
+
+    public function test_marketing_needs_a_confirmed_subscription_now(): void
+    {
+        $now = $this->at('2026-12-02 10:00:00');
+        $row = $this->marketing('ana@exemplo.pt');
+
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, $now)->action);
+
+        NewsletterSubscription::query()->whereKey($row->newsletter_subscription_id)
+            ->update(['status' => NewsletterSubscription::STATUS_UNSUBSCRIBED]);
+
+        $decision = $this->gate()->check($row, $now);
+        $this->assertSame(GateDecision::SKIP, $decision->action);
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $decision->reason);
+
+        // Sem inscricao na linha, procura-se pelo email (normalizado).
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($this->row(EmailFamily::MARKETING, 'rui@exemplo.pt'), $now)->reason);
+        NewsletterSubscription::factory()->create(['email' => 'rui@exemplo.pt']);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->row(EmailFamily::MARKETING, ' Rui@Exemplo.pt'), $now)->action);
+        NewsletterSubscription::factory()->pending()->create(['email' => 'pendente@exemplo.pt']);
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($this->row(EmailFamily::MARKETING, 'pendente@exemplo.pt'), $now)->reason);
+    }
+
+    public function test_customer_family_needs_the_customer_base(): void
+    {
+        $now = $this->at('2026-12-02 10:00:00');
+
+        $decision = $this->gate()->check($this->row(EmailFamily::CUSTOMER, 'curioso@exemplo.pt'), $now);
+        $this->assertSame(GateDecision::SKIP, $decision->action);
+        $this->assertSame(GateDecision::REASON_NO_CUSTOMER_BASE, $decision->reason);
+
+        $this->customer('cliente@exemplo.pt');
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->row(EmailFamily::CUSTOMER, 'cliente@exemplo.pt'), $now)->action);
+
+        // A newsletter nao chega para ser cliente, nem o cliente precisa dela.
+        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt']);
+        $this->assertSame(GateDecision::REASON_NO_CUSTOMER_BASE, $this->gate()->check($this->row(EmailFamily::CUSTOMER, 'leitor@exemplo.pt'), $now)->reason);
+    }
+
+    public function test_marketing_at_21h30_in_december_waits_for_9h_lisbon(): void
+    {
+        // Em dezembro, Lisboa = UTC.
+        $now = $this->at('2026-12-05 21:30:00');
+
+        $this->assertDeferred($this->gate()->check($this->marketing(), $now), '2026-12-06 09:00:00', GateDecision::REASON_QUIET_HOURS);
+    }
+
+    public function test_marketing_at_8h30_in_july_waits_for_9h_lisbon(): void
+    {
+        // Em julho, Lisboa = UTC+1: 07:30 UTC sao 08:30 em Lisboa.
+        $now = $this->at('2027-07-01 07:30:00');
+
+        $this->assertDeferred($this->gate()->check($this->marketing(), $now), '2027-07-01 08:00:00', GateDecision::REASON_QUIET_HOURS);
+    }
+
+    public function test_the_quiet_hours_end_at_20h_and_start_at_9h(): void
+    {
+        $this->at('2026-12-05 09:00:00');
+        $row = $this->marketing();
+
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, CarbonImmutable::parse('2026-12-05 09:00:00', 'UTC'))->action);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, CarbonImmutable::parse('2026-12-05 19:59:59', 'UTC'))->action);
+        $this->assertDeferred($this->gate()->check($row, CarbonImmutable::parse('2026-12-05 20:00:00', 'UTC')), '2026-12-06 09:00:00', GateDecision::REASON_QUIET_HOURS);
+        // Em julho, 19:30 UTC ja sao 20:30 em Lisboa.
+        $this->assertDeferred($this->gate()->check($row, CarbonImmutable::parse('2027-07-01 19:30:00', 'UTC')), '2027-07-02 08:00:00', GateDecision::REASON_QUIET_HOURS);
+        // E a customer tambem espera.
+        $this->customer('cliente@exemplo.pt');
+        $this->assertDeferred(
+            $this->gate()->check($this->row(EmailFamily::CUSTOMER, 'cliente@exemplo.pt'), CarbonImmutable::parse('2026-12-05 06:00:00', 'UTC')),
+            '2026-12-05 09:00:00',
+            GateDecision::REASON_QUIET_HOURS,
+        );
+    }
+
+    public function test_a_second_marketing_or_customer_email_the_same_lisbon_day_waits(): void
+    {
+        $now = $this->at('2026-12-02 15:00:00');
+        $this->customer('ana@exemplo.pt');
+        // Ja saiu um as 10:00 de hoje (de outra fonte, familia customer).
+        $this->row(EmailFamily::CUSTOMER, 'ana@exemplo.pt', [
+            'status' => OutboundEmail::STATUS_SENT,
+            'sent_at' => '2026-12-02 10:00:00',
+            'reserved_at' => '2026-12-02 10:00:00',
+        ]);
+
+        $this->assertDeferred($this->gate()->check($this->marketing('ana@exemplo.pt'), $now), '2026-12-03 09:00:00', GateDecision::REASON_DAILY_CAP);
+        $this->assertDeferred($this->gate()->check($this->row(EmailFamily::CUSTOMER, 'ana@exemplo.pt'), $now), '2026-12-03 09:00:00', GateDecision::REASON_DAILY_CAP);
+
+        // Outra pessoa nao conta.
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->marketing('rui@exemplo.pt'), $now)->action);
+    }
+
+    public function test_a_row_still_sending_counts_for_the_cap_but_the_row_itself_does_not(): void
+    {
+        $now = $this->at('2026-12-02 15:00:00');
+        // A propria linha, reservada agora: nao conta contra si mesma.
+        $self = $this->marketing('ana@exemplo.pt', [
+            'status' => OutboundEmail::STATUS_SENDING,
+            'reserved_at' => '2026-12-02 15:00:00',
+        ]);
+        // Ontem, um transacional e um falhado: nada disto conta.
+        $this->row(EmailFamily::MARKETING, 'ana@exemplo.pt', ['status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-12-01 18:00:00', 'kind' => 'ontem']);
+        $this->row(EmailFamily::TRANSACTIONAL, 'ana@exemplo.pt', ['status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-12-02 11:00:00']);
+        $this->row(EmailFamily::MARKETING, 'ana@exemplo.pt', ['status' => OutboundEmail::STATUS_FAILED, 'reserved_at' => '2026-12-02 11:00:00', 'kind' => 'falhado']);
+
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($self, $now)->action);
+
+        // Uma outra ainda a sair (sem sent_at) ja conta, pela reserva.
+        $this->row(EmailFamily::MARKETING, 'ana@exemplo.pt', ['status' => OutboundEmail::STATUS_SENDING, 'reserved_at' => '2026-12-02 14:59:00', 'kind' => 'a sair']);
+
+        $this->assertDeferred($this->gate()->check($self, $now), '2026-12-03 09:00:00', GateDecision::REASON_DAILY_CAP);
+    }
+
+    public function test_an_unknown_row_the_same_lisbon_day_counts_for_the_cap(): void
+    {
+        $now = $this->at('2026-12-02 15:00:00');
+        // Ficou a meio de uma falha as 10:00: pode ter sido entregue.
+        $this->row(EmailFamily::MARKETING, 'ana@exemplo.pt', [
+            'status' => OutboundEmail::STATUS_UNKNOWN,
+            'reserved_at' => '2026-12-02 10:00:00',
+            'kind' => 'incerto',
+        ]);
+
+        $this->assertDeferred($this->gate()->check($this->marketing('ana@exemplo.pt'), $now), '2026-12-03 09:00:00', GateDecision::REASON_DAILY_CAP);
+    }
+
+    public function test_the_morning_of_the_summer_time_change_waits_for_9h_lisbon(): void
+    {
+        // 28 de marco de 2027: Lisboa passa a UTC+1 a 01:00 UTC. As 07:30 UTC
+        // sao 08:30 em Lisboa.
+        $now = $this->at('2027-03-28 07:30:00');
+
+        $this->assertDeferred($this->gate()->check($this->marketing(), $now), '2027-03-28 08:00:00', GateDecision::REASON_QUIET_HOURS);
+    }
+
+    public function test_the_day_of_the_cap_is_counted_in_lisbon(): void
+    {
+        // 23:30 UTC de 30 de junho ja e 1 de julho em Lisboa.
+        $this->at('2027-07-01 10:00:00');
+        $this->row(EmailFamily::MARKETING, 'ana@exemplo.pt', ['status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2027-06-30 23:30:00', 'kind' => 'meia-noite']);
+        $row = $this->marketing('ana@exemplo.pt');
+
+        $this->assertDeferred($this->gate()->check($row, CarbonImmutable::parse('2027-07-01 10:00:00', 'UTC')), '2027-07-02 08:00:00', GateDecision::REASON_DAILY_CAP);
+
+        // No dia seguinte de Lisboa (que comeca as 23:00 UTC) ja pode.
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, CarbonImmutable::parse('2027-07-02 08:00:00', 'UTC'))->action);
+    }
+
+    public function test_request_and_transactional_ignore_quiet_hours_and_the_cap(): void
+    {
+        $now = $this->at('2026-12-05 23:00:00');
+        $this->row(EmailFamily::MARKETING, 'ana@exemplo.pt', ['status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-12-05 10:00:00', 'kind' => 'newsletter']);
+
+        foreach ([EmailFamily::REQUEST, EmailFamily::TRANSACTIONAL] as $family) {
+            // Nem precisam de base: ninguem aqui e cliente nem inscrito.
+            $decision = $this->gate()->check($this->row($family, 'ana@exemplo.pt', ['kind' => $family]), $now);
+
+            $this->assertSame(GateDecision::SEND, $decision->action, $family);
+            $this->assertNull($decision->reason);
+            $this->assertNull($decision->until);
+        }
+
+        // E nao contam para o limite de quem vem a seguir.
+        $this->at('2026-12-06 10:00:00');
+        $this->row(EmailFamily::TRANSACTIONAL, 'rui@exemplo.pt', ['status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-12-06 09:30:00']);
+        $this->row(EmailFamily::REQUEST, 'rui@exemplo.pt', ['status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-12-06 09:40:00', 'kind' => 'pedido']);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->marketing('rui@exemplo.pt'), CarbonImmutable::parse('2026-12-06 10:00:00', 'UTC'))->action);
+    }
+}

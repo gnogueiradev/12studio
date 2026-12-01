@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Mcp\Tools\Read;
+
+use App\Customers\CustomerBase;
+use App\Email\EmailFamily;
+use App\Mcp\McpFormat;
+use App\Mcp\Tools\StudioTool;
+use App\Models\EmailSuppression;
+use App\Models\Newsletter;
+use App\Models\NewsletterSubscription;
+use App\Models\OutboundEmail;
+use App\Models\User;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\ResponseFactory;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Attributes\Name;
+use Laravel\Mcp\Server\Attributes\Title;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+
+#[Name('marketing_overview')]
+#[Title('Resumo de marketing')]
+#[Description('Números do marketing: inscrições na newsletter (confirmadas e por confirmar), tamanho da base de clientes, supressões por motivo, emails enviados nos últimos 30 dias por família e newsletters a enviar neste momento. Só contagens, sem dados de pessoas.')]
+#[IsReadOnly]
+#[IsIdempotent]
+class MarketingOverviewTool extends StudioTool
+{
+    protected function run(Request $request, User $user): Response|ResponseFactory
+    {
+        $subscriptions = NewsletterSubscription::query()
+            ->whereIn('status', [NewsletterSubscription::STATUS_CONFIRMED, NewsletterSubscription::STATUS_PENDING])
+            ->select('status', DB::raw('count(*) as total'))
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        // Uma pessoa pode ter varias linhas (um motivo de cada vez): conta-se
+        // o hash, que e o que a identifica.
+        $suppressions = EmailSuppression::query()
+            ->select('reason', DB::raw('count(distinct email_hash) as total'))
+            ->groupBy('reason')
+            ->pluck('total', 'reason');
+
+        $sent = OutboundEmail::query()
+            ->where('status', OutboundEmail::STATUS_SENT)
+            ->where('sent_at', '>=', now()->subDays(30))
+            ->select('family', DB::raw('count(*) as total'))
+            ->groupBy('family')
+            ->pluck('total', 'family');
+
+        $sending = Newsletter::query()
+            ->where('status', Newsletter::STATUS_SENDING)
+            ->orderBy('id')
+            ->get(['id', 'subject', 'started_at']);
+
+        return Response::structured([
+            'subscriptions' => [
+                'confirmed' => (int) ($subscriptions[NewsletterSubscription::STATUS_CONFIRMED] ?? 0),
+                'pending' => (int) ($subscriptions[NewsletterSubscription::STATUS_PENDING] ?? 0),
+            ],
+            'customer_base' => CustomerBase::users()->count(),
+            'suppressions' => $this->counts($suppressions, [
+                EmailSuppression::REASON_HARD_BOUNCE,
+                EmailSuppression::REASON_COMPLAINT,
+                EmailSuppression::REASON_MANUAL,
+                EmailSuppression::REASON_ERASURE,
+            ]),
+            'emails_sent_last_30_days' => $this->counts($sent, EmailFamily::ALL),
+            'newsletters_sending' => $sending->map(fn (Newsletter $newsletter): array => [
+                'id' => $newsletter->id,
+                'subject' => McpFormat::untrusted($newsletter->subject),
+                'started_at' => $newsletter->started_at?->format('Y-m-d H:i'),
+            ])->values()->all(),
+        ]);
+    }
+
+    /**
+     * Todas as chaves conhecidas, com zero onde nao ha nada: o modelo le
+     * "0 queixas" em vez de ter de adivinhar se a chave faltava.
+     *
+     * @param  Collection<array-key, mixed>  $found
+     * @param  list<string>  $keys
+     * @return array<string, int>
+     */
+    private function counts(Collection $found, array $keys): array
+    {
+        $counts = [];
+
+        foreach ($keys as $key) {
+            $counts[$key] = (int) ($found[$key] ?? 0);
+        }
+
+        foreach ($found as $key => $total) {
+            $counts[(string) $key] ??= (int) $total;
+        }
+
+        return $counts;
+    }
+}

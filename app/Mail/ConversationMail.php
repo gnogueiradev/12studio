@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Models\Conversation;
 use App\Services\BrandSettings;
 use App\Services\StoreSettings;
@@ -21,13 +23,18 @@ use Illuminate\Queue\SerializesModels;
  */
 abstract class ConversationMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels;
 
     public function __construct(
         public Conversation $conversation,
         public string $token,
     ) {
         $this->afterCommit();
+    }
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::TRANSACTIONAL;
     }
 
     abstract protected function subjectKey(): string;

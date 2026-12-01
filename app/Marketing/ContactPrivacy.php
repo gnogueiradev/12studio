@@ -1,0 +1,232 @@
+<?php
+
+namespace App\Marketing;
+
+use App\Customers\CustomerBase;
+use App\Email\Suppressions;
+use App\Models\ContactNote;
+use App\Models\EmailSuppression;
+use App\Models\NewsletterSubscription;
+use App\Models\NotifySubscription;
+use App\Models\Order;
+use App\Models\OutboundEmail;
+use App\Models\PromoCode;
+use App\Models\RepeatOffer;
+use App\Models\User;
+use DateTimeInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Os direitos do RGPD no CRM: exportar tudo o que se guarda sobre uma pessoa e
+ * apagar os dados de marketing.
+ *
+ * Apagar nunca toca na conta (so liga a recusa de ofertas,
+ * `marketing_opt_out_at`), nas moradas nem nas encomendas: as encomendas sao
+ * registo fiscal ate ao `orders:anonymize`. Pelo mesmo motivo ficam as
+ * ofertas (`repeat_offers`) e os codigos pessoais ja usados, que apontam para
+ * encomendas. Fica uma supressao `erasure` so com o hash, para a pessoa nao
+ * voltar a receber nada; levanta-se quando ela se volta a inscrever
+ * (`App\Newsletter\Subscriptions`).
+ *
+ * Os emails comparam-se como em `Contacts`: `lower(trim(email))` na BD contra
+ * o `PromoCode::normalizeEmail` do PHP.
+ */
+class ContactPrivacy
+{
+    public function __construct(private readonly Suppressions $suppressions) {}
+
+    /**
+     * Tudo o que o CRM guarda sobre o email, para descarregar.
+     *
+     * @return array{
+     *     email: string,
+     *     account: array<string, mixed>|null,
+     *     newsletter: array<string, mixed>|null,
+     *     waitlist: array<int, array<string, mixed>>,
+     *     customer_base: bool,
+     *     orders: array<int, array<string, mixed>>,
+     *     offers: array<int, array<string, mixed>>,
+     *     promo_codes: array<int, array<string, mixed>>,
+     *     emails: array<int, array<string, mixed>>,
+     *     notes: array<int, array<string, mixed>>,
+     *     suppression: string|null,
+     * }
+     */
+    public function export(string $email): array
+    {
+        $email = $this->normalize($email);
+
+        $user = $this->byEmail(User::query()->customers(), $email)->orderBy('id')->first();
+        $subscription = $this->byEmail(NewsletterSubscription::query(), $email)->orderBy('id')->first();
+
+        $export = [
+            'email' => $email,
+            'account' => $user === null ? null : [
+                'name' => $user->name,
+                'email' => $user->email,
+                'phone' => $user->phone,
+                'created_at' => $this->date($user->created_at),
+                'marketing_opt_out_at' => $this->date($user->marketing_opt_out_at),
+            ],
+            'newsletter' => $subscription === null ? null : [
+                'status' => $subscription->status,
+                'source' => $subscription->source,
+                'consent_version' => $subscription->consent_version,
+                'created_at' => $this->date($subscription->created_at),
+                'confirmation_sent_at' => $this->date($subscription->confirmation_sent_at),
+                'confirmed_at' => $this->date($subscription->confirmed_at),
+                'unsubscribed_at' => $this->date($subscription->unsubscribed_at),
+            ],
+            'waitlist' => $this->byEmail(NotifySubscription::query(), $email)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (NotifySubscription $waitlist): array => [
+                    'created_at' => $this->date($waitlist->created_at),
+                    'invited_at' => $this->date($waitlist->invited_at),
+                ])->values()->all(),
+            'customer_base' => CustomerBase::includes($email),
+            'orders' => $this->byEmail(Order::query(), $email)
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Order $order): array => [
+                    'order_number' => $order->order_number,
+                    'created_at' => $this->date($order->created_at),
+                    'status' => $order->status,
+                    'payment_status' => $order->payment_status,
+                    'total_cents' => $order->total_cents,
+                    'currency' => $order->currency,
+                ])->values()->all(),
+            'offers' => $this->byEmail(RepeatOffer::query(), $email)
+                ->with(['order:id,order_number', 'promoCode:id,code'])
+                ->orderBy('id')
+                ->get()
+                ->map(fn (RepeatOffer $offer): array => [
+                    'order_number' => $offer->order?->order_number,
+                    'code' => $offer->promoCode?->code,
+                    'sent_at' => $this->date($offer->sent_at),
+                    'reminded_at' => $this->date($offer->reminded_at),
+                ])->values()->all(),
+            'promo_codes' => $this->byEmail(PromoCode::query(), $email)
+                ->withExists('redemptions')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (PromoCode $code): array => [
+                    'code' => $code->code,
+                    'channel' => $code->channel,
+                    'type' => $code->type,
+                    'value' => $code->value,
+                    'expires_at' => $this->date($code->expires_at),
+                    'is_active' => $code->is_active,
+                    'used' => (bool) $code->getAttribute('redemptions_exists'),
+                    'created_at' => $this->date($code->created_at),
+                ])->values()->all(),
+            'emails' => $this->byEmail(OutboundEmail::query(), $email)
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (OutboundEmail $outbound): array => [
+                    'family' => $outbound->family,
+                    'kind' => $outbound->kind,
+                    'status' => $outbound->status,
+                    'skip_reason' => $outbound->skip_reason,
+                    'problem' => $outbound->problem,
+                    'created_at' => $this->date($outbound->created_at),
+                    'sent_at' => $this->date($outbound->sent_at),
+                ])->values()->all(),
+            'notes' => $this->byEmail(ContactNote::query(), $email)
+                ->with('author:id,name')
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (ContactNote $note): array => [
+                    'body' => $note->body,
+                    'author' => $note->author?->name,
+                    'created_at' => $this->date($note->created_at),
+                ])->values()->all(),
+            'suppression' => $this->suppressions->reasonFor($email),
+        ];
+
+        // Fica registado quem exportou, como no apagamento: so o hash.
+        Log::info('Contacto: dados exportados.', [
+            'email_hash' => Suppressions::hash($email),
+            'user_id' => Auth::id(),
+        ]);
+
+        return $export;
+    }
+
+    /**
+     * Apaga os dados de marketing do email, numa transacao. Pode correr duas
+     * vezes. Recusa (ValidationException) o email de uma conta da equipa.
+     */
+    public function erase(string $email): void
+    {
+        $email = $this->normalize($email);
+
+        if ($this->byEmail(User::query()->staff(), $email)->exists()) {
+            throw ValidationException::withMessages([
+                'email' => 'Este email é de uma conta da equipa: não se apaga aqui.',
+            ]);
+        }
+
+        DB::transaction(function () use ($email): void {
+            $this->byEmail(NewsletterSubscription::query(), $email)->delete();
+            $this->byEmail(NotifySubscription::query(), $email)->delete();
+            $this->byEmail(ContactNote::query(), $email)->delete();
+            $this->byEmail(OutboundEmail::query(), $email)->delete();
+
+            // Os pessoais por usar deixam de servir; os usados ficam, presos a
+            // uma encomenda.
+            $this->byEmail(PromoCode::query(), $email)
+                ->whereDoesntHave('redemptions')
+                ->update(['is_active' => false]);
+
+            // Fora da base de clientes, sem apagar a conta. A data da primeira
+            // recusa nao muda.
+            $this->byEmail(User::query()->customers(), $email)
+                ->whereNull('marketing_opt_out_at')
+                ->update(['marketing_opt_out_at' => now()]);
+
+            $this->suppressions->suppress($email, EmailSuppression::REASON_ERASURE);
+        });
+
+        Log::info('Contacto: dados de marketing apagados.', [
+            'email_hash' => Suppressions::hash($email),
+            'user_id' => Auth::id(),
+        ]);
+    }
+
+    /**
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    private function byEmail(Builder $query, string $email): Builder
+    {
+        // Sem joins: `email` e sempre a coluna da tabela do modelo.
+        return $query->whereRaw('lower(trim(email)) = ?', [$email]);
+    }
+
+    private function normalize(string $email): string
+    {
+        $normalized = PromoCode::normalizeEmail($email);
+
+        if ($normalized === null) {
+            throw ValidationException::withMessages(['email' => 'Falta o email.']);
+        }
+
+        return $normalized;
+    }
+
+    private function date(?DateTimeInterface $date): ?string
+    {
+        return $date?->format(DateTimeInterface::ATOM);
+    }
+}

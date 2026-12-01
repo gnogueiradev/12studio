@@ -179,7 +179,7 @@ export function SendPanel({
         {
             label: 'Saltados',
             value: delivery.skipped,
-            hint: 'Saíram da newsletter antes de chegar a vez deles.',
+            hint: 'Saíram da newsletter, ou o endereço foi suprimido, antes de chegar a vez deles.',
         },
     ];
 
@@ -217,6 +217,12 @@ export function SendPanel({
                         </div>
                     ))}
             </dl>
+            {sending && delivery.waiting > 0 && (
+                <p className="mt-3 text-sm text-muted-foreground">
+                    {delivery.waiting} à espera das 09:00 (horas de silêncio ou
+                    limite diário).
+                </p>
+            )}
             {delivery.failed > 0 && (
                 <Button
                     type="button"

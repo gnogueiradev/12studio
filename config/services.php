@@ -40,6 +40,12 @@ return [
         'guzzle' => ['connect_timeout' => 5, 'timeout' => 10],
     ],
 
+    // Brevo (SMTP): o webhook de devolucoes e queixas vai em
+    // /webhooks/email/{segredo}. Sem segredo, a rota responde 404.
+    'brevo' => [
+        'webhook_secret' => env('BREVO_WEBHOOK_SECRET'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

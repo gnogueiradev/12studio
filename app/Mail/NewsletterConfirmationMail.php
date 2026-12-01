@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Services\BrandSettings;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -19,7 +21,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class NewsletterConfirmationMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels;
 
     /**
      * Uma so tentativa: um timeout depois de o servidor aceitar o DATA pode
@@ -32,6 +34,16 @@ class NewsletterConfirmationMail extends Mailable implements ShouldBeEncrypted, 
     ) {
         // A inscricao so existe depois do commit.
         $this->afterCommit();
+    }
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::TRANSACTIONAL;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'newsletter_confirmation';
     }
 
     public function envelope(): Envelope

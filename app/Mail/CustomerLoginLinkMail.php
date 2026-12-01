@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Services\BrandSettings;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -16,13 +18,23 @@ use Illuminate\Mail\Mailables\Envelope;
  */
 class CustomerLoginLinkMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
 {
-    use Queueable;
+    use DeclaresEmailFamily, Queueable;
 
     public function __construct(
         public string $url,
     ) {
         // O link so funciona depois do commit que guardou o token.
         $this->afterCommit();
+    }
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::TRANSACTIONAL;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'customer_login_link';
     }
 
     public function envelope(): Envelope

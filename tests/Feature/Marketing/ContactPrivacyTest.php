@@ -1,0 +1,416 @@
+<?php
+
+namespace Tests\Feature\Marketing;
+
+use App\Email\EmailFamily;
+use App\Email\Suppressions;
+use App\Mail\NewsletterConfirmationMail;
+use App\Marketing\ContactKey;
+use App\Marketing\ContactPrivacy;
+use App\Models\Address;
+use App\Models\ContactNote;
+use App\Models\EmailSuppression;
+use App\Models\NewsletterSubscription;
+use App\Models\NotifySubscription;
+use App\Models\Order;
+use App\Models\OutboundEmail;
+use App\Models\PromoCode;
+use App\Models\PromoCodeRedemption;
+use App\Models\RepeatOffer;
+use App\Models\User;
+use App\Newsletter\Subscriptions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
+use Tests\TestCase;
+
+/**
+ * Os direitos do RGPD no CRM: exportar tudo o que se guarda sobre uma pessoa
+ * e apagar os dados de marketing, mantendo as encomendas (registo fiscal).
+ */
+class ContactPrivacyTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function privacy(): ContactPrivacy
+    {
+        return app(ContactPrivacy::class);
+    }
+
+    private function owner(): User
+    {
+        return User::factory()->owner()->create();
+    }
+
+    /** A pessoa com conta, inscricao, encomenda paga, email enviado e nota. */
+    private function ana(): User
+    {
+        $user = User::factory()->create([
+            'name' => 'Ana Silva',
+            'email' => 'Ana@Exemplo.pt',
+            'phone' => '912345678',
+            'created_at' => '2026-10-01 09:00:00',
+        ]);
+
+        NewsletterSubscription::factory()->create([
+            'email' => 'ana@exemplo.pt',
+            'source' => NewsletterSubscription::SOURCE_PURCHASE,
+            'consent_version' => 1,
+            'confirmed_at' => '2026-10-02 10:30:00',
+            'created_at' => '2026-10-02 10:00:00',
+        ]);
+
+        Order::factory()->paid()->create([
+            'order_number' => '2026-0042',
+            'email' => 'ana@exemplo.pt',
+            'user_id' => $user->id,
+            'customer_name' => 'Ana Silva',
+            'status' => 'shipped',
+            'total_cents' => 2500,
+            'shipping_address' => ['line1' => 'Rua das Flores 1', 'city' => 'Lisboa', 'postal_code' => '1000-001'],
+            'created_at' => '2026-11-10 12:00:00',
+        ]);
+
+        OutboundEmail::factory()->create([
+            'email' => 'ana@exemplo.pt',
+            'family' => EmailFamily::MARKETING,
+            'kind' => OutboundEmail::KIND_NEWSLETTER,
+            'status' => OutboundEmail::STATUS_SENT,
+            'created_at' => '2026-11-15 10:00:00',
+            'sent_at' => '2026-11-15 10:01:00',
+        ]);
+
+        ContactNote::query()->create([
+            'email' => 'ana@exemplo.pt',
+            'user_id' => User::factory()->admin()->create(['name' => 'Rita Admin'])->id,
+            'body' => 'Prefere recolha na loja.',
+        ]);
+
+        return $user;
+    }
+
+    public function test_export_has_everything_the_crm_keeps(): void
+    {
+        $this->ana();
+
+        NotifySubscription::query()->create(['email' => 'ana@exemplo.pt']);
+        PromoCode::factory()->create([
+            'code' => 'ANA-VOLTA',
+            'channel' => PromoCode::CHANNEL_REPEAT,
+            'email' => 'ana@exemplo.pt',
+        ]);
+        app(Suppressions::class)->suppress('ana@exemplo.pt', EmailSuppression::REASON_COMPLAINT);
+
+        // De outra pessoa: nao pode aparecer.
+        Order::factory()->paid()->create(['email' => 'bia@exemplo.pt']);
+        ContactNote::query()->create(['email' => 'bia@exemplo.pt', 'body' => 'Outra.']);
+
+        $export = $this->privacy()->export(' ANA@exemplo.pt ');
+
+        $this->assertSame([
+            'email', 'account', 'newsletter', 'waitlist', 'customer_base', 'orders',
+            'offers', 'promo_codes', 'emails', 'notes', 'suppression',
+        ], array_keys($export));
+
+        $this->assertSame('ana@exemplo.pt', $export['email']);
+
+        $this->assertSame('Ana Silva', $export['account']['name']);
+        $this->assertSame('Ana@Exemplo.pt', $export['account']['email']);
+        $this->assertSame('912345678', $export['account']['phone']);
+        $this->assertNull($export['account']['marketing_opt_out_at']);
+
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $export['newsletter']['status']);
+        $this->assertSame(NewsletterSubscription::SOURCE_PURCHASE, $export['newsletter']['source']);
+        $this->assertSame(1, $export['newsletter']['consent_version']);
+        $this->assertStringStartsWith('2026-10-02T10:30:00', (string) $export['newsletter']['confirmed_at']);
+
+        $this->assertCount(1, $export['waitlist']);
+        $this->assertFalse($export['customer_base']);
+
+        $this->assertCount(1, $export['orders']);
+        $this->assertSame('2026-0042', $export['orders'][0]['order_number']);
+        $this->assertSame('shipped', $export['orders'][0]['status']);
+        $this->assertSame('paid', $export['orders'][0]['payment_status']);
+        $this->assertSame(2500, $export['orders'][0]['total_cents']);
+
+        $this->assertSame([], $export['offers']);
+
+        $this->assertCount(1, $export['promo_codes']);
+        $this->assertSame('ANA-VOLTA', $export['promo_codes'][0]['code']);
+        $this->assertTrue($export['promo_codes'][0]['is_active']);
+        $this->assertFalse($export['promo_codes'][0]['used']);
+
+        $this->assertCount(1, $export['emails']);
+        $this->assertSame(EmailFamily::MARKETING, $export['emails'][0]['family']);
+        $this->assertSame(OutboundEmail::KIND_NEWSLETTER, $export['emails'][0]['kind']);
+        $this->assertSame(OutboundEmail::STATUS_SENT, $export['emails'][0]['status']);
+
+        $this->assertCount(1, $export['notes']);
+        $this->assertSame('Prefere recolha na loja.', $export['notes'][0]['body']);
+        $this->assertSame('Rita Admin', $export['notes'][0]['author']);
+
+        $this->assertSame(EmailSuppression::REASON_COMPLAINT, $export['suppression']);
+    }
+
+    public function test_the_export_downloads_as_a_json_file_without_the_email_in_the_name(): void
+    {
+        $this->ana();
+        $admin = User::factory()->admin()->create();
+        $url = route('admin.marketing.contacts.export', ContactKey::encode('ana@exemplo.pt'));
+
+        $response = $this->actingAs($admin)->get($url)->assertOk();
+
+        $disposition = (string) $response->headers->get('Content-Disposition');
+        $this->assertStringStartsWith('attachment;', $disposition);
+        $this->assertStringContainsString('contacto-'.now()->format('Y-m-d').'.json', $disposition);
+        $this->assertStringNotContainsString('ana', $disposition);
+        $this->assertSame('ana@exemplo.pt', $response->json('email'));
+        $this->assertSame('2026-0042', $response->json('orders.0.order_number'));
+
+        // Producao nao ve contactos; uma chave de quem nao e contacto e 404.
+        $this->actingAs(User::factory()->production()->create())->get($url)->assertForbidden();
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.contacts.export', ContactKey::encode('ninguem@exemplo.pt')))
+            ->assertNotFound();
+    }
+
+    public function test_the_export_is_logged_with_the_hash_and_who_exported(): void
+    {
+        $this->ana();
+        $admin = User::factory()->admin()->create();
+
+        Log::spy();
+
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.contacts.export', ContactKey::encode('ana@exemplo.pt')))
+            ->assertOk();
+
+        Log::shouldHaveReceived('info')->withArgs(function (string $message, array $context) use ($admin): bool {
+            return $context === ['email_hash' => Suppressions::hash('ana@exemplo.pt'), 'user_id' => $admin->id]
+                && ! str_contains($message, 'ana');
+        })->once();
+    }
+
+    public function test_notes_and_emails_stored_without_normalizing_are_exported_and_erased(): void
+    {
+        // Pelo DB::table, para saltar o mutator da nota: uma linha antiga ou
+        // escrita a mao com espacos e maiusculas.
+        DB::table('contact_notes')->insert([
+            'email' => ' Ana@X.pt ',
+            'body' => 'Nota antiga.',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('outbound_emails')->insert([
+            'email' => ' Ana@X.pt ',
+            'family' => EmailFamily::MARKETING,
+            'kind' => OutboundEmail::KIND_NEWSLETTER,
+            'status' => OutboundEmail::STATUS_SENT,
+            'attempts' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $export = $this->privacy()->export('ana@x.pt');
+
+        $this->assertCount(1, $export['notes']);
+        $this->assertSame('Nota antiga.', $export['notes'][0]['body']);
+        $this->assertCount(1, $export['emails']);
+
+        $this->privacy()->erase('ana@x.pt');
+
+        $this->assertDatabaseCount('contact_notes', 0);
+        $this->assertDatabaseCount('outbound_emails', 0);
+    }
+
+    public function test_erase_removes_marketing_data_and_keeps_orders_and_the_account(): void
+    {
+        $user = $this->ana();
+        $address = Address::factory()->create(['user_id' => $user->id]);
+        $order = Order::query()->where('order_number', '2026-0042')->firstOrFail();
+        $before = $order->only(['email', 'customer_name', 'phone', 'shipping_address', 'status', 'payment_status', 'total_cents']);
+
+        // De outra pessoa: fica.
+        NewsletterSubscription::factory()->create(['email' => 'bia@exemplo.pt']);
+        OutboundEmail::factory()->create(['email' => 'bia@exemplo.pt']);
+        ContactNote::query()->create(['email' => 'bia@exemplo.pt', 'body' => 'Outra.']);
+
+        $this->actingAs($this->owner());
+        $this->privacy()->erase('ana@exemplo.pt');
+
+        $this->assertDatabaseMissing('newsletter_subscriptions', ['email' => 'ana@exemplo.pt']);
+        $this->assertDatabaseMissing('contact_notes', ['email' => 'ana@exemplo.pt']);
+        $this->assertDatabaseMissing('outbound_emails', ['email' => 'ana@exemplo.pt']);
+
+        $this->assertDatabaseHas('newsletter_subscriptions', ['email' => 'bia@exemplo.pt']);
+        $this->assertDatabaseHas('outbound_emails', ['email' => 'bia@exemplo.pt']);
+        $this->assertDatabaseHas('contact_notes', ['email' => 'bia@exemplo.pt']);
+
+        $suppression = EmailSuppression::query()->where('email_hash', Suppressions::hash('ana@exemplo.pt'))->sole();
+        $this->assertSame(EmailSuppression::REASON_ERASURE, $suppression->reason);
+        $this->assertNull($suppression->email);
+
+        // A conta e a morada ficam; a base de clientes fica desligada.
+        $this->assertNotNull($user->fresh()?->marketing_opt_out_at);
+        $this->assertNotNull($address->fresh());
+
+        // A encomenda fica igual: e registo fiscal.
+        $this->assertSame($before, $order->fresh()?->only(array_keys($before)));
+
+        // Apagar duas vezes nao faz mal, e a data da recusa nao muda.
+        $optOut = $user->fresh()?->marketing_opt_out_at;
+        $this->travel(1)->days();
+        $this->privacy()->erase('ana@exemplo.pt');
+        $this->assertEquals($optOut, $user->fresh()?->marketing_opt_out_at);
+        $this->assertSame(1, EmailSuppression::query()->where('email_hash', Suppressions::hash('ana@exemplo.pt'))->count());
+    }
+
+    public function test_erase_clears_the_waitlist_and_disables_unused_personal_codes(): void
+    {
+        NotifySubscription::query()->create(['email' => 'ana@exemplo.pt']);
+        NotifySubscription::query()->create(['email' => 'bia@exemplo.pt']);
+
+        $unused = PromoCode::factory()->create(['channel' => PromoCode::CHANNEL_WELCOME, 'email' => 'ana@exemplo.pt']);
+        $used = PromoCode::factory()->create(['channel' => PromoCode::CHANNEL_REPEAT, 'email' => 'ana@exemplo.pt']);
+        $public = PromoCode::factory()->create(['email' => null]);
+        $others = PromoCode::factory()->create(['channel' => PromoCode::CHANNEL_WELCOME, 'email' => 'bia@exemplo.pt']);
+
+        $order = Order::factory()->paid()->create(['email' => 'ana@exemplo.pt']);
+        PromoCodeRedemption::query()->create([
+            'promo_code_id' => $used->id,
+            'order_id' => $order->id,
+            'email' => 'ana@exemplo.pt',
+            'discount_cents' => 500,
+        ]);
+        $offer = RepeatOffer::query()->create([
+            'order_id' => $order->id,
+            'promo_code_id' => $used->id,
+            'email' => 'ana@exemplo.pt',
+            'sent_at' => now(),
+        ]);
+
+        $this->privacy()->erase('ana@exemplo.pt');
+
+        $this->assertDatabaseMissing('notify_subscriptions', ['email' => 'ana@exemplo.pt']);
+        $this->assertDatabaseHas('notify_subscriptions', ['email' => 'bia@exemplo.pt']);
+
+        $this->assertFalse($unused->fresh()?->is_active);
+        $this->assertTrue($used->fresh()?->is_active);
+        $this->assertTrue($public->fresh()?->is_active);
+        $this->assertTrue($others->fresh()?->is_active);
+
+        // A oferta e o uso do codigo estao ligados a uma encomenda: ficam.
+        $this->assertNotNull($offer->fresh());
+        $this->assertDatabaseHas('promo_code_redemptions', ['promo_code_id' => $used->id]);
+    }
+
+    public function test_staff_cannot_be_erased_here(): void
+    {
+        User::factory()->admin()->create(['email' => 'rita@exemplo.pt']);
+        User::factory()->production()->create(['email' => 'joao@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'rita@exemplo.pt']);
+
+        foreach (['RITA@exemplo.pt', 'joao@exemplo.pt'] as $email) {
+            try {
+                $this->privacy()->erase($email);
+                $this->fail('Uma conta da equipa nao se apaga aqui.');
+            } catch (ValidationException) {
+                // esperado
+            }
+        }
+
+        $this->assertDatabaseHas('newsletter_subscriptions', ['email' => 'rita@exemplo.pt']);
+        $this->assertDatabaseCount('email_suppressions', 0);
+
+        // Pela rota tambem: volta com o erro e nao apaga nada.
+        $this->actingAs($this->owner())
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->delete(route('admin.marketing.contacts.destroy', ContactKey::encode('rita@exemplo.pt')))
+            ->assertSessionHasErrors('email');
+
+        $this->assertDatabaseHas('newsletter_subscriptions', ['email' => 'rita@exemplo.pt']);
+        $this->assertDatabaseCount('email_suppressions', 0);
+    }
+
+    public function test_only_the_owner_with_a_recent_password_can_erase(): void
+    {
+        $this->ana();
+        $url = route('admin.marketing.contacts.destroy', ContactKey::encode('ana@exemplo.pt'));
+
+        $this->delete($url)->assertRedirect('/login');
+
+        $owner = $this->owner();
+
+        // O dono sem a password confirmada ha pouco: vai confirmar primeiro.
+        // Antes dos outros: o `withSession` fica na sessao do teste.
+        $this->actingAs($owner)->delete($url)->assertRedirect(route('password.confirm'));
+
+        $this->actingAs(User::factory()->production()->create())
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->delete($url)
+            ->assertForbidden();
+
+        // Um admin que nao e o dono, mesmo com a password confirmada.
+        $this->actingAs(User::factory()->admin()->create())
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->delete($url)
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('newsletter_subscriptions', ['email' => 'ana@exemplo.pt']);
+        $this->assertDatabaseCount('email_suppressions', 0);
+
+        Log::spy();
+
+        $this->actingAs($owner)
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->delete($url)
+            ->assertRedirect(route('admin.marketing.contacts.index'));
+
+        $this->assertDatabaseMissing('newsletter_subscriptions', ['email' => 'ana@exemplo.pt']);
+        $this->assertDatabaseHas('orders', ['order_number' => '2026-0042', 'email' => 'ana@exemplo.pt']);
+
+        // O log leva o hash e quem apagou, nunca o email.
+        Log::shouldHaveReceived('info')->withArgs(function (string $message, array $context) use ($owner): bool {
+            return $context === ['email_hash' => Suppressions::hash('ana@exemplo.pt'), 'user_id' => $owner->id]
+                && ! str_contains($message, 'ana');
+        })->once();
+    }
+
+    public function test_a_new_confirmed_subscription_lifts_an_erasure_but_not_a_complaint(): void
+    {
+        $suppressions = app(Suppressions::class);
+        $subscriptions = app(Subscriptions::class);
+
+        // Pelo link do email (confirm).
+        $suppressions->suppress('ana@exemplo.pt', EmailSuppression::REASON_COMPLAINT);
+        $this->privacy()->erase('ana@exemplo.pt');
+
+        Mail::fake();
+        $subscriptions->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_LOGIN_LINK);
+        $token = '';
+        Mail::assertQueued(NewsletterConfirmationMail::class, function ($mail) use (&$token): bool {
+            $token = basename($mail->confirmUrl);
+
+            return true;
+        });
+
+        // So pedir nao chega: a supressao fica ate confirmar.
+        $this->assertDatabaseHas('email_suppressions', ['email_hash' => Suppressions::hash('ana@exemplo.pt'), 'reason' => EmailSuppression::REASON_ERASURE]);
+
+        $this->assertNotNull($subscriptions->confirm($token));
+
+        $this->assertSame(EmailSuppression::REASON_COMPLAINT, $suppressions->reasonFor('ana@exemplo.pt'));
+        $this->assertDatabaseMissing('email_suppressions', ['reason' => EmailSuppression::REASON_ERASURE]);
+
+        // Por um email ja provado (subscribeVerified).
+        $suppressions->suppress('bia@exemplo.pt', EmailSuppression::REASON_COMPLAINT);
+        $this->privacy()->erase('bia@exemplo.pt');
+
+        $subscriptions->subscribeVerified('Bia@Exemplo.pt', NewsletterSubscription::SOURCE_GOOGLE);
+
+        $this->assertSame(EmailSuppression::REASON_COMPLAINT, $suppressions->reasonFor('bia@exemplo.pt'));
+        $this->assertDatabaseMissing('email_suppressions', ['reason' => EmailSuppression::REASON_ERASURE]);
+    }
+}
