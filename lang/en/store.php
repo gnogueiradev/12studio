@@ -309,6 +309,9 @@ return [
             'custom' => 'It is no longer for sale.',
         ],
         'blocked' => 'Some items can no longer be bought: remove them or change the quantity to continue.',
+        // O link do email do pagamento abandonado (CartRecoveryController).
+        'recover_skipped' => 'These can no longer be bought and were left out: :names.',
+        'recover_gone' => 'This purchase has already been completed or is no longer saved.',
         'below_minimum' => 'With this code the total falls below €0.50 and we cannot charge it here.',
         'talk_to_us' => 'Talk to us',
         'summary' => 'Summary',

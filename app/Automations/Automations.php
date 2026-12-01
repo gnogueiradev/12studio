@@ -34,6 +34,7 @@ class Automations
     public const AUTOMATIONS = [
         RepeatOfferAutomation::class,
         MultibancoExpiringAutomation::class,
+        AbandonedPaymentAutomation::class,
     ];
 
     /** @var array<string, Automation>|null */

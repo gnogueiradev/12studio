@@ -2,6 +2,8 @@
 
 namespace App\Email\Templates;
 
+use App\Email\EmailFamily;
+use App\Mail\AbandonedPaymentMail;
 use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
@@ -11,6 +13,7 @@ use App\Mail\OrderShippedMail;
 use App\Mail\RepeatOfferMail;
 use App\Mail\RepeatOfferReminderMail;
 use App\Mail\WelcomePromoCodeMail;
+use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PromoCode;
@@ -58,7 +61,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
+     * @return array{mail: AbandonedPaymentMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
@@ -97,6 +100,9 @@ class TemplatePreview
             ),
             // Como a variante Multibanco da confirmacao: so dados de exemplo.
             'multibanco_expiring' => [new MultibancoExpiringMail($this->multibancoOrder(1)), true],
+            // So dados de exemplo: o checkout de uma compra a meio nao fica
+            // ligado a um contacto. O link e a saida sao so a loja.
+            'abandoned_payment' => [new AbandonedPaymentMail($this->sampleCheckout(), EmailFamily::CUSTOMER, $shop, $shop), true],
             'repeat_offer', 'repeat_offer_reminder' => $this->offerMail($key, $email, $shop),
             'welcome_promo_code' => $this->welcomeMail($email),
             'newsletter_confirmation' => [new NewsletterConfirmationMail($shop), true],
@@ -233,6 +239,21 @@ class TemplatePreview
         ]));
 
         return $order;
+    }
+
+    /**
+     * Um checkout de exemplo, so em memoria, com os itens da encomenda de
+     * exemplo.
+     */
+    private function sampleCheckout(): Checkout
+    {
+        return (new Checkout)->forceFill([
+            'status' => 'open',
+            'items_snapshot' => [
+                ['product_name' => 'Vaso Geométrico', 'variant_label' => 'Grande', 'qty' => 2],
+                ['product_name' => 'Marcador de livro', 'variant_label' => null, 'qty' => 1],
+            ],
+        ]);
     }
 
     /**

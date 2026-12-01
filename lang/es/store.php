@@ -309,6 +309,9 @@ return [
             'custom' => 'Ya no está a la venta.',
         ],
         'blocked' => 'Hay artículos que ya no se pueden comprar: quítalos o ajusta la cantidad para continuar.',
+        // O link do email do pagamento abandonado (CartRecoveryController).
+        'recover_skipped' => 'Ya no se pueden comprar y se han dejado fuera: :names.',
+        'recover_gone' => 'Esta compra ya se completó o ya no está guardada.',
         'below_minimum' => 'Con este código el total queda por debajo de 0,50 € y no podemos cobrarlo aquí.',
         'talk_to_us' => 'Habla con nosotros',
         'summary' => 'Resumen',

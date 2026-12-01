@@ -99,6 +99,21 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // Sem nome (foi escrito por quem comprou). A lista dos itens, o
+            // botao para voltar ao carrinho e a saida da familia (`customer`
+            // ou `marketing`, a da corrida) ficam fixos no Blade.
+            new TemplateDefinition(
+                key: 'abandoned_payment',
+                family: EmailFamily::CUSTOMER,
+                label: 'Pagamento abandonado',
+                fields: self::layeredFields(),
+                variables: ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Ficou uma compra a meio na {{marca}}',
+                    'intro' => 'Começaste uma compra na {{marca}} e o pagamento não chegou ao fim. Guardámos o que escolheste:',
+                    'outro' => "Se tiveres alguma dúvida, responde a este email.\n\nObrigado,\n{{marca}}",
+                ],
+            ),
             // Nas ofertas e nas boas-vindas, o painel do codigo, as condicoes
             // (com a validade) e a recusa ficam fixos no Blade.
             new TemplateDefinition(

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Store\CartController;
+use App\Http\Controllers\Store\CartRecoveryController;
 use App\Http\Controllers\Store\CatalogController;
 use App\Http\Controllers\Store\CheckoutController;
 use App\Http\Controllers\Store\ConversationController;
@@ -221,6 +222,15 @@ Route::prefix('{locale}')
     ->group($conversations);
 
 Route::middleware($middleware)->group($storefront);
+
+// O link do email do pagamento abandonado: volta a encher o carrinho com o
+// que um checkout levava. Sem prefixo de idioma (o do aviso e o do checkout)
+// e sem sessao; assinado sobre o caminho, com prazo
+// (AbandonedPaymentAutomation::recoveryUrl). Antes das landing pages.
+Route::get('carrinho/recuperar/{checkout}', CartRecoveryController::class)
+    ->whereNumber('checkout')
+    ->middleware([...$middleware, 'shop.open', 'signed:relative', 'throttle:cart'])
+    ->name('store.cart.recover-checkout');
 
 // Onde o Google devolve quem entrou: um so endereco, sem prefixo de idioma,
 // para registar na consola do Google. O idioma vem da sessao (o POST de
