@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Mail\Concerns;
+
+use App\Email\Templates\EmailTemplates;
+use App\Email\Templates\TemplateCatalog;
+use App\Email\Templates\TemplateProse;
+use App\Email\Templates\TemplateText;
+use InvalidArgumentException;
+
+/**
+ * Um Mailable cujo assunto, introducao e fecho vem do template (o gravado pelo
+ * dono, ou o texto do catalogo, que e o de hoje). O resto fica no Blade.
+ *
+ * Le-se no envio (no worker, nao quando entra na fila) e sem cache: um email
+ * ja na fila sai com o template que estiver gravado.
+ */
+trait UsesEmailTemplate
+{
+    /** Antes do assunto, fora do template: o "[Teste] " do envio de teste. */
+    public string $subjectPrefix = '';
+
+    /** Na pre-visualizacao e no teste, os links levam so a loja (`link()`). */
+    public bool $inertLinks = false;
+
+    /** A chave do `TemplateCatalog`. */
+    abstract protected function templateKey(): string;
+
+    /**
+     * Os valores das variaveis deste envio.
+     *
+     * @return array<string, string>
+     */
+    abstract protected function templateValues(): array;
+
+    protected function templateSubject(string $field = 'subject'): string
+    {
+        return $this->subjectPrefix.TemplateText::line(
+            app(EmailTemplates::class)->value($this->templateKey(), $field),
+            $this->templateValues(),
+            TemplateCatalog::get($this->templateKey())->fallbacks(),
+        );
+    }
+
+    protected function templateHtml(string $field): string
+    {
+        return TemplateText::html(
+            app(EmailTemplates::class)->value($this->templateKey(), $field),
+            $this->templateValues(),
+            TemplateCatalog::get($this->templateKey())->fallbacks(),
+        );
+    }
+
+    /**
+     * Os campos de texto para a vista (`{!! $intro !!}`), numa so leitura da
+     * BD: HTML no email em HTML, texto simples na parte de texto.
+     *
+     * @return array<string, TemplateProse>
+     */
+    protected function templateProse(string ...$fields): array
+    {
+        $saved = app(EmailTemplates::class)->state($this->templateKey())['fields'];
+        $values = $this->templateValues();
+        $fallbacks = TemplateCatalog::get($this->templateKey())->fallbacks();
+        $prose = [];
+
+        foreach ($fields as $field) {
+            $text = $saved[$field] ?? throw new InvalidArgumentException("O template {$this->templateKey()} não tem o campo {$field}.");
+
+            $prose[$field] = new TemplateProse(
+                TemplateText::html($text, $values, $fallbacks),
+                TemplateText::plain($text, $values, $fallbacks),
+            );
+        }
+
+        return $prose;
+    }
+
+    /** O link, ou so o endereco da loja quando o email e uma pre-visualizacao ou um teste. */
+    protected function link(string $url): string
+    {
+        return $this->inertLinks ? (string) config('app.url') : $url;
+    }
+}

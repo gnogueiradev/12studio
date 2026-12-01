@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Email\EmailFamily;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Order;
 use App\Services\BrandSettings;
 use App\Stripe\MultibancoReference;
@@ -22,7 +23,7 @@ use Illuminate\Support\Carbon;
  */
 class OrderConfirmationMail extends Mailable implements ShouldQueue
 {
-    use DeclaresEmailFamily, Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels, UsesEmailTemplate;
 
     /** @var array{entity: string, reference: string, amount: string, until: string, url: string|null}|null */
     private ?array $multibanco = null;
@@ -50,22 +51,47 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: $this->multibanco() === null
-                ? "Encomenda {$this->order->order_number} confirmada"
-                : "Encomenda {$this->order->order_number}: falta o pagamento",
+            subject: $this->templateSubject($this->multibanco() === null ? 'subject' : 'subject_multibanco'),
         );
     }
 
     public function content(): Content
     {
+        $prose = $this->templateProse('intro', 'outro');
+        $multibanco = $this->multibanco();
+
+        if ($multibanco !== null && $multibanco['url'] !== null) {
+            $multibanco['url'] = $this->link($multibanco['url']);
+        }
+
         return new Content(
             markdown: 'mail.orders.confirmation',
             with: [
                 'order' => $this->order->loadMissing('items'),
-                'brand' => app(BrandSettings::class)->name(),
-                'multibanco' => $this->multibanco(),
+                'intro' => $prose['intro'],
+                'outro' => $prose['outro'],
+                'multibanco' => $multibanco,
             ],
         );
+    }
+
+    protected function templateKey(): string
+    {
+        return 'order_confirmation';
+    }
+
+    /**
+     * Sem o nome (ver o TemplateCatalog).
+     *
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'encomenda' => $this->order->order_number,
+            'total' => number_format($this->order->total_cents / 100, 2, ',', ' ').' €',
+            'marca' => app(BrandSettings::class)->name(),
+        ];
     }
 
     /**

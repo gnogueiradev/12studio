@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Email\EmailFamily;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Order;
 use App\Services\BrandSettings;
 use Illuminate\Bus\Queueable;
@@ -15,7 +16,7 @@ use Illuminate\Queue\SerializesModels;
 
 class OrderShippedMail extends Mailable implements ShouldQueue
 {
-    use DeclaresEmailFamily, Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels, UsesEmailTemplate;
 
     public function __construct(
         public Order $order,
@@ -36,18 +37,40 @@ class OrderShippedMail extends Mailable implements ShouldQueue
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: "A tua encomenda {$this->order->order_number} seguiu viagem",
+            subject: $this->templateSubject(),
         );
     }
 
     public function content(): Content
     {
+        $prose = $this->templateProse('intro', 'outro');
+
         return new Content(
             markdown: 'mail.orders.shipped',
             with: [
                 'order' => $this->order,
-                'brand' => app(BrandSettings::class)->name(),
+                'intro' => $prose['intro'],
+                'outro' => $prose['outro'],
+                'trackingUrl' => $this->order->tracking_url ? $this->link($this->order->tracking_url) : null,
             ],
         );
+    }
+
+    protected function templateKey(): string
+    {
+        return 'order_shipped';
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'nome' => $this->order->customer_name,
+            'encomenda' => $this->order->order_number,
+            'total' => number_format($this->order->total_cents / 100, 2, ',', ' ').' €',
+            'marca' => app(BrandSettings::class)->name(),
+        ];
     }
 }
