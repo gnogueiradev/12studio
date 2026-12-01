@@ -4,6 +4,7 @@ namespace App\Email\Templates;
 
 use App\Email\EmailFamily;
 use App\Mail\AbandonedPaymentMail;
+use App\Mail\CareTipsMail;
 use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
@@ -12,12 +13,14 @@ use App\Mail\OrderPaymentReceivedMail;
 use App\Mail\OrderShippedMail;
 use App\Mail\RepeatOfferMail;
 use App\Mail\RepeatOfferReminderMail;
+use App\Mail\ReviewRequestMail;
 use App\Mail\WelcomePromoCodeMail;
 use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PromoCode;
 use App\Models\RepeatOffer;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use InvalidArgumentException;
 
@@ -61,7 +64,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: AbandonedPaymentMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
+     * @return array{mail: AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
@@ -103,6 +106,18 @@ class TemplatePreview
             // So dados de exemplo: o checkout de uma compra a meio nao fica
             // ligado a um contacto. O link e a saida sao so a loja.
             'abandoned_payment' => [new AbandonedPaymentMail($this->sampleCheckout(), EmailFamily::CUSTOMER, $shop, $shop), true],
+            // A ultima encomenda paga do contacto, ou a de exemplo (enviada).
+            // A saida e so a loja; o link das opinioes e o gravado, inerte.
+            'care_tips' => $this->orderMail(
+                $email,
+                fn (Order $order): CareTipsMail => new CareTipsMail($order, $shop),
+                $this->shippedSampleOrder(),
+            ),
+            'review_request' => $this->orderMail(
+                $email,
+                fn (Order $order): ReviewRequestMail => new ReviewRequestMail($order, $shop),
+                $this->shippedSampleOrder(),
+            ),
             'repeat_offer', 'repeat_offer_reminder' => $this->offerMail($key, $email, $shop),
             'welcome_promo_code' => $this->welcomeMail($email),
             'newsletter_confirmation' => [new NewsletterConfirmationMail($shop), true],
@@ -117,7 +132,7 @@ class TemplatePreview
     }
 
     /**
-     * @template TMail of OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail
+     * @template TMail of OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|CareTipsMail|ReviewRequestMail
      *
      * @param  callable(Order): TMail  $make
      * @return array{0: TMail, 1: bool}
@@ -237,6 +252,18 @@ class TemplatePreview
                 'line_total_cents' => 1500,
             ]),
         ]));
+
+        return $order;
+    }
+
+    /**
+     * A encomenda de exemplo, ja enviada e com a conta do cliente (o nome dos
+     * emails de depois do envio e o da conta), so em memoria.
+     */
+    private function shippedSampleOrder(): Order
+    {
+        $order = $this->sampleOrder(['status' => 'shipped', 'shipped_at' => now()]);
+        $order->setRelation('user', (new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']));
 
         return $order;
     }

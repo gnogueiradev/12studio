@@ -4,10 +4,12 @@ namespace App\Automations;
 
 use App\Customers\RepeatOffers;
 use App\Email\EmailFamily;
+use App\Models\AutomationRun;
 use App\Models\NewsletterSubscription;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Newsletter\Subscriptions;
+use RuntimeException;
 
 /**
  * A saida de um clique de cada email `customer` e `marketing` das
@@ -36,6 +38,16 @@ final class OptOutLink
             EmailFamily::MARKETING => self::marketing($email),
             default => null,
         };
+    }
+
+    /**
+     * A saida da corrida, na hora de sair. O gate acabou de confirmar a base;
+     * sem saida, o email nao sai (lanca, sem o email na mensagem).
+     */
+    public static function requiredFor(AutomationRun $run): string
+    {
+        return self::for((string) $run->family, $run->email)
+            ?? throw new RuntimeException("A corrida #{$run->id} ja nao tem para onde sair.");
     }
 
     /**

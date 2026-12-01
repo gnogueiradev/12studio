@@ -114,6 +114,33 @@ final class TemplateCatalog
                     'outro' => "Se tiveres alguma dúvida, responde a este email.\n\nObrigado,\n{{marca}}",
                 ],
             ),
+            // Depois do envio. O nome e o da conta (o cliente da base). A
+            // saida das ofertas fica fixa no Blade; na opiniao, tambem o botao
+            // (so com o link gravado na automacao) ou a linha de recurso.
+            new TemplateDefinition(
+                key: 'care_tips',
+                family: EmailFamily::CUSTOMER,
+                label: 'Cuidados com a peça',
+                fields: self::layeredFields(),
+                variables: $customer + ['encomenda' => $order['encomenda'], 'marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Como cuidar da tua peça da {{marca}}',
+                    'intro' => "Olá {{nome}}, a encomenda **{{encomenda}}** já deve ter chegado. Ficam aqui uns cuidados para a peça durar muitos anos:\n\n– Longe do sol direto e de fontes de calor, como radiadores ou um carro ao sol: o plástico pode deformar.\n– Para limpar, chega um pano macio e ligeiramente húmido. Evita álcool e produtos agressivos.\n– Se a peça tiver partes que encaixam, encaixa e desencaixa com calma.",
+                    'outro' => "Qualquer dúvida, responde a este email.\n\nObrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'review_request',
+                family: EmailFamily::CUSTOMER,
+                label: 'Pedido de opinião',
+                fields: self::layeredFields(),
+                variables: $customer + ['encomenda' => $order['encomenda'], 'marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'O que achaste da encomenda {{encomenda}}?',
+                    'intro' => 'Olá {{nome}}, já passaram uns dias desde que a encomenda **{{encomenda}}** chegou. Gostávamos muito de saber o que achaste: a tua opinião ajuda-nos a melhorar e ajuda outras pessoas a escolher.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
             // Nas ofertas e nas boas-vindas, o painel do codigo, as condicoes
             // (com a validade) e a recusa ficam fixos no Blade.
             new TemplateDefinition(

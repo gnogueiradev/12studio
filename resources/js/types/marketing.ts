@@ -105,6 +105,8 @@ export const EMAIL_KINDS = [
     { value: 'repeat_offer_reminder', label: 'Lembrete da oferta' },
     { value: 'multibanco_expiring', label: 'Referência Multibanco a expirar' },
     { value: 'abandoned_payment', label: 'Pagamento abandonado' },
+    { value: 'care_tips', label: 'Cuidados com a peça' },
+    { value: 'review_request', label: 'Pedido de opinião' },
     { value: 'conversation_opened', label: 'Conversa aberta' },
     { value: 'conversation_replied', label: 'Resposta a conversa' },
     { value: 'api_key_created', label: 'Chave API criada' },

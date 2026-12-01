@@ -35,6 +35,8 @@ class Automations
         RepeatOfferAutomation::class,
         MultibancoExpiringAutomation::class,
         AbandonedPaymentAutomation::class,
+        CareTipsAutomation::class,
+        ReviewRequestAutomation::class,
     ];
 
     /** @var array<string, Automation>|null */

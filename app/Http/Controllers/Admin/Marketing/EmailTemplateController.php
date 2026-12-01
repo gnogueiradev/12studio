@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SaveEmailTemplateRequest;
 use App\Http\Requests\AdminActionRequest;
 use App\Mail\AbandonedPaymentMail;
+use App\Mail\CareTipsMail;
 use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
@@ -19,6 +20,7 @@ use App\Mail\OrderPaymentReceivedMail;
 use App\Mail\OrderShippedMail;
 use App\Mail\RepeatOfferMail;
 use App\Mail\RepeatOfferReminderMail;
+use App\Mail\ReviewRequestMail;
 use App\Mail\WelcomePromoCodeMail;
 use App\Marketing\ContactKey;
 use App\Marketing\ContactRow;
@@ -260,7 +262,7 @@ class EmailTemplateController extends Controller
     }
 
     /**
-     * @return array{mail: AbandonedPaymentMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
+     * @return array{mail: AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
      */
     private function build(Request $request, string $key): array
     {
