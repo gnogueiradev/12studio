@@ -1,0 +1,18 @@
+12studio: https://loja.test
+
+# O teu código está quase a expirar
+
+Depois da encomenda **2026-0042**, deixámos-te este código para a próxima compra. Ainda vais a tempo:
+
+**VOLTA-ABCD1234**
+
+Vale **10 %** de desconto até 16/12/2026. Só funciona com este email e só uma vez.
+
+Ver a loja: https://loja.test
+
+Obrigado,
+12studio
+
+Recebes este email porque compraste na loja. Se não quiseres receber mais ofertas, [deixa de as receber aqui](https://loja.test/ofertas/sair/7?signature=abc123).
+
+© ANO 12studio. Todos os direitos reservados.

@@ -6,6 +6,7 @@ use App\Models\Media;
 use App\Models\Newsletter;
 use App\Models\Product;
 use App\Services\BrandSettings;
+use App\Services\PromoCodeValidator;
 use App\Services\StoreSettings;
 use App\Support\PriceRange;
 use Illuminate\Mail\Markdown;
@@ -19,6 +20,10 @@ use Illuminate\Support\Collection;
  * ordem escolhida. Links e imagens saem absolutos (APP_URL), porque um email
  * nao tem relativos. O link de saida e o marcador `__UNSUBSCRIBE_URL__`, que a
  * NewsletterMail troca por destinatario.
+ *
+ * O cupao confere o codigo outra vez, aqui: o NewsletterSender::start
+ * renderiza uma vez, e um codigo que deixou de servir entre gravar e enviar
+ * sai como bloco vazio.
  */
 class NewsletterRenderer
 {
@@ -28,6 +33,7 @@ class NewsletterRenderer
         private Markdown $markdown,
         private BrandSettings $brand,
         private StoreSettings $store,
+        private PromoCodeValidator $promoCodes,
     ) {}
 
     /**
@@ -46,6 +52,11 @@ class NewsletterRenderer
                 'image' => $this->image($section),
                 'button' => $this->button((string) ($section['label'] ?? ''), (string) ($section['url'] ?? '')),
                 'products' => $this->productGrid($this->productsOf($section, $products)),
+                'coupon' => $this->coupon((string) ($section['code'] ?? ''), (string) ($section['text'] ?? '')),
+                'divider' => [
+                    'html' => '<hr style="margin:24px 0;border:0;border-top:1px solid #e4e4e7;">',
+                    'text' => '---',
+                ],
                 default => null,
             };
 
@@ -200,6 +211,40 @@ class NewsletterRenderer
         return [
             'html' => '<table role="presentation" align="center" style="margin:20px auto;"><tr><td style="border-radius:6px;background:#18181b;"><a href="'.e($url).'" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none;">'.e($label).'</a></td></tr></table>',
             'text' => "{$label}: {$url}",
+        ];
+    }
+
+    /** @return array{html: string, text: string}|null */
+    private function coupon(string $code, string $text): ?array
+    {
+        if (trim($code) === '') {
+            return null;
+        }
+
+        $check = $this->promoCodes->forEveryone($code);
+
+        if (! $check->valid || $check->promoCode === null) {
+            return null;
+        }
+
+        $promoCode = $check->promoCode;
+        $until = $promoCode->expires_at?->format('d/m/Y');
+        $text = trim((string) preg_replace('/\r\n?/', "\n", $text));
+        // As linhas viram <br>, sem nenhuma quebra no HTML: uma linha em
+        // branco acabava o bloco de HTML do CommonMark a meio da tabela.
+        $textHtml = str_replace("\n", '', nl2br(e($text), false));
+
+        $html = '<table role="presentation" width="100%" style="margin:20px 0;border-collapse:separate;"><tr><td style="padding:20px;border:2px dashed #18181b;border-radius:8px;text-align:center;">'
+            .($text !== '' ? '<p style="margin:0 0 8px;font-size:16px;line-height:1.5;">'.$textHtml.'</p>' : '')
+            .'<p style="margin:0;font-size:24px;font-weight:700;letter-spacing:2px;color:#18181b;">'.e($promoCode->code).'</p>'
+            .'<p style="margin:8px 0 0;font-size:14px;color:#52525b;">'.($until !== null ? 'Válido até '.$until : 'Sem validade').'</p>'
+            .'</td></tr></table>';
+
+        $line = 'Código: '.$promoCode->code.' ('.($until !== null ? 'válido até '.$until : 'sem validade').')';
+
+        return [
+            'html' => $html,
+            'text' => $text !== '' ? $text."\n".$line : $line,
         ];
     }
 

@@ -1,8 +1,13 @@
 <x-mail::message>
 # A tua encomenda seguiu viagem
 
-Olá {{ $order->customer_name }}, a encomenda **{{ $order->order_number }}** já saiu daqui.
+{{-- A introducao e o fecho vem do template (App\Mail\Concerns\UsesEmailTemplate). --}}
+{!! $intro !!}
 
+@if ($showOrderNumber)
+Encomenda: **{{ $order->order_number }}**
+
+@endif
 @if ($order->shipping_method_name)
 Envio: {{ $order->shipping_method_name }}
 @endif
@@ -11,12 +16,11 @@ Envio: {{ $order->shipping_method_name }}
 Número de seguimento: **{{ $order->tracking_number }}**
 @endif
 
-@if ($order->tracking_url)
-<x-mail::button :url="$order->tracking_url">
+@if ($trackingUrl)
+<x-mail::button :url="$trackingUrl">
 Seguir a encomenda
 </x-mail::button>
 @endif
 
-Obrigado,<br>
-{{ $brand }}
+{!! $outro !!}
 </x-mail::message>

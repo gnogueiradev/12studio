@@ -1,0 +1,38 @@
+12studio: https://loja.test
+
+# Obrigado pela tua encomenda
+
+Olá, registámos a encomenda **2026-0042**.
+
+| Artigo | Qt. | Total |
+|:-------|:---:|------:|
+| Vaso Geométrico — Grande | 2 | 30,00 € |
+| Marcador de livro | 1 | 15,00 € |
+
+Desconto (VERAO10): −4,50 €
+
+Portes: 3,50 €
+
+**Total: 44,00 €**
+
+## Falta o pagamento por Multibanco
+
+Paga num multibanco ou no homebanking, em "Pagamento de serviços", com estes dados:
+
+Entidade: **12345**
+Referência: **123 456 789**
+Valor: **44,00 €**
+Pagar até: **2 de dezembro de 2026, 10:49**
+
+Envio para: **4000-123 Porto**
+
+Se não fizeste esta encomenda, ignora este email e não pagues nada.
+
+Ver a referência: https://payments.stripe.com/multibanco/voucher/test_abc
+
+Assim que o pagamento chegar, avisamos-te e começamos a preparar tudo.
+
+Obrigado,
+12studio
+
+© ANO 12studio. Todos os direitos reservados.

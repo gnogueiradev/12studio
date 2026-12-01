@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Email\EmailFamily;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\UsesEmailTemplate;
 use App\Services\BrandSettings;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -18,10 +19,13 @@ use Illuminate\Queue\SerializesModels;
  * pode receber a newsletter. So o clique no botao inscreve.
  * O link leva o segredo da confirmacao (7 dias) em claro, por isso a fila
  * e o failed_jobs guardam-no encriptado.
+ *
+ * O assunto, a introducao e o fecho vem do template; o botao e o prazo do
+ * link ficam fixos no Blade.
  */
 class NewsletterInviteMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
 {
-    use DeclaresEmailFamily, Queueable, SerializesModels;
+    use DeclaresEmailFamily, Queueable, SerializesModels, UsesEmailTemplate;
 
     /**
      * Uma so tentativa: um timeout depois de o servidor aceitar o DATA pode
@@ -47,17 +51,34 @@ class NewsletterInviteMail extends Mailable implements ShouldBeEncrypted, Should
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'A loja abriu: queres receber as novidades?');
+        return new Envelope(subject: $this->templateSubject());
     }
 
     public function content(): Content
     {
+        $prose = $this->templateProse('intro', 'outro');
+
         return new Content(
             markdown: 'mail.newsletter.invite',
             with: [
-                'confirmUrl' => $this->confirmUrl,
-                'brand' => app(BrandSettings::class)->name(),
+                'intro' => $prose['intro'],
+                'outro' => $prose['outro'],
+                // Outro nome: as propriedades publicas do Mailable passam a vista por cima do `with`.
+                'confirmLink' => $this->link($this->confirmUrl),
             ],
         );
+    }
+
+    protected function templateKey(): string
+    {
+        return 'newsletter_invite';
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return ['marca' => app(BrandSettings::class)->name()];
     }
 }

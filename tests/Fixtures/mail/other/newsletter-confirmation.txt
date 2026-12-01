@@ -1,0 +1,14 @@
+12studio: https://loja.test
+
+# Confirma a tua inscrição
+
+Pediste para receber novidades e promoções da 12studio por email, 1 por mês. Carrega no botão para confirmares:
+
+Confirmar inscrição: https://loja.test/newsletter/confirmar/tok123
+
+O link vale 7 dias. Se não foste tu, ignora este email: sem a confirmação, não recebes nada.
+
+Obrigado,
+12studio
+
+© ANO 12studio. Todos os direitos reservados.

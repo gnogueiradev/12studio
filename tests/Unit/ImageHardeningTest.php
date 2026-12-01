@@ -103,6 +103,60 @@ class ImageHardeningTest extends TestCase
         $this->assertStringContainsString('chown -R application:application /app/bootstrap/cache /app/storage', $jenkinsfile);
     }
 
+    public function test_the_worker_and_the_scheduler_wait_for_the_migrations(): void
+    {
+        // O supervisor arranca-os com o container novo, antes das tabelas
+        // novas: um email nessa janela falhava. Param logo depois do `up -d`
+        // e so voltam depois do migrate e do optimize.
+        $jenkinsfile = $this->file('Jenkinsfile');
+        $programs = "'queue-worker:*' 'scheduler:*'";
+
+        $up = strpos($jenkinsfile, 'docker compose up -d --remove-orphans');
+        $stop = strpos($jenkinsfile, "supervisorctl stop {$programs}");
+        $migrate = strpos($jenkinsfile, 'php artisan migrate --force');
+        $optimize = strpos($jenkinsfile, 'php artisan optimize');
+        $start = strpos($jenkinsfile, "supervisorctl start {$programs}");
+
+        $this->assertNotFalse($up);
+        $this->assertNotFalse($stop, 'O deploy nao para o worker e o agendador antes das migracoes.');
+        $this->assertNotFalse($migrate);
+        $this->assertNotFalse($optimize);
+        $this->assertNotFalse($start, 'O deploy nao volta a arrancar o worker e o agendador.');
+        $this->assertGreaterThan($up, $stop);
+        $this->assertLessThan($migrate, $stop);
+        $this->assertGreaterThan($optimize, $start);
+
+        // Os nomes tem de ser os dos programas do supervisor; o autostart
+        // fica, para os reinicios depois de um crash.
+        $this->assertStringContainsString('[program:queue-worker]', $this->file('docker/queue-worker.conf'));
+        $this->assertStringContainsString('[program:scheduler]', $this->file('docker/scheduler.conf'));
+        $this->assertStringContainsString('autostart=true', $this->file('docker/queue-worker.conf'));
+        $this->assertStringContainsString('autostart=true', $this->file('docker/scheduler.conf'));
+    }
+
+    public function test_an_aborted_deploy_starts_the_worker_again_and_warns(): void
+    {
+        // Um abort ou o timeout do deploy nao passam pelo `failure`: sem isto,
+        // um build parado entre o stop e o start deixava os emails na fila.
+        $jenkinsfile = $this->file('Jenkinsfile');
+        $aborted = strpos($jenkinsfile, 'aborted {');
+
+        $this->assertNotFalse($aborted, 'O pipeline nao trata o build interrompido.');
+        $block = substr($jenkinsfile, $aborted, 900);
+        $this->assertStringContainsString("supervisorctl start 'queue-worker:*' 'scheduler:*'", $block);
+        $this->assertStringContainsString('Build interrompido', $block);
+        $this->assertStringContainsString('isMain()', $block);
+    }
+
+    public function test_a_retry_waits_for_the_migrations_and_the_stop_has_time(): void
+    {
+        // Um job que apanhe a janela do deploy tenta outra vez um minuto
+        // depois, ja com as tabelas novas; e o stop espera ate um minuto pelo
+        // supervisor (o arranque faz antes um chown de /app/storage).
+        $this->assertStringContainsString('--backoff=60', $this->file('docker/queue-worker.conf'));
+        $this->assertStringContainsString('seq 1 30', $this->file('Jenkinsfile'));
+    }
+
     public function test_a_failed_build_outside_main_does_not_say_deploy(): void
     {
         $this->assertStringContainsString('Testes falharam (sem deploy', $this->file('Jenkinsfile'));

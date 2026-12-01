@@ -1,0 +1,12 @@
+12studio: https://loja.test
+
+# Recebemos o teu pagamento
+
+Olá Ana Silva, o pagamento da encomenda **2026-0042** (44,00 €) chegou.
+
+Já estamos a preparar tudo. Avisamos-te quando a encomenda seguir.
+
+Obrigado,
+12studio
+
+© ANO 12studio. Todos os direitos reservados.

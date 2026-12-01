@@ -5,6 +5,7 @@ import {
     Calculator,
     ExternalLink,
     Factory,
+    FileText,
     FolderTree,
     LayoutGrid,
     Mail,
@@ -98,6 +99,12 @@ const backofficeNavItems: NavItem[] = [
         title: 'Contactos',
         href: '/admin/marketing/contactos',
         icon: BookUser,
+    },
+    {
+        // O assunto, a introdução e o fecho dos emails da loja.
+        title: 'Templates',
+        href: '/admin/marketing/templates',
+        icon: FileText,
     },
     {
         title: 'Materiais',

@@ -1,10 +1,12 @@
 <x-mail::message>
 # Recebemos o teu pagamento
 
-Olá {{ $order->customer_name }}, o pagamento da encomenda **{{ $order->order_number }}** ({{ number_format($order->total_cents / 100, 2, ',', ' ') }} €) chegou.
+{{-- A introducao e o fecho vem do template (App\Mail\Concerns\UsesEmailTemplate). --}}
+{!! $intro !!}
 
-Já estamos a preparar tudo. Avisamos-te quando a encomenda seguir.
+@if ($showOrderNumber)
+Encomenda: **{{ $order->order_number }}**
 
-Obrigado,<br>
-{{ $brand }}
+@endif
+{!! $outro !!}
 </x-mail::message>

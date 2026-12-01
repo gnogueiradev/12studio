@@ -2,9 +2,15 @@
 # Obrigado pela tua encomenda
 
 {{-- Sem o nome: numa compra sem conta e o que quem comprou escreveu, e o
-email pode nao ser o dele (reverificacao de 2026-11-28). --}}
-Olá, registámos a encomenda **{{ $order->order_number }}**.
+email pode nao ser o dele (reverificacao de 2026-11-28). A introducao e o
+fecho vem do template (App\Mail\Concerns\UsesEmailTemplate), sozinhos na sua
+linha e na coluna 0. --}}
+{!! $intro !!}
 
+@if ($showOrderNumber)
+Encomenda: **{{ $order->order_number }}**
+
+@endif
 <x-mail::table>
 | Artigo | Qt. | Total |
 |:-------|:---:|------:|
@@ -52,6 +58,5 @@ Assim que o pagamento chegar, avisamos-te e começamos a preparar tudo.
 Assim que o pagamento estiver confirmado, começamos a preparar tudo.
 @endif
 
-Obrigado,<br>
-{{ $brand }}
+{!! $outro !!}
 </x-mail::message>

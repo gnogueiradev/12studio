@@ -6,6 +6,26 @@ O deploy é à mão: push para o `main` e o Jenkins faz o resto
 `queue:restart`; se um destes passos falhar, ou o health check, volta à imagem
 anterior sem reverter migrações). Esta lista é o que fica de fora do pipeline.
 
+Logo a seguir ao `docker compose up -d`, o Jenkins para o worker da fila e o
+agendador (`supervisorctl stop 'queue-worker:*' 'scheduler:*'`) e só os volta a
+arrancar depois do `migrate`, do `optimize` e do `chown`. Sem isto, o
+supervisor arrancava-os com o código novo antes de as tabelas novas existirem,
+e um email nessa janela falhava (o pior: a confirmação da encomenda com a
+referência Multibanco). Os emails que entrarem na fila entretanto esperam e
+saem quando o worker volta. Num rollback, o container da imagem anterior
+arranca-os sozinho (`autostart=true`).
+
+O stop tenta durante até um minuto, porque o supervisor pode ainda estar a
+arrancar. Se o build for interrompido (abort ou timeout), o `post { aborted }`
+volta a arrancar os dois e avisa no Discord ("Build interrompido"). O worker
+corre com `--backoff=60`: um job que apanhe a janela tenta outra vez um minuto
+depois, já com as tabelas novas.
+
+**Antes do primeiro push com isto:** confirmar no servidor que
+`docker compose exec -T app supervisorctl status` responde (lista o
+`queue-worker` e o `scheduler`). Se não responder, o stop e o start falham e
+todos os deploys voltam à imagem anterior.
+
 ## Antes do push
 
 1. **Segredo do webhook no `.env` de produção, antes do push.** Gera um valor
@@ -35,7 +55,9 @@ anterior sem reverter migrações). Esta lista é o que fica de fora do pipeline
 ## Durante e depois do deploy
 
 4. **Jobs que falharam na troca.** Os containers trocam antes do `migrate`.
-   Um email que a fila tente nesse intervalo pode falhar, e o
+   O worker fica parado até ao fim das migrações, mas o web já está no ar e
+   pode, nesses segundos, falhar um pedido que precise das tabelas novas; e
+   um job pode falhar se o worker não tiver parado (o Jenkins avisa). O
    `NewsletterConfirmationMail` e o `NewsletterInviteMail` têm `tries=1`.
    Depois do deploy:
    - `php artisan queue:failed` para ver se há algum;

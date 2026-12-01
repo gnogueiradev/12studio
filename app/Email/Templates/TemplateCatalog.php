@@ -1,0 +1,191 @@
+<?php
+
+namespace App\Email\Templates;
+
+use App\Email\EmailFamily;
+use App\Services\BrandSettings;
+use InvalidArgumentException;
+
+/**
+ * O que se pode editar em cada email. O texto por omissao reproduz byte a
+ * byte o de hoje: sem gravacoes, nada muda. Vive no codigo (e nao na BD) para
+ * que uma correcao aqui chegue a quem nunca gravou o campo, ou o repos.
+ */
+final class TemplateCatalog
+{
+    /**
+     * @return array<string, TemplateDefinition>
+     */
+    public static function all(): array
+    {
+        $brand = app(BrandSettings::class)->name();
+        $order = [
+            'encomenda' => self::variable('Número da encomenda', '2026-0042'),
+            'total' => self::variable('Total da encomenda', '42,50 €'),
+            'marca' => self::variable('Nome da loja', '12studio', $brand),
+        ];
+        $customer = ['nome' => self::variable('Nome do cliente', 'Ana Silva', 'cliente')];
+        // Sem nome: o RepeatOffersTest confere que o nome nao vai na oferta.
+        $offer = [
+            'encomenda' => $order['encomenda'],
+            'codigo' => self::variable('Código de desconto', 'VOLTA-ABCD1234'),
+            'valor' => self::variable('Desconto', '10 %'),
+            'validade' => self::variable('Válido até', '16/12/2026'),
+            'marca' => $order['marca'],
+        ];
+
+        $definitions = [
+            new TemplateDefinition(
+                key: 'order_confirmation',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Encomenda registada',
+                fields: [
+                    ['name' => 'subject', 'label' => 'Assunto', 'kind' => TemplateDefinition::KIND_LINE],
+                    ['name' => 'subject_multibanco', 'label' => 'Assunto (por pagar no Multibanco)', 'kind' => TemplateDefinition::KIND_LINE],
+                    ['name' => 'intro', 'label' => 'Introdução', 'kind' => TemplateDefinition::KIND_TEXT],
+                    ['name' => 'outro', 'label' => 'Fecho', 'kind' => TemplateDefinition::KIND_TEXT],
+                ],
+                // Sem nome: numa compra sem conta e o que quem comprou
+                // escreveu, e o email pode nao ser o dele (reverificacao de
+                // 2026-11-28). O painel Multibanco fica fixo no Blade.
+                variables: $order,
+                defaults: [
+                    'subject' => 'Encomenda {{encomenda}} confirmada',
+                    'subject_multibanco' => 'Encomenda {{encomenda}}: falta o pagamento',
+                    'intro' => 'Olá, registámos a encomenda **{{encomenda}}**.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'order_payment_received',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Pagamento recebido',
+                fields: self::layeredFields(),
+                variables: $customer + $order,
+                defaults: [
+                    'subject' => 'Pagamento recebido: encomenda {{encomenda}}',
+                    'intro' => "Olá {{nome}}, o pagamento da encomenda **{{encomenda}}** ({{total}}) chegou.\n\nJá estamos a preparar tudo. Avisamos-te quando a encomenda seguir.",
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'order_shipped',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Encomenda enviada',
+                fields: self::layeredFields(),
+                variables: $customer + $order,
+                defaults: [
+                    'subject' => 'A tua encomenda {{encomenda}} seguiu viagem',
+                    'intro' => 'Olá {{nome}}, a encomenda **{{encomenda}}** já saiu daqui.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            // Nas ofertas e nas boas-vindas, o painel do codigo, as condicoes
+            // (com a validade) e a recusa ficam fixos no Blade.
+            new TemplateDefinition(
+                key: 'repeat_offer',
+                family: EmailFamily::CUSTOMER,
+                label: 'Oferta para voltar a comprar',
+                fields: self::layeredFields(),
+                variables: $offer,
+                defaults: [
+                    'subject' => 'Obrigado pela tua compra: {{valor}} na próxima',
+                    'intro' => 'Esperamos que estejas a gostar da encomenda **{{encomenda}}**. Para a próxima, tens este código:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'repeat_offer_reminder',
+                family: EmailFamily::CUSTOMER,
+                label: 'Lembrete da oferta para voltar a comprar',
+                fields: self::layeredFields(),
+                variables: $offer,
+                defaults: [
+                    'subject' => 'O teu código de {{valor}} está quase a expirar',
+                    'intro' => 'Depois da encomenda **{{encomenda}}**, deixámos-te este código para a próxima compra. Ainda vais a tempo:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'welcome_promo_code',
+                family: EmailFamily::REQUEST,
+                label: 'Desconto de boas-vindas',
+                fields: self::layeredFields(),
+                // O nome da loja fica escrito, como hoje.
+                variables: [
+                    'codigo' => self::variable('Código de desconto', 'BEMVINDO-XY12'),
+                    'valor' => self::variable('Desconto', '5,00 €'),
+                    'validade' => self::variable('Válido até', '24/01/2027'),
+                ],
+                defaults: [
+                    'subject' => 'Tens um desconto de boas-vindas na 12studio',
+                    'intro' => 'Obrigado por teres criado conta. Para a primeira compra, tens este código:',
+                    'outro' => "Obrigado,\n12studio",
+                ],
+            ),
+            // Na newsletter, o botao de confirmar e o prazo do link ficam fixos.
+            new TemplateDefinition(
+                key: 'newsletter_confirmation',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Confirmar a inscrição na newsletter',
+                fields: self::layeredFields(),
+                variables: ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Confirma a tua inscrição na newsletter',
+                    'intro' => 'Pediste para receber novidades e promoções da {{marca}} por email, 1 por mês. Carrega no botão para confirmares:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'newsletter_invite',
+                family: EmailFamily::REQUEST,
+                label: 'Convite da lista "em breve"',
+                fields: self::layeredFields(),
+                variables: ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'A loja abriu: queres receber as novidades?',
+                    'intro' => "Deixaste-nos o teu email para saberes quando a {{marca}} abrisse. Já abriu!\n\nSe quiseres, também podes receber as novidades e promoções da {{marca}} por email, 1 por mês. Carrega no botão para confirmares:",
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+        ];
+
+        $all = [];
+
+        foreach ($definitions as $definition) {
+            $all[$definition->key] = $definition;
+        }
+
+        return $all;
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public static function get(string $key): TemplateDefinition
+    {
+        return self::all()[$key] ?? throw new InvalidArgumentException("Template desconhecido: {$key}");
+    }
+
+    /**
+     * O assunto, a introducao e o fecho dos transacionais por camadas.
+     *
+     * @return list<array{name: string, label: string, kind: 'line'|'text'}>
+     */
+    private static function layeredFields(): array
+    {
+        return [
+            ['name' => 'subject', 'label' => 'Assunto', 'kind' => TemplateDefinition::KIND_LINE],
+            ['name' => 'intro', 'label' => 'Introdução', 'kind' => TemplateDefinition::KIND_TEXT],
+            ['name' => 'outro', 'label' => 'Fecho', 'kind' => TemplateDefinition::KIND_TEXT],
+        ];
+    }
+
+    /**
+     * @return array{label: string, example: string, fallback: string}
+     */
+    private static function variable(string $label, string $example, string $fallback = ''): array
+    {
+        return ['label' => $label, 'example' => $example, 'fallback' => $fallback];
+    }
+}

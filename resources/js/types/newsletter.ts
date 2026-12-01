@@ -9,18 +9,25 @@ export type ImageSection = {
 };
 export type ButtonSection = { type: 'button'; label: string; url: string };
 export type ProductsSection = { type: 'products'; product_ids: number[] };
+/** Um código público que sirva hoje; volta a ser conferido ao enviar. */
+export type CouponSection = { type: 'coupon'; code: string; text: string };
+export type DividerSection = { type: 'divider' };
 
 export type NewsletterSection =
     | HeadingSection
     | TextSection
     | ImageSection
     | ButtonSection
-    | ProductsSection;
+    | ProductsSection
+    | CouponSection
+    | DividerSection;
 
 export type SectionType = NewsletterSection['type'];
 
 export const MAX_SECTIONS = 30;
 export const MAX_PRODUCTS = 6;
+export const MAX_COUPON_TEXT = 200;
+export const MAX_TEMPLATE_NAME = 80;
 
 export const SECTION_TYPES: { value: SectionType; label: string }[] = [
     { value: 'heading', label: 'Título' },
@@ -28,6 +35,8 @@ export const SECTION_TYPES: { value: SectionType; label: string }[] = [
     { value: 'image', label: 'Imagem' },
     { value: 'button', label: 'Botão' },
     { value: 'products', label: 'Produtos' },
+    { value: 'coupon', label: 'Cupão' },
+    { value: 'divider', label: 'Divisor' },
 ];
 
 export const NEWSLETTER_STATUSES: Record<string, string> = {
@@ -77,6 +86,15 @@ export type DeliveryCounts = {
 export type NewsletterFormData = {
     subject: string;
     preheader: string;
+    sections: NewsletterSection[];
+};
+
+/** Um modelo de newsletter guardado (EmailTemplate do tipo `blocks`). */
+export type NewsletterTemplateOption = { id: number; name: string };
+
+export type NewsletterTemplateDetail = NewsletterTemplateOption & {
+    subject: string | null;
+    preheader: string | null;
     sections: NewsletterSection[];
 };
 

@@ -1,5 +1,12 @@
 import { Link, router, useForm } from '@inertiajs/react';
-import { ArrowDown, ArrowUp, Eye, Send, Trash2 } from 'lucide-react';
+import {
+    ArrowDown,
+    ArrowUp,
+    BookmarkPlus,
+    Eye,
+    Send,
+    Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { SectionEditor } from '@/components/admin/newsletter/section-editor';
 import { SendPanel } from '@/components/admin/newsletter/send-panel';
@@ -13,11 +20,16 @@ import {
     destroy,
     index,
     preview,
+    saveTemplate,
     store,
     test,
     update,
 } from '@/routes/admin/newsletter';
-import { MAX_SECTIONS, SECTION_TYPES } from '@/types/newsletter';
+import {
+    MAX_SECTIONS,
+    MAX_TEMPLATE_NAME,
+    SECTION_TYPES,
+} from '@/types/newsletter';
 import type {
     DeliveryCounts,
     KnownMedia,
@@ -31,6 +43,8 @@ import type { MediaItem, ProductOption } from '@/types/page-builder';
 
 type Props = {
     newsletter: NewsletterDetail | null;
+    /** Só numa nova: o que um modelo já preencheu. */
+    initial?: NewsletterFormData;
     knownProducts?: KnownProducts;
     knownMedia?: KnownMedia;
     /** Só na edição: quantos recebem se sair agora. */
@@ -53,6 +67,10 @@ function blank(type: SectionType): NewsletterSection {
             return { type, label: '', url: '' };
         case 'products':
             return { type, product_ids: [] };
+        case 'coupon':
+            return { type, code: '', text: '' };
+        case 'divider':
+            return { type };
     }
 }
 
@@ -61,29 +79,36 @@ const nextKey = () => `section-${(counter += 1)}`;
 
 /**
  * Escrever a newsletter: assunto, pré-cabeçalho e uma lista de secções (título,
- * texto, imagem, botão, produtos). A pré-visualização e o teste gravam primeiro
- * e usam o email tal como o servidor o monta.
+ * texto, imagem, botão, produtos, cupão, divisor). A pré-visualização, o teste
+ * e "Guardar como modelo" gravam primeiro e usam o que está gravado.
  */
 export function NewsletterEditor({
     newsletter,
+    initial,
     knownProducts = {},
     knownMedia = {},
     confirmedCount = 0,
     delivery = null,
 }: Props) {
     const editable = newsletter?.editable ?? true;
+    const start = newsletter ?? initial;
     const form = useForm<NewsletterFormData>({
-        subject: newsletter?.subject ?? '',
-        preheader: newsletter?.preheader ?? '',
-        sections: newsletter?.sections ?? [],
+        subject: start?.subject ?? '',
+        preheader: start?.preheader ?? '',
+        sections: start?.sections ?? [],
     });
     const [keys, setKeys] = useState<string[]>(() =>
-        (newsletter?.sections ?? []).map(nextKey),
+        (start?.sections ?? []).map(nextKey),
     );
     const [products, setProducts] = useState<KnownProducts>(knownProducts);
     const [media, setMedia] = useState<KnownMedia>(knownMedia);
     const [srcDoc, setSrcDoc] = useState<string | null>(null);
-    const [busy, setBusy] = useState<'preview' | 'test' | 'send' | null>(null);
+    const [busy, setBusy] = useState<
+        'preview' | 'test' | 'send' | 'template' | null
+    >(null);
+    const [templateName, setTemplateName] = useState('');
+    const [templateError, setTemplateError] = useState<string | undefined>();
+    const [savingTemplate, setSavingTemplate] = useState(false);
 
     const errors = form.errors as Record<string, string | undefined>;
 
@@ -135,17 +160,35 @@ export function NewsletterEditor({
         }
     };
 
-    /** Grava e depois corre `after` — o que se vê e se testa é o que está gravado. */
-    const saveThen = (kind: 'preview' | 'test' | 'send', after: () => void) => {
+    /**
+     * Grava e depois corre `after` — o que se vê e se testa é o que está
+     * gravado. `unsaved` corre se a gravação não chegou a acontecer.
+     */
+    const saveThen = (
+        kind: 'preview' | 'test' | 'send' | 'template',
+        after: () => void,
+        unsaved?: () => void,
+    ) => {
         if (newsletter === null) {
             return;
         }
 
+        let saved = false;
+
         setBusy(kind);
         form.put(update(newsletter.id).url, {
             preserveScroll: true,
-            onSuccess: after,
-            onFinish: () => setBusy(null),
+            onSuccess: () => {
+                saved = true;
+                after();
+            },
+            onFinish: () => {
+                setBusy(null);
+
+                if (!saved) {
+                    unsaved?.();
+                }
+            },
         });
     };
 
@@ -167,6 +210,42 @@ export function NewsletterEditor({
         saveThen('test', () => {
             router.post(test(newsletter!.id).url, {}, { preserveScroll: true });
         });
+
+    /**
+     * Uma que já saiu não se grava: vai como está. Do clique ao fim do envio
+     * fica ocupado (também com o Enter), para não sair um modelo a dobrar.
+     */
+    const saveAsTemplate = () => {
+        if (newsletter === null || savingTemplate) {
+            return;
+        }
+
+        setSavingTemplate(true);
+
+        const post = () =>
+            router.post(
+                saveTemplate(newsletter.id).url,
+                { name: templateName },
+                {
+                    preserveScroll: true,
+                    onSuccess: () => {
+                        setTemplateName('');
+                        setTemplateError(undefined);
+                    },
+                    onError: (failed) =>
+                        setTemplateError(
+                            failed.name ?? Object.values(failed)[0],
+                        ),
+                    onFinish: () => setSavingTemplate(false),
+                },
+            );
+
+        if (editable) {
+            saveThen('template', post, () => setSavingTemplate(false));
+        } else {
+            post();
+        }
+    };
 
     const destroyDraft = () => {
         if (
@@ -383,6 +462,55 @@ export function NewsletterEditor({
                         </p>
                     )}
                 </Panel>
+
+                {newsletter !== null && (
+                    <Panel
+                        title="Guardar como modelo"
+                        description="Para começar outras newsletters a partir desta."
+                    >
+                        <div className="grid gap-2">
+                            <Label htmlFor="template-name">
+                                Nome do modelo
+                            </Label>
+                            <div className="flex flex-wrap gap-2">
+                                <Input
+                                    id="template-name"
+                                    value={templateName}
+                                    maxLength={MAX_TEMPLATE_NAME}
+                                    className="min-w-0 flex-1"
+                                    onChange={(event) =>
+                                        setTemplateName(event.target.value)
+                                    }
+                                    onKeyDown={(event) => {
+                                        // Sem isto, o Enter gravava o rascunho.
+                                        if (event.key === 'Enter') {
+                                            event.preventDefault();
+                                            saveAsTemplate();
+                                        }
+                                    }}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={
+                                        form.processing ||
+                                        savingTemplate ||
+                                        templateName.trim() === ''
+                                    }
+                                    onClick={saveAsTemplate}
+                                >
+                                    {savingTemplate ? (
+                                        <Spinner />
+                                    ) : (
+                                        <BookmarkPlus />
+                                    )}
+                                    Guardar como modelo
+                                </Button>
+                            </div>
+                            <InputError message={templateError} />
+                        </div>
+                    </Panel>
+                )}
 
                 {newsletter !== null && (
                     <SendPanel
