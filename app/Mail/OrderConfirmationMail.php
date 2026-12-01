@@ -14,7 +14,6 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Carbon;
 
 /**
  * O email da encomenda registada. Numa compra por Multibanco ainda por pagar
@@ -111,18 +110,7 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
                 : null;
 
             if ($reference !== null) {
-                // O prazo na hora de Lisboa, por extenso: "2 de dezembro de 2026, 10:49".
-                $until = Carbon::createFromTimestamp($reference['expires_at'], 'Europe/Lisbon');
-                $until->locale('pt_PT');
-
-                $this->multibanco = [
-                    'entity' => $reference['entity'],
-                    // Como nos multibancos: 123 456 789.
-                    'reference' => trim(chunk_split($reference['reference'], 3, ' ')),
-                    'amount' => number_format($this->order->total_cents / 100, 2, ',', ' ').' €',
-                    'until' => $until->translatedFormat('j \d\e F \d\e Y, H:i'),
-                    'url' => $reference['voucher_url'],
-                ];
+                $this->multibanco = MultibancoReference::display($this->order, $reference);
             }
         }
 

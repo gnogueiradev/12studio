@@ -33,6 +33,7 @@ class Automations
      */
     public const AUTOMATIONS = [
         RepeatOfferAutomation::class,
+        MultibancoExpiringAutomation::class,
     ];
 
     /** @var array<string, Automation>|null */

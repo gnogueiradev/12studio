@@ -34,12 +34,7 @@ Portes: {{ number_format($order->shipping_cents / 100, 2, ',', ' ') }} €
 
 Paga num multibanco ou no homebanking, em "Pagamento de serviços", com estes dados:
 
-<x-mail::panel>
-Entidade: **{{ $multibanco['entity'] }}**<br>
-Referência: **{{ $multibanco['reference'] }}**<br>
-Valor: **{{ $multibanco['amount'] }}**<br>
-Pagar até: **{{ $multibanco['until'] }}**
-</x-mail::panel>
+@include('mail.orders.partials.multibanco')
 
 @if (filled($order->shipping_address['postalCode'] ?? null))
 Envio para: **{{ $order->shipping_address['postalCode'] }} {{ $order->shipping_address['city'] ?? '' }}**

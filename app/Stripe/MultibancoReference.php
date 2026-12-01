@@ -3,6 +3,7 @@
 namespace App\Stripe;
 
 use App\Models\Order;
+use Illuminate\Support\Carbon;
 use Throwable;
 
 /**
@@ -32,6 +33,29 @@ class MultibancoReference
         }
 
         return $reference;
+    }
+
+    /**
+     * O painel dos emails (a confirmacao e o aviso de que expira): a
+     * referencia em grupos de 3, o valor da encomenda e o prazo na hora de
+     * Lisboa, por extenso ("2 de dezembro de 2026, 10:49").
+     *
+     * @param  array{entity: string, reference: string, expires_at: int, voucher_url: string|null}  $reference
+     * @return array{entity: string, reference: string, amount: string, until: string, url: string|null}
+     */
+    public static function display(Order $order, array $reference): array
+    {
+        $until = Carbon::createFromTimestamp($reference['expires_at'], 'Europe/Lisbon');
+        $until->locale('pt_PT');
+
+        return [
+            'entity' => $reference['entity'],
+            // Como nos multibancos: 123 456 789.
+            'reference' => trim(chunk_split($reference['reference'], 3, ' ')),
+            'amount' => number_format($order->total_cents / 100, 2, ',', ' ').' €',
+            'until' => $until->translatedFormat('j \d\e F \d\e Y, H:i'),
+            'url' => $reference['voucher_url'],
+        ];
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Email\Templates;
 
+use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
 use App\Mail\OrderConfirmationMail;
@@ -57,7 +58,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
+     * @return array{mail: MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
@@ -94,6 +95,8 @@ class TemplatePreview
                     'tracking_url' => $shop,
                 ]),
             ),
+            // Como a variante Multibanco da confirmacao: so dados de exemplo.
+            'multibanco_expiring' => [new MultibancoExpiringMail($this->multibancoOrder(1)), true],
             'repeat_offer', 'repeat_offer_reminder' => $this->offerMail($key, $email, $shop),
             'welcome_promo_code' => $this->welcomeMail($email),
             'newsletter_confirmation' => [new NewsletterConfirmationMail($shop), true],
@@ -233,10 +236,11 @@ class TemplatePreview
     }
 
     /**
-     * Por pagar no Multibanco, com a referencia ja guardada e a 3 dias de
-     * expirar: o `MultibancoReference` usa-a e nunca chama o Stripe.
+     * Por pagar no Multibanco, com a referencia ja guardada e a uns dias de
+     * expirar (3 na confirmacao, 1 no aviso de que expira): o
+     * `MultibancoReference` usa-a e nunca chama o Stripe.
      */
-    private function multibancoOrder(): Order
+    private function multibancoOrder(int $expiresInDays = 3): Order
     {
         return $this->sampleOrder([
             'status' => 'pending_payment',
@@ -247,7 +251,7 @@ class TemplatePreview
             'multibanco_reference' => [
                 'entity' => '12345',
                 'reference' => '123456789',
-                'expires_at' => now()->addDays(3)->getTimestamp(),
+                'expires_at' => now()->addDays($expiresInDays)->getTimestamp(),
                 'voucher_url' => null,
             ],
         ]);

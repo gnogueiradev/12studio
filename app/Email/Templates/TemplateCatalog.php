@@ -80,6 +80,25 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // Sem nome, como a confirmacao. O painel Multibanco, o botao do
+            // talao e o aviso do cancelamento ficam fixos no Blade.
+            new TemplateDefinition(
+                key: 'multibanco_expiring',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Referência Multibanco a expirar',
+                fields: self::layeredFields(),
+                variables: [
+                    'encomenda' => $order['encomenda'],
+                    'total' => $order['total'],
+                    'validade' => self::variable('Pagar até', '2 de dezembro de 2026, 10:49'),
+                    'marca' => $order['marca'],
+                ],
+                defaults: [
+                    'subject' => 'Encomenda {{encomenda}}: a referência Multibanco expira em breve',
+                    'intro' => 'Olá, a referência Multibanco da encomenda **{{encomenda}}** expira a {{validade}}. Se ainda quiseres a encomenda, paga até lá com estes dados:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
             // Nas ofertas e nas boas-vindas, o painel do codigo, as condicoes
             // (com a validade) e a recusa ficam fixos no Blade.
             new TemplateDefinition(

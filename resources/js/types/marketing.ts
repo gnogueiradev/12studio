@@ -103,6 +103,7 @@ export const EMAIL_KINDS = [
     { value: 'welcome_promo_code', label: 'Código de boas-vindas' },
     { value: 'repeat_offer', label: 'Oferta de nova compra' },
     { value: 'repeat_offer_reminder', label: 'Lembrete da oferta' },
+    { value: 'multibanco_expiring', label: 'Referência Multibanco a expirar' },
     { value: 'conversation_opened', label: 'Conversa aberta' },
     { value: 'conversation_replied', label: 'Resposta a conversa' },
     { value: 'api_key_created', label: 'Chave API criada' },
