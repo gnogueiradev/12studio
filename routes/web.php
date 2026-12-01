@@ -136,6 +136,16 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::get('marketing/contactos/{key}', [Admin\Marketing\ContactController::class, 'show'])
             ->where('key', '[A-Za-z0-9_-]+')
             ->name('marketing.contacts.show');
+        // RGPD: qualquer admin exporta; apagar e so do dono, com a password
+        // confirmada ha pouco (como a equipa e as chaves de API).
+        Route::get('marketing/contactos/{key}/exportar', [Admin\Marketing\ContactController::class, 'export'])
+            ->where('key', '[A-Za-z0-9_-]+')
+            ->name('marketing.contacts.export');
+        Route::middleware(['owner', 'password.confirm'])->group(function (): void {
+            Route::delete('marketing/contactos/{key}', [Admin\Marketing\ContactController::class, 'destroy'])
+                ->where('key', '[A-Za-z0-9_-]+')
+                ->name('marketing.contacts.destroy');
+        });
         Route::post('marketing/contactos/{key}/notas', [Admin\Marketing\ContactNoteController::class, 'store'])
             ->where('key', '[A-Za-z0-9_-]+')
             ->name('marketing.contacts.notes.store');

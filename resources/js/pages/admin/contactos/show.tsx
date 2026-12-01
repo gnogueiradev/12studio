@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { ArrowLeft, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
@@ -16,7 +16,11 @@ import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
 import { index as customersIndex } from '@/routes/admin/clientes';
 import { show as showOrder } from '@/routes/admin/encomendas';
-import { index } from '@/routes/admin/marketing/contacts';
+import {
+    destroy as destroyContact,
+    exportMethod,
+    index,
+} from '@/routes/admin/marketing/contacts';
 import { destroy, store } from '@/routes/admin/marketing/contacts/notes';
 import type {
     ContactDetail,
@@ -46,6 +50,8 @@ type Props = {
     emails: ContactEmail[];
     emailsLimit: number;
     notes: ContactNote[];
+    /** Só o dono apaga (a rota também pede a password outra vez). */
+    canErase: boolean;
 };
 
 const EMAIL_STATUS_TONES: Record<string, Tone> = {
@@ -75,6 +81,7 @@ export default function ContactShow({
     emails,
     emailsLimit,
     notes,
+    canErase,
 }: Props) {
     return (
         <>
@@ -200,6 +207,8 @@ export default function ContactShow({
                 </Panel>
 
                 <Notes contactKey={contact.key} notes={notes} />
+
+                <Privacy contactKey={contact.key} canErase={canErase} />
             </div>
         </>
     );
@@ -488,6 +497,87 @@ function Notes({
                 destructive
                 processing={processing}
                 onConfirm={remove}
+            />
+        </Panel>
+    );
+}
+
+/**
+ * Os direitos do RGPD: exportar tudo o que se guarda (um ficheiro JSON, por
+ * isso um link normal e não do Inertia) e apagar os dados de marketing.
+ */
+function Privacy({
+    contactKey,
+    canErase,
+}: {
+    contactKey: string;
+    canErase: boolean;
+}) {
+    const [confirming, setConfirming] = useState(false);
+    const [processing, setProcessing] = useState(false);
+    const [error, setError] = useState<string | undefined>();
+
+    const erase = () => {
+        router.delete(destroyContact(contactKey).url, {
+            onStart: () => {
+                setProcessing(true);
+                setError(undefined);
+            },
+            // Uma conta da equipa é recusada (erro em `email`).
+            onError: (errors) => setError(errors.email),
+            onFinish: () => {
+                setProcessing(false);
+                setConfirming(false);
+            },
+        });
+    };
+
+    return (
+        <Panel
+            title="Dados pessoais"
+            description="O pedido de acesso ou de apagamento de uma pessoa (RGPD)."
+        >
+            <div className="flex flex-wrap gap-2">
+                <Button variant="outline" asChild>
+                    <a href={exportMethod(contactKey).url} download>
+                        <Download />
+                        Exportar dados
+                    </a>
+                </Button>
+                {canErase && (
+                    <Button
+                        variant="destructive"
+                        onClick={() => setConfirming(true)}
+                    >
+                        <Trash2 />
+                        Apagar dados de marketing
+                    </Button>
+                )}
+            </div>
+            <InputError message={error} className="mt-2" />
+
+            <ConfirmDialog
+                open={confirming}
+                onOpenChange={setConfirming}
+                title="Apagar dados de marketing"
+                description={
+                    <>
+                        <p>
+                            Saem a inscrição na newsletter, a lista de espera,
+                            as notas e o histórico de emails. Os códigos
+                            pessoais por usar ficam desativados e o endereço não
+                            volta a receber emails de marketing.
+                        </p>
+                        <p className="mt-2">
+                            As encomendas, a conta e as moradas ficam: são
+                            registo fiscal. Não se pode desfazer.
+                        </p>
+                    </>
+                }
+                confirmLabel="Apagar"
+                destructive
+                processing={processing}
+                onConfirm={erase}
             />
         </Panel>
     );

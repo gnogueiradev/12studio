@@ -2,8 +2,10 @@
 
 namespace App\Newsletter;
 
+use App\Email\Suppressions;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
+use App\Models\EmailSuppression;
 use App\Models\NewsletterSubscription;
 use App\Models\PromoCode;
 use App\Models\User;
@@ -22,12 +24,18 @@ use InvalidArgumentException;
  * recebe um link: so o botao dessa pagina confirma. Do segredo so se guarda o
  * sha256. Sair apaga-o, para um link de confirmacao antigo nao voltar a
  * inscrever quem saiu.
+ *
+ * Os dois caminhos que confirmam (`saveVerified` e `confirm`) levantam um
+ * apagamento antigo (a supressao `erasure`): a pessoa voltou a dar o email.
+ * Uma queixa, um bounce ou uma supressao manual ficam.
  */
 class Subscriptions
 {
     private const TOKEN_LENGTH = 64;
 
     private const VALID_DAYS = 7;
+
+    public function __construct(private readonly Suppressions $suppressions) {}
 
     /**
      * O email ja esta provado: fica `confirmed`, mesmo que tivesse saido,
@@ -59,6 +67,8 @@ class Subscriptions
         }
 
         $subscription->save();
+
+        $this->suppressions->lift($subscription->email, EmailSuppression::REASON_ERASURE);
 
         return $subscription;
     }
@@ -176,7 +186,13 @@ class Subscriptions
                 'unsubscribed_at' => null,
             ]);
 
-        return $claimed === 1 ? $subscription->refresh() : null;
+        if ($claimed !== 1) {
+            return null;
+        }
+
+        $this->suppressions->lift($subscription->email, EmailSuppression::REASON_ERASURE);
+
+        return $subscription->refresh();
     }
 
     /** Sair: apaga o segredo, para um link de confirmacao antigo nao voltar a inscrever. */

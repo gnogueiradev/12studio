@@ -3,13 +3,17 @@
 namespace App\Http\Controllers\Admin\Marketing;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\AdminActionRequest;
 use App\Marketing\ContactKey;
+use App\Marketing\ContactPrivacy;
 use App\Marketing\ContactRow;
 use App\Marketing\Contacts;
 use App\Models\ContactNote;
 use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Support\ShortDate;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -22,7 +26,10 @@ class ContactController extends Controller
 {
     public const PER_PAGE = 25;
 
-    public function __construct(private readonly Contacts $contacts) {}
+    public function __construct(
+        private readonly Contacts $contacts,
+        private readonly ContactPrivacy $privacy,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -49,7 +56,7 @@ class ContactController extends Controller
         ]);
     }
 
-    public function show(string $key): Response
+    public function show(Request $request, string $key): Response
     {
         $profile = $this->contacts->find(ContactKey::decode($key));
 
@@ -103,7 +110,47 @@ class ContactController extends Controller
                 'author' => $note->author?->name,
                 'createdAt' => $note->created_at?->format('Y-m-d H:i'),
             ])->all(),
+            // Apagar e so do dono (a rota tambem o exige).
+            'canErase' => $request->user()?->isOwner() ?? false,
         ]);
+    }
+
+    /**
+     * Tudo o que o CRM guarda sobre o contacto, num ficheiro JSON para
+     * descarregar. O nome do ficheiro leva a data, nunca o email.
+     */
+    public function export(string $key): JsonResponse
+    {
+        $email = ContactKey::decode($key);
+
+        abort_if($this->contacts->find($email) === null, 404);
+
+        $filename = 'contacto-'.now()->format('Y-m-d').'.json';
+
+        return response()->json(
+            $this->privacy->export($email),
+            200,
+            [
+                'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+                'Cache-Control' => 'no-store, private',
+            ],
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+        );
+    }
+
+    /**
+     * Apaga os dados de marketing (so o dono, com a password confirmada ha
+     * pouco: ver as rotas). Nao procura o contacto primeiro: apagar duas
+     * vezes nao faz mal, e a segunda ja nao o encontrava. A equipa e recusada
+     * pelo `ContactPrivacy`, com o erro em `email`.
+     */
+    public function destroy(AdminActionRequest $request, string $key): RedirectResponse
+    {
+        $this->privacy->erase(ContactKey::decode($key));
+
+        $this->toast('Dados de marketing apagados. As encomendas ficam.');
+
+        return to_route('admin.marketing.contacts.index');
     }
 
     /**
