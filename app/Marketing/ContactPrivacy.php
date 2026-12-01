@@ -64,7 +64,7 @@ class ContactPrivacy
         $user = $this->byEmail(User::query()->customers(), $email)->orderBy('id')->first();
         $subscription = $this->byEmail(NewsletterSubscription::query(), $email)->orderBy('id')->first();
 
-        return [
+        $export = [
             'email' => $email,
             'account' => $user === null ? null : [
                 'name' => $user->name,
@@ -126,8 +126,7 @@ class ContactPrivacy
                     'used' => (bool) $code->getAttribute('redemptions_exists'),
                     'created_at' => $this->date($code->created_at),
                 ])->values()->all(),
-            'emails' => OutboundEmail::query()
-                ->where('email', $email)
+            'emails' => $this->byEmail(OutboundEmail::query(), $email)
                 ->orderBy('created_at')
                 ->orderBy('id')
                 ->get()
@@ -140,8 +139,7 @@ class ContactPrivacy
                     'created_at' => $this->date($outbound->created_at),
                     'sent_at' => $this->date($outbound->sent_at),
                 ])->values()->all(),
-            'notes' => ContactNote::query()
-                ->where('email', $email)
+            'notes' => $this->byEmail(ContactNote::query(), $email)
                 ->with('author:id,name')
                 ->orderBy('created_at')
                 ->orderBy('id')
@@ -153,6 +151,14 @@ class ContactPrivacy
                 ])->values()->all(),
             'suppression' => $this->suppressions->reasonFor($email),
         ];
+
+        // Fica registado quem exportou, como no apagamento: so o hash.
+        Log::info('Contacto: dados exportados.', [
+            'email_hash' => Suppressions::hash($email),
+            'user_id' => Auth::id(),
+        ]);
+
+        return $export;
     }
 
     /**
@@ -172,8 +178,8 @@ class ContactPrivacy
         DB::transaction(function () use ($email): void {
             $this->byEmail(NewsletterSubscription::query(), $email)->delete();
             $this->byEmail(NotifySubscription::query(), $email)->delete();
-            ContactNote::query()->where('email', $email)->delete();
-            OutboundEmail::query()->where('email', $email)->delete();
+            $this->byEmail(ContactNote::query(), $email)->delete();
+            $this->byEmail(OutboundEmail::query(), $email)->delete();
 
             // Os pessoais por usar deixam de servir; os usados ficam, presos a
             // uma encomenda.

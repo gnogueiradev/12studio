@@ -20,6 +20,7 @@ use App\Models\RepeatOffer;
 use App\Models\User;
 use App\Newsletter\Subscriptions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
@@ -173,6 +174,55 @@ class ContactPrivacyTest extends TestCase
         $this->actingAs($admin)
             ->get(route('admin.marketing.contacts.export', ContactKey::encode('ninguem@exemplo.pt')))
             ->assertNotFound();
+    }
+
+    public function test_the_export_is_logged_with_the_hash_and_who_exported(): void
+    {
+        $this->ana();
+        $admin = User::factory()->admin()->create();
+
+        Log::spy();
+
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.contacts.export', ContactKey::encode('ana@exemplo.pt')))
+            ->assertOk();
+
+        Log::shouldHaveReceived('info')->withArgs(function (string $message, array $context) use ($admin): bool {
+            return $context === ['email_hash' => Suppressions::hash('ana@exemplo.pt'), 'user_id' => $admin->id]
+                && ! str_contains($message, 'ana');
+        })->once();
+    }
+
+    public function test_notes_and_emails_stored_without_normalizing_are_exported_and_erased(): void
+    {
+        // Pelo DB::table, para saltar o mutator da nota: uma linha antiga ou
+        // escrita a mao com espacos e maiusculas.
+        DB::table('contact_notes')->insert([
+            'email' => ' Ana@X.pt ',
+            'body' => 'Nota antiga.',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('outbound_emails')->insert([
+            'email' => ' Ana@X.pt ',
+            'family' => EmailFamily::MARKETING,
+            'kind' => OutboundEmail::KIND_NEWSLETTER,
+            'status' => OutboundEmail::STATUS_SENT,
+            'attempts' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $export = $this->privacy()->export('ana@x.pt');
+
+        $this->assertCount(1, $export['notes']);
+        $this->assertSame('Nota antiga.', $export['notes'][0]['body']);
+        $this->assertCount(1, $export['emails']);
+
+        $this->privacy()->erase('ana@x.pt');
+
+        $this->assertDatabaseCount('contact_notes', 0);
+        $this->assertDatabaseCount('outbound_emails', 0);
     }
 
     public function test_erase_removes_marketing_data_and_keeps_orders_and_the_account(): void

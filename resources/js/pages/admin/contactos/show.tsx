@@ -569,8 +569,8 @@ function Privacy({
                             volta a receber emails de marketing.
                         </p>
                         <p className="mt-2">
-                            As encomendas, a conta e as moradas ficam: são
-                            registo fiscal. Não se pode desfazer.
+                            As encomendas ficam (registo fiscal); a conta e as
+                            moradas também ficam. Não se pode desfazer.
                         </p>
                     </>
                 }
