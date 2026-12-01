@@ -1,0 +1,327 @@
+<?php
+
+namespace Tests\Feature\Email\Templates;
+
+use App\Email\Templates\EmailTemplates;
+use App\Email\Templates\StaleTemplateException;
+use App\Marketing\ContactKey;
+use App\Models\EmailTemplate;
+use App\Models\EmailTemplateRevision;
+use App\Models\NewsletterSubscription;
+use App\Models\OutboundEmail;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\SentMessage;
+use Illuminate\Mail\Transport\ArrayTransport;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia as Assert;
+use Symfony\Component\Mime\Email;
+use Tests\TestCase;
+
+/**
+ * O backoffice dos templates: a lista, o editor (gravar, repor, restaurar, com
+ * a versao que se leu), o envio de teste e a pesquisa do "ver como".
+ */
+class TemplateAdminTest extends TestCase
+{
+    use ComparesMailFixtures;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Carbon::setTestNow('2026-11-25 10:00:00');
+        $this->fixMailEnvironment();
+    }
+
+    private function admin(): User
+    {
+        return User::factory()->admin()->create(['name' => 'Rita Admin', 'email' => 'rita@12studio.pt']);
+    }
+
+    /** @return Collection<int, SentMessage> */
+    private function sentMessages(): Collection
+    {
+        $transport = Mail::mailer()->getSymfonyTransport();
+        assert($transport instanceof ArrayTransport);
+
+        return $transport->messages();
+    }
+
+    public function test_production_staff_customers_and_guests_are_refused(): void
+    {
+        app(EmailTemplates::class)->saveLayered('order_shipped', ['subject' => 'Antes'], 0, null);
+        $revision = EmailTemplateRevision::query()->sole();
+
+        $requests = [
+            ['get', route('admin.marketing.templates.index'), []],
+            ['get', route('admin.marketing.templates.contacts', ['q' => 'ana']), []],
+            ['get', route('admin.marketing.templates.edit', 'order_shipped'), []],
+            ['put', route('admin.marketing.templates.update', 'order_shipped'), ['version' => 1, 'subject' => 'Depois']],
+            ['post', route('admin.marketing.templates.reset', 'order_shipped'), ['version' => 1]],
+            ['post', route('admin.marketing.templates.restore', ['key' => 'order_shipped', 'revision' => $revision->id]), ['version' => 1]],
+            ['get', route('admin.marketing.templates.preview', 'order_shipped'), []],
+            ['post', route('admin.marketing.templates.test', 'order_shipped'), []],
+        ];
+
+        foreach ($requests as [$method, $url, $data]) {
+            $this->{$method}($url, $data)->assertRedirect('/login');
+        }
+
+        $production = User::factory()->production()->create();
+        foreach ($requests as [$method, $url, $data]) {
+            $this->actingAs($production)->{$method}($url, $data)->assertForbidden();
+        }
+
+        // Um cliente na guarda `web` sai dela (EnsureAccountUsable) e segue
+        // como visitante: volta ao login.
+        $customer = User::factory()->create();
+        foreach ($requests as [$method, $url, $data]) {
+            $this->actingAs($customer)->{$method}($url, $data)->assertRedirect('/login');
+        }
+
+        $this->assertSame(['subject' => 'Antes'], EmailTemplate::query()->sole()->content);
+        $this->assertSame(1, EmailTemplate::query()->sole()->version);
+        $this->assertCount(0, $this->sentMessages());
+    }
+
+    public function test_an_unknown_key_is_404(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->get(route('admin.marketing.templates.edit', 'nao_existe'))->assertNotFound();
+        $this->actingAs($admin)->put(route('admin.marketing.templates.update', 'nao_existe'), ['version' => 0, 'subject' => 'Olá'])->assertNotFound();
+        $this->actingAs($admin)->post(route('admin.marketing.templates.reset', 'nao_existe'), ['version' => 0])->assertNotFound();
+        $this->actingAs($admin)->post(route('admin.marketing.templates.restore', ['key' => 'nao_existe', 'revision' => 1]), ['version' => 0])->assertNotFound();
+        $this->actingAs($admin)->get(route('admin.marketing.templates.preview', 'nao_existe'))->assertNotFound();
+        $this->actingAs($admin)->post(route('admin.marketing.templates.test', 'nao_existe'))->assertNotFound();
+        // Uma variante que o template nao tem, e uma chave de contacto adulterada.
+        $this->actingAs($admin)->get(route('admin.marketing.templates.preview', ['key' => 'order_shipped', 'variante' => 'multibanco']))->assertNotFound();
+        $this->actingAs($admin)->get(route('admin.marketing.templates.preview', ['key' => 'order_shipped', 'contacto' => 'abc']))->assertNotFound();
+
+        $this->assertDatabaseCount('email_templates', 0);
+        $this->assertCount(0, $this->sentMessages());
+    }
+
+    public function test_update_saves_and_a_stale_version_shows_the_error(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.templates.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/templates/index')
+                ->has('templates', 8)
+                ->where('templates.2.key', 'order_shipped')
+                ->where('templates.2.label', 'Encomenda enviada')
+                ->where('templates.2.changed', false)
+                ->has('models', 0));
+
+        $this->actingAs($admin)
+            ->from(route('admin.marketing.templates.edit', 'order_shipped'))
+            ->put(route('admin.marketing.templates.update', 'order_shipped'), [
+                'version' => 0,
+                'subject' => 'Já vai: {{encomenda}}',
+                // Um campo apagado chega como null: fica gravado vazio.
+                'outro' => '',
+            ])
+            ->assertRedirect(route('admin.marketing.templates.edit', 'order_shipped'))
+            ->assertSessionHasNoErrors();
+
+        $template = EmailTemplate::query()->sole();
+        $this->assertSame(['subject' => 'Já vai: {{encomenda}}', 'outro' => ''], $template->content);
+        $this->assertSame(1, $template->version);
+        $this->assertSame($admin->id, $template->updated_by);
+
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.templates.edit', 'order_shipped'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/templates/edit')
+                ->where('template.key', 'order_shipped')
+                ->where('template.fields.0', ['name' => 'subject', 'label' => 'Assunto', 'kind' => 'line'])
+                ->where('template.variables.0', ['name' => 'nome', 'label' => 'Nome do cliente', 'example' => 'Ana Silva'])
+                ->where('values.subject', 'Já vai: {{encomenda}}')
+                ->where('values.intro', 'Olá {{nome}}, a encomenda **{{encomenda}}** já saiu daqui.')
+                ->where('values.outro', '')
+                ->where('saved', ['subject' => true, 'intro' => false, 'outro' => true])
+                ->where('version', 1)
+                ->has('revisions', 1)
+                ->where('revisions.0.author', 'Rita Admin')
+                ->where('revisions.0.version', 1)
+                ->where('variants', [['value' => 'default', 'label' => 'Normal']]));
+
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.templates.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('templates.2.changed', true)
+                ->where('templates.2.changedBy', 'Rita Admin')
+                ->where('templates.2.changedAt', '2026-11-25 10:00'));
+
+        // Outra aba leu a versao 0: recusada, e nada muda.
+        $this->actingAs($admin)
+            ->from(route('admin.marketing.templates.edit', 'order_shipped'))
+            ->put(route('admin.marketing.templates.update', 'order_shipped'), ['version' => 0, 'subject' => 'Por cima'])
+            ->assertRedirect(route('admin.marketing.templates.edit', 'order_shipped'))
+            ->assertSessionHasErrors(['version' => StaleTemplateException::MESSAGE]);
+
+        // Uma variavel fora da lista: o erro no campo.
+        $this->actingAs($admin)
+            ->put(route('admin.marketing.templates.update', 'order_shipped'), ['version' => 1, 'intro' => 'Olá {{codigo}}'])
+            ->assertSessionHasErrors('intro');
+
+        // Sem versao: recusado antes de chegar ao template.
+        $this->actingAs($admin)
+            ->put(route('admin.marketing.templates.update', 'order_shipped'), ['subject' => 'Sem versão'])
+            ->assertSessionHasErrors('version');
+
+        $template->refresh();
+        $this->assertSame(['subject' => 'Já vai: {{encomenda}}', 'outro' => ''], $template->content);
+        $this->assertSame(1, $template->version);
+        $this->assertDatabaseCount('email_template_revisions', 1);
+    }
+
+    public function test_test_send_is_sent_now_to_the_admin_with_the_prefix_and_not_recorded(): void
+    {
+        Queue::fake();
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->from(route('admin.marketing.templates.edit', 'order_shipped'))
+            ->post(route('admin.marketing.templates.test', 'order_shipped'))
+            ->assertRedirect(route('admin.marketing.templates.edit', 'order_shipped'))
+            ->assertSessionHas('inertia.flash_data.toast.message', 'Teste enviado para rita@12studio.pt.');
+
+        // Na hora, sem fila: um exemplo por gravar nao vai para a fila.
+        Queue::assertNothingPushed();
+
+        $messages = $this->sentMessages();
+        $this->assertCount(1, $messages);
+        $email = $messages->first()?->getOriginalMessage();
+        $this->assertInstanceOf(Email::class, $email);
+        $this->assertSame(['rita@12studio.pt'], array_map(fn ($address) => $address->getAddress(), $email->getTo()));
+        $this->assertSame('[Teste] A tua encomenda 2026-0042 seguiu viagem', $email->getSubject());
+        $this->assertStringContainsString('RR123456789PT', (string) $email->getHtmlBody());
+        $this->assertStringContainsString('Olá Ana Silva, a encomenda **2026-0042** já saiu daqui.', (string) $email->getTextBody());
+
+        // A equipa nunca fica registada na caixa de saida.
+        $this->assertSame(0, OutboundEmail::query()->count());
+        // E o exemplo nunca foi gravado.
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('order_items', 0);
+
+        // A variante Multibanco tambem chega ao teste.
+        $this->actingAs($admin)
+            ->post(route('admin.marketing.templates.test', 'order_confirmation'), ['variante' => 'multibanco'])
+            ->assertRedirect();
+
+        $this->assertSame('[Teste] Encomenda 2026-0042: falta o pagamento', $this->sentMessages()->last()?->getOriginalMessage()->getSubject());
+        $this->assertSame(0, OutboundEmail::query()->count());
+    }
+
+    public function test_reset_and_restore_with_versions(): void
+    {
+        $admin = $this->admin();
+        $edit = route('admin.marketing.templates.edit', 'repeat_offer');
+
+        // Repor sem nada gravado nao faz nada.
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.reset', 'repeat_offer'), ['version' => 0])
+            ->assertRedirect($edit)
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('email_templates', 0);
+
+        $this->actingAs($admin)->put(route('admin.marketing.templates.update', 'repeat_offer'), ['version' => 0, 'subject' => 'Primeira {{codigo}}'])
+            ->assertSessionHasNoErrors();
+        $this->actingAs($admin)->put(route('admin.marketing.templates.update', 'repeat_offer'), ['version' => 1, 'subject' => 'Segunda {{codigo}}'])
+            ->assertSessionHasNoErrors();
+
+        $template = EmailTemplate::query()->sole();
+        $first = $template->revisions()->where('version', 1)->sole();
+
+        // Repor com a versao antiga: recusado.
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.reset', 'repeat_offer'), ['version' => 1])
+            ->assertSessionHasErrors(['version' => StaleTemplateException::MESSAGE]);
+        $this->assertSame(['subject' => 'Segunda {{codigo}}'], $template->refresh()->content);
+
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.reset', 'repeat_offer'), ['version' => 2])
+            ->assertRedirect($edit)
+            ->assertSessionHasNoErrors();
+        $template->refresh();
+        $this->assertSame([], $template->content);
+        $this->assertSame(3, $template->version);
+        $this->assertSame('Obrigado pela tua compra: {{valor}} na próxima', app(EmailTemplates::class)->value('repeat_offer', 'subject'));
+
+        // Restaurar a primeira, com a versao que se leu.
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.restore', ['key' => 'repeat_offer', 'revision' => $first->id]), ['version' => 2])
+            ->assertSessionHasErrors(['version' => StaleTemplateException::MESSAGE]);
+
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.restore', ['key' => 'repeat_offer', 'revision' => $first->id]), ['version' => 3])
+            ->assertRedirect($edit)
+            ->assertSessionHasNoErrors();
+        $template->refresh();
+        $this->assertSame(['subject' => 'Primeira {{codigo}}'], $template->content);
+        $this->assertSame(4, $template->version);
+        $this->assertSame(4, $template->revisions()->count());
+
+        // Uma revisao de outro template e recusada; uma que nao existe e 404.
+        app(EmailTemplates::class)->saveLayered('order_shipped', ['subject' => 'Outro'], 0, null);
+        $other = EmailTemplate::query()->where('key', 'order_shipped')->sole()->revisions()->sole();
+
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.restore', ['key' => 'repeat_offer', 'revision' => $other->id]), ['version' => 4])
+            ->assertSessionHasErrors('revision');
+        $this->actingAs($admin)
+            ->post(route('admin.marketing.templates.restore', ['key' => 'repeat_offer', 'revision' => 9999]), ['version' => 4])
+            ->assertNotFound();
+        // Restaurar um template que nunca foi gravado: 404.
+        $this->actingAs($admin)
+            ->post(route('admin.marketing.templates.restore', ['key' => 'welcome_promo_code', 'revision' => $first->id]), ['version' => 0])
+            ->assertNotFound();
+
+        $this->assertSame(['subject' => 'Primeira {{codigo}}'], $template->refresh()->content);
+        $this->assertSame(4, $template->version);
+    }
+
+    public function test_contacts_search_returns_keys_not_emails_in_urls(): void
+    {
+        $admin = $this->admin();
+        User::factory()->create(['name' => 'Ana Silva', 'email' => 'ana@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'rui@exemplo.pt']);
+
+        foreach (range(1, 12) as $n) {
+            NewsletterSubscription::factory()->create(['email' => "lista{$n}@exemplo.pt"]);
+        }
+
+        $response = $this->actingAs($admin)
+            ->getJson(route('admin.marketing.templates.contacts', ['q' => 'ana']))
+            ->assertOk()
+            ->assertJsonCount(1);
+
+        $contact = $response->json(0);
+        $this->assertSame('ana@exemplo.pt — Ana Silva', $contact['label']);
+        $this->assertSame('ana@exemplo.pt', ContactKey::decode($contact['key']));
+        $this->assertStringNotContainsString('ana', strtolower($contact['key']));
+        $this->assertStringNotContainsString('@', $contact['key']);
+
+        // No maximo 10, e sem pesquisa nao lista ninguem.
+        $this->actingAs($admin)->getJson(route('admin.marketing.templates.contacts', ['q' => 'lista']))->assertJsonCount(10);
+        $this->actingAs($admin)->getJson(route('admin.marketing.templates.contacts'))->assertExactJson([]);
+        $this->actingAs($admin)->getJson(route('admin.marketing.templates.contacts', ['q' => ['x']]))->assertExactJson([]);
+
+        // A chave abre o "ver como" (a pre-visualizacao recebe a chave, nunca o email).
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.templates.preview', ['key' => 'order_shipped', 'contacto' => $contact['key']]))
+            ->assertOk()
+            ->assertHeader('X-Template-Sample', '1');
+    }
+}

@@ -157,6 +157,34 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->whereNumber('note')
             ->name('marketing.contacts.notes.destroy');
 
+        // Os templates dos emails (App\Email\Templates). `contactos` (a
+        // pesquisa do "ver como", em JSON) antes de `{key}`; uma chave fora
+        // do catalogo da 404 no controller. O teste vai so para quem pede.
+        Route::get('marketing/templates', [Admin\Marketing\EmailTemplateController::class, 'index'])
+            ->name('marketing.templates.index');
+        Route::get('marketing/templates/contactos', [Admin\Marketing\EmailTemplateController::class, 'contacts'])
+            ->name('marketing.templates.contacts');
+        Route::get('marketing/templates/{key}', [Admin\Marketing\EmailTemplateController::class, 'edit'])
+            ->where('key', '[a-z_]+')
+            ->name('marketing.templates.edit');
+        Route::put('marketing/templates/{key}', [Admin\Marketing\EmailTemplateController::class, 'update'])
+            ->where('key', '[a-z_]+')
+            ->name('marketing.templates.update');
+        Route::post('marketing/templates/{key}/repor', [Admin\Marketing\EmailTemplateController::class, 'reset'])
+            ->where('key', '[a-z_]+')
+            ->name('marketing.templates.reset');
+        Route::post('marketing/templates/{key}/revisoes/{revision}', [Admin\Marketing\EmailTemplateController::class, 'restore'])
+            ->where('key', '[a-z_]+')
+            ->whereNumber('revision')
+            ->name('marketing.templates.restore');
+        Route::get('marketing/templates/{key}/previsualizar', [Admin\Marketing\EmailTemplateController::class, 'preview'])
+            ->where('key', '[a-z_]+')
+            ->name('marketing.templates.preview');
+        Route::post('marketing/templates/{key}/teste', [Admin\Marketing\EmailTemplateController::class, 'test'])
+            ->where('key', '[a-z_]+')
+            ->middleware('throttle:10,1')
+            ->name('marketing.templates.test');
+
         // Cliente = User::scopeCustomers(). Sem `create` nem `edit`: os dois
         // acontecem no modal da listagem, que chega ao cliente certo por
         // `?editar={id}` — como nos produtos.
