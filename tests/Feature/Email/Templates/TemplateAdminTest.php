@@ -306,16 +306,18 @@ class TemplateAdminTest extends TestCase
         $this->assertSame(4, $template->version);
         $this->assertSame(4, $template->revisions()->count());
 
-        // Uma revisao de outro template e recusada; uma que nao existe e 404.
+        // Uma revisao de outro template e recusada; uma que ja nao existe
+        // (saiu das 20) e um erro no editor, nao o 404 do Inertia.
         app(EmailTemplates::class)->saveLayered('order_shipped', ['subject' => 'Outro'], 0, null);
         $other = EmailTemplate::query()->where('key', 'order_shipped')->sole()->revisions()->sole();
 
         $this->actingAs($admin)->from($edit)
             ->post(route('admin.marketing.templates.restore', ['key' => 'repeat_offer', 'revision' => $other->id]), ['version' => 4])
             ->assertSessionHasErrors('revision');
-        $this->actingAs($admin)
+        $this->actingAs($admin)->from($edit)
             ->post(route('admin.marketing.templates.restore', ['key' => 'repeat_offer', 'revision' => 9999]), ['version' => 4])
-            ->assertNotFound();
+            ->assertRedirect($edit)
+            ->assertSessionHasErrors(['revision' => 'Esta versão já não existe.']);
         // Restaurar um template que nunca foi gravado: 404.
         $this->actingAs($admin)
             ->post(route('admin.marketing.templates.restore', ['key' => 'welcome_promo_code', 'revision' => $first->id]), ['version' => 0])

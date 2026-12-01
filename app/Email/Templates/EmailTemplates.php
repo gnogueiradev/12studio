@@ -69,7 +69,8 @@ class EmailTemplates
 
     /**
      * Grava os campos dados; os outros ficam como estavam (gravados ou do
-     * catalogo). Um campo vazio (ou null) fica gravado vazio.
+     * catalogo). Um campo vazio (ou null) fica gravado vazio. Sem nada a mudar
+     * nao escreve: devolve o que esta gravado (versao 0, por gravar, se nada).
      *
      * @param  array<string, mixed>  $fields
      *
@@ -79,6 +80,19 @@ class EmailTemplates
     public function saveLayered(string $key, array $fields, int $expectedVersion, ?User $by): EmailTemplate
     {
         $clean = $this->cleanLayered($key, $fields);
+        $current = $this->find($key);
+        $content = $current->content ?? [];
+
+        // Nada muda (nenhum campo, ou os mesmos textos ja gravados): nem linha
+        // nova, nem revisao, nem versao.
+        if ($clean === [] || ($current !== null && array_merge($content, $clean) === $content)) {
+            return $current ?? (new EmailTemplate)->forceFill([
+                'key' => $key,
+                'type' => EmailTemplate::TYPE_LAYERED,
+                'version' => 0,
+                'content' => [],
+            ]);
+        }
 
         return $this->write(
             null,

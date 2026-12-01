@@ -229,10 +229,13 @@ class NewsletterRenderer
 
         $promoCode = $check->promoCode;
         $until = $promoCode->expires_at?->format('d/m/Y');
-        $text = trim($text);
+        $text = trim((string) preg_replace('/\r\n?/', "\n", $text));
+        // As linhas viram <br>, sem nenhuma quebra no HTML: uma linha em
+        // branco acabava o bloco de HTML do CommonMark a meio da tabela.
+        $textHtml = str_replace("\n", '', nl2br(e($text), false));
 
         $html = '<table role="presentation" width="100%" style="margin:20px 0;border-collapse:separate;"><tr><td style="padding:20px;border:2px dashed #18181b;border-radius:8px;text-align:center;">'
-            .($text !== '' ? '<p style="margin:0 0 8px;font-size:16px;line-height:1.5;">'.e($text).'</p>' : '')
+            .($text !== '' ? '<p style="margin:0 0 8px;font-size:16px;line-height:1.5;">'.$textHtml.'</p>' : '')
             .'<p style="margin:0;font-size:24px;font-weight:700;letter-spacing:2px;color:#18181b;">'.e($promoCode->code).'</p>'
             .'<p style="margin:8px 0 0;font-size:14px;color:#52525b;">'.($until !== null ? 'Válido até '.$until : 'Sem validade').'</p>'
             .'</td></tr></table>';

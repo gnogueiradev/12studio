@@ -58,6 +58,32 @@ class EmailTemplatesTest extends TestCase
         TemplateCatalog::get('nao_existe');
     }
 
+    public function test_saving_with_nothing_changed_writes_nothing(): void
+    {
+        $templates = $this->templates();
+
+        // Nada gravado e nada para gravar: nem linha nem revisao.
+        $state = $templates->saveLayered('order_shipped', [], 0, null);
+        $this->assertSame(0, $state->version);
+        $this->assertFalse($state->exists);
+        $this->assertDatabaseCount('email_templates', 0);
+
+        $templates->saveLayered('order_shipped', ['subject' => 'A caminho', 'intro' => ''], 0, null);
+
+        // Os mesmos textos (o editor manda os campos ja gravados), ou nenhum.
+        foreach ([[], ['subject' => 'A caminho'], ['subject' => ' A caminho ', 'intro' => null]] as $fields) {
+            $same = $templates->saveLayered('order_shipped', $fields, 1, null);
+            $this->assertSame(1, $same->version);
+        }
+
+        $template = EmailTemplate::query()->sole();
+        $this->assertSame(1, $template->version);
+        $this->assertSame(1, $template->revisions()->count());
+
+        // Um campo vazio novo e uma mudanca.
+        $this->assertSame(2, $templates->saveLayered('order_shipped', ['outro' => ''], 1, null)->version);
+    }
+
     public function test_the_brand_fallback_comes_from_the_brand_settings(): void
     {
         app(SettingService::class)->set(BrandSettings::KEY_NAME, 'Loja Nova');

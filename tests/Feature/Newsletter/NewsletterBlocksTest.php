@@ -107,6 +107,30 @@ class NewsletterBlocksTest extends TestCase
         $this->assertStringContainsString('Código: SEMPRE5 (sem validade)', $rendered['text']);
     }
 
+    public function test_the_coupon_text_keeps_its_lines(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        PromoCode::factory()->create(['code' => 'NATAL10', 'expires_at' => '2026-12-31 23:59:00']);
+
+        $this->post(route('admin.newsletter.store'), $this->form([
+            ['type' => 'coupon', 'code' => 'NATAL10', 'text' => "Linha 1\r\n\r\nLinha 3"],
+            ['type' => 'heading', 'text' => 'Depois do cupão'],
+        ]))->assertSessionHasNoErrors();
+
+        $newsletter = Newsletter::query()->sole();
+        $this->assertSame("Linha 1\n\nLinha 3", $newsletter->sections[0]['text']);
+
+        $rendered = app(NewsletterRenderer::class)->render($newsletter);
+
+        // Sem linhas em branco dentro da tabela: o CommonMark nao a parte, e
+        // o que vem a seguir continua a ser HTML.
+        $this->assertStringContainsString('Linha 1<br><br>Linha 3</p>', $rendered['html']);
+        $this->assertMatchesRegularExpression('/NATAL10<\/p>/', $rendered['html']);
+        $this->assertMatchesRegularExpression('/>Depois do cupão<\/h2>/', $rendered['html']);
+        $this->assertStringNotContainsString('&lt;', $rendered['html']);
+        $this->assertStringContainsString("Linha 1\n\nLinha 3\nCódigo: NATAL10", $rendered['text']);
+    }
+
     public function test_a_coupon_invalid_at_start_renders_empty(): void
     {
         Mail::fake();

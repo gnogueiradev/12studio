@@ -200,8 +200,10 @@ class EmailTemplateController extends Controller
         $this->definition($key);
 
         $template = EmailTemplate::query()->where('key', $key)->firstOrFail();
-        // Uma revisao de outro template chega ao `restore`, que a recusa.
-        $chosen = EmailTemplateRevision::query()->findOrFail($revision);
+        // Uma revisao de outro template chega ao `restore`, que a recusa. Uma
+        // que ja saiu das 20 (ou nunca existiu) e um erro no editor, nao um 404.
+        $chosen = EmailTemplateRevision::query()->find($revision)
+            ?? throw ValidationException::withMessages(['revision' => 'Esta versão já não existe.']);
 
         $this->guardStale(fn () => $this->templates->restore($template, $chosen, $request->expectedVersion(), $request->user()));
 
@@ -228,7 +230,6 @@ class EmailTemplateController extends Controller
 
         return response($body, 200, [
             'Content-Type' => $text ? 'text/plain; charset=UTF-8' : 'text/html; charset=UTF-8',
-            'X-Frame-Options' => 'SAMEORIGIN',
             'X-Robots-Tag' => 'noindex, nofollow',
             'Cache-Control' => 'no-store, private',
             'X-Template-Sample' => $sample ? '1' : '0',

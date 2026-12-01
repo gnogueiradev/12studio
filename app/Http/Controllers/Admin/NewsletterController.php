@@ -164,6 +164,8 @@ class NewsletterController extends Controller
             );
         } catch (StaleTemplateException $e) {
             throw ValidationException::withMessages(['name' => $e->getMessage()]);
+        } catch (ValidationException $e) {
+            throw ValidationException::withMessages($this->templateErrors($e, $newsletter->sections));
         }
 
         $this->toast("Modelo \"{$template->name}\" guardado.");
@@ -331,5 +333,42 @@ class NewsletterController extends Controller
         return NewsletterSubscription::query()
             ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
             ->count();
+    }
+
+    /**
+     * Os erros de "Guardar como modelo". O editor so mostra um, ao lado do
+     * nome: um erro de uma seccao diz que e de uma seccao e, no cupao, que
+     * o problema e o cupao (o codigo deixou de servir depois de gravado).
+     *
+     * @param  array<mixed>  $sections
+     * @return array<string, string>
+     */
+    private function templateErrors(ValidationException $e, array $sections): array
+    {
+        $errors = [];
+
+        foreach ($e->errors() as $key => $messages) {
+            $message = (string) ($messages[0] ?? '');
+
+            if (preg_match('/^sections\.(\d+)\.(\w+)$/', $key, $match) !== 1) {
+                $errors[$key] = $message;
+
+                continue;
+            }
+
+            $section = $sections[(int) $match[1]] ?? null;
+            $isCoupon = is_array($section) && ($section['type'] ?? null) === 'coupon' && $match[2] === 'code';
+
+            if ($isCoupon) {
+                $code = is_string($section['code'] ?? null) ? trim($section['code']) : '';
+                $message = $code === ''
+                    ? 'O cupão não tem código.'
+                    : "O cupão {$code} já não é válido. {$message}";
+            }
+
+            $errors[$key] = 'Há uma secção inválida: '.$message;
+        }
+
+        return $errors;
     }
 }

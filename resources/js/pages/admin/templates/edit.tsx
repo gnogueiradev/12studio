@@ -338,7 +338,7 @@ function TemplateForm({
                     <Button
                         type="submit"
                         className="rounded-full"
-                        disabled={form.processing}
+                        disabled={form.processing || !form.isDirty}
                     >
                         {form.processing && <Spinner />}
                         Gravar

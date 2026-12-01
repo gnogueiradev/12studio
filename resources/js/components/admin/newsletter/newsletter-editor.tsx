@@ -108,6 +108,7 @@ export function NewsletterEditor({
     >(null);
     const [templateName, setTemplateName] = useState('');
     const [templateError, setTemplateError] = useState<string | undefined>();
+    const [savingTemplate, setSavingTemplate] = useState(false);
 
     const errors = form.errors as Record<string, string | undefined>;
 
@@ -159,20 +160,35 @@ export function NewsletterEditor({
         }
     };
 
-    /** Grava e depois corre `after` — o que se vê e se testa é o que está gravado. */
+    /**
+     * Grava e depois corre `after` — o que se vê e se testa é o que está
+     * gravado. `unsaved` corre se a gravação não chegou a acontecer.
+     */
     const saveThen = (
         kind: 'preview' | 'test' | 'send' | 'template',
         after: () => void,
+        unsaved?: () => void,
     ) => {
         if (newsletter === null) {
             return;
         }
 
+        let saved = false;
+
         setBusy(kind);
         form.put(update(newsletter.id).url, {
             preserveScroll: true,
-            onSuccess: after,
-            onFinish: () => setBusy(null),
+            onSuccess: () => {
+                saved = true;
+                after();
+            },
+            onFinish: () => {
+                setBusy(null);
+
+                if (!saved) {
+                    unsaved?.();
+                }
+            },
         });
     };
 
@@ -195,11 +211,16 @@ export function NewsletterEditor({
             router.post(test(newsletter!.id).url, {}, { preserveScroll: true });
         });
 
-    /** Uma que já saiu não se grava: vai como está. */
+    /**
+     * Uma que já saiu não se grava: vai como está. Do clique ao fim do envio
+     * fica ocupado (também com o Enter), para não sair um modelo a dobrar.
+     */
     const saveAsTemplate = () => {
-        if (newsletter === null) {
+        if (newsletter === null || savingTemplate) {
             return;
         }
+
+        setSavingTemplate(true);
 
         const post = () =>
             router.post(
@@ -215,11 +236,12 @@ export function NewsletterEditor({
                         setTemplateError(
                             failed.name ?? Object.values(failed)[0],
                         ),
+                    onFinish: () => setSavingTemplate(false),
                 },
             );
 
         if (editable) {
-            saveThen('template', post);
+            saveThen('template', post, () => setSavingTemplate(false));
         } else {
             post();
         }
@@ -472,11 +494,12 @@ export function NewsletterEditor({
                                     variant="outline"
                                     disabled={
                                         form.processing ||
+                                        savingTemplate ||
                                         templateName.trim() === ''
                                     }
                                     onClick={saveAsTemplate}
                                 >
-                                    {busy === 'template' ? (
+                                    {savingTemplate ? (
                                         <Spinner />
                                     ) : (
                                         <BookmarkPlus />

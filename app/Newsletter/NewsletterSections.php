@@ -187,7 +187,8 @@ class NewsletterSections
     private static function coupon(array $section, string $path, array &$errors): array
     {
         $code = PromoCode::normalizeCode(self::string($section['code'] ?? null));
-        $text = self::string($section['text'] ?? null);
+        // As linhas do texto ficam (o renderer faz delas <br>), sempre com \n.
+        $text = (string) preg_replace('/\r\n?/', "\n", self::string($section['text'] ?? null));
 
         if ($code === '') {
             $errors["{$path}.code"] = 'Escreve o código.';

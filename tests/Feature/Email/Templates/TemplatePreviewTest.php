@@ -94,7 +94,7 @@ class TemplatePreviewTest extends TestCase
         $response = $this->actingAs($admin)->get($this->preview('order_confirmation'))
             ->assertOk()
             ->assertHeader('Content-Type', 'text/html; charset=UTF-8')
-            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->assertHeader('X-Frame-Options', 'DENY')
             ->assertHeader('X-Template-Sample', '1')
             ->assertHeader('X-Template-Subject', rawurlencode('Encomenda 2026-0042 confirmada'));
 

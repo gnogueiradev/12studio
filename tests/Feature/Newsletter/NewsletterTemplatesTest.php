@@ -92,6 +92,26 @@ class NewsletterTemplatesTest extends TestCase
         $this->assertSame($sections, Newsletter::query()->latest('id')->firstOrFail()->sections);
     }
 
+    public function test_saving_as_template_says_which_section_is_wrong(): void
+    {
+        $promoCode = PromoCode::factory()->create(['code' => 'NATAL10']);
+        $newsletter = Newsletter::factory()->create(['sections' => [
+            ['type' => 'heading', 'text' => 'Olá'],
+            ['type' => 'coupon', 'code' => 'NATAL10', 'text' => 'Para ti'],
+        ]]);
+
+        // O cupao deixou de servir depois de a newsletter ser gravada.
+        $promoCode->update(['is_active' => false]);
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->post(route('admin.newsletter.save-template', $newsletter), ['name' => 'Mensal'])
+            ->assertSessionHasErrors([
+                'sections.1.code' => 'Há uma secção inválida: O cupão NATAL10 já não é válido. Este código não está ativo.',
+            ]);
+
+        $this->assertDatabaseCount('email_templates', 0);
+    }
+
     public function test_production_staff_cannot_save_templates(): void
     {
         $newsletter = Newsletter::factory()->create();
