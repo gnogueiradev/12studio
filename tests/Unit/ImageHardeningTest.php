@@ -134,6 +134,28 @@ class ImageHardeningTest extends TestCase
         $this->assertStringContainsString('autostart=true', $this->file('docker/scheduler.conf'));
     }
 
+    public function test_an_aborted_deploy_starts_the_worker_again_and_warns(): void
+    {
+        // Um abort ou o timeout do deploy nao passam pelo `failure`: sem isto,
+        // um build parado entre o stop e o start deixava os emails na fila.
+        $jenkinsfile = $this->file('Jenkinsfile');
+        $aborted = strpos($jenkinsfile, 'aborted {');
+
+        $this->assertNotFalse($aborted, 'O pipeline nao trata o build interrompido.');
+        $block = substr($jenkinsfile, $aborted, 900);
+        $this->assertStringContainsString("supervisorctl start 'queue-worker:*' 'scheduler:*'", $block);
+        $this->assertStringContainsString('Deploy interrompido', $block);
+    }
+
+    public function test_a_retry_waits_for_the_migrations_and_the_stop_has_time(): void
+    {
+        // Um job que apanhe a janela do deploy tenta outra vez um minuto
+        // depois, ja com as tabelas novas; e o stop espera ate um minuto pelo
+        // supervisor (o arranque faz antes um chown de /app/storage).
+        $this->assertStringContainsString('--backoff=60', $this->file('docker/queue-worker.conf'));
+        $this->assertStringContainsString('seq 1 30', $this->file('Jenkinsfile'));
+    }
+
     public function test_a_failed_build_outside_main_does_not_say_deploy(): void
     {
         $this->assertStringContainsString('Testes falharam (sem deploy', $this->file('Jenkinsfile'));

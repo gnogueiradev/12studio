@@ -15,6 +15,17 @@ referência Multibanco). Os emails que entrarem na fila entretanto esperam e
 saem quando o worker volta. Num rollback, o container da imagem anterior
 arranca-os sozinho (`autostart=true`).
 
+O stop tenta durante até um minuto, porque o supervisor pode ainda estar a
+arrancar. Se o build for interrompido (abort ou timeout), o `post { aborted }`
+volta a arrancar os dois e avisa no Discord ("Deploy interrompido"). O worker
+corre com `--backoff=60`: um job que apanhe a janela tenta outra vez um minuto
+depois, já com as tabelas novas.
+
+**Antes do primeiro push com isto:** confirmar no servidor que
+`docker compose exec -T app supervisorctl status` responde (lista o
+`queue-worker` e o `scheduler`). Se não responder, o stop e o start falham e
+todos os deploys voltam à imagem anterior.
+
 ## Antes do push
 
 1. **Segredo do webhook no `.env` de produção, antes do push.** Gera um valor

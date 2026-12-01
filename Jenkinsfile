@@ -251,9 +251,12 @@ pipeline {
                     #     imagem anterior cria o container de novo e o
                     #     supervisor arranca-os com ela. As tentativas: o
                     #     supervisor pode ainda nao estar a ouvir logo a seguir
-                    #     ao `up -d`.
+                    #     ao `up -d` (o arranque do container faz antes um chown
+                    #     de /app/storage, que demora com muitas fotografias) —
+                    #     ate um minuto. Se o build for interrompido a meio, o
+                    #     `post { aborted }` volta a arranca-los.
                     workers_stopped=0
-                    for i in $(seq 1 10); do
+                    for i in $(seq 1 30); do
                         if docker compose exec -T app supervisorctl stop 'queue-worker:*' 'scheduler:*'; then
                             workers_stopped=1
                             break
@@ -417,6 +420,22 @@ pipeline {
                         ? 'Um passo do deploy ou o health check falhou e o container voltou à imagem anterior. As migrações NÃO foram revertidas. '
                         : 'Ver a consola do Jenkins: ') + (env.BUILD_URL ?: '')
                 )
+            }
+        }
+
+        // Um build interrompido (abort a mao ou o timeout de 15 minutos do
+        // deploy, por exemplo um migrate preso num tranco da SQLite) nao passa
+        // pelo `failure`. Se parou entre o stop e o start do worker, os emails
+        // ficavam na fila sem ninguem os mandar e sem aviso: volta a arrancar
+        // os dois (no-op se ja estavam a correr) e avisa.
+        aborted {
+            script {
+                if (isMain()) {
+                    sh '''
+                        docker compose exec -T app supervisorctl start 'queue-worker:*' 'scheduler:*' || true
+                    '''
+                    discord('⏹️ Deploy interrompido', 'danger', commitLabel() + '\nO build foi interrompido a meio. O worker e o agendador voltaram a arrancar; ver a consola do Jenkins e confirmar as migrações: ' + (env.BUILD_URL ?: ''))
+                }
             }
         }
 
