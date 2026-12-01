@@ -2,19 +2,17 @@
 
 namespace App\Customers;
 
-use App\Mail\RepeatOfferMail;
-use App\Mail\RepeatOfferReminderMail;
 use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\RepeatOffer;
 use App\Models\User;
 use App\Services\StoreSettings;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
@@ -28,6 +26,9 @@ use Illuminate\Support\Str;
  * paga por link, de uma conversa, ou da loja de antes — nunca da oferta. Quem
  * recusou (no checkout, na conta ou pelo link do email) nunca recebe, e cada
  * email leva a recusa de um clique.
+ *
+ * Os emails saem pelo motor das automacoes (App\Automations\RepeatOfferAutomation):
+ * aqui ficam as consultas, o codigo e as regras.
  */
 class RepeatOffers
 {
@@ -44,14 +45,15 @@ class RepeatOffers
      *
      * @return Collection<int, Order>
      */
-    public function due(): Collection
+    public function due(?CarbonInterface $now = null): Collection
     {
+        $now ??= now();
         $days = $this->settings->offers()['days_after_shipping'];
 
         return Order::query()
             ->where('payment_status', 'paid')
             ->whereNotIn('status', ['cancelled', 'refunded'])
-            ->whereBetween('shipped_at', [now()->subDays($days + self::WINDOW_DAYS), now()->subDays($days)])
+            ->whereBetween('shipped_at', [$now->copy()->subDays($days + self::WINDOW_DAYS), $now->copy()->subDays($days)])
             ->whereNotNull('email')
             // So o checkout da loja, com a caixa por marcar. Um `null` e um
             // checkout de antes da caixa: nao conta.
@@ -69,7 +71,7 @@ class RepeatOffers
                 ->from('promo_codes')
                 ->where('promo_codes.channel', PromoCode::CHANNEL_REPEAT)
                 ->whereRaw('promo_codes.email = lower(trim(orders.email))')
-                ->where('promo_codes.expires_at', '>', now())
+                ->where('promo_codes.expires_at', '>', $now)
                 ->whereNotExists(fn (QueryBuilder $redeemed) => $redeemed->select(DB::raw(1))
                     ->from('promo_code_redemptions')
                     ->whereColumn('promo_code_redemptions.promo_code_id', 'promo_codes.id')))
@@ -78,43 +80,35 @@ class RepeatOffers
     }
 
     /**
-     * Cria o codigo e a oferta e poe o email na fila, tudo ou nada. O indice
-     * unico de `repeat_offers.order_id` impede uma segunda oferta para a mesma
-     * encomenda, mesmo com duas corridas ao mesmo tempo; o email so sai depois
-     * do commit.
+     * Cria o codigo e a oferta de uma encomenda, com as definicoes de agora.
+     * Corre dentro da transacao do agendamento (RepeatOfferAutomation): o
+     * indice unico de `repeat_offers.order_id` impede uma segunda oferta para
+     * a mesma encomenda, mesmo com duas corridas ao mesmo tempo.
      */
-    public function send(Order $order): void
+    public function createOffer(Order $order): RepeatOffer
     {
         $settings = $this->settings->offers();
         $email = (string) PromoCode::normalizeEmail($order->email);
 
-        DB::transaction(function () use ($order, $settings, $email): void {
-            $promoCode = PromoCode::query()->create([
-                'code' => 'VOLTA-'.Str::upper(Str::random(8)),
-                'type' => PromoCode::TYPE_PERCENT,
-                'value' => $settings['percent'],
-                'min_subtotal_cents' => 0,
-                'expires_at' => now()->addDays($settings['valid_days']),
-                'max_uses' => 1,
-                'single_use_per_email' => true,
-                'channel' => PromoCode::CHANNEL_REPEAT,
-                'email' => $email,
-                'is_active' => true,
-            ]);
+        $promoCode = PromoCode::query()->create([
+            'code' => 'VOLTA-'.Str::upper(Str::random(8)),
+            'type' => PromoCode::TYPE_PERCENT,
+            'value' => $settings['percent'],
+            'min_subtotal_cents' => 0,
+            'expires_at' => now()->addDays($settings['valid_days']),
+            'max_uses' => 1,
+            'single_use_per_email' => true,
+            'channel' => PromoCode::CHANNEL_REPEAT,
+            'email' => $email,
+            'is_active' => true,
+        ]);
 
-            RepeatOffer::query()->create([
-                'order_id' => $order->id,
-                'promo_code_id' => $promoCode->id,
-                'email' => $email,
-                'sent_at' => now(),
-            ]);
-
-            Mail::to($email)->queue(new RepeatOfferMail(
-                $promoCode,
-                $order->order_number,
-                $this->unsubscribeUrl($order->user()->firstOrFail()),
-            ));
-        });
+        return RepeatOffer::query()->create([
+            'order_id' => $order->id,
+            'promo_code_id' => $promoCode->id,
+            'email' => $email,
+            'sent_at' => now(),
+        ]);
     }
 
     /**
@@ -125,15 +119,16 @@ class RepeatOffers
      *
      * @return Collection<int, RepeatOffer>
      */
-    public function remindersDue(): Collection
+    public function remindersDue(?CarbonInterface $now = null): Collection
     {
+        $now ??= now();
         $days = $this->settings->offers()['reminder_days'];
 
         return RepeatOffer::query()
             ->whereNull('reminded_at')
             ->whereHas('promoCode', fn (Builder $query) => $query
                 ->where('is_active', true)
-                ->whereBetween('expires_at', [now(), now()->addDays($days)])
+                ->whereBetween('expires_at', [$now, $now->copy()->addDays($days)])
                 ->whereDoesntHave('redemptions'))
             ->whereHas('order', fn (Builder $query) => $query
                 ->where('payment_status', 'paid')
@@ -145,30 +140,49 @@ class RepeatOffers
     }
 
     /**
-     * Marca o lembrete e poe-no na fila, juntos. A marca e condicional (so
-     * se ainda nao havia): duas corridas que leram a mesma oferta tentam as
-     * duas, mas so a primeira muda a linha e manda o email.
+     * Marca o lembrete da oferta de uma encomenda, so se ainda nao havia.
+     * Devolve false se outra corrida (ou o caminho de antes do motor) ja o
+     * marcou: quem agenda desiste, e o lembrete nao sai duas vezes.
      */
-    public function remind(RepeatOffer $offer): void
+    public function markReminded(int $orderId): bool
     {
-        $order = $offer->order()->firstOrFail();
+        return RepeatOffer::query()
+            ->where('order_id', $orderId)
+            ->whereNull('reminded_at')
+            ->update(['reminded_at' => now()]) === 1;
+    }
 
-        DB::transaction(function () use ($offer, $order): void {
-            $marked = RepeatOffer::query()
-                ->whereKey($offer->getKey())
-                ->whereNull('reminded_at')
-                ->update(['reminded_at' => now()]);
+    /**
+     * Na hora de sair, a oferta (ou o lembrete) ainda faz sentido? A
+     * encomenda paga e nao cancelada nem reembolsada, sem outra compra paga
+     * do mesmo email depois dela, de um cliente (nunca a equipa) que nao
+     * recusou, e o codigo ainda ativo. No lembrete, o codigo tambem por usar
+     * e por expirar.
+     */
+    public function stillApplies(int $orderId, bool $reminder = false): bool
+    {
+        $orderApplies = Order::query()
+            ->whereKey($orderId)
+            ->where('payment_status', 'paid')
+            ->whereNotIn('status', ['cancelled', 'refunded'])
+            ->whereNotExists(fn (QueryBuilder $later) => $this->laterPaidOrder($later))
+            ->whereHas('user', fn (Builder $query) => $this->acceptsOffers($query))
+            ->exists();
 
-            if ($marked !== 1) {
-                return;
-            }
+        if (! $orderApplies) {
+            return false;
+        }
 
-            Mail::to($offer->email)->queue(new RepeatOfferReminderMail(
-                $offer->promoCode()->firstOrFail(),
-                $order->order_number,
-                $this->unsubscribeUrl($order->user()->firstOrFail()),
-            ));
-        });
+        return RepeatOffer::query()
+            ->where('order_id', $orderId)
+            ->whereHas('promoCode', function (Builder $query) use ($reminder): void {
+                $query->where('is_active', true);
+
+                if ($reminder) {
+                    $query->where('expires_at', '>', now())->whereDoesntHave('redemptions');
+                }
+            })
+            ->exists();
     }
 
     /**

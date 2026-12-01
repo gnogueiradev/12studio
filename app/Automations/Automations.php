@@ -30,7 +30,9 @@ class Automations
      *
      * @var list<class-string<Automation>>
      */
-    public const AUTOMATIONS = [];
+    public const AUTOMATIONS = [
+        RepeatOfferAutomation::class,
+    ];
 
     /** @var array<string, Automation>|null */
     private ?array $automations = null;
@@ -131,8 +133,7 @@ class Automations
 
     /**
      * O varrimento: agenda os candidatos das automacoes ligadas. Devolve,
-     * por chave (so as ligadas), quantos emails agendou. Um candidato que
-     * falhe vai ao relatorio de erros (sem o email) e os outros seguem.
+     * por chave (so as ligadas), quantos emails agendou.
      *
      * @return array<string, int>
      */
@@ -140,27 +141,43 @@ class Automations
     {
         $scheduled = [];
 
-        foreach ($this->all() as $key => $automation) {
-            if (! $this->enabled($key)) {
+        foreach (array_keys($this->all()) as $key) {
+            if ($this->enabled($key)) {
+                $scheduled[$key] = $this->scanOne($key, $now);
+            }
+        }
+
+        return $scheduled;
+    }
+
+    /**
+     * O varrimento de uma so automacao (o `offers:send`): quantos emails
+     * agendou, 0 se estiver desligada. Um candidato que falhe vai ao
+     * relatorio de erros (sem o email) e os outros seguem.
+     */
+    public function scanOne(string $key, CarbonImmutable $now): int
+    {
+        $automation = $this->get($key);
+
+        if (! $this->enabled($key)) {
+            return 0;
+        }
+
+        $scheduled = 0;
+
+        foreach ($automation->due($now) as $candidate) {
+            try {
+                $run = $this->schedule($automation, $candidate);
+            } catch (Throwable $exception) {
+                // A excecao original pode trazer o email (a BD, um
+                // Mailable): o relatorio de erros vai para o Discord.
+                report(new RuntimeException("Automacao {$key}: o {$candidate->subjectType} #{$candidate->subjectId} (passo {$candidate->step}) nao se agendou: ".class_basename($exception)));
+
                 continue;
             }
 
-            $scheduled[$key] = 0;
-
-            foreach ($automation->due($now) as $candidate) {
-                try {
-                    $run = $this->schedule($automation, $candidate);
-                } catch (Throwable $exception) {
-                    // A excecao original pode trazer o email (a BD, um
-                    // Mailable): o relatorio de erros vai para o Discord.
-                    report(new RuntimeException("Automacao {$key}: o {$candidate->subjectType} #{$candidate->subjectId} (passo {$candidate->step}) nao se agendou: ".class_basename($exception)));
-
-                    continue;
-                }
-
-                if ($run !== null && $run->skip_reason === null) {
-                    $scheduled[$key]++;
-                }
+            if ($run !== null && $run->skip_reason === null) {
+                $scheduled++;
             }
         }
 

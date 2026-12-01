@@ -111,17 +111,11 @@ $alertOnFailure(Schedule::command('images:variants')
     ->dailyAt('04:45')
     ->withoutOverlapping(), 'images:variants');
 
-// As ofertas para voltar a comprar e os lembretes. Com as ofertas desligadas
-// ou a loja sem vender ao publico, o comando sai logo. So de dia, na hora da
-// app: um email de marketing a meio da noite e ruido.
-$alertOnFailure(Schedule::command('offers:send')
-    ->hourly()
-    ->between('9:00', '20:00')
-    ->withoutOverlapping(), 'offers:send');
-
 // As automacoes que dependem do tempo: agenda os emails que ja podem sair
 // (cada um uma so vez, pelo indice unico das corridas). Com a loja fechada o
-// comando sai logo; quem manda e o emails:send.
+// comando sai logo; quem manda e o emails:send. Cobre as ofertas para voltar
+// a comprar (o offers:send fica como comando, mas ja nao se agenda); a hora
+// a que saem e a do gate.
 $alertOnFailure(Schedule::command('automations:scan')
     ->everyTenMinutes()
     ->withoutOverlapping(), 'automations:scan');
