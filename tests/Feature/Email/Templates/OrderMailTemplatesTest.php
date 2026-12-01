@@ -198,16 +198,53 @@ class OrderMailTemplatesTest extends TestCase
             $this->assertStringContainsString($fixed, $html);
             $this->assertStringContainsString($fixed, $text);
         }
+        $this->assertKeepsOrderNumber($html, $text);
 
         $this->clearOrders();
         $this->templates()->saveLayered('order_shipped', ['intro' => ''], 0, null);
 
-        $html = $this->renderMail(new OrderShippedMail($this->shippedOrder()))['html'];
+        ['html' => $html, 'text' => $text] = $this->renderMail(new OrderShippedMail($this->shippedOrder()));
 
         $this->assertStringNotContainsString('já saiu daqui', $html);
         foreach (['CTT Expresso', 'RR123456789PT', 'Seguir a encomenda', 'https://tracking.example/RR123456789PT'] as $fixed) {
             $this->assertStringContainsString($fixed, $html);
         }
+        $this->assertKeepsOrderNumber($html, $text);
+
+        $this->clearOrders();
+        $this->templates()->saveLayered('order_payment_received', ['intro' => ''], 0, null);
+
+        ['html' => $html, 'text' => $text] = $this->renderMail(new OrderPaymentReceivedMail($this->paidOrder()));
+
+        $this->assertStringNotContainsString('chegou', $html);
+        $this->assertKeepsOrderNumber($html, $text);
+    }
+
+    public function test_an_intro_without_the_order_number_gets_it_from_the_fixed_part(): void
+    {
+        $this->templates()->saveLayered('order_payment_received', ['intro' => 'Olá {{nome}}, já está pago.'], 0, null);
+
+        ['html' => $html, 'text' => $text] = $this->renderMail(new OrderPaymentReceivedMail($this->paidOrder()));
+
+        $this->assertStringContainsString("Olá Ana Silva, já está pago.\n\nEncomenda: **2026-0042**", $text);
+        $this->assertKeepsOrderNumber($html, $text);
+
+        // Com o numero na introducao, nao se repete (e o que sai sem gravacoes).
+        $this->clearOrders();
+        $this->templates()->saveLayered('order_shipped', ['intro' => 'Lá vai a {{encomenda}}.'], 0, null);
+
+        ['html' => $html, 'text' => $text] = $this->renderMail(new OrderShippedMail($this->shippedOrder()));
+
+        $this->assertStringContainsString('Lá vai a 2026-0042.', $text);
+        $this->assertStringNotContainsString('Encomenda: ', $text);
+        $this->assertStringNotContainsString('Encomenda: ', $html);
+    }
+
+    /** O numero da encomenda nunca sai do corpo do email. */
+    private function assertKeepsOrderNumber(string $html, string $text): void
+    {
+        $this->assertMatchesRegularExpression('~>Encomenda: <strong[^>]*>2026-0042</strong></p>~', $html);
+        $this->assertStringContainsString('Encomenda: **2026-0042**', $text);
     }
 
     public function test_hostile_text_is_escaped(): void

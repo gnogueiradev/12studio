@@ -70,6 +70,8 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
                 'order' => $this->order->loadMissing('items'),
                 'intro' => $prose['intro'],
                 'outro' => $prose['outro'],
+                // Uma introducao sem o numero (ou apagada) nao o tira do email.
+                'showOrderNumber' => ! str_contains($prose['intro']->plain, $this->order->order_number),
                 'multibanco' => $multibanco,
             ],
         );

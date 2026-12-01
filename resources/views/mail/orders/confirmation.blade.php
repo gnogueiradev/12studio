@@ -7,6 +7,10 @@ fecho vem do template (App\Mail\Concerns\UsesEmailTemplate), sozinhos na sua
 linha e na coluna 0. --}}
 {!! $intro !!}
 
+@if ($showOrderNumber)
+Encomenda: **{{ $order->order_number }}**
+
+@endif
 <x-mail::table>
 | Artigo | Qt. | Total |
 |:-------|:---:|------:|

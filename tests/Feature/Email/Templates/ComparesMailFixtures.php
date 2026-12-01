@@ -35,9 +35,13 @@ trait ComparesMailFixtures
      */
     protected function renderMail(Mailable $mail): array
     {
-        // O render() hidrata o content(): so depois o buildViewData() tem os dados da vista.
         $html = (string) $mail->render();
-        $text = (string) app(Markdown::class)->renderText((string) $mail->markdown, $mail->buildViewData());
+        // Os emails com template dao a sua parte de texto (o textPart() do
+        // UsesEmailTemplate); os outros, a do Markdown, depois de o render()
+        // ter hidratado o content().
+        $text = method_exists($mail, 'textPart')
+            ? (string) $mail->textPart()
+            : (string) app(Markdown::class)->renderText((string) $mail->markdown, $mail->buildViewData());
 
         return ['html' => $this->withoutYear($html), 'text' => $this->withoutYear($text)];
     }

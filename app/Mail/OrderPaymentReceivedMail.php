@@ -55,6 +55,8 @@ class OrderPaymentReceivedMail extends Mailable implements ShouldQueue
                 'order' => $this->order,
                 'intro' => $prose['intro'],
                 'outro' => $prose['outro'],
+                // Uma introducao sem o numero (ou apagada) nao o tira do email.
+                'showOrderNumber' => ! str_contains($prose['intro']->plain, $this->order->order_number),
             ],
         );
     }

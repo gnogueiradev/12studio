@@ -6,6 +6,7 @@ use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplateProse;
 use App\Email\Templates\TemplateText;
+use Closure;
 use InvalidArgumentException;
 
 /**
@@ -59,13 +60,13 @@ trait UsesEmailTemplate
      */
     protected function templateProse(string ...$fields): array
     {
-        $saved = app(EmailTemplates::class)->state($this->templateKey())['fields'];
+        $texts = app(EmailTemplates::class)->state($this->templateKey())['fields'];
         $values = $this->templateValues();
         $fallbacks = TemplateCatalog::get($this->templateKey())->fallbacks();
         $prose = [];
 
         foreach ($fields as $field) {
-            $text = $saved[$field] ?? throw new InvalidArgumentException("O template {$this->templateKey()} não tem o campo {$field}.");
+            $text = $texts[$field] ?? throw new InvalidArgumentException("O template {$this->templateKey()} não tem o campo {$field}.");
 
             $prose[$field] = new TemplateProse(
                 TemplateText::html($text, $values, $fallbacks),
@@ -80,5 +81,50 @@ trait UsesEmailTemplate
     protected function link(string $url): string
     {
         return $this->inertLinks ? (string) config('app.url') : $url;
+    }
+
+    /**
+     * A parte de texto do email, como sai no envio: para a pre-visualizacao
+     * em texto simples.
+     */
+    public function textPart(): string
+    {
+        return $this->withLocale($this->locale, function (): string {
+            $this->prepareMailableForDelivery();
+
+            return (string) $this->markdownRenderer()->renderText(
+                (string) $this->markdown,
+                $this->textViewData($this->buildViewData()),
+            );
+        });
+    }
+
+    /**
+     * A parte de texto leva o texto simples do template (com os `**`) e nao o
+     * HTML, que o `strip_tags` do layout de texto deixaria sem negrito.
+     *
+     * @param  array<string, mixed>  $viewData
+     * @return Closure
+     */
+    protected function buildMarkdownText($viewData)
+    {
+        return parent::buildMarkdownText($this->textViewData($viewData));
+    }
+
+    /**
+     * Cada `TemplateProse` passa ao seu texto simples, escapado como um
+     * `{{ }}`: o layout de texto passa tudo por `strip_tags` e o `renderText`
+     * desfaz as entidades no fim, por isso um `<b>` escrito pelo dono chega
+     * ao texto tal como esta.
+     *
+     * @param  array<string, mixed>  $viewData
+     * @return array<string, mixed>
+     */
+    private function textViewData(array $viewData): array
+    {
+        return array_map(
+            fn (mixed $value): mixed => $value instanceof TemplateProse ? e($value->plain) : $value,
+            $viewData,
+        );
     }
 }

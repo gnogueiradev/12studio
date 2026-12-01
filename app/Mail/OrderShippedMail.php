@@ -51,6 +51,8 @@ class OrderShippedMail extends Mailable implements ShouldQueue
                 'order' => $this->order,
                 'intro' => $prose['intro'],
                 'outro' => $prose['outro'],
+                // Uma introducao sem o numero (ou apagada) nao o tira do email.
+                'showOrderNumber' => ! str_contains($prose['intro']->plain, $this->order->order_number),
                 'trackingUrl' => $this->order->tracking_url ? $this->link($this->order->tracking_url) : null,
             ],
         );
