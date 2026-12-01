@@ -1,6 +1,7 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { History, Monitor, Search, Send, Smartphone, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import { PageHeader } from '@/components/admin/page-header';
 import { Panel } from '@/components/admin/panel';
@@ -115,11 +116,32 @@ function TemplateForm({
     >({});
     const [pending, setPending] = useState<Pending>(null);
     const [busy, setBusy] = useState<'pending' | 'test' | null>(null);
-    const errors = form.errors as Record<string, string | undefined>;
+    // O `useForm` so recebe os erros das gravacoes dele: os de "Repor" e
+    // "Restaurar" (`router.post`) chegam pelas props da pagina.
+    const pageErrors = usePage().props.errors as Record<
+        string,
+        string | undefined
+    >;
+    const errors: Record<string, string | undefined> = {
+        ...pageErrors,
+        ...(form.errors as Record<string, string | undefined>),
+    };
 
+    /**
+     * So os campos ja gravados e os que mudaram: um campo que nunca foi
+     * gravado, e nao se mexeu, continua a ser o texto do catalogo (e recebe
+     * as correcoes que la entrarem depois).
+     */
     const save = (event: React.FormEvent) => {
         event.preventDefault();
-        form.transform((data) => ({ ...data, version }));
+        form.transform((data) => ({
+            ...Object.fromEntries(
+                Object.entries(data).filter(
+                    ([name, value]) => saved[name] || value !== values[name],
+                ),
+            ),
+            version,
+        }));
         form.put(update(template.key).url, { preserveScroll: true });
     };
 
@@ -180,7 +202,30 @@ function TemplateForm({
                 variante: variant,
                 ...(contact === null ? {} : { contacto: contact.key }),
             },
-            { preserveScroll: true, onFinish: () => setBusy(null) },
+            {
+                preserveScroll: true,
+                onFinish: () => setBusy(null),
+                // Sem isto, o 429 do travao (10 por minuto) ou um 404 abriam
+                // o modal de erro do Inertia.
+                onHttpException: (response) => {
+                    toast.error(
+                        response.status === 429
+                            ? 'Já enviaste muitos testes neste minuto. Espera um pouco e tenta outra vez.'
+                            : response.status === 404
+                              ? 'Não foi possível enviar o teste: o contacto ou o template já não existe. Recarrega a página.'
+                              : 'Não foi possível enviar o teste. Tenta outra vez.',
+                    );
+
+                    return false;
+                },
+                onNetworkError: () => {
+                    toast.error(
+                        'Não foi possível enviar o teste: sem ligação ao servidor.',
+                    );
+
+                    return false;
+                },
+            },
         );
     };
 
@@ -310,7 +355,7 @@ function TemplateForm({
                     <Button
                         type="button"
                         variant="ghost"
-                        disabled={!anySaved || form.processing}
+                        disabled={!anySaved || busy !== null || form.processing}
                         onClick={() => setPending({ kind: 'reset' })}
                     >
                         Repor o original
@@ -353,6 +398,9 @@ function TemplateForm({
                                         type="button"
                                         variant="outline"
                                         size="sm"
+                                        disabled={
+                                            busy !== null || form.processing
+                                        }
                                         onClick={() =>
                                             setPending({
                                                 kind: 'restore',

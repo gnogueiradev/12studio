@@ -186,6 +186,39 @@ class TemplateAdminTest extends TestCase
         $this->assertDatabaseCount('email_template_revisions', 1);
     }
 
+    /**
+     * O contrato de que o editor depende: so os campos que vieram ficam
+     * gravados. Um campo que nao veio continua a ser o texto do catalogo.
+     */
+    public function test_update_with_one_field_leaves_the_others_unsaved(): void
+    {
+        $admin = $this->admin();
+        $templates = app(EmailTemplates::class);
+
+        $this->actingAs($admin)
+            ->put(route('admin.marketing.templates.update', 'order_confirmation'), ['version' => 0, 'intro' => 'Olá, a **{{encomenda}}** ficou registada.'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            ['subject' => false, 'subject_multibanco' => false, 'intro' => true, 'outro' => false],
+            $templates->state('order_confirmation')['saved'],
+        );
+
+        // Uma segunda gravacao com o campo gravado e outro: o resto fica de fora.
+        $this->actingAs($admin)
+            ->put(route('admin.marketing.templates.update', 'order_confirmation'), [
+                'version' => 1,
+                'intro' => 'Olá, a **{{encomenda}}** ficou registada.',
+                'outro' => 'Até breve',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $state = $templates->state('order_confirmation');
+        $this->assertSame(['subject' => false, 'subject_multibanco' => false, 'intro' => true, 'outro' => true], $state['saved']);
+        $this->assertSame('Encomenda {{encomenda}} confirmada', $state['fields']['subject']);
+        $this->assertSame(['intro' => 'Olá, a **{{encomenda}}** ficou registada.', 'outro' => 'Até breve'], EmailTemplate::query()->sole()->content);
+    }
+
     public function test_test_send_is_sent_now_to_the_admin_with_the_prefix_and_not_recorded(): void
     {
         Queue::fake();
