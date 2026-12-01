@@ -1,0 +1,300 @@
+<?php
+
+namespace App\Email;
+
+use App\Email\Templates\EmailTemplates;
+use App\Models\OutboundEmail;
+use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Mail\Mailable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
+use Symfony\Component\Mime\Email;
+use Symfony\Component\Mime\Exception\RfcComplianceException;
+use Throwable;
+
+/**
+ * O envio de uma linha da caixa de saida, igual para a newsletter e para as
+ * automacoes. Antes um email perdido do que um repetido:
+ *
+ * 1. a reserva atomica (`queued` -> `sending`, com mais uma tentativa): so uma
+ *    corrida a consegue, quem nao a conseguiu nao manda nada;
+ * 2. o `OutboxGate` e, se o gate nao saltou, o `$check` de quem manda;
+ * 3. esperar devolve a tentativa e poe `next_attempt_at`; saltar grava o
+ *    `skip_reason`;
+ * 4. o email monta-se e sai com `sendNow` (nunca `send`: um Mailable
+ *    `ShouldQueue` iria para a fila, e o `--tries=3` do worker podia
+ *    repeti-lo), para o endereco congelado na linha;
+ * 5. `sent`, com o Message-ID e a versao do template gravado.
+ *
+ * Nenhum erro de envio sobe nem vai ao report(): a mensagem de um SMTP traz
+ * muitas vezes o email do destinatario, e o report() leva-a ao Discord. No
+ * registo fica a linha, a classe do erro e o codigo.
+ */
+class OutboxDelivery
+{
+    /** Recusas da sessao SMTP (servico a fechar, autenticacao), nao do destinatario: nao podem gastar a lista. */
+    private const SERVER_SIDE_SMTP_CODES = [421, 530, 534, 535, 538];
+
+    /** O destinatario recusado de vez: `failed`. */
+    private const ERROR_PERMANENT = 'permanent';
+
+    /** O destinatario recusado por agora (4xx, o desconhecido): conta para as tentativas. */
+    private const ERROR_TEMPORARY = 'temporary';
+
+    /** O servidor em baixo ou a sessao recusada: volta a fila sem gastar tentativas. */
+    private const ERROR_SESSION = 'session';
+
+    /**
+     * A ligacao caiu (ou o servidor nao respondeu) depois de aceitar o DATA:
+     * o email pode ter sido entregue. `unknown`, e nunca volta a fila.
+     */
+    private const ERROR_UNCERTAIN = 'uncertain';
+
+    /**
+     * A resposta 354 ao DATA, na conversa que o SmtpTransport junta ao erro
+     * (getDebug): "[data] < 354 End data with ...".
+     */
+    private const DATA_ACCEPTED = '/\] < 354(?!\d)/';
+
+    public function __construct(
+        private OutboxGate $gate,
+        private EmailTemplates $templates,
+    ) {}
+
+    /**
+     * Para toda a caixa de saida: uma linha reservada ha mais de
+     * `newsletter.stale_minutes` pode ter saido e nunca se reenvia.
+     */
+    public function markStaleAsUnknown(): void
+    {
+        OutboundEmail::query()
+            ->where('status', OutboundEmail::STATUS_SENDING)
+            ->where('reserved_at', '<', now()->subMinutes((int) config('newsletter.stale_minutes')))
+            ->update(['status' => OutboundEmail::STATUS_UNKNOWN, 'updated_at' => now()]);
+    }
+
+    /**
+     * Um email. Devolve false numa recusa temporaria ou da sessao, para parar
+     * a corrida; true no resto (enviado, saltado, a espera, recusado de vez,
+     * ou reservado por outra corrida).
+     *
+     * @param  Closure(OutboundEmail): ?string  $check  o motivo para saltar (`skip_reason`), ou null; corre depois do gate
+     * @param  Closure(OutboundEmail): Mailable  $build  monta o email
+     * @param  string  $label  o prefixo dos registos (`Newsletter`, ...)
+     */
+    public function deliver(int $outboundId, Closure $check, Closure $build, string $label): bool
+    {
+        // A reserva: so uma corrida consegue passar esta linha de `queued` a
+        // `sending`. Quem nao a conseguiu nao manda nada.
+        $claimed = OutboundEmail::query()
+            ->whereKey($outboundId)
+            ->where('status', OutboundEmail::STATUS_QUEUED)
+            ->update([
+                'status' => OutboundEmail::STATUS_SENDING,
+                'reserved_at' => now(),
+                'attempts' => DB::raw('attempts + 1'),
+                'updated_at' => now(),
+            ]);
+
+        if ($claimed !== 1) {
+            return true;
+        }
+
+        $row = OutboundEmail::query()->findOrFail($outboundId);
+
+        // As regras na hora de sair: quem saiu (ou foi suprimido) depois de a
+        // linha entrar salta; fora de horas ou com o email do dia ja dado,
+        // espera. Depois do gate, o que so quem manda sabe (o `$check`).
+        try {
+            $decision = $this->gate->check($row, CarbonImmutable::now());
+
+            if ($decision->action !== GateDecision::SKIP) {
+                $reason = $check($row);
+
+                if ($reason !== null) {
+                    $decision = GateDecision::skip($reason);
+                }
+            }
+        } catch (Throwable $exception) {
+            // Nada saiu: a linha volta a fila com a tentativa devolvida, em
+            // vez de ficar em `sending` e passar a `unknown`. A corrida para
+            // (uma BD bloqueada nao melhora no email seguinte).
+            $this->release($row, [
+                'status' => OutboundEmail::STATUS_QUEUED,
+                'attempts' => DB::raw('attempts - 1'),
+                'reserved_at' => null,
+            ]);
+
+            Log::warning("{$label}: o gate falhou, o email volta a fila.", [
+                ...$this->context($row),
+                'exception' => $exception::class,
+            ]);
+
+            return false;
+        }
+
+        if ($decision->action !== GateDecision::SEND) {
+            $this->release($row, $decision->action === GateDecision::DEFER
+                // Esperar nao e tentar: a tentativa que a reserva contou e
+                // devolvida, e a corrida segue com a seguinte.
+                ? [
+                    'status' => OutboundEmail::STATUS_QUEUED,
+                    'attempts' => DB::raw('attempts - 1'),
+                    'reserved_at' => null,
+                    'next_attempt_at' => $decision->until,
+                ]
+                : ['status' => OutboundEmail::STATUS_SKIPPED, 'skip_reason' => $decision->reason]);
+
+            return true;
+        }
+
+        try {
+            // Dentro do try: um erro a montar o email (um link assinado) passa
+            // pelo failed() como os outros, e a linha nunca fica presa em
+            // `sending`.
+            $mail = $build($row);
+
+            // A marca da caixa de saida: o gate ja decidiu e a linha ja
+            // existe, por isso os listeners dos emails diretos
+            // (GuardDirectMail, RecordDirectMail) deixam-no passar sem o
+            // registar outra vez. So conta a presenca: o valor nao leva o id
+            // da linha, que e sequencial, a quem recebe.
+            $mail->withSymfonyMessage(fn (Email $message) => $message->getHeaders()
+                ->addTextHeader(EmailFamily::OUTBOX_HEADER, '1'));
+
+            // A versao lida mesmo antes de o email se montar no envio.
+            $templateVersion = method_exists($mail, 'emailTemplateKey')
+                ? $this->templateVersion((string) $mail->emailTemplateKey())
+                : null;
+
+            // Para o endereco congelado na linha, o que o gate verificou.
+            $sent = Mail::to($row->email)->sendNow($mail);
+        } catch (Throwable $exception) {
+            return $this->failed($row, $exception, $label);
+        }
+
+        // Fora do try de proposito: se isto falhar, o email ja saiu, e a
+        // linha fica em `sending` ate passar a `unknown`. Nunca volta a fila.
+        // O Message-ID e o que os avisos do servidor (bounces, queixas) trazem.
+        $row->forceFill([
+            'status' => OutboundEmail::STATUS_SENT,
+            'sent_at' => now(),
+            'provider_message_id' => OutboundEmail::normalizeMessageId($sent?->getSymfonySentMessage()->getMessageId()),
+            'template_version' => $templateVersion,
+        ])->save();
+
+        return true;
+    }
+
+    /** A versao gravada do template, ou null se saiu com o texto do catalogo. */
+    private function templateVersion(string $key): ?int
+    {
+        $version = $this->templates->state($key)['version'];
+
+        return $version > 0 ? $version : null;
+    }
+
+    /**
+     * Larga a reserva desta corrida, e so se ainda e dela.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function release(OutboundEmail $row, array $values): void
+    {
+        OutboundEmail::query()
+            ->whereKey($row->id)
+            ->where('status', OutboundEmail::STATUS_SENDING)
+            ->update([...$values, 'updated_at' => now()]);
+    }
+
+    /**
+     * Devolve false para parar a corrida: so uma recusa definitiva deste
+     * destinatario deixa seguir para o proximo.
+     */
+    private function failed(OutboundEmail $row, Throwable $exception, string $label): bool
+    {
+        $kind = $this->classify($exception);
+
+        $status = match (true) {
+            $kind === self::ERROR_UNCERTAIN => OutboundEmail::STATUS_UNKNOWN,
+            $kind === self::ERROR_PERMANENT => OutboundEmail::STATUS_FAILED,
+            $kind === self::ERROR_TEMPORARY && $row->attempts >= (int) config('newsletter.max_attempts') => OutboundEmail::STATUS_FAILED,
+            default => OutboundEmail::STATUS_QUEUED,
+        };
+
+        // So se ainda esta reservada por esta corrida. Um erro da sessao nao
+        // e culpa do destinatario: a tentativa que a reserva contou e
+        // devolvida, e nunca chega a `failed` por tentativas.
+        OutboundEmail::query()
+            ->whereKey($row->id)
+            ->where('status', OutboundEmail::STATUS_SENDING)
+            ->update([
+                'status' => $status,
+                ...($kind === self::ERROR_SESSION ? ['attempts' => DB::raw('attempts - 1')] : []),
+                'updated_at' => now(),
+            ]);
+
+        // Nem o email nem a mensagem do servidor, que muitas vezes o traz.
+        Log::warning("{$label}: um email nao saiu.", [
+            ...$this->context($row),
+            'exception' => $exception::class,
+            'code' => $exception->getCode(),
+            'kind' => $kind,
+        ]);
+
+        return $kind === self::ERROR_PERMANENT;
+    }
+
+    /**
+     * Os ids para o registo, sem o email: a origem da linha (`newsletter_id`
+     * numa newsletter, `automation_id` numa automacao, com o `source_id`) e a
+     * propria linha.
+     *
+     * @return array<string, int|null>
+     */
+    private function context(OutboundEmail $row): array
+    {
+        return [
+            ...($row->source_type !== null ? [$row->source_type.'_id' => $row->source_id] : []),
+            'delivery_id' => $row->id,
+        ];
+    }
+
+    /**
+     * - definitiva: o SMTP recusou este destinatario com um 5xx (endereco
+     *   recusado, caixa que nao existe), ou o endereco nem e valido;
+     * - incerta: um erro de transporte sem codigo SMTP (timeout, ligacao
+     *   caida, resposta vazia) depois de o servidor aceitar o DATA. A
+     *   mensagem ja la estava: pode ter sido entregue;
+     * - da sessao: um codigo de SERVER_SIDE_SMTP_CODES, ou um erro de
+     *   transporte sem codigo SMTP antes do DATA (ligacao recusada, TLS,
+     *   autenticacao, timeout), ou sem conversa nenhuma;
+     * - temporaria: um 4xx deste destinatario, ou o que nao se conhece.
+     */
+    private function classify(Throwable $exception): string
+    {
+        if ($exception instanceof RfcComplianceException) {
+            return self::ERROR_PERMANENT;
+        }
+
+        if (! $exception instanceof TransportExceptionInterface) {
+            return self::ERROR_TEMPORARY;
+        }
+
+        $code = $exception instanceof UnexpectedResponseException ? (int) $exception->getCode() : 0;
+
+        if ($code === 0 && preg_match(self::DATA_ACCEPTED, $exception->getDebug()) === 1) {
+            return self::ERROR_UNCERTAIN;
+        }
+
+        if ($code < 400 || $code >= 600 || in_array($code, self::SERVER_SIDE_SMTP_CODES, true)) {
+            return self::ERROR_SESSION;
+        }
+
+        return $code >= 500 ? self::ERROR_PERMANENT : self::ERROR_TEMPORARY;
+    }
+}

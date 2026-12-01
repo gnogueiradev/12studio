@@ -44,13 +44,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $sent_at
  * @property string|null $provider_message_id
  * @property string|null $problem
+ * @property int|null $automation_run_id
+ * @property int|null $template_version
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
 #[Fillable([
     'email', 'family', 'kind', 'source_type', 'source_id', 'newsletter_subscription_id',
     'status', 'skip_reason', 'attempts', 'next_attempt_at', 'reserved_at', 'sent_at',
-    'provider_message_id', 'problem',
+    'provider_message_id', 'problem', 'automation_run_id', 'template_version',
 ])]
 class OutboundEmail extends Model
 {
@@ -72,6 +74,9 @@ class OutboundEmail extends Model
     /** `source_type` das linhas da newsletter; o `source_id` e o id da newsletter. */
     public const SOURCE_NEWSLETTER = 'newsletter';
 
+    /** `source_type` das linhas das automacoes; o `source_id` e o id da corrida (`automation_run_id`). */
+    public const SOURCE_AUTOMATION = 'automation';
+
     public const KIND_NEWSLETTER = 'newsletter';
 
     public const RETENTION_MONTHS = 24;
@@ -88,6 +93,8 @@ class OutboundEmail extends Model
             'next_attempt_at' => 'datetime',
             'reserved_at' => 'datetime',
             'sent_at' => 'datetime',
+            'automation_run_id' => 'integer',
+            'template_version' => 'integer',
         ];
     }
 
