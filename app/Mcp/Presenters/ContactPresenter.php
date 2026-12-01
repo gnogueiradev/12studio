@@ -75,16 +75,28 @@ final class ContactPresenter
     }
 
     /**
-     * Nome curto e embrulhado. Um nome que e um email (acontece) sai mascarado
-     * como email, nunca como "primeiro nome".
+     * Nome curto e embrulhado. Um nome que e so um email (acontece) sai
+     * mascarado como email, nunca como "primeiro nome". O resto passa pela
+     * limpeza das notas antes de encurtar: varios emails ou um telefone como
+     * primeira palavra nunca chegam ao modelo.
      */
     private static function name(?string $name): ?string
     {
-        if ($name !== null && str_contains($name, '@')) {
-            return McpFormat::untrusted(McpFormat::mask(trim($name)));
+        $trimmed = trim((string) $name);
+
+        if (preg_match('/^[^\s@]+@[^\s@]+$/u', $trimmed) === 1) {
+            return McpFormat::untrusted(McpFormat::mask($trimmed));
         }
 
-        return McpFormat::untrusted(McpFormat::shortName($name));
+        $clean = self::redact($name);
+
+        // Sobrou um endereco que o redact nao apanha (sem dominio de topo):
+        // mascarado palavra a palavra, para nenhum sair inteiro.
+        if ($clean !== null && str_contains($clean, '@')) {
+            $clean = preg_replace_callback('/\S*@\S*/u', fn (array $match): string => (string) McpFormat::mask($match[0]), $clean) ?? '';
+        }
+
+        return McpFormat::untrusted(McpFormat::shortName($clean));
     }
 
     /**
@@ -99,8 +111,10 @@ final class ContactPresenter
 
         $text = preg_replace('/[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/iu', '[email]', $text) ?? '';
 
-        // 9 ou mais digitos, com espacos, pontos ou tracos pelo meio e +pais opcional.
-        return preg_replace('/\+?\d(?:[ .\-]?\d){8,}/', '[telefone]', $text) ?? '';
+        // 9 ou mais digitos e +pais opcional. Entre digitos, ate dois
+        // separadores: espacos (tambem o nao separavel), pontos, tracos,
+        // barras e parenteses, como em "(+351) 912/345/678".
+        return preg_replace('/\+?\d(?:[\s\x{00A0}.\-\/()]{0,2}\d){8,}/u', '[telefone]', $text) ?? '';
     }
 
     /**

@@ -5,6 +5,7 @@ namespace Tests\Feature\Newsletter;
 use App\Alerts\AlertChannel;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
+use App\Email\OutboxGate;
 use App\Email\Suppressions;
 use App\Models\EmailSuppression;
 use App\Models\Newsletter;
@@ -918,5 +919,34 @@ class NewsletterSendingTest extends TestCase
         $this->assertSame(1, $delivery->attempts);
         $this->assertSame([], $this->transport->handedOver);
         $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->refresh()->status);
+    }
+
+    public function test_a_gate_that_throws_puts_the_row_back_in_the_queue_and_stops_the_batch(): void
+    {
+        $ana = $this->subscriber('ana@exemplo.pt');
+        $bruno = $this->subscriber('bruno@exemplo.pt');
+        $newsletter = $this->started();
+
+        // A BD bloqueada (ou outro erro) a meio da decisao: nada saiu, por
+        // isso a linha nao pode ficar em `sending` e acabar `unknown`.
+        $gate = Mockery::mock(OutboxGate::class);
+        $gate->shouldReceive('check')->once()->andThrow(new RuntimeException('database is locked'));
+        $this->app->instance(OutboxGate::class, $gate);
+        Log::spy();
+
+        $this->sender()->sendBatch();
+
+        foreach ([$ana, $bruno] as $subscription) {
+            $delivery = $this->delivery($subscription)->refresh();
+            $this->assertSame(OutboundEmail::STATUS_QUEUED, $delivery->status);
+            $this->assertSame(0, $delivery->attempts);
+            $this->assertNull($delivery->reserved_at);
+        }
+        $this->assertSame([], $this->transport->handedOver);
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->refresh()->status);
+
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context): bool => ! str_contains((string) json_encode($context), '@')
+            && $context['exception'] === RuntimeException::class
+            && $context['delivery_id'] === $this->delivery($ana)->id);
     }
 }

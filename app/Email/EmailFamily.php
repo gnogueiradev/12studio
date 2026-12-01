@@ -11,10 +11,19 @@ final class EmailFamily
     /** Confirmacoes, faturas, links de pagamento: so o hard_bounce bloqueia. */
     public const TRANSACTIONAL = 'transactional';
 
-    /** Pedidos a quem comprou (opiniao, lembrete): qualquer motivo bloqueia. */
+    /**
+     * Emails que a pessoa pediu de forma explicita (voltou ao stock, convite
+     * da lista "em breve", boas-vindas com codigo pedidas no registo):
+     * qualquer motivo bloqueia. Pedir uma opiniao ou mandar dicas de cuidados
+     * a quem comprou nao e `request`, e `customer`.
+     */
     public const REQUEST = 'request';
 
-    /** Comunicacao com clientes (ofertas): qualquer motivo bloqueia. */
+    /**
+     * Comunicacao com clientes (ofertas, pedidos de opiniao, dicas de
+     * cuidados): precisa da CustomerBase, das horas de silencio e do limite
+     * diario. Qualquer motivo bloqueia.
+     */
     public const CUSTOMER = 'customer';
 
     /** Newsletter e campanhas: qualquer motivo bloqueia. */

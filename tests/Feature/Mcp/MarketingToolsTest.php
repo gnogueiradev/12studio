@@ -234,6 +234,46 @@ class MarketingToolsTest extends TestCase
             ->assertDontSee('bruno.costa@exemplo.pt');
     }
 
+    public function test_a_name_with_several_emails_or_a_phone_never_reaches_the_model(): void
+    {
+        User::factory()->create(['name' => 'a@x.pt b@y.pt', 'email' => 'carla@exemplo.pt']);
+        User::factory()->create(['name' => '912345678 Ana', 'email' => 'dora@exemplo.pt']);
+
+        $this->server()->tool(ContactsListTool::class)
+            ->assertOk()
+            ->assertDontSee('a@x.pt')
+            ->assertDontSee('b@y.pt')
+            ->assertDontSee('y.pt')
+            ->assertDontSee('912345678');
+
+        foreach (['carla@exemplo.pt', 'dora@exemplo.pt'] as $email) {
+            $this->server()->tool(ContactGetTool::class, ['key' => ContactKey::encode($email)])
+                ->assertOk()
+                ->assertDontSee('a@x.pt')
+                ->assertDontSee('b@y.pt')
+                ->assertDontSee('y.pt')
+                ->assertDontSee('912345678');
+        }
+    }
+
+    public function test_notes_lose_phones_written_with_brackets_slashes_or_non_breaking_spaces(): void
+    {
+        $this->aContact();
+        ContactNote::query()->create([
+            'email' => 'ana.ferreira@exemplo.pt',
+            'user_id' => $this->admin->id,
+            'body' => "fixo (+351) 912/345/678 e movel 912\u{00A0}345\u{00A0}678",
+        ]);
+
+        $this->server()->tool(ContactGetTool::class, ['key' => ContactKey::encode('ana.ferreira@exemplo.pt')])
+            ->assertOk()
+            ->assertDontSee('351')
+            ->assertDontSee('912/345/678')
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('notes.0.body', '<dados_cliente>fixo ([telefone] e movel [telefone]</dados_cliente>')
+                ->etc());
+    }
+
     public function test_marketing_overview_counts(): void
     {
         $this->aContact();

@@ -330,9 +330,28 @@ class NewsletterSender
         // As regras na hora de sair: quem saiu da newsletter (ou foi
         // suprimido) depois do "Enviar" salta; fora de horas ou com o email
         // do dia ja dado, espera. Sem a inscricao nao ha link para sair.
-        $decision = $subscription === null
-            ? GateDecision::skip(GateDecision::REASON_NO_CONSENT)
-            : $this->gate->check($delivery, CarbonImmutable::now());
+        try {
+            $decision = $subscription === null
+                ? GateDecision::skip(GateDecision::REASON_NO_CONSENT)
+                : $this->gate->check($delivery, CarbonImmutable::now());
+        } catch (Throwable $exception) {
+            // Nada saiu: a linha volta a fila com a tentativa devolvida, em
+            // vez de ficar em `sending` e passar a `unknown`. A corrida para
+            // (uma BD bloqueada nao melhora no email seguinte).
+            $this->release($delivery, [
+                'status' => OutboundEmail::STATUS_QUEUED,
+                'attempts' => DB::raw('attempts - 1'),
+                'reserved_at' => null,
+            ]);
+
+            Log::warning('Newsletter: o gate falhou, o email volta a fila.', [
+                'newsletter_id' => $newsletter->id,
+                'delivery_id' => $delivery->id,
+                'exception' => $exception::class,
+            ]);
+
+            return false;
+        }
 
         if ($subscription === null || $decision->action !== GateDecision::SEND) {
             $this->release($delivery, $decision->action === GateDecision::DEFER
