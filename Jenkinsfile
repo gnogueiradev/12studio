@@ -240,6 +240,30 @@ pipeline {
                     #    durante o build.
                     docker compose up -d --remove-orphans
 
+                    # 1b. O worker da fila e o agendador param ate as migracoes
+                    #     correrem. O supervisor arranca-os com o container
+                    #     (autostart=true, que fica para os reinicios depois de
+                    #     um crash), ja com o codigo novo e antes das tabelas
+                    #     novas: um email enviado nessa janela falhava (o pior,
+                    #     a confirmacao da encomenda com a referencia
+                    #     Multibanco). Voltam a arrancar no passo 3, depois do
+                    #     migrate e do optimize. Num rollback, o `up -d` da
+                    #     imagem anterior cria o container de novo e o
+                    #     supervisor arranca-os com ela. As tentativas: o
+                    #     supervisor pode ainda nao estar a ouvir logo a seguir
+                    #     ao `up -d`.
+                    workers_stopped=0
+                    for i in $(seq 1 10); do
+                        if docker compose exec -T app supervisorctl stop 'queue-worker:*' 'scheduler:*'; then
+                            workers_stopped=1
+                            break
+                        fi
+                        sleep 2
+                    done
+                    if [ "$workers_stopped" -ne 1 ]; then
+                        echo "Aviso: nao consegui parar o worker e o agendador antes das migracoes."
+                    fi
+
                     # 2. BACKUP DA BD ANTES do migrate: o rollback repoe a
                     #    imagem, nao as migracoes —
                     #    com SQLite, o backup pre-migracao e o ponto de restauro.
@@ -288,6 +312,12 @@ pipeline {
                     #    o bundle do SSR) e codigo e fica do root.
                     docker compose exec -T app chown -R application:application /app/bootstrap/cache /app/storage || steps_ok=0
 
+                    # O worker e o agendador voltam (parados no passo 1b), ja
+                    # com as tabelas novas e os ficheiros do application.
+                    if [ "$steps_ok" -eq 1 ]; then
+                        docker compose exec -T app supervisorctl start 'queue-worker:*' 'scheduler:*' || steps_ok=0
+                    fi
+
                     if [ "$steps_ok" -eq 1 ]; then
                         exit 0
                     fi
@@ -303,6 +333,9 @@ pipeline {
                         docker tag ${IMAGE_NAME}:previous ${IMAGE_NAME}:latest
                         docker compose up -d --remove-orphans
                         docker compose exec -T app chown -R application:application /app/bootstrap/cache /app/storage || true
+                        # O container novo ja os arranca (autostart); isto so
+                        # garante que nao ficam parados com a imagem anterior.
+                        docker compose exec -T app supervisorctl start 'queue-worker:*' 'scheduler:*' || true
                         touch .deploy-rolled-back
                     else
                         echo "Nao existe ${IMAGE_NAME}:previous (primeiro deploy) — nao ha para onde reverter."

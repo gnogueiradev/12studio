@@ -103,6 +103,37 @@ class ImageHardeningTest extends TestCase
         $this->assertStringContainsString('chown -R application:application /app/bootstrap/cache /app/storage', $jenkinsfile);
     }
 
+    public function test_the_worker_and_the_scheduler_wait_for_the_migrations(): void
+    {
+        // O supervisor arranca-os com o container novo, antes das tabelas
+        // novas: um email nessa janela falhava. Param logo depois do `up -d`
+        // e so voltam depois do migrate e do optimize.
+        $jenkinsfile = $this->file('Jenkinsfile');
+        $programs = "'queue-worker:*' 'scheduler:*'";
+
+        $up = strpos($jenkinsfile, 'docker compose up -d --remove-orphans');
+        $stop = strpos($jenkinsfile, "supervisorctl stop {$programs}");
+        $migrate = strpos($jenkinsfile, 'php artisan migrate --force');
+        $optimize = strpos($jenkinsfile, 'php artisan optimize');
+        $start = strpos($jenkinsfile, "supervisorctl start {$programs}");
+
+        $this->assertNotFalse($up);
+        $this->assertNotFalse($stop, 'O deploy nao para o worker e o agendador antes das migracoes.');
+        $this->assertNotFalse($migrate);
+        $this->assertNotFalse($optimize);
+        $this->assertNotFalse($start, 'O deploy nao volta a arrancar o worker e o agendador.');
+        $this->assertGreaterThan($up, $stop);
+        $this->assertLessThan($migrate, $stop);
+        $this->assertGreaterThan($optimize, $start);
+
+        // Os nomes tem de ser os dos programas do supervisor; o autostart
+        // fica, para os reinicios depois de um crash.
+        $this->assertStringContainsString('[program:queue-worker]', $this->file('docker/queue-worker.conf'));
+        $this->assertStringContainsString('[program:scheduler]', $this->file('docker/scheduler.conf'));
+        $this->assertStringContainsString('autostart=true', $this->file('docker/queue-worker.conf'));
+        $this->assertStringContainsString('autostart=true', $this->file('docker/scheduler.conf'));
+    }
+
     public function test_a_failed_build_outside_main_does_not_say_deploy(): void
     {
         $this->assertStringContainsString('Testes falharam (sem deploy', $this->file('Jenkinsfile'));
