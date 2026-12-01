@@ -1,0 +1,16 @@
+12studio: https://loja.test
+
+# A tua encomenda seguiu viagem
+
+Olá Ana Silva, a encomenda **2026-0042** já saiu daqui.
+
+Envio: CTT Expresso
+
+Número de seguimento: **RR123456789PT**
+
+Seguir a encomenda: https://tracking.example/RR123456789PT
+
+Obrigado,
+12studio
+
+© ANO 12studio. Todos os direitos reservados.
