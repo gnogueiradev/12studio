@@ -144,7 +144,8 @@ class ImageHardeningTest extends TestCase
         $this->assertNotFalse($aborted, 'O pipeline nao trata o build interrompido.');
         $block = substr($jenkinsfile, $aborted, 900);
         $this->assertStringContainsString("supervisorctl start 'queue-worker:*' 'scheduler:*'", $block);
-        $this->assertStringContainsString('Deploy interrompido', $block);
+        $this->assertStringContainsString('Build interrompido', $block);
+        $this->assertStringContainsString('isMain()', $block);
     }
 
     public function test_a_retry_waits_for_the_migrations_and_the_stop_has_time(): void

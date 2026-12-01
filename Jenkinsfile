@@ -434,7 +434,7 @@ pipeline {
                     sh '''
                         docker compose exec -T app supervisorctl start 'queue-worker:*' 'scheduler:*' || true
                     '''
-                    discord('⏹️ Deploy interrompido', 'danger', commitLabel() + '\nO build foi interrompido a meio. O worker e o agendador voltaram a arrancar; ver a consola do Jenkins e confirmar as migrações: ' + (env.BUILD_URL ?: ''))
+                    discord('⏹️ Build interrompido', 'danger', commitLabel() + '\nO build foi interrompido. Se o deploy já tinha parado o worker e o agendador, voltaram a arrancar. Uma migração pode ainda estar a correr dentro do container: ver a consola do Jenkins e confirmar as migrações antes de voltar a fazer deploy. ' + (env.BUILD_URL ?: ''))
                 }
             }
         }
