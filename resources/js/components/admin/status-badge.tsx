@@ -138,16 +138,18 @@ export function paymentTone(value: string): Tone {
 type Props = {
     value: string;
     label: string;
+    /** Força o tom quando o valor não está no mapa (ex.: as flags de um contacto). */
+    tone?: Tone;
     className?: string;
 };
 
-export function StatusBadge({ value, label, className }: Props) {
+export function StatusBadge({ value, label, tone, className }: Props) {
     return (
         <Badge
             variant="outline"
             className={cn(
                 'rounded-full',
-                TONE_CLASSES[TONES[value] ?? 'neutral'],
+                TONE_CLASSES[tone ?? TONES[value] ?? 'neutral'],
                 className,
             )}
         >

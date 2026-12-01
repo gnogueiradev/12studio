@@ -129,6 +129,21 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::resource('newsletter', Admin\NewsletterController::class)
             ->except(['show']);
 
+        // Os contactos (App\Marketing\Contacts). A ficha abre por uma chave
+        // cifrada (App\Marketing\ContactKey): o email nunca vai no URL.
+        Route::get('marketing/contactos', [Admin\Marketing\ContactController::class, 'index'])
+            ->name('marketing.contacts.index');
+        Route::get('marketing/contactos/{key}', [Admin\Marketing\ContactController::class, 'show'])
+            ->where('key', '[A-Za-z0-9_-]+')
+            ->name('marketing.contacts.show');
+        Route::post('marketing/contactos/{key}/notas', [Admin\Marketing\ContactNoteController::class, 'store'])
+            ->where('key', '[A-Za-z0-9_-]+')
+            ->name('marketing.contacts.notes.store');
+        Route::delete('marketing/contactos/{key}/notas/{note}', [Admin\Marketing\ContactNoteController::class, 'destroy'])
+            ->where('key', '[A-Za-z0-9_-]+')
+            ->whereNumber('note')
+            ->name('marketing.contacts.notes.destroy');
+
         // Cliente = User::scopeCustomers(). Sem `create` nem `edit`: os dois
         // acontecem no modal da listagem, que chega ao cliente certo por
         // `?editar={id}` — como nos produtos.
