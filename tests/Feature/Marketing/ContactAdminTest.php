@@ -76,7 +76,7 @@ class ContactAdminTest extends TestCase
         $admin = $this->admin();
 
         $customer = User::factory()->create(['name' => 'Ana Silva', 'email' => 'ana@exemplo.pt']);
-        NewsletterSubscription::factory()->create([
+        NewsletterSubscription::factory()->legacy()->create([
             'email' => 'ana@exemplo.pt',
             'source' => NewsletterSubscription::SOURCE_PURCHASE,
             'consent_version' => 1,

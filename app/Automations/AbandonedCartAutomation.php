@@ -158,6 +158,7 @@ class AbandonedCartAutomation extends Automation
             (string) $run->family,
             self::recoveryUrl($cart),
             OptOutLink::requiredFor($run),
+            OptOutLink::preferencesFor((string) $run->family, $run->email),
         );
     }
 

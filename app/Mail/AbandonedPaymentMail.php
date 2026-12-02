@@ -38,6 +38,7 @@ class AbandonedPaymentMail extends Mailable
         string $family,
         public string $recoverUrl,
         public string $optOutUrl,
+        public ?string $preferencesUrl = null,
     ) {
         $this->family = $family;
     }
@@ -81,6 +82,10 @@ class AbandonedPaymentMail extends Mailable
                 // Outro nome: as propriedades publicas do Mailable passam a vista por cima do `with`.
                 'optOutFamily' => $this->family,
                 'optOutLink' => $this->link($this->optOutUrl),
+                // So o marketing escolhe temas; na pre-visualizacao fica inerte.
+                'preferencesLink' => $this->family === EmailFamily::MARKETING
+                    ? $this->link($this->preferencesUrl ?? (string) config('app.url'))
+                    : null,
             ],
         );
     }

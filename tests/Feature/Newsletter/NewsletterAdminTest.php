@@ -302,6 +302,21 @@ class NewsletterAdminTest extends TestCase
         $this->assertNotInstanceOf(ShouldQueue::class, $mail);
     }
 
+    public function test_the_mail_replaces_the_preferences_marker(): void
+    {
+        $html = '<a href="__PREFERENCES_URL__">temas</a>';
+        $text = 'temas: __PREFERENCES_URL__';
+
+        $mail = new NewsletterMail('Assunto', 'Pré', $html, $text, 'https://loja.test/sair/1', 'https://loja.test/email/preferencias/1');
+        $mail->assertSeeInHtml('https://loja.test/email/preferencias/1', false);
+        $mail->assertSeeInText('temas: https://loja.test/email/preferencias/1');
+        $mail->assertDontSeeInHtml('__PREFERENCES_URL__', false);
+
+        // Sem o link (o teste do admin): fica o endereco da loja.
+        $inert = new NewsletterMail('Assunto', 'Pré', $html, $text, 'https://loja.test/sair/1');
+        $inert->assertSeeInText('temas: '.rtrim((string) config('app.url'), '/').'/');
+    }
+
     public function test_the_list_shows_the_confirmed_count(): void
     {
         NewsletterSubscription::factory()->count(2)->create();

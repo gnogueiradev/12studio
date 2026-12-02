@@ -217,6 +217,11 @@ class NewsletterSendingTest extends TestCase
             $this->assertStringContainsString(e($url), (string) $email->getHtmlBody());
             $this->assertStringContainsString($url, (string) $email->getTextBody());
             $this->assertStringNotContainsString('__UNSUBSCRIBE_URL__', (string) $email->getHtmlBody());
+            $preferences = app(Subscriptions::class)->preferencesUrl($subscription);
+            $this->assertStringContainsString(e($preferences), (string) $email->getHtmlBody());
+            $this->assertStringContainsString($preferences, (string) $email->getTextBody());
+            $this->assertStringNotContainsString('__PREFERENCES_URL__', (string) $email->getHtmlBody());
+            $this->assertStringNotContainsString('__PREFERENCES_URL__', (string) $email->getTextBody());
             $this->assertStringNotContainsString('__UNSUBSCRIBE_URL__', (string) $email->getTextBody());
             $this->assertSame("<{$url}>", $email->getHeaders()->get('List-Unsubscribe')?->getBodyAsString());
             $this->assertSame('List-Unsubscribe=One-Click', $email->getHeaders()->get('List-Unsubscribe-Post')?->getBodyAsString());

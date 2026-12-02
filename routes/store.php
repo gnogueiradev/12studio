@@ -9,6 +9,7 @@ use App\Http\Controllers\Store\CustomerAccountController;
 use App\Http\Controllers\Store\CustomerLoginController;
 use App\Http\Controllers\Store\GoogleLoginController;
 use App\Http\Controllers\Store\LandingPageController;
+use App\Http\Controllers\Store\NewsletterPreferencesController;
 use App\Http\Controllers\Store\NewsletterSubscriptionController;
 use App\Http\Controllers\Store\PageController;
 use App\Http\Controllers\Store\ProductController;
@@ -201,18 +202,31 @@ $conversations = function (): void {
     // Tambem fora do `shop.open`.
     Route::get('newsletter/confirmar/{token}', [NewsletterSubscriptionController::class, 'confirm'])
         ->where('token', '[A-Za-z0-9]{64}')
+        ->middleware('throttle:newsletter-links')
         ->name('store.newsletter.confirm');
     Route::post('newsletter/confirmar/{token}', [NewsletterSubscriptionController::class, 'confirmStore'])
         ->where('token', '[A-Za-z0-9]{64}')
+        ->middleware('throttle:newsletter-links')
         ->name('store.newsletter.confirm.store');
     Route::get('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribe'])
         ->whereNumber('subscription')
-        ->middleware('signed:relative')
+        ->middleware(['signed:relative', 'throttle:newsletter-links'])
         ->name('store.newsletter.unsubscribe');
     Route::post('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribeStore'])
         ->whereNumber('subscription')
-        ->middleware('signed:relative')
+        ->middleware(['signed:relative', 'throttle:newsletter-links'])
         ->name('store.newsletter.unsubscribe.store');
+
+    // O centro de preferencias (os temas da newsletter): assinado como o sair,
+    // sem sessao nem CSRF; o GET mostra, o POST grava. Fora do `shop.open`.
+    Route::get('email/preferencias/{subscription}', [NewsletterPreferencesController::class, 'show'])
+        ->whereNumber('subscription')
+        ->middleware(['signed:relative', 'throttle:newsletter-links'])
+        ->name('store.newsletter.preferences');
+    Route::post('email/preferencias/{subscription}', [NewsletterPreferencesController::class, 'store'])
+        ->whereNumber('subscription')
+        ->middleware(['signed:relative', 'throttle:newsletter-links'])
+        ->name('store.newsletter.preferences.store');
 };
 
 // Um endereco de landing: minusculas, numeros e hifens (PageBuilderService).

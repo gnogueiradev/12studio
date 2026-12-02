@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Newsletter;
 
+use App\Mail\NewsletterConfirmationMail;
 use App\Models\NewsletterSubscription;
 use App\Newsletter\NewsletterTopics;
 use App\Newsletter\Subscriptions;
@@ -88,6 +89,36 @@ class NewsletterTopicsTest extends TestCase
         $this->assertSame(1, $subscription->consent_version);
         $this->assertSame(['monthly'], $subscription->topicList());
         Mail::assertNothingQueued();
+    }
+
+    public function test_an_explicit_empty_list_means_all_topics(): void
+    {
+        Mail::fake();
+
+        $this->subscriptions()->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_FOOTER, null, []);
+        $verified = $this->subscriptions()->subscribeVerified('rui@exemplo.pt', NewsletterSubscription::SOURCE_ACCOUNT, null, []);
+
+        $this->assertSame(NewsletterTopics::ALL, NewsletterSubscription::query()->where('email', 'ana@exemplo.pt')->sole()->topics);
+        $this->assertSame(NewsletterTopics::ALL, $verified->refresh()->topics);
+    }
+
+    public function test_a_pending_request_keeps_its_topics_after_confirming(): void
+    {
+        Mail::fake();
+        $this->subscriptions()->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_FOOTER, null, ['news']);
+
+        $token = '';
+        Mail::assertQueued(NewsletterConfirmationMail::class, function ($mail) use (&$token): bool {
+            $token = basename($mail->confirmUrl);
+
+            return true;
+        });
+
+        $this->subscriptions()->confirm($token);
+
+        $subscription = NewsletterSubscription::query()->where('email', 'ana@exemplo.pt')->sole();
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->status);
+        $this->assertSame(['news'], $subscription->topics);
     }
 
     public function test_update_topics_with_an_empty_list_unsubscribes(): void

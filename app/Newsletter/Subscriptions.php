@@ -65,7 +65,7 @@ class Subscriptions
                 'status' => NewsletterSubscription::STATUS_CONFIRMED,
                 'source' => $source,
                 'consent_version' => NewsletterSubscription::CONSENT_VERSION,
-                'topics' => NewsletterTopics::normalize($topics ?? NewsletterTopics::ALL),
+                'topics' => $this->topicsOrAll($topics),
                 'confirmation_token_hash' => null,
                 'confirmed_at' => now(),
                 'unsubscribed_at' => null,
@@ -132,7 +132,7 @@ class Subscriptions
             'status' => NewsletterSubscription::STATUS_PENDING,
             'source' => $source,
             'consent_version' => NewsletterSubscription::CONSENT_VERSION,
-            'topics' => NewsletterTopics::normalize($topics ?? NewsletterTopics::ALL),
+            'topics' => $this->topicsOrAll($topics),
             'confirmation_token_hash' => hash('sha256', $token),
             'confirmation_sent_at' => now(),
             'confirmed_at' => null,
@@ -146,6 +146,20 @@ class Subscriptions
         $subscription->save();
 
         return [$subscription, $token];
+    }
+
+    /**
+     * Os temas pedidos, ou todos: sem lista (null), com uma vazia ou so com
+     * temas que nao existem, nunca nasce uma inscricao que nao aceita nada.
+     *
+     * @param  array<array-key, mixed>|null  $topics
+     * @return list<string>
+     */
+    private function topicsOrAll(?array $topics): array
+    {
+        $topics = NewsletterTopics::normalize($topics ?? []);
+
+        return $topics === [] ? NewsletterTopics::ALL : $topics;
     }
 
     /**
@@ -229,6 +243,10 @@ class Subscriptions
      * nenhum, sai. Com algum, grava-os com o consentimento v2: o texto que
      * os mostra e o desta versao.
      *
+     * O link assinado do centro de preferencias prova o email: quem estava
+     * `pending` ou tinha saido e escolhe temas fica `confirmed`, sem nova
+     * confirmacao.
+     *
      * @param  array<array-key, mixed>  $topics
      */
     public function updateTopics(NewsletterSubscription $subscription, array $topics): void
@@ -244,7 +262,35 @@ class Subscriptions
         $subscription->forceFill([
             'topics' => $topics,
             'consent_version' => NewsletterSubscription::CONSENT_VERSION,
-        ])->save();
+        ]);
+
+        if ($subscription->status !== NewsletterSubscription::STATUS_CONFIRMED) {
+            $subscription->forceFill([
+                'status' => NewsletterSubscription::STATUS_CONFIRMED,
+                'confirmed_at' => $subscription->confirmed_at ?? now(),
+                'unsubscribed_at' => null,
+                'confirmation_token_hash' => null,
+            ]);
+        }
+
+        $subscription->save();
+
+        $this->suppressions->lift($subscription->email, EmailSuppression::REASON_ERASURE);
+    }
+
+    /**
+     * Sair de tudo: da newsletter e das ofertas da conta de cliente com esse
+     * email (nunca a equipa). A primeira data de recusa mantem-se.
+     */
+    public function unsubscribeEverything(NewsletterSubscription $subscription): void
+    {
+        $this->unsubscribe($subscription);
+
+        User::query()
+            ->customers()
+            ->whereRaw('lower(trim(email)) = ?', [$subscription->email])
+            ->whereNull('marketing_opt_out_at')
+            ->update(['marketing_opt_out_at' => now()]);
     }
 
     public function isSubscribed(string $email): bool
@@ -261,6 +307,17 @@ class Subscriptions
     {
         return rtrim((string) config('app.url'), '/')
             .URL::signedRoute('store.newsletter.unsubscribe', ['subscription' => $subscription->id], absolute: false);
+    }
+
+    /**
+     * O link do centro de preferencias, para o rodape dos emails de
+     * marketing. Como o de sair: sem prazo, assinado sobre o caminho, na rota
+     * sem idioma e com o host do APP_URL.
+     */
+    public function preferencesUrl(NewsletterSubscription $subscription): string
+    {
+        return rtrim((string) config('app.url'), '/')
+            .URL::signedRoute('store.newsletter.preferences', ['subscription' => $subscription->id], absolute: false);
     }
 
     private function find(string $email): ?NewsletterSubscription

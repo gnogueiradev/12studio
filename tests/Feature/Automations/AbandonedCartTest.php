@@ -23,6 +23,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
 use App\Newsletter\NewsletterTopics;
+use App\Newsletter\Subscriptions;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
@@ -318,6 +319,18 @@ class AbandonedCartTest extends TestCase
 
         $this->deliver();
         Mail::assertSent(AbandonedCartMail::class, 2);
+
+        // So o de marketing leva "Escolher os temas", com o link assinado.
+        $subscription = NewsletterSubscription::query()->where('email', 'leitor@exemplo.pt')->sole();
+        $preferences = app(Subscriptions::class)->preferencesUrl($subscription);
+        Mail::assertSent(AbandonedCartMail::class, function (AbandonedCartMail $sent) use ($preferences): bool {
+            $html = $sent->render();
+
+            return match (true) {
+                $sent->hasTo('leitor@exemplo.pt') => str_contains($html, e($preferences)) && str_contains($html, 'Escolher os temas'),
+                default => ! str_contains($html, 'Escolher os temas'),
+            };
+        });
     }
 
     public function test_v1_subscribers_get_no_abandoned_reminder(): void

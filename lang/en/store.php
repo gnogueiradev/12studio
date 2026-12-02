@@ -518,5 +518,22 @@ return [
         'join_title' => 'News and offers',
         'join_text' => 'The monthly roundup, news and offers. We send a link to the email used for this purchase so you can confirm, and you choose the topics whenever you like.',
         'join_button' => 'I want the newsletter',
+        'preferences' => [
+            'title' => 'Email preferences',
+            'intro' => 'Choose which emails you want to receive at :email. Emails about your orders always keep coming.',
+            'topics_legend' => 'Topics',
+            'save' => 'Save',
+            'leave_all' => 'Unsubscribe from everything',
+            'leave_all_hint' => 'You stop receiving the newsletter and the offers for your account.',
+            'saved' => 'Done: we saved your preferences.',
+            'left' => 'Done: you will not receive any more marketing emails from 12studio.',
+            'none_hint' => 'With no topic chosen, you stop receiving these emails.',
+            'topics' => [
+                'monthly' => 'Monthly roundup',
+                'news' => 'News',
+                'promos' => 'Offers',
+                'reminders' => 'Reminders about unfinished purchases',
+            ],
+        ],
     ],
 ];

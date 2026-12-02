@@ -55,7 +55,7 @@ class ContactPrivacyTest extends TestCase
             'created_at' => '2026-10-01 09:00:00',
         ]);
 
-        NewsletterSubscription::factory()->create([
+        NewsletterSubscription::factory()->legacy()->create([
             'email' => 'ana@exemplo.pt',
             'source' => NewsletterSubscription::SOURCE_PURCHASE,
             'consent_version' => 1,

@@ -28,6 +28,7 @@ class NewsletterMail extends Mailable
         public string $issueHtml,
         public string $issueText,
         public string $unsubscribeUrl,
+        public ?string $preferencesUrl = null,
     ) {
         $this->subject = $subject;
     }
@@ -67,6 +68,12 @@ class NewsletterMail extends Mailable
 
     private function withUnsubscribeUrl(string $content): string
     {
-        return str_replace(NewsletterRenderer::UNSUBSCRIBE_MARKER, $this->unsubscribeUrl, $content);
+        // Sem link de preferencias (o teste do admin, sem inscricao) fica o
+        // endereco da loja, inerte como o de sair.
+        return str_replace(
+            [NewsletterRenderer::UNSUBSCRIBE_MARKER, NewsletterRenderer::PREFERENCES_MARKER],
+            [$this->unsubscribeUrl, $this->preferencesUrl ?? rtrim((string) config('app.url'), '/').'/'],
+            $content,
+        );
     }
 }

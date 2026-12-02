@@ -179,6 +179,7 @@ class NewsletterSender
                     // A inscricao so da o link para sair; o email vai para o
                     // endereco congelado na linha, o que o gate verificou.
                     $this->subscriptions->unsubscribeUrl($row->subscription ?? throw new LogicException('Linha da newsletter sem inscricao.')),
+                    $this->subscriptions->preferencesUrl($row->subscription),
                 ),
                 'Newsletter',
             );

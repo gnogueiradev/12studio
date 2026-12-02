@@ -139,7 +139,7 @@ class AbandonedPaymentAutomation extends Automation
             throw new RuntimeException("A corrida #{$run->id} ja nao tem para onde sair.");
         }
 
-        return new AbandonedPaymentMail($checkout, $family, self::recoveryUrl($checkout), $optOut);
+        return new AbandonedPaymentMail($checkout, $family, self::recoveryUrl($checkout), $optOut, OptOutLink::preferencesFor($family, $run->email));
     }
 
     /**

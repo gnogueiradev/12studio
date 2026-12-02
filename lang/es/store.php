@@ -518,5 +518,22 @@ return [
         'join_title' => 'Novedades y promociones',
         'join_text' => 'El resumen del mes, novedades y promociones. Enviamos un enlace al email de la compra para que lo confirmes, y eliges los temas cuando quieras.',
         'join_button' => 'Quiero la newsletter',
+        'preferences' => [
+            'title' => 'Preferencias de email',
+            'intro' => 'Elige los emails que quieres recibir en :email. Los emails de tus pedidos siguen llegando siempre.',
+            'topics_legend' => 'Temas',
+            'save' => 'Guardar',
+            'leave_all' => 'Darme de baja de todo',
+            'leave_all_hint' => 'Dejas de recibir la newsletter y las ofertas de tu cuenta.',
+            'saved' => 'Listo: hemos guardado tus preferencias.',
+            'left' => 'Listo: no recibirás más emails de marketing de 12studio.',
+            'none_hint' => 'Sin ningún tema elegido, dejas de recibir estos emails.',
+            'topics' => [
+                'monthly' => 'Resumen mensual',
+                'news' => 'Novedades',
+                'promos' => 'Promociones',
+                'reminders' => 'Recordatorios de compras sin terminar',
+            ],
+        ],
     ],
 ];

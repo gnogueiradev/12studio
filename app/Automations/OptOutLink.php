@@ -41,6 +41,26 @@ final class OptOutLink
     }
 
     /**
+     * O centro de preferencias da newsletter, so para o marketing (o
+     * `customer` e as ofertas da conta nao tem temas).
+     */
+    public static function preferencesFor(string $family, string $email): ?string
+    {
+        $email = PromoCode::normalizeEmail($email);
+
+        if ($family !== EmailFamily::MARKETING || $email === null) {
+            return null;
+        }
+
+        $subscription = NewsletterSubscription::query()
+            ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
+            ->where('email', $email)
+            ->first();
+
+        return $subscription === null ? null : app(Subscriptions::class)->preferencesUrl($subscription);
+    }
+
+    /**
      * A saida da corrida, na hora de sair. O gate acabou de confirmar a base;
      * sem saida, o email nao sai (lanca, sem o email na mensagem).
      */

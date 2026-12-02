@@ -29,6 +29,9 @@ class NewsletterRenderer
 {
     public const UNSUBSCRIBE_MARKER = '__UNSUBSCRIBE_URL__';
 
+    /** O do centro de preferencias, trocado como o de sair. */
+    public const PREFERENCES_MARKER = '__PREFERENCES_URL__';
+
     public function __construct(
         private Markdown $markdown,
         private BrandSettings $brand,
@@ -79,12 +82,14 @@ class NewsletterRenderer
             'body' => implode("\n\n", $blocks),
             'footer' => implode(' · ', $footerParts),
             'unsubscribeMarker' => self::UNSUBSCRIBE_MARKER,
+            'preferencesMarker' => self::PREFERENCES_MARKER,
         ]);
 
         $text = implode("\n\n", [
             ...$lines,
             '--',
             implode("\n", $footerParts),
+            'Escolher os temas: '.self::PREFERENCES_MARKER,
             'Não queres receber mais? Sai aqui: '.self::UNSUBSCRIBE_MARKER,
         ]);
 
