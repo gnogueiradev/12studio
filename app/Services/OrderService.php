@@ -895,7 +895,8 @@ class OrderService
      * PIPELINE com `$toIndex <= $fromIndex` e recusaria qualquer recuo; esta
      * e a UNICA reversao sancionada no ficheiro e liga so estes dois estados
      * exatos. `ready_to_ship` nao carimba data nenhuma, por isso nao ha
-     * timestamp a desfazer.
+     * timestamp a desfazer. Como o transitionOrder, despacha o
+     * `OrderStatusChanged` (depois do commit), so quando o estado mudou.
      */
     private function reopenProductionWhenNotReady(Order $order, ?User $by): void
     {
@@ -914,6 +915,10 @@ class OrderService
         DB::transaction(function () use ($order, $by): void {
             $order->update(['status' => 'in_production']);
 
+            if (! $order->wasChanged('status')) {
+                return;
+            }
+
             $this->recordOrderHistory(
                 $order,
                 'ready_to_ship',
@@ -921,6 +926,8 @@ class OrderService
                 $by,
                 'Um item voltou a producao.',
             );
+
+            OrderStatusChanged::dispatch($order, 'ready_to_ship', 'in_production');
         });
     }
 

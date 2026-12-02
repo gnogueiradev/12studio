@@ -164,6 +164,45 @@ class OrderEventsTest extends TestCase
         $this->assertSame([], $this->runs(OrderCancelledAutomation::KEY));
     }
 
+    public function test_reopening_production_dispatches_the_status_event(): void
+    {
+        $order = $this->paidOrder();
+        $item = $this->printedItem($order);
+        $this->orders()->transitionOrder($order, 'in_production');
+        $this->orders()->setItemProductionStatus($item, 'ready');
+        $this->assertSame('ready_to_ship', $order->refresh()->status);
+
+        /** @var list<string> $seen */
+        $seen = [];
+        Event::listen(OrderStatusChanged::class, function (OrderStatusChanged $event) use (&$seen): void {
+            $seen[] = "order #{$event->order->id}: {$event->from} -> {$event->to}";
+        });
+
+        // Desfeito por fora: nem estado nem evento.
+        try {
+            DB::transaction(function () use ($item, &$seen): void {
+                $this->orders()->setItemProductionStatus($item->refresh(), 'printing');
+                $this->assertSame([], $seen);
+
+                throw new RuntimeException('Desfaz.');
+            });
+        } catch (RuntimeException) {
+            // De proposito.
+        }
+
+        $this->assertSame([], $seen);
+        $this->assertSame('ready_to_ship', $order->refresh()->status);
+
+        // Um item volta a producao: a encomenda tambem, e o evento sai.
+        $this->orders()->setItemProductionStatus($item->refresh(), 'printing');
+        $this->assertSame('in_production', $order->refresh()->status);
+        $this->assertSame(["order #{$order->id}: ready_to_ship -> in_production"], $seen);
+
+        // Outro recuo, com a encomenda ja em producao: nada muda, nada sai.
+        $this->orders()->setItemProductionStatus($item->refresh(), 'awaiting_production');
+        $this->assertCount(1, $seen);
+    }
+
     public function test_shipped_mail_still_goes_through_the_listener(): void
     {
         $order = $this->paidOrder();

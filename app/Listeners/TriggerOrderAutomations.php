@@ -55,7 +55,13 @@ class TriggerOrderAutomations
             return;
         }
 
-        $order = Order::query()->find($event->item->order_id);
+        try {
+            $order = Order::query()->find($event->item->order_id);
+        } catch (Throwable $exception) {
+            report(new RuntimeException("Automacao em producao: a encomenda do item #{$event->item->id} nao se leu: ".class_basename($exception)));
+
+            return;
+        }
 
         if ($order !== null && $order->isPaid()) {
             $this->schedule(OrderInProductionAutomation::KEY, $order);
