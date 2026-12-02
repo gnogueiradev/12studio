@@ -15,6 +15,7 @@ use App\Mail\RepeatOfferMail;
 use App\Mail\RepeatOfferReminderMail;
 use App\Mail\ReviewRequestMail;
 use App\Mail\WelcomePromoCodeMail;
+use App\Mail\WinBackMail;
 use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -64,7 +65,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
+     * @return array{mail: AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
@@ -118,6 +119,7 @@ class TemplatePreview
                 fn (Order $order): ReviewRequestMail => new ReviewRequestMail($order, $shop),
                 $this->shippedSampleOrder(),
             ),
+            'win_back' => $this->winBackMail($email, $shop),
             'repeat_offer', 'repeat_offer_reminder' => $this->offerMail($key, $email, $shop),
             'welcome_promo_code' => $this->welcomeMail($email),
             'newsletter_confirmation' => [new NewsletterConfirmationMail($shop), true],
@@ -182,6 +184,27 @@ class TemplatePreview
             : new RepeatOfferReminderMail($promoCode, (string) $orderNumber, $shop);
 
         return [$mail, $sample];
+    }
+
+    /**
+     * O cliente com esse email, ou um de exemplo (so em memoria). O botao e a
+     * saida sao so a loja.
+     *
+     * @return array{0: WinBackMail, 1: bool}
+     */
+    private function winBackMail(?string $email, string $shop): array
+    {
+        $user = $email === null ? null : User::query()
+            ->customers()
+            ->whereRaw('lower(trim(email)) = ?', [$email])
+            ->orderBy('id')
+            ->first();
+
+        if ($user !== null) {
+            return [new WinBackMail($user, $shop, $shop), false];
+        }
+
+        return [new WinBackMail((new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']), $shop, $shop), true];
     }
 
     /**

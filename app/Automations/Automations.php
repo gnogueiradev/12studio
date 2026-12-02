@@ -37,6 +37,7 @@ class Automations
         AbandonedPaymentAutomation::class,
         CareTipsAutomation::class,
         ReviewRequestAutomation::class,
+        WinBackAutomation::class,
     ];
 
     /** @var array<string, Automation>|null */

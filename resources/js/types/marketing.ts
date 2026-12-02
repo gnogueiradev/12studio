@@ -107,6 +107,7 @@ export const EMAIL_KINDS = [
     { value: 'abandoned_payment', label: 'Pagamento abandonado' },
     { value: 'care_tips', label: 'Cuidados com a peça' },
     { value: 'review_request', label: 'Pedido de opinião' },
+    { value: 'win_back', label: 'Saudades' },
     { value: 'conversation_opened', label: 'Conversa aberta' },
     { value: 'conversation_replied', label: 'Resposta a conversa' },
     { value: 'api_key_created', label: 'Chave API criada' },

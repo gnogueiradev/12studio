@@ -141,6 +141,20 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // O botao para a loja e a saida das ofertas ficam fixos no Blade.
+            // Sem desconto.
+            new TemplateDefinition(
+                key: 'win_back',
+                family: EmailFamily::CUSTOMER,
+                label: 'Saudades',
+                fields: self::layeredFields(),
+                variables: $customer + ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Há novidades na {{marca}}',
+                    'intro' => 'Olá {{nome}}, já há algum tempo que não passas pela {{marca}}. Entretanto chegaram peças novas à loja.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
             // Nas ofertas e nas boas-vindas, o painel do codigo, as condicoes
             // (com a validade) e a recusa ficam fixos no Blade.
             new TemplateDefinition(

@@ -22,6 +22,7 @@ use App\Mail\RepeatOfferMail;
 use App\Mail\RepeatOfferReminderMail;
 use App\Mail\ReviewRequestMail;
 use App\Mail\WelcomePromoCodeMail;
+use App\Mail\WinBackMail;
 use App\Marketing\ContactKey;
 use App\Marketing\ContactRow;
 use App\Marketing\Contacts;
@@ -262,7 +263,7 @@ class EmailTemplateController extends Controller
     }
 
     /**
-     * @return array{mail: AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
+     * @return array{mail: AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
      */
     private function build(Request $request, string $key): array
     {
