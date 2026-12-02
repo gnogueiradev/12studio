@@ -98,11 +98,12 @@ class BackInStockAutomation extends Automation
     {
         $alerts = StockAlert::query()
             ->pending()
-            ->whereHas('variant', fn ($query) => $query
+            ->whereIn('variant_id', Variant::query()
                 ->visibleInStore()
                 ->whereColumn('stock', '>', 'reserved_stock')
                 ->where('price_cents', '>', 0)
-                ->whereIn('product_id', Product::query()->visibleInStore()->where('fulfillment_mode', 'in_stock')->select('products.id')))
+                ->whereIn('product_id', Product::query()->visibleInStore()->where('fulfillment_mode', 'in_stock')->select('products.id'))
+                ->select('variants.id'))
             ->with('variant.product')
             ->orderBy('id')
             ->limit(static::SCAN_LIMIT)
