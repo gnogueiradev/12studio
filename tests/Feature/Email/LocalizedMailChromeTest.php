@@ -475,6 +475,99 @@ class LocalizedMailChromeTest extends TestCase
             $this->assertStringNotContainsString('/preferencias/', $url);
         }
         $this->assertStringNotContainsString('href="https://loja.test/en"', $html);
-        $this->assertSame("<{$unsubscribe}>", $transport->sent[0]->getHeaders()->get('List-Unsubscribe')?->getBodyAsString());
+        // O cabecalho leva sempre a saida sem prefixo (R7).
+        $this->assertSame('<'.app(Subscriptions::class)->unsubscribeUrl($subscription).'>', $transport->sent[0]->getHeaders()->get('List-Unsubscribe')?->getBodyAsString());
+    }
+
+    public function test_the_list_unsubscribe_header_of_an_english_email_has_no_prefix_and_its_one_click_post_works(): void
+    {
+        $subscription = NewsletterSubscription::factory()->create(['email' => 'rui@exemplo.pt', 'locale' => 'en']);
+        $subscriptions = app(Subscriptions::class);
+        $run = $this->automationRun(NewsletterWelcomeAutomation::KEY, NewsletterWelcomeAutomation::SUBJECT, $subscription->id, 'rui@exemplo.pt', EmailFamily::MARKETING);
+        $mail = $this->automationMail(NewsletterWelcomeAutomation::KEY, $run, 'en');
+
+        // O corpo leva o /en; o cabecalho, o de sempre.
+        $this->assertStringContainsString(e($subscriptions->unsubscribeUrl($subscription, 'en')), (string) $mail->render());
+        $header = $mail->headers()->text['List-Unsubscribe'];
+        $this->assertSame('<'.$subscriptions->unsubscribeUrl($subscription).'>', $header);
+        $this->assertStringStartsWith("<https://loja.test/newsletter/sair/{$subscription->id}?signature=", $header);
+        $this->assertSame('List-Unsubscribe=One-Click', $mail->headers()->text['List-Unsubscribe-Post']);
+
+        // O POST de um clique, para o endereco do cabecalho, sai mesmo.
+        $this->post($this->path(trim($header, '<>')), ['List-Unsubscribe' => 'One-Click'])->assertOk();
+        $this->assertSame(NewsletterSubscription::STATUS_UNSUBSCRIBED, $subscription->fresh()?->status);
+
+        // As ofertas: igual.
+        $user = $this->customer();
+        $offers = app(RepeatOffers::class);
+        $promoCode = PromoCode::factory()->percent(10)->create(['code' => 'VOLTA-AB12', 'expires_at' => Carbon::parse('2026-12-16 10:00:00')]);
+        $offer = (new RepeatOfferMail($promoCode, '2026-0042', $offers->unsubscribeUrl($user, 'en')))->locale('en');
+        $this->assertSame('<'.$offers->unsubscribeUrl($user).'>', $offer->headers()->text['List-Unsubscribe']);
+        $this->post($this->path(trim($offer->headers()->text['List-Unsubscribe'], '<>')), ['List-Unsubscribe' => 'One-Click'])->assertOk();
+        $this->assertNotNull($user->fresh()?->marketing_opt_out_at);
+    }
+
+    public function test_email_links_with_a_prefix_keep_working_after_the_language_is_switched_off(): void
+    {
+        $subscription = NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt', 'locale' => 'en']);
+        $subscriptions = app(Subscriptions::class);
+        $user = $this->customer();
+
+        // Os links sairam em ingles...
+        $unsubscribe = $this->path($subscriptions->unsubscribeUrl($subscription, 'en'));
+        $preferences = $this->path($subscriptions->preferencesUrl($subscription, 'en'));
+        $offers = $this->path(app(RepeatOffers::class)->unsubscribeUrl($user, 'en'));
+        $this->assertStringStartsWith('/en/', $unsubscribe);
+        $this->assertStringStartsWith('/en/', $preferences);
+        $this->assertStringStartsWith('/en/', $offers);
+        // A montra aberta, para que o 404 de depois seja so o da lingua.
+        config(['access.store_open' => true]);
+        $vase = $this->translatedVase();
+        $product = '/en/produtos/'.$vase->product->slug;
+        $this->get($product)->assertOk();
+        $this->get('/en')->assertOk();
+
+        // ...e depois a loja desligou o ingles.
+        app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'es', 'fr']);
+
+        $this->get($preferences)->assertOk()->assertInertia(fn ($page) => $page->where('locale.current', 'pt'));
+        $this->post($preferences, ['topics' => []])->assertOk();
+        $this->get($unsubscribe)->assertOk()->assertInertia(fn ($page) => $page->where('locale.current', 'pt'));
+        $this->post($unsubscribe)->assertOk();
+        $this->assertSame(NewsletterSubscription::STATUS_UNSUBSCRIBED, $subscription->fresh()?->status);
+
+        $this->get($offers)->assertOk()->assertInertia(fn ($page) => $page->where('locale.current', 'pt'));
+        $this->post($offers)->assertOk();
+        $this->assertNotNull($user->fresh()?->marketing_opt_out_at);
+
+        $this->get('/en/newsletter/confirmar/'.str_repeat('a', 64))->assertOk()->assertInertia(fn ($page) => $page->where('locale.current', 'pt'));
+
+        // A assinatura continua a ser a do caminho com o prefixo.
+        $this->get(str_replace('/en/', '/', $unsubscribe))->assertForbidden();
+
+        // Uma lingua desconhecida da 404, e as outras paginas da montra numa
+        // lingua desligada tambem.
+        $this->get(str_replace('/en/', '/xx/', $unsubscribe))->assertNotFound();
+        $this->get('/en/newsletter/confirmar/'.str_repeat('a', 64).'x')->assertNotFound();
+        $this->get('/en')->assertNotFound();
+        $this->get($product)->assertNotFound();
+    }
+
+    public function test_the_builders_leave_out_a_language_the_store_switched_off(): void
+    {
+        $subscription = NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt', 'locale' => 'fr']);
+        $subscriptions = app(Subscriptions::class);
+        $offers = app(RepeatOffers::class);
+        $user = $this->customer();
+
+        app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'es', 'en']);
+
+        $this->assertSame($subscriptions->unsubscribeUrl($subscription), $subscriptions->unsubscribeUrl($subscription, 'fr'));
+        $this->assertSame($subscriptions->preferencesUrl($subscription), $subscriptions->preferencesUrl($subscription, 'fr'));
+        $this->assertSame($offers->unsubscribeUrl($user), $offers->unsubscribeUrl($user, 'fr'));
+        $this->assertStringStartsWith("https://loja.test/newsletter/sair/{$subscription->id}?signature=", $subscriptions->unsubscribeUrl($subscription, 'fr'));
+
+        // Uma ligada continua com o prefixo.
+        $this->assertStringStartsWith("https://loja.test/en/newsletter/sair/{$subscription->id}?signature=", $subscriptions->unsubscribeUrl($subscription, 'en'));
     }
 }

@@ -2,7 +2,7 @@
 
 namespace App\Customers;
 
-use App\Email\Locale\MailLocale;
+use App\Email\Locale\SignedMailUrl;
 use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\RepeatOffer;
@@ -14,7 +14,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 /**
@@ -195,19 +194,14 @@ class RepeatOffers
      * APP_URL com outro host (www, o proxy) nao parte a assinatura. O host vem
      * do APP_URL e nunca do pedido.
      *
-     * `$locale`: a lingua do email. Sem ela (ou na de omissao), a rota sem
-     * idioma; noutra, a `i18n.*` (`/en/ofertas/sair/...`), assinada com o
-     * prefixo.
+     * `$locale`: a lingua do email. Sem ela, na de omissao ou numa que a loja
+     * desligou, a rota sem idioma; noutra, a `i18n.*` (`/en/ofertas/sair/...`),
+     * assinada com o prefixo (`SignedMailUrl`). O `List-Unsubscribe` leva-o
+     * sempre sem prefixo.
      */
     public function unsubscribeUrl(User $user, ?string $locale = null): string
     {
-        $prefixed = $locale !== null && MailLocale::isKnown($locale) && ! MailLocale::isDefault($locale);
-
-        return rtrim((string) config('app.url'), '/').URL::signedRoute(
-            $prefixed ? 'i18n.store.offers.unsubscribe' : 'store.offers.unsubscribe',
-            $prefixed ? ['locale' => $locale, 'user' => $user->id] : ['user' => $user->id],
-            absolute: false,
-        );
+        return SignedMailUrl::make('store.offers.unsubscribe', ['user' => $user->id], $locale);
     }
 
     /**

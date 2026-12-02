@@ -4,6 +4,7 @@ namespace App\Automations;
 
 use App\Customers\RepeatOffers;
 use App\Email\EmailFamily;
+use App\Email\Locale\SignedMailUrl;
 use App\Models\AutomationRun;
 use App\Models\NewsletterSubscription;
 use App\Models\PromoCode;
@@ -23,8 +24,9 @@ use RuntimeException;
  * Quem devia ter saida e nao tem (sem conta, sem inscricao) tambem da
  * `null`: esse email nao deve sair (`no_base`).
  *
- * `$locale` e a lingua do email: noutra que nao a de omissao, os links levam
- * o prefixo (`/en/ofertas/sair/...`), assinados com ele.
+ * `$locale` e a lingua do email: noutra que nao a de omissao, os links do
+ * corpo levam o prefixo (`/en/ofertas/sair/...`), assinados com ele; o
+ * `List-Unsubscribe` nunca.
  */
 final class OptOutLink
 {
@@ -75,6 +77,8 @@ final class OptOutLink
 
     /**
      * Os cabecalhos da saida de um clique (RFC 8058), ou nenhum sem link.
+     * Sempre o link sem prefixo de lingua (`SignedMailUrl::withoutPrefix`):
+     * o POST de um clique nunca depende de a loja manter a lingua ligada.
      *
      * @return array<string, string>
      */
@@ -85,7 +89,7 @@ final class OptOutLink
         }
 
         return [
-            'List-Unsubscribe' => '<'.$url.'>',
+            'List-Unsubscribe' => '<'.SignedMailUrl::withoutPrefix($url).'>',
             'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
         ];
     }

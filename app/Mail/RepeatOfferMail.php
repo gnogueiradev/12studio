@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Automations\OptOutLink;
 use App\Automations\WinBackAutomation;
 use App\Email\EmailFamily;
 use App\Email\Locale\MailFormat;
@@ -60,8 +61,7 @@ class RepeatOfferMail extends Mailable implements ShouldQueue
     {
         return new Headers(text: [
             ...$this->familyHeaders(),
-            'List-Unsubscribe' => '<'.$this->link($this->unsubscribeUrl).'>',
-            'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+            ...OptOutLink::headers($this->link($this->unsubscribeUrl)),
         ]);
     }
 

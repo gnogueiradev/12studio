@@ -3,6 +3,7 @@
 namespace App\Newsletter;
 
 use App\Email\Locale\MailLocale;
+use App\Email\Locale\SignedMailUrl;
 use App\Email\Suppressions;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
@@ -13,7 +14,6 @@ use App\Models\User;
 use App\Support\LocalizedUrl;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -124,6 +124,8 @@ class Subscriptions
         // nunca na que estiver em vigor: confirmar grava a lingua da pagina,
         // e um link sem prefixo para quem se inscreveu em ingles gravava o
         // portugues. Uma lingua que a loja desligou fica sem prefixo.
+        // De proposito, mesmo com o interruptor dos emails noutras linguas
+        // desligado: o link segue a lingua da inscricao, nao a do email.
         $url = rtrim((string) config('app.url'), '/')
             .LocalizedUrl::path('/newsletter/confirmar/'.$token, MailLocale::pick($subscription->locale));
 
@@ -356,9 +358,10 @@ class Subscriptions
      * prazo, assinado sobre o caminho, como o das ofertas
      * (RepeatOffers::unsubscribeUrl). O host vem do APP_URL.
      *
-     * `$locale`: a lingua do email. Sem ela (ou na de omissao), a rota sem
-     * idioma; noutra, a `i18n.*` (`/en/newsletter/sair/...`), assinada com o
-     * prefixo, que o `signed:relative` valida.
+     * `$locale`: a lingua do email. Sem ela, na de omissao ou numa que a loja
+     * desligou, a rota sem idioma; noutra, a `i18n.*` (`/en/newsletter/sair/...`),
+     * assinada com o prefixo, que o `signed:relative` valida
+     * (`SignedMailUrl`). O `List-Unsubscribe` leva-o sempre sem prefixo.
      */
     public function unsubscribeUrl(NewsletterSubscription $subscription, ?string $locale = null): string
     {
@@ -377,13 +380,7 @@ class Subscriptions
 
     private function signedUrl(string $route, NewsletterSubscription $subscription, ?string $locale): string
     {
-        $prefixed = $locale !== null && MailLocale::isKnown($locale) && ! MailLocale::isDefault($locale);
-
-        return rtrim((string) config('app.url'), '/').URL::signedRoute(
-            $prefixed ? "i18n.{$route}" : $route,
-            $prefixed ? ['locale' => $locale, 'subscription' => $subscription->id] : ['subscription' => $subscription->id],
-            absolute: false,
-        );
+        return SignedMailUrl::make($route, ['subscription' => $subscription->id], $locale);
     }
 
     private function find(string $email): ?NewsletterSubscription
