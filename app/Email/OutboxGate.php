@@ -18,14 +18,16 @@ use Carbon\CarbonImmutable;
  * 2. base legal: `marketing` precisa de uma inscricao confirmada agora
  *    (`no_consent`) que aceite o tema da linha (`no_topic`; sem tema, o
  *    resumo mensal), e `customer` da base de `CustomerBase`. Salta;
- * 3. horas de silencio (`email.quiet_hours`, em `email.timezone`): espera
- *    pelas 09:00 seguintes;
+ * 3. hora de inicio e fim (`SendingRules`, editavel no painel de marketing;
+ *    por omissao 09:00-20:00) e no fuso `email.timezone`: espera pela hora de
+ *    inicio seguinte;
  * 4. a newsletter cede a vez: uma linha da newsletter cujo endereco tem hoje
  *    um email de automacao `marketing` ou `customer` por sair espera pelas
  *    09:00 do dia seguinte;
- * 5. limite diario (`email.daily_cap`), um so para `marketing` e `customer`
- *    juntos, por endereco e por dia de Lisboa (contam os `sent`, `sending` e
- *    `unknown`): espera pelas 09:00 do dia seguinte.
+ * 5. limite diario (`SendingRules::dailyCap`, editavel no painel de marketing;
+ *    por omissao 1), um so para `marketing` e `customer` juntos, por endereco
+ *    e por dia de Lisboa (contam os `sent`, `sending` e `unknown`): espera pela
+ *    hora de inicio do dia seguinte.
  *
  * `request` e `transactional` so passam pela supressao: nao esperam nem
  * contam para o limite. Saltar e de vez; esperar nunca perde o email.
@@ -35,7 +37,7 @@ class OutboxGate
     /** As familias que esperam pelas horas e contam para o limite. */
     private const PACED = [EmailFamily::MARKETING, EmailFamily::CUSTOMER];
 
-    public function __construct(private Suppressions $suppressions) {}
+    public function __construct(private Suppressions $suppressions, private SendingRules $rules) {}
 
     public function check(OutboundEmail $email, CarbonImmutable $now): GateDecision
     {
@@ -63,8 +65,9 @@ class OutboxGate
             return GateDecision::send();
         }
 
-        $local = $now->setTimezone((string) config('email.timezone'));
-        [$opens, $closes] = array_map('intval', (array) config('email.quiet_hours'));
+        $local = $now->setTimezone($this->rules->timezone());
+        $opens = $this->rules->opens();
+        $closes = $this->rules->closes();
 
         if ($local->hour < $opens) {
             return GateDecision::defer($this->toApp($local->setTime($opens, 0)), GateDecision::REASON_QUIET_HOURS);
@@ -80,7 +83,7 @@ class OutboxGate
             return GateDecision::defer($this->toApp($today->addDay()->setTime($opens, 0)), GateDecision::REASON_AUTOMATION_FIRST);
         }
 
-        if ($this->sentOn($email, $today) >= (int) config('email.daily_cap')) {
+        if ($this->sentOn($email, $today) >= $this->rules->dailyCap()) {
             return GateDecision::defer($this->toApp($today->addDay()->setTime($opens, 0)), GateDecision::REASON_DAILY_CAP);
         }
 
