@@ -14,6 +14,18 @@ export type ProductsSection = { type: 'products'; product_ids: number[] };
 export type CouponSection = { type: 'coupon'; code: string; text: string };
 export type DividerSection = { type: 'divider' };
 
+/** Uma coluna: imagem da biblioteca, título, texto (com **negrito**) e botão (etiqueta e endereço, os dois). */
+export type NewsletterColumn = {
+    media_id: number | null;
+    alt: string;
+    title: string;
+    text: string;
+    button_label: string;
+    button_url: string;
+};
+/** Duas ou três colunas lado a lado; empilham no telemóvel. */
+export type ColumnsSection = { type: 'columns'; columns: NewsletterColumn[] };
+
 export type NewsletterSection =
     | HeadingSection
     | TextSection
@@ -21,13 +33,19 @@ export type NewsletterSection =
     | ButtonSection
     | ProductsSection
     | CouponSection
-    | DividerSection;
+    | DividerSection
+    | ColumnsSection;
 
 export type SectionType = NewsletterSection['type'];
 
 export const MAX_SECTIONS = 30;
 export const MAX_PRODUCTS = 6;
 export const MAX_COUPON_TEXT = 200;
+export const MIN_COLUMNS = 2;
+export const MAX_COLUMNS = 3;
+export const MAX_COLUMN_TITLE = 80;
+export const MAX_COLUMN_TEXT = 400;
+export const MAX_COLUMN_BUTTON_LABEL = 40;
 export const MAX_TEMPLATE_NAME = 80;
 
 export const SECTION_TYPES: { value: SectionType; label: string }[] = [
@@ -38,7 +56,29 @@ export const SECTION_TYPES: { value: SectionType; label: string }[] = [
     { value: 'products', label: 'Produtos' },
     { value: 'coupon', label: 'Cupão' },
     { value: 'divider', label: 'Divisor' },
+    { value: 'columns', label: 'Colunas' },
 ];
+
+/** Uma coluna sem nada. */
+export const blankColumn = (): NewsletterColumn => ({
+    media_id: null,
+    alt: '',
+    title: '',
+    text: '',
+    button_label: '',
+    button_url: '',
+});
+
+/** Passa para `count` colunas: ficam as primeiras, com o que tinham; as novas vêm vazias. */
+export function resizeColumns(
+    columns: NewsletterColumn[],
+    count: number,
+): NewsletterColumn[] {
+    return Array.from(
+        { length: count },
+        (_, index) => columns[index] ?? blankColumn(),
+    );
+}
 
 export const NEWSLETTER_STATUSES: Record<string, string> = {
     draft: 'Rascunho',

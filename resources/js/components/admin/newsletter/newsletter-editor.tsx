@@ -39,6 +39,8 @@ import {
     CUSTOMERS_NOTICE,
     MAX_SECTIONS,
     MAX_TEMPLATE_NAME,
+    MIN_COLUMNS,
+    resizeColumns,
     SECTION_TYPES,
 } from '@/types/newsletter';
 import type {
@@ -101,6 +103,8 @@ function blank(type: SectionType): NewsletterSection {
             return { type, code: '', text: '' };
         case 'divider':
             return { type };
+        case 'columns':
+            return { type, columns: resizeColumns([], MIN_COLUMNS) };
     }
 }
 
