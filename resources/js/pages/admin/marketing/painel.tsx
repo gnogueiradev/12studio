@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { MarketingResults } from '@/components/admin/marketing-results';
 import { PageHeader } from '@/components/admin/page-header';
 import { Panel } from '@/components/admin/panel';
+import { SeasonalCalendar } from '@/components/admin/seasonal-calendar';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -20,6 +21,7 @@ import { rules as rulesRoute, tracking } from '@/routes/admin/marketing';
 import { index as automationsIndex } from '@/routes/admin/marketing/automations';
 import { edit as editCampaign } from '@/routes/admin/newsletter';
 import type {
+    MarketingCalendar,
     MarketingDashboardAutomation,
     MarketingMonth,
 } from '@/types/marketing';
@@ -29,6 +31,7 @@ type Props = {
     month: { current: MarketingMonth; previous: MarketingMonth };
     scheduled: { id: number; subject: string; scheduledAt: string | null }[];
     automations: MarketingDashboardAutomation[];
+    calendar: MarketingCalendar;
     statsDays: number;
     clickTracking: boolean;
     /** Só o dono liga ou desliga a medição e muda as regras de envio. */
@@ -75,6 +78,7 @@ export default function MarketingDashboard({
     month,
     scheduled,
     automations,
+    calendar,
     statsDays,
     clickTracking,
     canToggle,
@@ -92,6 +96,8 @@ export default function MarketingDashboard({
                 <TrackingSwitch enabled={clickTracking} canToggle={canToggle} />
 
                 <SendingRulesPanel rules={sendingRules} canToggle={canToggle} />
+
+                <SeasonalCalendar calendar={calendar} />
 
                 <div className="grid gap-4 lg:grid-cols-2">
                     <MonthPanel

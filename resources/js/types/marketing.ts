@@ -284,3 +284,45 @@ export type MarketingDashboardAutomation = {
     stats: AutomationStats;
     results: MarketingStats;
 };
+
+/** Uma linha do cartão "Próximas datas" (`App\Marketing\SeasonalCalendar`). */
+export type CalendarDate = {
+    /** `new_year`… no catálogo; `own:12` numa data do dono. */
+    key: string;
+    source: 'catalogue' | 'own';
+    id: number | null;
+    name: string;
+    /** "2026-12-25". */
+    date: string;
+    days_until: number;
+    lead_days: number;
+    /** Até quando convém preparar a campanha, "2026-11-25". */
+    prepare_by: string;
+    prepare_expired: boolean;
+    /** O assunto sugerido para a campanha. */
+    subject: string;
+};
+
+export type CalendarCatalogueDate = {
+    key: string;
+    name: string;
+    hidden: boolean;
+};
+
+export type CalendarOwnDate = {
+    id: number;
+    name: string;
+    month: number;
+    day: number;
+    lead_days: number;
+    subject: string | null;
+};
+
+export type MarketingCalendar = {
+    /** O hoje de Lisboa, "2026-12-15". */
+    today: string;
+    upcoming: CalendarDate[];
+    catalogue: CalendarCatalogueDate[];
+    own: CalendarOwnDate[];
+    limits: { lead_days: number };
+};

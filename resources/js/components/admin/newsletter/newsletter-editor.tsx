@@ -60,7 +60,10 @@ import type { MediaItem, ProductOption } from '@/types/page-builder';
 type Props = {
     newsletter: NewsletterDetail | null;
     /** Só numa nova: o que um modelo já preencheu. */
-    initial?: Pick<NewsletterFormData, 'subject' | 'preheader' | 'sections'>;
+    initial?: Pick<NewsletterFormData, 'subject' | 'preheader' | 'sections'> & {
+        /** O tipo pedido no URL (o calendário); sem ele, a newsletter. */
+        type?: string;
+    };
     /** Os tipos de campanha, com os segmentos e os blocos de cada um. */
     types: CampaignTypeOption[];
     /** As categorias do segmento "Compraram de uma categoria". */
@@ -148,7 +151,7 @@ export function NewsletterEditor({
 }: Props) {
     const editable = newsletter?.editable ?? true;
     const start = newsletter ?? initial;
-    const startType = newsletter?.type ?? 'newsletter';
+    const startType = newsletter?.type ?? initial?.type ?? 'newsletter';
     const form = useForm<NewsletterFormData>({
         subject: start?.subject ?? '',
         preheader: start?.preheader ?? '',
