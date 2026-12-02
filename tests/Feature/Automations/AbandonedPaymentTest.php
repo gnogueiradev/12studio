@@ -19,6 +19,7 @@ use App\Models\OutboundEmail;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Newsletter\NewsletterTopics;
+use App\Newsletter\Subscriptions;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -295,6 +296,34 @@ class AbandonedPaymentTest extends TestCase
         $row = OutboundEmail::query()->sole();
         $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
         $this->assertSame($reason, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_a_customer_who_unticked_the_reminders_gets_no_abandoned_payment(): void
+    {
+        // Cliente da base com uma inscricao v2 sem os lembretes: nem agendado...
+        $this->customer('desmarcou@exemplo.pt');
+        NewsletterSubscription::factory()->withTopics([NewsletterTopics::PROMOS])->create(['email' => 'desmarcou@exemplo.pt']);
+        $this->abandoned('desmarcou@exemplo.pt');
+        // ...e, se os tirar depois de agendado, salta na hora de sair.
+        $this->customer('depois@exemplo.pt');
+        $later = NewsletterSubscription::factory()->create(['email' => 'depois@exemplo.pt']);
+        $this->abandoned('depois@exemplo.pt');
+
+        $families = collect($this->automation()->due(CarbonImmutable::now()))
+            ->mapWithKeys(fn (AutomationCandidate $candidate): array => [$candidate->email => $candidate->family])
+            ->all();
+        $this->assertNull($families['desmarcou@exemplo.pt']);
+        $this->assertSame(EmailFamily::CUSTOMER, $families['depois@exemplo.pt']);
+
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        app(Subscriptions::class)->updateTopics($later, [NewsletterTopics::NEWS]);
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame('depois@exemplo.pt', $row->email);
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
         Mail::assertNothingOutgoing();
     }
 

@@ -92,12 +92,20 @@ class NewsletterWelcomeAutomation extends Automation
         return [...$this->storiesDue($now), ...$this->bestSellersDue($now)];
     }
 
-    /** A inscricao ainda confirmada, com o mesmo endereco, a aceitar as novidades. */
+    /**
+     * A inscricao ainda confirmada, com o mesmo endereco, a aceitar as
+     * novidades. No passo 2, tambem pelo menos uma peca na montra: sem
+     * nenhuma, "os mais procurados" sairia vazio.
+     */
     public function stillApplies(AutomationRun $run): bool
     {
         $subscription = NewsletterSubscription::query()->find($run->subject_id);
 
-        return $subscription !== null && $this->receives($subscription) && $subscription->email === $run->email;
+        if ($subscription === null || ! $this->receives($subscription) || $subscription->email !== $run->email) {
+            return false;
+        }
+
+        return $run->step !== self::STEP_BEST_SELLERS || self::products()['products'] !== [];
     }
 
     public function mail(AutomationRun $run): Mailable

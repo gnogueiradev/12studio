@@ -126,8 +126,9 @@ class AbandonedCartAutomation extends Automation
     /**
      * O carrinho ainda existe, com linhas, do mesmo dono (o email da conta e
      * o da corrida, conta ativa) e intocado desde a corrida; o cliente nao
-     * tem outro carrinho com linhas mais recente; e desde a corrida nao houve
-     * checkout dele nem compra.
+     * tem outro carrinho com linhas mais recente; desde a corrida nao houve
+     * checkout dele nem compra; e a pessoa nao tirou os lembretes
+     * (`FamilyByLegalBase`).
      */
     public function stillApplies(AutomationRun $run): bool
     {
@@ -145,7 +146,8 @@ class AbandonedCartAutomation extends Automation
             && $cart->items()->exists()
             && ! $this->hasNewerCart($cart)
             && ! $this->checkedOutSince($cart, $since)
-            && ! $this->boughtSince($user, $run->email, $since);
+            && ! $this->boughtSince($user, $run->email, $since)
+            && ! $this->refusedReminders($run->email);
     }
 
     public function mail(AutomationRun $run): Mailable

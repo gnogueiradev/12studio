@@ -114,7 +114,8 @@ class AbandonedPaymentAutomation extends Automation
 
     /**
      * O checkout ainda existe, aberto e sem encomenda; o email nao comecou
-     * outra compra (um checkout mais recente) nem comprou desde entao.
+     * outra compra (um checkout mais recente) nem comprou desde entao; e a
+     * pessoa nao tirou os lembretes (`FamilyByLegalBase`).
      */
     public function stillApplies(AutomationRun $run): bool
     {
@@ -125,7 +126,8 @@ class AbandonedPaymentAutomation extends Automation
             && $checkout->order_id === null
             && self::emailOf($checkout) !== null
             && ! $this->hasNewerCheckout($checkout, $run->email)
-            && ! $this->boughtSince($run->email, $checkout->created_at ?? now());
+            && ! $this->boughtSince($run->email, $checkout->created_at ?? now())
+            && ! $this->refusedReminders($run->email);
     }
 
     public function mail(AutomationRun $run): Mailable

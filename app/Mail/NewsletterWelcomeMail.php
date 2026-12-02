@@ -41,9 +41,13 @@ class NewsletterWelcomeMail extends Mailable
         return EmailFamily::MARKETING;
     }
 
+    /**
+     * O nome da classe, como nos outros (os dois passos sao o mesmo email);
+     * o template e que muda por passo (`templateKey`).
+     */
     protected function emailKind(): string
     {
-        return $this->templateKey();
+        return 'newsletter_welcome';
     }
 
     public function envelope(): Envelope

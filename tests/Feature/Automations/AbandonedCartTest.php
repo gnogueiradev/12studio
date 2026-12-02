@@ -356,6 +356,59 @@ class AbandonedCartTest extends TestCase
         $this->assertSame(0, OutboundEmail::query()->count());
     }
 
+    public function test_a_customer_who_unticked_the_reminders_gets_no_abandoned_cart(): void
+    {
+        // Clientes da base: a regra D1(a) dava `customer`, mas quem tem uma
+        // inscricao v2 que tirou os lembretes disse que nao os quer.
+        $unticked = $this->cart($this->customer('desmarcou@exemplo.pt'));
+        NewsletterSubscription::factory()->withTopics([NewsletterTopics::MONTHLY, NewsletterTopics::NEWS])->create(['email' => 'desmarcou@exemplo.pt']);
+        // Com os lembretes, ou com uma v1 (sem temas), como ate aqui.
+        $ticked = $this->cart($this->customer('quer@exemplo.pt'));
+        NewsletterSubscription::factory()->withTopics([NewsletterTopics::REMINDERS])->create(['email' => 'quer@exemplo.pt']);
+        $legacy = $this->cart($this->customer('antigo@exemplo.pt'));
+        NewsletterSubscription::factory()->legacy()->create(['email' => 'antigo@exemplo.pt']);
+        // Uma inscricao que saiu ou esta por confirmar nao conta: como ate aqui.
+        $left = $this->cart($this->customer('saiu@exemplo.pt'));
+        NewsletterSubscription::factory()->unsubscribed()->withTopics([NewsletterTopics::NEWS])->create(['email' => 'saiu@exemplo.pt']);
+
+        $families = collect($this->automation()->due(CarbonImmutable::now()))
+            ->mapWithKeys(fn (AutomationCandidate $candidate): array => [$candidate->subjectId => $candidate->family])
+            ->all();
+        $this->assertNull($families[$unticked->id]);
+        $this->assertSame(EmailFamily::CUSTOMER, $families[$ticked->id]);
+        $this->assertSame(EmailFamily::CUSTOMER, $families[$legacy->id]);
+        $this->assertSame(EmailFamily::CUSTOMER, $families[$left->id]);
+
+        $this->assertSame(3, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->where('subject_id', $unticked->id)->sole();
+        $this->assertSame(GateDecision::REASON_NO_BASE, $run->skip_reason);
+        $this->assertSame(0, OutboundEmail::query()->where('automation_run_id', $run->id)->count());
+
+        $this->deliver();
+        Mail::assertSent(AbandonedCartMail::class, 3);
+        Mail::assertNotSent(AbandonedCartMail::class, fn (AbandonedCartMail $mail): bool => $mail->hasTo('desmarcou@exemplo.pt'));
+    }
+
+    public function test_unticking_the_reminders_after_scheduling_skips_at_send_time(): void
+    {
+        $this->cart($this->customer('cliente@exemplo.pt'));
+        $subscription = NewsletterSubscription::factory()->create(['email' => 'cliente@exemplo.pt']);
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::CUSTOMER, AutomationRun::query()->sole()->family);
+
+        // Entre o agendamento e a saida, tira os lembretes no centro de
+        // preferencias.
+        $this->travel(5)->minutes();
+        app(Subscriptions::class)->updateTopics($subscription, [NewsletterTopics::MONTHLY]);
+        $this->assertFalse($this->automation()->stillApplies(AutomationRun::query()->sole()));
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
     /**
      * O que muda entre o agendamento e a saida.
      *

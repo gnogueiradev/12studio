@@ -225,6 +225,8 @@ class NewsletterWelcomeTest extends TestCase
     public function test_step_two_waits_four_days_after_step_one_was_sent(): void
     {
         $this->travel(1)->minutes();
+        // Uma peca na montra: sem nenhuma, o passo 2 nao sai.
+        $this->product('Vaso');
         $subscription = $this->subscription('ana@exemplo.pt');
         $this->assertSame(1, $this->scan());
 
@@ -302,6 +304,7 @@ class NewsletterWelcomeTest extends TestCase
     public function test_unsubscribing_or_dropping_news_skips_the_pending_step(Closure $change, string $reason): void
     {
         $this->travel(1)->minutes();
+        $this->product('Vaso');
         $subscription = $this->welcomed('ana@exemplo.pt');
 
         $this->travelTo(now()->addDays(4)->addMinute());
@@ -320,6 +323,29 @@ class NewsletterWelcomeTest extends TestCase
         $this->assertSame($reason, $row->skip_reason);
         Mail::assertSent(NewsletterWelcomeMail::class, 1);
         Mail::assertSent(NewsletterWelcomeMail::class, fn (NewsletterWelcomeMail $mail): bool => $mail->step === NewsletterWelcomeAutomation::STEP_STORY);
+    }
+
+    public function test_step_two_with_no_product_in_the_store_does_not_go_out(): void
+    {
+        $this->travel(1)->minutes();
+        $this->welcomed('ana@exemplo.pt');
+        $this->travelTo(now()->addDays(4)->addMinute());
+        $this->assertSame(1, $this->scan());
+        $run = AutomationRun::query()->where('step', NewsletterWelcomeAutomation::STEP_BEST_SELLERS)->sole();
+
+        // Sem nenhuma peca na montra, "os mais procurados" sairia vazio.
+        $this->assertSame([], NewsletterWelcomeAutomation::products()['products']);
+        $this->assertFalse($this->automation()->stillApplies($run));
+        $this->deliver();
+
+        $row = OutboundEmail::query()->where('kind', 'newsletter_welcome_2')->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
+        Mail::assertSent(NewsletterWelcomeMail::class, 1);
+        Mail::assertNotSent(NewsletterWelcomeMail::class, fn (NewsletterWelcomeMail $mail): bool => $mail->step === NewsletterWelcomeAutomation::STEP_BEST_SELLERS);
+
+        // O passo 1 nao precisa de pecas.
+        $this->assertTrue($this->automation()->stillApplies(AutomationRun::query()->where('step', NewsletterWelcomeAutomation::STEP_STORY)->sole()));
     }
 
     public function test_dropping_news_before_step_two_keeps_it_from_being_due(): void
@@ -367,7 +393,8 @@ class NewsletterWelcomeTest extends TestCase
         foreach ($sent as $step => $mail) {
             $headers = $mail->headers()->text;
             $this->assertSame(EmailFamily::MARKETING, $headers[EmailFamily::HEADER]);
-            $this->assertSame("newsletter_welcome_{$step}", $headers[EmailFamily::KIND_HEADER]);
+            // O kind e o da classe nos dois passos; o template e que muda.
+            $this->assertSame('newsletter_welcome', $headers[EmailFamily::KIND_HEADER]);
             $this->assertSame('<'.$unsubscribe.'>', $headers['List-Unsubscribe']);
             $this->assertSame('List-Unsubscribe=One-Click', $headers['List-Unsubscribe-Post']);
 
