@@ -157,8 +157,11 @@ class CustomerDirectory
 
             // Uma conta sem lingua (a de antes desta fase) fica com a da
             // compra; uma que ja a tem nao muda, porque o email nao esta provado.
-            if ($existing->locale === null) {
-                $this->rememberLocale($existing, $locale);
+            if ($existing->locale === null && ($storable = MailLocale::storable($locale)) !== null) {
+                // Condicional na BD: nunca sobrepoe uma lingua gravada entretanto.
+                User::query()->whereKey($existing->getKey())->whereNull('locale')->update(['locale' => $storable]);
+                $existing->locale = $storable;
+                $existing->syncOriginal();
             }
 
             return $existing;

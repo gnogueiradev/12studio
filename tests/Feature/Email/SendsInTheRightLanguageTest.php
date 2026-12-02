@@ -3,9 +3,16 @@
 namespace Tests\Feature\Email;
 
 use App\Automations\AbandonedCartAutomation;
+use App\Automations\AbandonedPaymentAutomation;
+use App\Automations\AutomationCandidate;
 use App\Automations\Automations;
 use App\Automations\AutomationSender;
+use App\Automations\BackInStockAutomation;
+use App\Automations\CareTipsAutomation;
+use App\Automations\NewsletterWelcomeAutomation;
+use App\Automations\WinBackAutomation;
 use App\Customers\CustomerLoginLinks;
+use App\Email\EmailFamily;
 use App\Email\Locale\LocalizedEmails;
 use App\Events\OrderStatusChanged;
 use App\Jobs\IssueWelcomePromoCode;
@@ -27,6 +34,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OutboundEmail;
 use App\Models\Product;
+use App\Models\StockAlert;
 use App\Models\User;
 use App\Models\Variant;
 use App\Newsletter\Subscriptions;
@@ -174,7 +182,7 @@ class SendsInTheRightLanguageTest extends TestCase
     }
 
     /** A encomenda dos instantaneos portugueses (OrderMailTemplatesTest), enviada. */
-    private function shippedOrder(?string $locale, string $email = 'ana@example.com'): Order
+    private function shippedOrder(?string $locale, string $email = 'ana@example.com', string $channel = 'website'): Order
     {
         $order = Order::factory()->create([
             'order_number' => '2026-0042',
@@ -194,6 +202,7 @@ class SendsInTheRightLanguageTest extends TestCase
             'tracking_number' => 'RR123456789PT',
             'tracking_url' => 'https://tracking.example/RR123456789PT',
             'locale' => $locale,
+            'sales_channel' => $channel,
         ]);
 
         OrderItem::factory()->for($order)->create([
@@ -256,7 +265,7 @@ class SendsInTheRightLanguageTest extends TestCase
         $this->assertSame('pt', $shipped->locale);
         $this->assertMatchesMailFixture($shipped, 'orders/shipped');
 
-        // Uma compra em ingles: a confirmacao sai em portugues e a conta guarda a lingua.
+        // Uma compra em ingles: a confirmacao sai em portugues e a encomenda guarda a lingua.
         Mail::fake();
         $this->webhook($this->pay('/en'))->assertNoContent();
 
@@ -477,6 +486,59 @@ class SendsInTheRightLanguageTest extends TestCase
         $chosen = User::factory()->create(['email' => 'rui@example.com', 'locale' => 'fr']);
         $this->webhook($this->pay('/en', 'rui@example.com'))->assertNoContent();
         $this->assertSame('fr', $chosen->refresh()->locale);
+    }
+
+    public function test_a_manual_order_follows_no_account_language_in_later_mails_and_automations(): void
+    {
+        $this->switchOn();
+        User::factory()->create(['email' => 'ana@example.com', 'locale' => 'en']);
+
+        // Encomenda em maos (canal `manual`), sem lingua, com o email de uma conta em ingles.
+        $manual = $this->shippedOrder(null, channel: 'manual');
+        $this->ship($manual);
+        $this->assertSame('pt', $this->theMail(OrderShippedMail::class)->locale);
+
+        // A linha da caixa de saida nasce sem lingua e sai em portugues.
+        $automations = app(Automations::class);
+        $automations->enable(CareTipsAutomation::KEY, null);
+        $automation = $automations->get(CareTipsAutomation::KEY);
+        $automations->schedule($automation, new AutomationCandidate('order', $manual->id, 1, 'ana@example.com', EmailFamily::CUSTOMER, CarbonImmutable::now()));
+        $this->assertNull(OutboundEmail::query()->sole()->locale);
+
+        // A da loja continua a seguir a conta.
+        Mail::fake();
+        $manual->forceFill(['order_number' => '2026-0001'])->save();
+        $website = $this->shippedOrder(null, 'ana@example.com', 'website');
+        $this->ship($website);
+        $this->assertSame('en', $this->theMail(OrderShippedMail::class)->locale);
+    }
+
+    public function test_every_subject_type_stores_its_language_on_the_outbox_row(): void
+    {
+        $automations = app(Automations::class);
+        $now = CarbonImmutable::now();
+        $schedule = function (string $key, AutomationCandidate $candidate) use ($automations): OutboundEmail {
+            $automations->enable($key, null);
+            $run = $automations->schedule($automations->get($key), $candidate);
+            $this->assertNotNull($run);
+
+            return OutboundEmail::query()->where('automation_run_id', $run->id)->sole();
+        };
+
+        $checkout = Checkout::factory()->create(['locale' => 'es']);
+        $this->assertSame('es', $schedule(AbandonedPaymentAutomation::KEY, new AutomationCandidate('checkout', $checkout->id, 1, 'a@exemplo.pt', EmailFamily::REQUEST, $now))->locale);
+
+        $order = $this->shippedOrder('en', 'b@exemplo.pt', 'website');
+        $this->assertSame('en', $schedule(CareTipsAutomation::KEY, new AutomationCandidate('order', $order->id, 1, 'b@exemplo.pt', EmailFamily::CUSTOMER, $now))->locale);
+
+        $user = User::factory()->create(['email' => 'c@exemplo.pt', 'locale' => 'fr']);
+        $this->assertSame('fr', $schedule(WinBackAutomation::KEY, new AutomationCandidate('user', $user->id, 1, 'c@exemplo.pt', EmailFamily::CUSTOMER, $now))->locale);
+
+        $subscription = NewsletterSubscription::factory()->create(['email' => 'd@exemplo.pt', 'locale' => 'es']);
+        $this->assertSame('es', $schedule(NewsletterWelcomeAutomation::KEY, new AutomationCandidate(NewsletterWelcomeAutomation::SUBJECT, $subscription->id, 1, 'd@exemplo.pt', EmailFamily::MARKETING, $now))->locale);
+
+        $alert = StockAlert::query()->create(['variant_id' => Variant::factory()->create()->id, 'email' => 'e@exemplo.pt', 'locale' => 'fr']);
+        $this->assertSame('fr', $schedule(BackInStockAutomation::KEY, new AutomationCandidate(BackInStockAutomation::SUBJECT, $alert->id, 1, 'e@exemplo.pt', EmailFamily::REQUEST, $now))->locale);
     }
 
     private function abandonedCartOf(string $email, ?string $locale): Cart

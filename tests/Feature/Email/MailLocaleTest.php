@@ -80,7 +80,7 @@ class MailLocaleTest extends TestCase
         $user = User::factory()->create(['email' => 'ana@exemplo.pt', 'locale' => 'fr']);
 
         // 1. A da propria encomenda.
-        $order = Order::factory()->create(['email' => 'ana@exemplo.pt', 'locale' => 'es']);
+        $order = Order::factory()->channel('website')->create(['email' => 'ana@exemplo.pt', 'locale' => 'es']);
         Checkout::factory()->create(['order_id' => $order->id, 'locale' => 'en']);
         $this->assertSame('es', MailLocale::forOrder($order));
 
@@ -99,7 +99,7 @@ class MailLocaleTest extends TestCase
 
     public function test_for_order_does_not_apply_the_switch_or_the_shop_locales(): void
     {
-        $order = Order::factory()->create(['locale' => 'fr']);
+        $order = Order::factory()->channel('website')->create(['locale' => 'fr']);
         app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt']);
 
         // Devolve o que esta guardado; quem manda passa-o por `effective()`.

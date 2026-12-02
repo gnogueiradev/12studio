@@ -47,9 +47,18 @@ final class MailLocale
         return app(LocalizedEmails::class)->enabled() ? self::pick($stored) : self::default();
     }
 
-    /** A da encomenda, depois a do checkout que a criou, depois a da conta com o mesmo email. */
+    /**
+     * A da encomenda, depois a do checkout que a criou, depois a da conta com
+     * o mesmo email. So as encomendas da loja (`website`) tem lingua: as em
+     * maos e as da Etsy nao a tem e saem em portugues (null), mesmo que o
+     * mesmo email tenha uma conta noutra lingua.
+     */
     public static function forOrder(Order $order): ?string
     {
+        if ($order->sales_channel !== 'website') {
+            return null;
+        }
+
         if (self::usable($order->locale)) {
             return $order->locale;
         }
