@@ -13,6 +13,7 @@ use App\Models\Media;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
+use App\Models\User;
 use App\Newsletter\NewsletterRenderer;
 use App\Newsletter\NewsletterSections;
 use App\Newsletter\Subscriptions;
@@ -20,6 +21,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 /**
@@ -141,6 +143,8 @@ class NewsletterColumnsTest extends TestCase
         ]);
 
         $this->assertArrayHasKey('sections.2.columns.1.button_url', $errors);
+        $this->assertStringStartsWith('Coluna 2:', $errors['sections.2.columns.1.button_url']);
+        $this->assertStringStartsWith('Coluna 3:', $errors['sections.2.columns.2.button_url']);
         $this->assertArrayHasKey('sections.2.columns.2.button_url', $errors);
         $this->assertArrayNotHasKey('sections.2.columns.0.button_url', $errors);
     }
@@ -209,6 +213,8 @@ class NewsletterColumnsTest extends TestCase
         ])['html'];
 
         // Uma linha de tabela com tres celulas iguais.
+        $this->assertStringContainsString('width="152"', $html);
+        $this->assertStringContainsString('cellpadding="0" cellspacing="0" border="0"', $html);
         $this->assertSame(3, substr_count($html, 'class="newsletter-column"'));
         $this->assertSame(3, substr_count($html, 'width="33%"'));
         $this->assertMatchesRegularExpression('~<strong[^>]*>à mão</strong>~u', $html);
@@ -344,5 +350,24 @@ class NewsletterColumnsTest extends TestCase
             $this->assertFileExists($path);
             $this->assertSame(file_get_contents($path), $contents, "O {$part} das colunas mudou.");
         }
+    }
+
+    public function test_the_editor_gets_the_media_of_the_column_images(): void
+    {
+        $media = Media::factory()->create();
+        $other = Media::factory()->create();
+        $sections = [$this->block([$this->column(['media_id' => $media->id]), $this->column(['media_id' => $other->id])])];
+        $newsletter = Newsletter::factory()->create(['sections' => $sections]);
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->get(route('admin.newsletter.edit', $newsletter))->assertInertia(fn (Assert $page) => $page
+            ->has("knownMedia.{$media->id}")
+            ->has("knownMedia.{$other->id}"));
+
+        $template = app(EmailTemplates::class)->saveBlocks(null, 'Com colunas', 'Assunto', null, $sections, 0, null);
+
+        $this->get(route('admin.newsletter.create', ['modelo' => $template->id]))->assertInertia(fn (Assert $page) => $page
+            ->has("knownMedia.{$media->id}")
+            ->has("knownMedia.{$other->id}"));
     }
 }

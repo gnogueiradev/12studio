@@ -310,7 +310,13 @@ export function SectionEditor({
                         </span>
                     </div>
                     <InputError message={errors[`${path}.columns`]} />
-                    <div className="grid gap-4 md:grid-cols-3">
+                    <div
+                        className={
+                            section.columns.length === 2
+                                ? 'grid gap-4 md:grid-cols-2'
+                                : 'grid gap-4 md:grid-cols-3'
+                        }
+                    >
                         {section.columns.map((column, index) => {
                             const columnPath = `${path}.columns.${index}`;
                             const columnId = `${id}-col-${index}`;

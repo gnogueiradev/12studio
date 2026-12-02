@@ -475,7 +475,18 @@ class NewsletterController extends Controller
             ->where('type', 'products')
             ->flatMap(fn (array $section): array => (array) ($section['product_ids'] ?? []))
             ->all();
-        $mediaIds = $sections->where('type', 'image')->pluck('media_id')->filter()->all();
+        $columnMediaIds = $sections
+            ->where('type', 'columns')
+            ->flatMap(fn (array $section): array => collect((array) ($section['columns'] ?? []))
+                ->filter(fn (mixed $column): bool => is_array($column))
+                ->pluck('media_id')
+                ->all());
+        $mediaIds = $sections->where('type', 'image')->pluck('media_id')
+            ->merge($columnMediaIds)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
 
         return [
             'knownProducts' => Product::query()

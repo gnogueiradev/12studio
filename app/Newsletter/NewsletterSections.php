@@ -198,7 +198,13 @@ class NewsletterSections
         $columns = [];
 
         foreach ($raw as $index => $column) {
+            $before = $errors;
             $columns[] = self::column(is_array($column) ? $column : [], "{$path}.columns.{$index}", $errors);
+
+            // Quem le o erro sem ver o formulario (o MCP) fica a saber qual.
+            foreach (array_diff_key($errors, $before) as $key => $message) {
+                $errors[$key] = 'Coluna '.($index + 1).': '.$message;
+            }
         }
 
         return ['type' => 'columns', 'columns' => $columns];

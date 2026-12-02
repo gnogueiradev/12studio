@@ -194,7 +194,7 @@ class CampaignToolsTest extends TestCase
         $this->writer()->tool(CampaignSaveDraftTool::class, [
             'subject' => 'Colunas',
             'sections' => [['type' => 'columns', 'columns' => [['title' => 'A'], ['title' => 'B', 'button_label' => 'Ver', 'button_url' => 'http://exemplo.pt']]]],
-        ])->assertHasErrors(['O endereço tem de começar por / (uma página da loja) ou por https://.']);
+        ])->assertHasErrors(['Coluna 2: O endereço tem de começar por / (uma página da loja) ou por https://.']);
 
     }
 

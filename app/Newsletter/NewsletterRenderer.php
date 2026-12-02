@@ -306,9 +306,12 @@ class NewsletterRenderer
      */
     private function columns(array $section): ?array
     {
+        // A imagem enche a celula (506px de conteudo, menos 8px de cada lado
+        // de cada coluna): 237px com duas, 152px com tres.
+        $imageWidth = count((array) ($section['columns'] ?? [])) >= 3 ? 152 : 237;
         $columns = collect((array) ($section['columns'] ?? []))
             ->filter(fn (mixed $column): bool => is_array($column))
-            ->map(fn (array $column): ?array => $this->column($column))
+            ->map(fn (array $column): ?array => $this->column($column, $imageWidth))
             ->filter()
             ->values();
 
@@ -320,7 +323,7 @@ class NewsletterRenderer
         $cells = $columns->map(fn (array $column): string => '<td class="newsletter-column" width="'.$width.'" valign="top" style="padding:8px;">'.$column['html'].'</td>')->implode('');
 
         return [
-            'html' => '<table role="presentation" class="newsletter-columns" width="100%" style="margin:16px 0;"><tr>'.$cells.'</tr></table>',
+            'html' => '<table role="presentation" class="newsletter-columns" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0;"><tr>'.$cells.'</tr></table>',
             'text' => $columns->pluck('text')->implode("\n\n"),
         ];
     }
@@ -332,7 +335,7 @@ class NewsletterRenderer
      * @param  array<string, mixed>  $column
      * @return array{html: string, text: string}|null
      */
-    private function column(array $column): ?array
+    private function column(array $column, int $imageWidth): ?array
     {
         $html = '';
         $lines = [];
@@ -342,7 +345,7 @@ class NewsletterRenderer
         if ($media !== null) {
             $url = $this->absolute($media->url());
             $alt = (string) ($column['alt'] ?? '');
-            $html .= '<img src="'.e($url).'" alt="'.e($alt).'" width="264" style="display:block;width:100%;height:auto;border:0;border-radius:6px;">';
+            $html .= '<img src="'.e($url).'" alt="'.e($alt).'" width="'.$imageWidth.'" style="display:block;width:100%;height:auto;border:0;border-radius:6px;">';
             $lines[] = $alt !== '' ? "{$alt}: {$url}" : $url;
         }
 
