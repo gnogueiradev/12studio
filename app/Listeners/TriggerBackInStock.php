@@ -55,7 +55,13 @@ class TriggerBackInStock
         }
 
         $automation = $this->automations->get($key);
-        $alerts = StockAlert::query()->pending()->where('variant_id', $variant->id)->orderBy('id')->get();
+
+        // No pedido da reposicao, no maximo `SCAN_LIMIT` avisos, os mais
+        // antigos: os avisos sao de quem quiser (uma porta publica), e um
+        // restock nunca agenda a tabela inteira. O resto fica para o
+        // varrimento, 10 minutos depois.
+        $limit = $automation instanceof BackInStockAutomation ? $automation::SCAN_LIMIT : BackInStockAutomation::SCAN_LIMIT;
+        $alerts = StockAlert::query()->pending()->where('variant_id', $variant->id)->orderBy('id')->limit($limit)->get();
 
         foreach ($alerts as $alert) {
             try {

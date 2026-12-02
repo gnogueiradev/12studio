@@ -313,6 +313,31 @@ class BackInStockTest extends TestCase
         $this->assertSame(array_map(fn (StockAlert $alert): int => $alert->id, $alerts), array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
     }
 
+    public function test_the_restock_schedules_at_most_the_limit_and_the_scan_takes_the_rest(): void
+    {
+        $limited = new class extends BackInStockAutomation
+        {
+            public const SCAN_LIMIT = 2;
+        };
+        $this->automations()->register($limited);
+
+        $variant = $this->soldOut();
+        $alerts = [];
+        foreach (['ana', 'rui', 'bia'] as $name) {
+            $alerts[] = $this->alert($variant, "{$name}@exemplo.pt");
+        }
+
+        // O pedido da reposicao so agenda os mais antigos, ate ao limite.
+        $this->stock()->increment($variant, 5, 'restock');
+
+        $this->assertSame([$alerts[0]->id, $alerts[1]->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
+        $this->assertNull($alerts[2]->refresh()->notified_at);
+
+        // O resto fica para o varrimento.
+        $this->assertSame([BackInStockAutomation::KEY => 1], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertSame(array_map(fn (StockAlert $alert): int => $alert->id, $alerts), array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
+    }
+
     public function test_the_listener_and_the_scan_never_send_twice(): void
     {
         $this->automations()->disable(BackInStockAutomation::KEY, null);
