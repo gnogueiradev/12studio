@@ -297,6 +297,23 @@ class ContactAdminTest extends TestCase
         $this->assertModelExists($note);
     }
 
+    public function test_the_contact_page_shows_the_language(): void
+    {
+        $admin = $this->admin();
+        // A da inscricao primeiro (e onde esta o consentimento); sem ela, a da conta.
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt', 'locale' => 'en']);
+        User::factory()->create(['email' => 'ana@exemplo.pt', 'locale' => 'fr']);
+        User::factory()->create(['email' => 'rui@exemplo.pt', 'locale' => 'es']);
+        User::factory()->create(['email' => 'eva@exemplo.pt', 'locale' => null]);
+
+        foreach (['ana@exemplo.pt' => 'en', 'rui@exemplo.pt' => 'es', 'eva@exemplo.pt' => null] as $email => $locale) {
+            $this->actingAs($admin)
+                ->get(route('admin.marketing.contacts.show', ContactKey::encode($email)))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('contact.locale', $locale));
+        }
+    }
+
     public function test_bad_filters_and_search_are_ignored_not_a_500(): void
     {
         $admin = $this->admin();

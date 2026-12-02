@@ -74,12 +74,15 @@ class TemplatePreview
      * so neste Mailable: a pre-visualizacao antes de gravar. Nada muda no
      * container nem na BD.
      *
+     * `$locale` e a lingua em que o email sai (a do texto gravado dessa
+     * lingua); os dados de exemplo e os do contacto ficam como estao.
+     *
      * @param  array<string, string>  $overrides
      * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
-    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT, array $overrides = []): array
+    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT, array $overrides = [], string $locale = 'pt'): array
     {
         if (! array_key_exists($variant, self::variants($key))) {
             throw new InvalidArgumentException("O template {$key} não tem a variante {$variant}.");
@@ -177,6 +180,7 @@ class TemplatePreview
 
         $mail->inertLinks = true;
         $mail->templateOverrides = $overrides;
+        $mail->locale($locale);
 
         return ['mail' => $mail, 'sample' => $sample];
     }

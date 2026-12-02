@@ -235,12 +235,33 @@ export function NewsletterEditor({
         setSections(swap(form.data.sections));
     };
 
+    /**
+     * Uma língua gravada que a loja já não tem, e que não se mexeu, não vai
+     * no pedido: o servidor mantém a gravada em vez de a recusar.
+     */
+    const keepOffLocale = (saved: NewsletterDetail) =>
+        form.transform((data) => {
+            const off = locales.some(
+                (option) => option.value === data.locale && option.disabled,
+            );
+
+            if (!off || data.locale !== saved.locale) {
+                return data;
+            }
+
+            const rest: Partial<NewsletterFormData> = { ...data };
+            delete rest.locale;
+
+            return rest as NewsletterFormData;
+        });
+
     const save = (event: React.FormEvent) => {
         event.preventDefault();
 
         if (newsletter === null) {
             form.post(store().url);
         } else {
+            keepOffLocale(newsletter);
             form.put(update(newsletter.id).url, { preserveScroll: true });
         }
     };
@@ -261,6 +282,7 @@ export function NewsletterEditor({
         let saved = false;
 
         setBusy(kind);
+        keepOffLocale(newsletter);
         form.put(update(newsletter.id).url, {
             preserveScroll: true,
             onSuccess: () => {
@@ -435,6 +457,7 @@ export function NewsletterEditor({
                                                 value={
                                                     option.value ?? ALL_LOCALES
                                                 }
+                                                disabled={option.disabled}
                                             >
                                                 {option.label}
                                             </SelectItem>

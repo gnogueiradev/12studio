@@ -230,6 +230,11 @@ class CampaignAudience
      * tiver, a da conta com o mesmo email; sem nenhuma, a de omissao (por isso
      * `pt` apanha quem nao tem lingua).
      *
+     * A ordem e de proposito a contraria da `MailLocale::forEmail` (a conta
+     * primeiro): numa campanha olha-se primeiro para a inscricao, porque e
+     * nela que esta o consentimento de marketing e a lingua em que a pessoa
+     * o deu; so sem ela, a conta com o mesmo email.
+     *
      * @param  Generator<int, Person>  $people
      * @return Generator<int, Person>
      */
@@ -253,7 +258,8 @@ class CampaignAudience
     /**
      * As linguas guardadas de um lote, em duas consultas: as inscricoes (por
      * id e por email normalizado) e as contas (por email normalizado). Em cada
-     * email fica a mais antiga com lingua.
+     * email fica a mais antiga com lingua. A inscricao tem a prioridade sobre
+     * a conta (ver `inLanguage`), ao contrario da `MailLocale::forEmail`.
      *
      * @param  array<int, Person>  $batch
      * @return array{byId: array<int, string>, subscriptions: array<string, string>, users: array<string, string>}

@@ -35,6 +35,23 @@ final class CampaignLanguage
         return self::clean($campaign->locale);
     }
 
+    /**
+     * A lingua com que a campanha se desenha: a gravada se a loja ainda a
+     * tiver ligada, senao null (a de omissao). Uma lingua que a loja
+     * desligou entretanto nao pode dar links com o seu prefixo: a montra nao
+     * tem essas paginas (404).
+     */
+    public static function renderable(Newsletter $campaign): ?string
+    {
+        return self::offered(self::of($campaign));
+    }
+
+    /** `$locale` se a loja a tiver ligada, senao null. */
+    public static function offered(?string $locale): ?string
+    {
+        return $locale !== null && MailLocale::isOffered($locale) ? $locale : null;
+    }
+
     /** Um valor gravado ou vindo de um pedido: vazio e null. */
     public static function clean(mixed $locale): ?string
     {
@@ -72,16 +89,24 @@ final class CampaignLanguage
 
     /**
      * As opcoes do campo "Língua": todas, em portugues, e uma por cada lingua
-     * que a loja tem ligada.
+     * que a loja tem ligada. Uma campanha com uma lingua que a loja ja nao tem
+     * (`$saved`) mostra-a no fim, desativada e com o aviso, para o campo nao
+     * ficar em branco.
      *
-     * @return list<array{value: string|null, label: string}>
+     * @return list<array{value: string|null, label: string, disabled?: true}>
      */
-    public static function options(): array
+    public static function options(?string $saved = null): array
     {
         $options = [['value' => null, 'label' => 'Todas, em português']];
 
         foreach (app(StoreSettings::class)->locales() as $locale) {
             $options[] = ['value' => $locale, 'label' => ucfirst(self::NAMES[$locale] ?? $locale)];
+        }
+
+        $saved = self::clean($saved);
+
+        if ($saved !== null && ! MailLocale::isOffered($saved)) {
+            $options[] = ['value' => $saved, 'label' => ucfirst(self::NAMES[$saved] ?? $saved).' (desligado na loja)', 'disabled' => true];
         }
 
         return $options;

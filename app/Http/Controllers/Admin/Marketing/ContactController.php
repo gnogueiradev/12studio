@@ -72,6 +72,8 @@ class ContactController extends Controller
                 ...$this->row($profile->row),
                 // A chave do URL, para as notas voltarem a esta mesma ficha.
                 'key' => $key,
+                // A lingua guardada (a da inscricao, senao a da conta), ou null.
+                'locale' => $profile->locale(),
                 'account' => $user === null ? null : [
                     'id' => $user->id,
                     'name' => $user->name,

@@ -48,6 +48,8 @@ final class ContactPresenter
     {
         return [
             'contact' => self::row($profile->row),
+            // A lingua guardada (a da inscricao, senao a da conta), ou null.
+            'locale' => $profile->locale(),
             'consent' => self::consent($profile->subscription),
             'orders' => $profile->orders->take(self::PROFILE_LIMIT)
                 ->map(fn (Order $order): array => [

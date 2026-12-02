@@ -46,8 +46,10 @@ final class CampaignTarget
         }
 
         // A lingua: em falta, a gravada (sem a revalidar: uma lingua que a
-        // loja entretanto desligou nao impede de gravar o resto); nula ou
-        // vazia, "todas, em portugues"; senao tem de ser uma que a loja tenha.
+        // loja entretanto desligou nao impede de gravar o resto; o editor nao
+        // manda o campo quando a lingua gravada ja nao esta ligada e nao
+        // mudou); nula ou vazia, "todas, em portugues"; senao tem de ser uma
+        // que a loja tenha.
         $locale = array_key_exists('locale', $input)
             ? CampaignLanguage::resolve($input['locale'])
             : ($saved === null ? null : CampaignLanguage::of($saved));

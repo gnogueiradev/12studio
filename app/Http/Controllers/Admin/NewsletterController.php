@@ -173,7 +173,7 @@ class NewsletterController extends Controller
                 'startedAt' => $newsletter->started_at?->format('Y-m-d H:i'),
                 'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
             ],
-            ...$this->campaignOptions(),
+            ...$this->campaignOptions($newsletter->locale),
             'audience' => $estimate,
             'audienceError' => $audienceError,
             'delivery' => $newsletter->isEditable() ? null : [
@@ -300,7 +300,7 @@ class NewsletterController extends Controller
         $html = str_replace(
             [NewsletterRenderer::UNSUBSCRIBE_MARKER, NewsletterRenderer::PREFERENCES_MARKER],
             '#',
-            $renderer->render($newsletter, CampaignLanguage::of($newsletter))['html'],
+            $renderer->render($newsletter, CampaignLanguage::renderable($newsletter))['html'],
         );
 
         return response($html, 200, [
@@ -502,11 +502,12 @@ class NewsletterController extends Controller
      * Os tipos (com os segmentos e os blocos de cada um) e as categorias que
      * o segmento `category` pode escolher (as arquivadas nao).
      *
-     * E as linguas que se podem escolher (`CampaignLanguage::options`).
+     * E as linguas que se podem escolher (`CampaignLanguage::options`; com a
+     * da campanha gravada, mesmo que a loja a tenha desligado).
      *
-     * @return array{types: list<array{value: string, label: string, segments: list<string>, blocks: list<string>}>, categories: array<int, array{id: int, name: string}>, locales: list<array{value: string|null, label: string}>}
+     * @return array{types: list<array{value: string, label: string, segments: list<string>, blocks: list<string>}>, categories: array<int, array{id: int, name: string}>, locales: list<array{value: string|null, label: string, disabled?: true}>}
      */
-    private function campaignOptions(): array
+    private function campaignOptions(?string $savedLocale = null): array
     {
         return [
             'types' => array_map(fn (string $type): array => [
@@ -522,7 +523,7 @@ class NewsletterController extends Controller
                 ->get(['id', 'name'])
                 ->map(fn (Category $category): array => ['id' => $category->id, 'name' => (string) $category->name])
                 ->all(),
-            'locales' => CampaignLanguage::options(),
+            'locales' => CampaignLanguage::options($savedLocale),
         ];
     }
 

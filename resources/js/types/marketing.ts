@@ -33,6 +33,8 @@ export type ContactFilters = {
 };
 
 export type ContactDetail = ContactRow & {
+    /** A língua guardada (a da inscrição, senão a da conta); null para quem existia antes das línguas. */
+    locale: string | null;
     /** A conta de cliente com este email, se houver. */
     account: { id: number; name: string; createdAt: string | null } | null;
 };
@@ -147,6 +149,14 @@ export const SUBSCRIPTION_STATUSES = [
     { value: 'pending', label: 'Por confirmar' },
     { value: 'confirmed', label: 'Confirmada' },
     { value: 'unsubscribed', label: 'Saiu' },
+] as const;
+
+/** As línguas dos emails (config/locales.php), com o nome em português. */
+export const EMAIL_LOCALES = [
+    { value: 'pt', label: 'Português' },
+    { value: 'es', label: 'Espanhol' },
+    { value: 'en', label: 'Inglês' },
+    { value: 'fr', label: 'Francês' },
 ] as const;
 
 export const SUBSCRIPTION_SOURCES = [

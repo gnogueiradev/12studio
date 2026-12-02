@@ -26,7 +26,7 @@ class CampaignTestSend
 
     public function send(Newsletter $campaign, User $admin): void
     {
-        $rendered = $this->renderer->render($campaign, CampaignLanguage::of($campaign));
+        $rendered = $this->renderer->render($campaign, CampaignLanguage::renderable($campaign));
         $type = $campaign->campaignType();
         $family = CampaignType::family($type);
         $shop = rtrim((string) config('app.url'), '/').'/';

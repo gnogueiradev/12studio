@@ -87,7 +87,12 @@ export type CampaignTypeOption = {
 export type CategoryOption = { id: number; name: string };
 
 /** Uma opção do campo "Língua"; `null` é "todas, em português" (`CampaignLanguage::options`). */
-export type CampaignLocaleOption = { value: string | null; label: string };
+export type CampaignLocaleOption = {
+    value: string | null;
+    label: string;
+    /** A língua gravada que a loja já não tem: aparece, mas não se escolhe. */
+    disabled?: boolean;
+};
 
 /** Quantos recebem e quantos saltam, e a frase (`CampaignAudience::sentence`). */
 export type AudienceEstimate = {

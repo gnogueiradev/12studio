@@ -123,6 +123,7 @@ class MarketingToolsTest extends TestCase
         NewsletterSubscription::factory()->create([
             'email' => 'ana.ferreira@exemplo.pt',
             'source' => NewsletterSubscription::SOURCE_PURCHASE,
+            'locale' => 'en',
         ]);
         OutboundEmail::factory()->create([
             'email' => 'ana.ferreira@exemplo.pt',
@@ -136,6 +137,7 @@ class MarketingToolsTest extends TestCase
 
         $this->server()->tool(ContactGetTool::class, ['key' => $key])
             ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json->where('locale', 'en')->etc())
             ->assertSee('a***@exemplo.pt')
             ->assertSee('Ana F.')
             ->assertSee('purchase')

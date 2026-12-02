@@ -138,6 +138,28 @@ final class MailLocale
         return array_key_exists($locale, (array) config('locales.available'));
     }
 
+    /**
+     * As linguas que a loja tem ligadas (as do config, pela mesma ordem): as
+     * que o backoffice e o MCP oferecem para escrever os textos.
+     *
+     * @return array<int, string>
+     */
+    public static function offered(): array
+    {
+        $store = app(StoreSettings::class);
+
+        return array_values(array_filter(
+            array_keys((array) config('locales.available')),
+            fn (string $locale): bool => $store->hasLocale($locale),
+        ));
+    }
+
+    /** Uma lingua que o config conhece e que a loja tem ligada. */
+    public static function isOffered(string $locale): bool
+    {
+        return self::isKnown($locale) && app(StoreSettings::class)->hasLocale($locale);
+    }
+
     /** `$locale` se for conhecida, senao null: para gravar. */
     public static function storable(?string $locale): ?string
     {

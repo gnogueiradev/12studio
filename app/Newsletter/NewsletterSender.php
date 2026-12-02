@@ -67,7 +67,7 @@ class NewsletterSender
     private const ONLY_SCHEDULED_CANCELS = 'Só se cancela uma campanha agendada, antes de começar a sair.';
 
     /** Agendar ou arrancar uma campanha que hoje nao chega a ninguem. */
-    public const NO_RECIPIENTS = 'Esta campanha não chega a ninguém (0 pessoas com o tipo e o segmento escolhidos). Muda o tipo ou o segmento antes de agendar ou enviar.';
+    public const NO_RECIPIENTS = 'Esta campanha não chega a ninguém (0 pessoas com o tipo, o segmento e a língua escolhidos). Muda o tipo, o segmento ou a língua antes de agendar ou enviar.';
 
     /** A janela de agendar, em hora de Lisboa (`email.timezone`): 9h00 a 19h59. */
     private const SCHEDULE_FIRST_HOUR = 9;
@@ -310,8 +310,9 @@ class NewsletterSender
             $type = $campaign->campaignType();
             $campaign->segment = CampaignSegment::clean($type, $campaign->segment);
             // A lingua da campanha (escolha do dono, sem o interruptor): sem ela,
-            // a de omissao e as linhas sem lingua, como sempre.
-            $locale = CampaignLanguage::of($campaign);
+            // a de omissao e as linhas sem lingua, como sempre. Uma que a loja
+            // ja nao tem desenha-se sem o prefixo (os links dariam 404).
+            $locale = CampaignLanguage::renderable($campaign);
             $rendered = $this->renderer->render($campaign, $locale);
 
             $row = [
@@ -522,11 +523,6 @@ class NewsletterSender
     }
 
     /**
-     * O link para sair: o da inscricao da linha (marketing), o das ofertas
-     * (cliente), nenhum (transacional). Quem devia ter e nao tem nao sai
-     * (lanca, sem o email na mensagem).
-     */
-    /**
      * O email desta linha: o html e o texto congelados, na lingua da campanha
      * (a da linha; as de antes desta fase nao a tem e herdam a da campanha).
      * Os links de sair e de preferencias levam o prefixo dessa lingua; o
@@ -534,7 +530,8 @@ class NewsletterSender
      */
     private function mailFor(Newsletter $newsletter, OutboundEmail $row): NewsletterMail
     {
-        $locale = CampaignLanguage::clean($row->locale) ?? CampaignLanguage::of($newsletter);
+        // Uma lingua que a loja entretanto desligou fica sem prefixo nos links.
+        $locale = CampaignLanguage::offered(CampaignLanguage::clean($row->locale)) ?? CampaignLanguage::renderable($newsletter);
 
         $mail = new NewsletterMail(
             $newsletter->subject,
@@ -553,6 +550,11 @@ class NewsletterSender
         return $locale === null ? $mail : $mail->locale($locale);
     }
 
+    /**
+     * O link para sair: o da inscricao da linha (marketing), o das ofertas
+     * (cliente), nenhum (transacional). Quem devia ter e nao tem nao sai
+     * (lanca, sem o email na mensagem).
+     */
     private function optOutUrl(OutboundEmail $row, ?string $locale = null): ?string
     {
         return match ($row->family) {

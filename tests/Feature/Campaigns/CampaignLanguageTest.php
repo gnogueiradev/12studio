@@ -5,6 +5,7 @@ namespace Tests\Feature\Campaigns;
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignType;
 use App\Email\Locale\LocalizedEmails;
+use App\Mail\NewsletterMail;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
@@ -19,6 +20,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Inertia\Testing\AssertableInertia as Assert;
 use Symfony\Component\Mime\Email;
 use Tests\Feature\Alerts\FakesDiscord;
 use Tests\Feature\Newsletter\ScriptedTransport;
@@ -152,8 +154,8 @@ class CampaignLanguageTest extends TestCase
 
         $this->assertStringContainsString('lang="en"', $html);
         $this->assertStringContainsString('Geometric Vase', $html);
-        $this->assertStringContainsString('from', $html);
-        $this->assertStringContainsString('€15.00', $html);
+        // A frase inteira ("desde" em ingles), com o dinheiro em ingles.
+        $this->assertStringContainsString('from €15.00', $html);
         $this->assertStringContainsString($app.'/en/produtos/vaso-geometrico', $html);
         $this->assertStringNotContainsString('Vaso Geométrico', $html);
         $this->assertStringContainsString('unsubscribe here', $html);
@@ -325,6 +327,49 @@ class CampaignLanguageTest extends TestCase
         app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'en']);
 
         $this->assertSame([], $this->recipients($campaign));
+    }
+
+    public function test_a_language_the_shop_no_longer_has_renders_without_its_prefix(): void
+    {
+        Mail::fake();
+        $admin = User::factory()->admin()->create();
+        $vase = $this->vase();
+        $campaign = $this->campaign(['locale' => 'fr', 'sections' => [['type' => 'products', 'product_ids' => [$vase->id]]]]);
+        app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'en']);
+
+        // A pre-visualizacao: sem `/fr/` (daria 404), com os links de hoje.
+        $html = $this->actingAs($admin)->get(route('admin.newsletter.preview', $campaign))->assertOk()->getContent();
+        $this->assertStringNotContainsString('/fr/', (string) $html);
+        $this->assertStringContainsString('/produtos/vaso-geometrico', (string) $html);
+
+        // O teste, igual.
+        $this->actingAs($admin)->post(route('admin.newsletter.test', $campaign))->assertRedirect();
+        Mail::assertSent(NewsletterMail::class, function (NewsletterMail $mail): bool {
+            $this->assertStringNotContainsString('/fr/', $mail->issueHtml);
+            $this->assertStringContainsString('/produtos/vaso-geometrico', $mail->issueHtml);
+
+            return true;
+        });
+    }
+
+    public function test_the_editor_shows_a_saved_language_the_shop_no_longer_has_as_disabled(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $campaign = $this->campaign(['locale' => 'fr']);
+        app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'en']);
+
+        $this->actingAs($admin)
+            ->get(route('admin.newsletter.edit', $campaign))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('locales.2', ['value' => 'en', 'label' => 'Inglês'])
+                ->where('locales.3', ['value' => 'fr', 'label' => 'Francês (desligado na loja)', 'disabled' => true])
+                ->has('locales', 4));
+
+        // Uma campanha nova, ou com uma lingua ligada, nao tem a opcao extra.
+        $this->actingAs($admin)
+            ->get(route('admin.newsletter.create'))
+            ->assertInertia(fn (Assert $page) => $page->has('locales', 3));
     }
 
     public function test_a_scheduled_campaign_goes_back_to_draft_when_the_language_changes(): void

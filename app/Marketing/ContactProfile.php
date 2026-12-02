@@ -2,6 +2,7 @@
 
 namespace App\Marketing;
 
+use App\Email\Locale\MailLocale;
 use App\Models\ContactNote;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -27,4 +28,16 @@ final readonly class ContactProfile
         public Collection $emails,
         public Collection $notes,
     ) {}
+
+    /**
+     * A lingua guardada do contacto: a da inscricao (e nela que esta o
+     * consentimento) e, sem ela, a da conta; null para quem existia antes das
+     * linguas e ainda nao voltou a comprar, entrar ou inscrever-se. E a que
+     * esta gravada, mesmo que a loja a tenha desligado entretanto.
+     */
+    public function locale(): ?string
+    {
+        return MailLocale::storable($this->subscription?->locale)
+            ?? MailLocale::storable($this->user?->locale);
+    }
 }
