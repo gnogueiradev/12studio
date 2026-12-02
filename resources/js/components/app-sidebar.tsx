@@ -36,148 +36,210 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import type { Abilities, NavItem } from '@/types';
+import type { Abilities, NavGroup, NavItem } from '@/types';
 
-// Navegacao do backoffice. Cresce com as fases: carrinho e checkout Stripe
-// (Fase 3), KPIs (Fase 5).
-const backofficeNavItems: NavItem[] = [
-    {
-        title: 'Backoffice',
-        href: '/admin',
-        icon: LayoutGrid,
-    },
-    {
-        title: 'Encomendas',
-        href: '/admin/encomendas',
-        icon: ShoppingCart,
-    },
-    {
-        title: 'Produção',
-        href: '/admin/producao',
-        icon: Factory,
-    },
-    {
-        // As mensagens da montra (contacto, interesse, peça personalizada).
-        title: 'Conversas',
-        href: '/admin/conversas',
-        icon: MessagesSquare,
-    },
-    {
-        title: 'Clientes',
-        href: '/admin/clientes',
-        icon: Users,
-    },
-    {
-        title: 'Produtos',
-        href: '/admin/produtos',
-        icon: Package,
-    },
-    {
-        // Os dois eixos de organização, lado a lado. O ícone `Tags` (plural)
-        // passa para as etiquetas, que são muitas por item; a categoria, que é
-        // uma só, fica com a pasta.
-        title: 'Categorias',
-        href: '/admin/categorias',
-        icon: FolderTree,
-    },
-    {
-        title: 'Etiquetas',
-        href: '/admin/etiquetas',
-        icon: Tags,
-    },
-    {
-        title: 'Códigos',
-        href: '/admin/codigos',
-        icon: TicketPercent,
-    },
-    {
-        // A newsletter e os outros tipos de campanha (o caminho ficou).
-        title: 'Campanhas',
-        href: '/admin/newsletter',
-        icon: Mail,
-    },
-    {
-        // Uma pessoa por email: clientes, inscritos e quem comprou.
-        title: 'Contactos',
-        href: '/admin/marketing/contactos',
-        icon: BookUser,
-    },
-    {
-        // Os emails que a loja manda sozinha; nascem desligados.
-        title: 'Automações',
-        href: '/admin/marketing/automacoes',
-        icon: Workflow,
-    },
-    {
-        // O assunto, a introdução e o fecho dos emails da loja.
-        title: 'Templates',
-        href: '/admin/marketing/templates',
-        icon: FileText,
-    },
-    {
-        title: 'Materiais',
-        href: '/admin/materiais',
-        icon: Boxes,
-    },
-    {
-        title: 'Cores',
-        href: '/admin/cores',
-        icon: Palette,
-    },
-    {
-        title: 'Impressoras',
-        href: '/admin/impressoras',
-        icon: Printer,
-    },
-    {
-        // O site público: páginas por blocos, menus, imagens e tema.
-        title: 'Montra',
-        href: '/admin/montra/paginas',
-        icon: Store,
-    },
-    {
-        title: 'Calculadora',
-        href: '/admin/calculadora',
-        icon: Calculator,
-    },
-    {
-        // O outro balcão: os anúncios que a loja tem na Etsy. A ligação em si
-        // (chaves, OAuth) fica em Definições, como os alertas.
-        title: 'Etsy',
-        href: '/admin/etsy/anuncios',
-        icon: ShoppingBag,
-    },
-    {
-        title: 'Definições',
-        href: '/admin/definicoes',
-        icon: Settings,
-    },
-];
-
+// Navegação do backoffice, por grupos. Cada item tem um `match`: o prefixo em
+// que fica marcado como ativo (as sub-páginas também contam). O «Backoffice»
+// não tem, para só acender na própria página.
 const productionNavItem: NavItem = {
     title: 'Produção',
     href: '/admin/producao',
+    match: '/admin/producao',
     icon: Factory,
 };
 
 const staffNavItem: NavItem = {
     title: 'Equipa',
     href: '/admin/utilizadores',
+    match: '/admin/utilizadores',
     icon: UserCog,
 };
+
+const backofficeNavGroups: NavGroup[] = [
+    {
+        label: 'Início',
+        items: [
+            {
+                title: 'Backoffice',
+                href: '/admin',
+                icon: LayoutGrid,
+            },
+        ],
+    },
+    {
+        label: 'Vendas',
+        items: [
+            {
+                title: 'Encomendas',
+                href: '/admin/encomendas',
+                match: '/admin/encomendas',
+                icon: ShoppingCart,
+            },
+            productionNavItem,
+            {
+                // As mensagens da montra (contacto, interesse, peça personalizada).
+                title: 'Conversas',
+                href: '/admin/conversas',
+                match: '/admin/conversas',
+                icon: MessagesSquare,
+            },
+            {
+                // A ficha de quem compra; os Contactos (Marketing) são toda a gente com email.
+                title: 'Clientes',
+                href: '/admin/clientes',
+                match: '/admin/clientes',
+                icon: Users,
+            },
+        ],
+    },
+    {
+        label: 'Catálogo',
+        items: [
+            {
+                title: 'Produtos',
+                href: '/admin/produtos',
+                match: '/admin/produtos',
+                icon: Package,
+            },
+            {
+                // Os dois eixos de organização, lado a lado. O ícone `Tags`
+                // (plural) passa para as etiquetas, que são muitas por item; a
+                // categoria, que é uma só, fica com a pasta.
+                title: 'Categorias',
+                href: '/admin/categorias',
+                match: '/admin/categorias',
+                icon: FolderTree,
+            },
+            {
+                title: 'Etiquetas',
+                href: '/admin/etiquetas',
+                match: '/admin/etiquetas',
+                icon: Tags,
+            },
+            {
+                title: 'Códigos',
+                href: '/admin/codigos',
+                match: '/admin/codigos',
+                icon: TicketPercent,
+            },
+        ],
+    },
+    {
+        label: 'Marketing',
+        items: [
+            {
+                // A newsletter e os outros tipos de campanha (o caminho ficou).
+                title: 'Campanhas',
+                href: '/admin/newsletter',
+                match: '/admin/newsletter',
+                icon: Mail,
+            },
+            {
+                // Uma pessoa por email: clientes, inscritos e quem comprou.
+                title: 'Contactos',
+                href: '/admin/marketing/contactos',
+                match: '/admin/marketing/contactos',
+                icon: BookUser,
+            },
+            {
+                // Os emails que a loja manda sozinha; nascem desligados.
+                title: 'Automações',
+                href: '/admin/marketing/automacoes',
+                match: '/admin/marketing/automacoes',
+                icon: Workflow,
+            },
+            {
+                // O assunto, a introdução e o fecho dos emails da loja.
+                title: 'Templates',
+                href: '/admin/marketing/templates',
+                match: '/admin/marketing/templates',
+                icon: FileText,
+            },
+        ],
+    },
+    {
+        label: 'Oficina',
+        items: [
+            {
+                title: 'Materiais',
+                href: '/admin/materiais',
+                match: '/admin/materiais',
+                icon: Boxes,
+            },
+            {
+                title: 'Cores',
+                href: '/admin/cores',
+                match: '/admin/cores',
+                icon: Palette,
+            },
+            {
+                title: 'Impressoras',
+                href: '/admin/impressoras',
+                match: '/admin/impressoras',
+                icon: Printer,
+            },
+            {
+                title: 'Calculadora',
+                href: '/admin/calculadora',
+                match: '/admin/calculadora',
+                icon: Calculator,
+            },
+        ],
+    },
+    {
+        label: 'Canais',
+        items: [
+            {
+                // O site público: páginas por blocos, menus, imagens e tema.
+                title: 'Montra',
+                href: '/admin/montra/paginas',
+                match: '/admin/montra',
+                icon: Store,
+            },
+            {
+                // O outro balcão: os anúncios que a loja tem na Etsy. A ligação
+                // em si (chaves, OAuth) fica em Definições, como os alertas.
+                title: 'Etsy',
+                href: '/admin/etsy/anuncios',
+                match: '/admin/etsy',
+                icon: ShoppingBag,
+            },
+        ],
+    },
+    {
+        label: 'Sistema',
+        items: [
+            {
+                title: 'Definições',
+                href: '/admin/definicoes',
+                // O perfil, a segurança e a aparência (/settings/*) estão no
+                // menu das Definições, por isso o item fica aceso lá também.
+                // Só quem tem o backoffice vê este item.
+                match: ['/admin/definicoes', '/settings'],
+                icon: Settings,
+            },
+        ],
+    },
+];
 
 /**
  * Cada conta vê só o que pode abrir: a equipa de produção fica com o quadro, o
  * dono ganha a Equipa. Esconder aqui é conforto — o servidor dá 403 na mesma.
  */
-function navItemsFor(can: Abilities): NavItem[] {
+function navGroupsFor(can: Abilities): NavGroup[] {
     if (can.backoffice) {
         return can.manageStaff
-            ? [...backofficeNavItems, staffNavItem]
-            : backofficeNavItems;
+            ? backofficeNavGroups.map((group) =>
+                  group.label === 'Sistema'
+                      ? { ...group, items: [...group.items, staffNavItem] }
+                      : group,
+              )
+            : backofficeNavGroups;
     }
 
-    return can.production ? [productionNavItem] : [];
+    return can.production
+        ? [{ label: 'Produção', items: [productionNavItem] }]
+        : [];
 }
 
 const footerNavItems: NavItem[] = [
@@ -190,12 +252,15 @@ const footerNavItems: NavItem[] = [
 
 export function AppSidebar() {
     const { auth, inbox } = usePage().props;
-    const items = navItemsFor(auth.can).map((item) =>
-        item.href === '/admin/conversas' && inbox
-            ? { ...item, badge: inbox.unread }
-            : item,
-    );
-    const home = auth.can.backoffice ? '/admin' : '/dashboard';
+    const groups = navGroupsFor(auth.can).map((group) => ({
+        ...group,
+        items: group.items.map((item) =>
+            item.href === '/admin/conversas' && inbox
+                ? { ...item, badge: inbox.unread }
+                : item,
+        ),
+    }));
+    const homeHref = auth.can.backoffice ? '/admin' : '/dashboard';
 
     return (
         <Sidebar collapsible="icon" variant="inset">
@@ -203,7 +268,7 @@ export function AppSidebar() {
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <SidebarMenuButton size="lg" asChild>
-                            <Link href={home} prefetch>
+                            <Link href={homeHref} prefetch>
                                 <AppLogo />
                             </Link>
                         </SidebarMenuButton>
@@ -212,7 +277,7 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent>
-                <NavMain items={items} />
+                <NavMain groups={groups} />
             </SidebarContent>
 
             <SidebarFooter>

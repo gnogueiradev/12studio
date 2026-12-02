@@ -11,6 +11,16 @@ export type NavItem = {
     href: NonNullable<InertiaLinkProps['href']>;
     icon?: LucideIcon | null;
     isActive?: boolean;
+    /**
+     * Prefixo (ou prefixos) em que o item fica ativo (as sub-páginas contam);
+     * sem ele, só na própria página.
+     */
+    match?: string | string[];
     /** Um contador ao lado (ex.: conversas por ler). */
     badge?: number;
+};
+
+export type NavGroup = {
+    label: string;
+    items: NavItem[];
 };
