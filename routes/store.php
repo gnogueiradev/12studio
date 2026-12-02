@@ -7,6 +7,7 @@ use App\Http\Controllers\Store\CheckoutController;
 use App\Http\Controllers\Store\ConversationController;
 use App\Http\Controllers\Store\CustomerAccountController;
 use App\Http\Controllers\Store\CustomerLoginController;
+use App\Http\Controllers\Store\EmailLinkController;
 use App\Http\Controllers\Store\GoogleLoginController;
 use App\Http\Controllers\Store\LandingPageController;
 use App\Http\Controllers\Store\NewsletterPreferencesController;
@@ -272,6 +273,15 @@ Route::get('carrinho/retomar/{cart}', [CartRecoveryController::class, 'cart'])
     ->whereNumber('cart')
     ->middleware([...$middleware, 'shop.open', 'signed:relative', 'throttle:cart'])
     ->name('store.cart.recover-cart');
+
+// Os links dos emails para o site: contam o clique e redirecionam. Um so
+// endereco, sem idioma, fora do `store.open` e do `shop.open` (um email
+// antigo abre com a loja fechada) e antes das landing pages (`e` casa com o
+// padrao do endereco).
+Route::get('e/{token}', EmailLinkController::class)
+    ->where('token', '[A-Za-z0-9]+')
+    ->middleware('throttle:email-links')
+    ->name('store.email-link');
 
 // Onde o Google devolve quem entrou: um so endereco, sem prefixo de idioma,
 // para registar na consola do Google. O idioma vem da sessao (o POST de
