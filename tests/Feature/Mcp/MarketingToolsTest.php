@@ -3,6 +3,7 @@
 namespace Tests\Feature\Mcp;
 
 use App\Email\EmailFamily;
+use App\Email\SendingRules;
 use App\Email\Suppressions;
 use App\Email\Tracking\ClickTracking;
 use App\Marketing\ContactKey;
@@ -374,6 +375,23 @@ class MarketingToolsTest extends TestCase
                 ->has('newsletters_sending', 1)
                 ->where('newsletters_sending.0.id', $sending->id)
                 ->where('newsletters_sending.0.started_at', '2026-06-01 10:00')
+                ->etc());
+    }
+
+    public function test_the_overview_shows_the_sending_rules(): void
+    {
+        $this->server()->tool(MarketingOverviewTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('sending_rules', ['opens' => 9, 'closes' => 20, 'daily_cap' => 1])
+                ->etc());
+
+        app(SendingRules::class)->update(10, 18, 2);
+
+        $this->server()->tool(MarketingOverviewTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('sending_rules', ['opens' => 10, 'closes' => 18, 'daily_cap' => 2])
                 ->etc());
     }
 
