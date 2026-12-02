@@ -14,14 +14,19 @@ use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
+use RuntimeException;
 use Tests\Feature\Stripe\FakesStripe;
 use Tests\TestCase;
+use Throwable;
 
 /**
  * O clique num link de um email (`/e/{token}`): conta, lembra-o no carrinho
  * que o browser ja tem e redireciona para o URL guardado. Medicao desligada,
- * HEAD ou token desconhecido: redireciona sem contar.
+ * HEAD, acima do limite ou um erro da BD: redireciona sem contar. Token
+ * desconhecido: a pagina inicial.
  */
 class EmailLinkClickTest extends TestCase
 {
@@ -195,14 +200,69 @@ class EmailLinkClickTest extends TestCase
         $this->assertTrue($older->equalTo($link->first_clicked_at) || $newer->equalTo($link->first_clicked_at));
     }
 
-    public function test_clicks_are_throttled_per_ip(): void
+    public function test_over_the_limit_the_click_redirects_without_counting(): void
     {
-        $link = EmailLink::factory()->create();
+        $link = EmailLink::factory()->create(['url' => 'http://localhost/produtos/x']);
 
         for ($i = 0; $i < 60; $i++) {
-            $this->get('/e/'.$link->token)->assertRedirect();
+            $this->get('/e/'.$link->token)->assertRedirect('http://localhost/produtos/x');
         }
 
-        $this->get('/e/'.$link->token)->assertStatus(429);
+        // Acima das 60 por minuto deste IP: segue para o link, so nao conta.
+        $over = $this->get('/e/'.$link->token);
+        $over->assertRedirect('http://localhost/produtos/x');
+        $this->assertSame(302, $over->getStatusCode());
+        $this->assertSame(60, $link->refresh()->clicks);
+
+        // Passado o minuto, volta a contar.
+        $this->travel(61)->seconds();
+        $this->get('/e/'.$link->token)->assertRedirect('http://localhost/produtos/x');
+        $this->assertSame(61, $link->refresh()->clicks);
+    }
+
+    public function test_a_counting_error_still_redirects_to_the_stored_url_and_reports_no_token(): void
+    {
+        Exceptions::fake();
+        $link = EmailLink::factory()->create(['url' => 'http://localhost/produtos/x']);
+        // A BD recusa a escrita do clique (como um SQLITE_BUSY a meio do prune).
+        DB::statement("CREATE TRIGGER email_links_busy BEFORE UPDATE ON email_links BEGIN SELECT RAISE(ABORT, 'ocupada'); END");
+
+        $response = $this->get('/e/'.$link->token);
+
+        $response->assertRedirect('http://localhost/produtos/x');
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertSame(0, $link->refresh()->clicks);
+        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'Clique por contar: QueryException'
+            && $e->getPrevious() === null);
+        Exceptions::assertNotReported(fn (Throwable $e): bool => str_contains($e->getMessage(), $link->token));
+    }
+
+    public function test_a_lookup_error_redirects_home_and_reports_no_token(): void
+    {
+        Exceptions::fake();
+        $token = str_repeat('c', EmailLink::TOKEN_LENGTH);
+        // A procura falha: a mensagem da QueryException levava o token.
+        Schema::drop('email_links');
+
+        $this->get('/e/'.$token)->assertRedirect(route('home'));
+
+        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'Clique por contar: QueryException'
+            && $e->getPrevious() === null);
+        Exceptions::assertNotReported(fn (Throwable $e): bool => str_contains($e->getMessage(), $token));
+    }
+
+    public function test_a_token_with_trailing_punctuation_still_opens_and_counts(): void
+    {
+        $link = EmailLink::factory()->create(['url' => 'http://localhost/produtos/x']);
+
+        // Um link em texto que o cliente de email colou ao fim da frase.
+        $this->get('/e/'.$link->token.'.')->assertRedirect('http://localhost/produtos/x');
+        $this->get('/e/'.$link->token.')')->assertRedirect('http://localhost/produtos/x');
+        $this->get('/e/'.$link->token.'),')->assertRedirect('http://localhost/produtos/x');
+
+        $this->assertSame(3, $link->refresh()->clicks);
+
+        // Pontuacao num token desconhecido: a pagina inicial, nao um 404.
+        $this->get('/e/'.str_repeat('a', EmailLink::TOKEN_LENGTH).'.')->assertRedirect(route('home'));
     }
 }

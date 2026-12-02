@@ -357,8 +357,9 @@ class SystemAlerts
 
         // Os links privados (entrar, compra, conversa) levam o segredo no
         // caminho, e a query string pode levar o que for: nada disso vai
-        // para o Discord. Um segmento de 32 ou mais letras e numeros e um token.
-        $path = (string) preg_replace('#(?<=/)[A-Za-z0-9]{32,}(?=/|$)#', '…', $request->getPathInfo());
+        // para o Discord. Um segmento que comeca por 32 ou mais letras e
+        // numeros e um token, mesmo com pontuacao colada (`/e/<token>.`).
+        $path = (string) preg_replace('#(?<=/)[A-Za-z0-9]{32,}(?![A-Za-z0-9])#', '…', $request->getPathInfo());
 
         return $request->method().' '.Str::limit($path, 200);
     }

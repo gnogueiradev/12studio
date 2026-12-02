@@ -285,10 +285,12 @@ Route::get('carrinho/retomar/{cart}', [CartRecoveryController::class, 'cart'])
 // antigo abre com a loja fechada) e antes das landing pages (`e` casa com o
 // padrao do endereco). Sem sessao, CSRF nem conta: um clique de um browser
 // novo nao pode criar uma sessao nem pôr cookies (so le o do carrinho, por
-// isso o EncryptCookies fica).
+// isso o EncryptCookies fica). O token aceita um pouco de pontuacao no fim
+// (`/e/<token>.`, `/e/<token>)`), que um cliente de email cola a um link em
+// texto: o controlador tira-a. O limite `email-links` vive no controlador:
+// acima dele, quem clica segue na mesma, so nao conta.
 Route::get('e/{token}', EmailLinkController::class)
-    ->where('token', '[A-Za-z0-9]+')
-    ->middleware('throttle:email-links')
+    ->where('token', '[A-Za-z0-9]+[.,;:!?)\]\'"]{0,4}')
     ->withoutMiddleware([
         StartSession::class,
         ShareErrorsFromSession::class,
