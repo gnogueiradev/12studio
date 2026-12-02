@@ -62,6 +62,9 @@ class NewsletterSubscription extends Model
     /** O formulario do rodape da montra. */
     public const SOURCE_FOOTER = 'footer';
 
+    /** O centro de preferencias, quem volta a escolher temas depois de sair. */
+    public const SOURCE_PREFERENCES = 'preferences';
+
     /**
      * A versao do texto da caixa que a pessoa viu ao aceitar. A 1 prometia
      * novidades e promocoes, 1 por mes; a 2 fala dos temas e grava-os.

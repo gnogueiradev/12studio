@@ -142,6 +142,7 @@ export const SUBSCRIPTION_SOURCES = [
     { value: 'account', label: 'Conta' },
     { value: 'waitlist', label: 'Lista de espera' },
     { value: 'footer', label: 'Rodapé' },
+    { value: 'preferences', label: 'Centro de preferências' },
 ] as const;
 
 /** Os temas da newsletter (`App\Newsletter\NewsletterTopics`), pela ordem de lá. */

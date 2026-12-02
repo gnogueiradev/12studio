@@ -265,10 +265,13 @@ class Subscriptions
      * os mostra e o desta versao.
      *
      * So age numa inscricao `confirmed`: o link do centro de preferencias
-     * nao expira nem tem CSRF, e quem o tem (um email reencaminhado) nao
-     * pode dar consentimento por outra pessoa. Quem esta `pending` ou saiu
-     * volta pela dupla confirmacao (`request`), que o controlador pede; aqui
-     * nao se mexe em nada.
+     * nao expira nem tem CSRF, e por isso nunca cria nem faz renascer um
+     * consentimento. Quem esta `pending` ou saiu volta pela dupla confirmacao
+     * (`request`), que o controlador pede; aqui nao se mexe em nada.
+     *
+     * Numa confirmada, os temas mudam nos dois sentidos: tirar e tambem
+     * juntar temas que ainda nao tinha (quem tem o link, mesmo um email
+     * reencaminhado, pode alargar os temas de uma inscricao que ja existe).
      *
      * @param  array<array-key, mixed>  $topics
      */

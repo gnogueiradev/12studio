@@ -3,6 +3,7 @@
 namespace Tests\Feature\Newsletter;
 
 use App\Mail\NewsletterConfirmationMail;
+use App\Mail\NewsletterInviteMail;
 use App\Models\NewsletterSubscription;
 use App\Models\User;
 use App\Newsletter\NewsletterTopics;
@@ -56,7 +57,7 @@ class NewsletterPreferencesTest extends TestCase
                 ->where('email', 'a***@exemplo.pt')
                 ->where('topics', ['news', 'promos'])
                 ->where('allTopics', NewsletterTopics::ALL)
-                ->where('status', 'confirmed')
+                ->missing('status')
                 ->where('outcome', null));
     }
 
@@ -76,8 +77,7 @@ class NewsletterPreferencesTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('outcome', 'saved')
-                ->where('topics', ['news', 'promos'])
-                ->where('status', 'confirmed'));
+                ->where('topics', ['news', 'promos']));
 
         $ana->refresh();
         $this->assertSame(['news', 'promos'], $ana->topics);
@@ -91,7 +91,7 @@ class NewsletterPreferencesTest extends TestCase
 
         $this->post($this->path($ana))
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('status', 'unsubscribed')->where('outcome', 'left_newsletter'));
+            ->assertInertia(fn (Assert $page) => $page->where('outcome', 'left_newsletter')->where('topics', []));
 
         $this->assertSame(NewsletterSubscription::STATUS_UNSUBSCRIBED, $ana->refresh()->status);
     }
@@ -130,7 +130,7 @@ class NewsletterPreferencesTest extends TestCase
 
         $this->post($this->path($ana), ['topics' => ['news']])
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('outcome', 'confirmation_sent')->where('status', 'pending'));
+            ->assertInertia(fn (Assert $page) => $page->where('outcome', 'confirmation_sent'));
 
         // O link assinado nao da consentimento sozinho: fica por confirmar.
         $ana->refresh();
@@ -138,6 +138,26 @@ class NewsletterPreferencesTest extends TestCase
         $this->assertSame(['news'], $ana->topics);
         $this->assertNull($ana->confirmed_at);
         Mail::assertQueued(NewsletterConfirmationMail::class, fn ($mail): bool => $mail->hasTo('ana@exemplo.pt'));
+    }
+
+    public function test_a_former_waitlist_person_who_comes_back_gets_the_plain_confirmation(): void
+    {
+        // Saiu depois de entrar pela lista de espera: ao voltar pelo centro de
+        // preferencias recebe a confirmacao normal, e nao o convite "A loja
+        // abriu". A fonte passa a ser a desta pagina.
+        Mail::fake();
+        $ana = NewsletterSubscription::factory()->unsubscribed()->create([
+            'email' => 'ana@exemplo.pt',
+            'source' => NewsletterSubscription::SOURCE_WAITLIST,
+        ]);
+
+        $this->post($this->path($ana), ['topics' => ['news']])
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('outcome', 'confirmation_sent'));
+
+        Mail::assertQueued(NewsletterConfirmationMail::class, fn ($mail): bool => $mail->hasTo('ana@exemplo.pt'));
+        Mail::assertNotQueued(NewsletterInviteMail::class);
+        $this->assertSame(NewsletterSubscription::SOURCE_PREFERENCES, $ana->refresh()->source);
     }
 
     public function test_new_topics_inside_the_cooldown_are_saved_without_a_second_email_or_a_new_secret(): void

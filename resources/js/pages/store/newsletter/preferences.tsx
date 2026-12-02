@@ -25,7 +25,6 @@ export default function NewsletterPreferences({
     email: string;
     topics: string[];
     allTopics: string[];
-    status: 'pending' | 'confirmed' | 'unsubscribed';
     outcome:
         'saved' | 'left_newsletter' | 'left_all' | 'confirmation_sent' | null;
 }) {

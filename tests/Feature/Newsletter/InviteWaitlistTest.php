@@ -6,6 +6,7 @@ use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
 use App\Models\NewsletterSubscription;
 use App\Models\NotifySubscription;
+use App\Newsletter\NewsletterTopics;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
@@ -32,6 +33,28 @@ class InviteWaitlistTest extends TestCase
         ]);
         Mail::assertQueued(NewsletterInviteMail::class, 1);
         Mail::assertNotQueued(NewsletterConfirmationMail::class);
+    }
+
+    public function test_confirming_the_invite_keeps_every_topic_but_the_reminders(): void
+    {
+        // A lista de espera pediu novidades da loja, nao lembretes de compras.
+        Mail::fake();
+        NotifySubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+
+        $this->artisan('newsletter:invite-waitlist')->assertSuccessful();
+
+        $token = '';
+        Mail::assertQueued(NewsletterInviteMail::class, function (NewsletterInviteMail $mail) use (&$token): bool {
+            $token = basename($mail->confirmUrl);
+
+            return true;
+        });
+        $this->post("/newsletter/confirmar/{$token}")->assertOk();
+
+        $subscription = NewsletterSubscription::query()->sole();
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->status);
+        $this->assertSame([NewsletterTopics::MONTHLY, NewsletterTopics::NEWS, NewsletterTopics::PROMOS], $subscription->topics);
+        $this->assertFalse($subscription->accepts(NewsletterTopics::REMINDERS));
     }
 
     public function test_running_again_invites_nobody_twice(): void

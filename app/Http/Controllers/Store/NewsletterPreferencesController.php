@@ -20,7 +20,8 @@ use Symfony\Component\HttpFoundation\Response;
  * guardado pela assinatura, que prova o email. Fora da porta das compras. O
  * GET so mostra a pagina; quem grava e o POST, que responde com a propria
  * pagina. Quem esta `pending` ou saiu nao volta so por este link: recebe o
- * email de confirmacao. Sai sem indexar e sem Referer, e o email so aparece mascarado.
+ * email de confirmacao. Uma confirmada muda os temas nos dois sentidos (tira
+ * e junta). Sai sem indexar e sem Referer, e o email so aparece mascarado.
  */
 class NewsletterPreferencesController extends Controller
 {
@@ -55,17 +56,20 @@ class NewsletterPreferencesController extends Controller
             $this->subscriptions->unsubscribeEverything($subscription);
             $outcome = self::LEFT_ALL;
         } elseif ($subscription->status === NewsletterSubscription::STATUS_CONFIRMED) {
-            // Sem nenhum tema, sai (o updateTopics trata disso).
+            // Uma confirmada muda os temas nos dois sentidos: tira e tambem
+            // junta temas novos. Sem nenhum, sai (o updateTopics trata disso).
             $this->subscriptions->updateTopics($subscription, $topics);
             $outcome = $topics === [] ? self::LEFT_NEWSLETTER : self::SAVED;
         } elseif ($topics === []) {
             // Quem esta `pending` ou saiu e nao escolhe nada: nada a fazer.
             $outcome = self::LEFT_NEWSLETTER;
         } else {
-            // O link assinado nao expira nem leva CSRF: nao da consentimento
-            // sozinho. Quem volta a escolher temas recebe o email de
-            // confirmacao (dupla confirmacao), com os temas escolhidos.
-            $this->subscriptions->request($subscription->email, $subscription->source, null, $topics);
+            // O link assinado nao expira nem leva CSRF: nunca cria nem faz
+            // renascer um consentimento. Quem volta a escolher temas recebe o
+            // email de confirmacao (dupla confirmacao), com os temas
+            // escolhidos. A fonte e a desta pagina, e nao a guardada: quem
+            // veio da lista de espera recebia o convite "A loja abriu".
+            $this->subscriptions->request($subscription->email, NewsletterSubscription::SOURCE_PREFERENCES, null, $topics);
             $outcome = self::CONFIRMATION_SENT;
         }
 
@@ -80,7 +84,6 @@ class NewsletterPreferencesController extends Controller
             'email' => $this->mask($subscription->email),
             'topics' => $subscription->status === NewsletterSubscription::STATUS_CONFIRMED ? $subscription->topicList() : [],
             'allTopics' => NewsletterTopics::ALL,
-            'status' => $subscription->status,
             // O que o POST fez (a pagina escolhe o texto); null ao abrir.
             'outcome' => $outcome,
         ])->withViewData(['seo' => Seo::make(path: '/', title: trans('store.newsletter.preferences.title'), index: false)])
