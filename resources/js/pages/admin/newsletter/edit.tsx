@@ -22,7 +22,6 @@ type Props = {
     audienceError: string | null;
     knownProducts: KnownProducts;
     knownMedia: KnownMedia;
-    confirmedCount: number;
     delivery: DeliveryCounts | null;
 };
 

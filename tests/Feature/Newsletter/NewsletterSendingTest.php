@@ -890,7 +890,8 @@ class NewsletterSendingTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())
             ->get(route('admin.newsletter.edit', $newsletter))
             ->assertInertia(fn ($page) => $page
-                ->where('confirmedCount', 2)
+                // O numero de inscritos so vai para a lista, que o mostra.
+                ->missing('confirmedCount')
                 ->where('delivery.recipients', 2)
                 ->where('delivery.sent', 1)
                 ->where('delivery.failed', 1)

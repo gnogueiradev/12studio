@@ -81,7 +81,8 @@ class MarketingOverviewTool extends StudioTool
             'newsletters_sending' => $sending->map(fn (Newsletter $newsletter): array => [
                 'id' => $newsletter->id,
                 'subject' => McpFormat::untrusted($newsletter->subject),
-                'started_at' => $newsletter->started_at?->format('Y-m-d H:i'),
+                // Em hora de Lisboa, como as agendadas.
+                'started_at' => $this->lisbon($newsletter->started_at),
             ])->values()->all(),
             // As que saem sozinhas, pela hora (de Lisboa, como no backoffice).
             'campaigns_scheduled' => $scheduled->map(fn (Newsletter $campaign): array => [

@@ -92,6 +92,8 @@ class CampaignSchedulerTest extends TestCase
 
     public function test_schedule_validates_the_hour_and_window(): void
     {
+        // Alguem a quem enviar: sem ninguem, agendar recusa.
+        NewsletterSubscription::factory()->create();
         $campaign = Newsletter::factory()->create(['type' => CampaignType::PROMO]);
         $lisbon = fn (string $moment): CarbonImmutable => CarbonImmutable::parse($moment, 'Europe/Lisbon');
 
@@ -129,6 +131,7 @@ class CampaignSchedulerTest extends TestCase
 
     public function test_schedule_checks_the_saved_segment_and_never_overwrites_it(): void
     {
+        NewsletterSubscription::factory()->create();
         $lisbon = fn (string $moment): CarbonImmutable => CarbonImmutable::parse($moment, 'Europe/Lisbon');
         $plants = Category::factory()->create();
         $campaign = Newsletter::factory()->create(['type' => CampaignType::PROMO, 'segment' => null]);

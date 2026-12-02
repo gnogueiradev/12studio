@@ -65,6 +65,9 @@ class NewsletterSender
 
     private const ONLY_SCHEDULED_CANCELS = 'Só se cancela uma campanha agendada, antes de começar a sair.';
 
+    /** Agendar ou arrancar uma campanha que hoje nao chega a ninguem. */
+    public const NO_RECIPIENTS = 'Esta campanha não chega a ninguém (0 pessoas com o tipo e o segmento escolhidos). Muda o tipo ou o segmento antes de agendar ou enviar.';
+
     /** A janela de agendar, em hora de Lisboa (`email.timezone`): 9h00 a 19h59. */
     private const SCHEDULE_FIRST_HOUR = 9;
 
@@ -108,8 +111,9 @@ class NewsletterSender
      * Antes de perguntar seja o que for a quem carrega em "Agendar" (e de
      * novo no `schedule`): o servico de email, o estado, e a hora entre as
      * 9h00 e as 19h59 de Lisboa, entre `SCHEDULE_MIN_MINUTES` minutos e
-     * `SCHEDULE_MAX_DAYS` dias a partir de agora. Sem o "outra a sair":
-     * quando chegar a hora, espera.
+     * `SCHEDULE_MAX_DAYS` dias a partir de agora, e pelo menos uma pessoa a
+     * receber (`NO_RECIPIENTS`). Sem o "outra a sair": quando chegar a hora,
+     * espera.
      *
      * @throws ValidationException
      */
@@ -131,6 +135,11 @@ class NewsletterSender
 
         if ($at->greaterThan($now->addDays(self::SCHEDULE_MAX_DAYS))) {
             throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_TOO_LATE]);
+        }
+
+        // Um segmento que deixou de servir da aqui o seu proprio erro.
+        if ($this->audience->estimate($newsletter)['recipients'] === 0) {
+            throw ValidationException::withMessages(['newsletter' => self::NO_RECIPIENTS]);
         }
     }
 
@@ -154,7 +163,8 @@ class NewsletterSender
     /**
      * Carregar em "Enviar" (um rascunho ou uma agendada): o email monta-se
      * uma vez, com os produtos e precos deste instante, e entra uma linha
-     * por destinatario do tipo e do segmento (`CampaignAudience`).
+     * por destinatario do tipo e do segmento (`CampaignAudience`). Sem
+     * nenhum, recusa (`NO_RECIPIENTS`) e nada muda.
      *
      * @throws ValidationException
      */
@@ -324,6 +334,11 @@ class NewsletterSender
 
                     $recipients += $chunk->count();
                 });
+
+            // Ninguem a quem enviar: desfaz-se tudo (o claim incluido).
+            if ($recipients === 0) {
+                throw ValidationException::withMessages(['newsletter' => self::NO_RECIPIENTS]);
+            }
 
             $campaign->forceFill([
                 'status' => Newsletter::STATUS_SENDING,

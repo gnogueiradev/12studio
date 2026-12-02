@@ -122,8 +122,14 @@ export const EMAIL_KINDS = [
     { value: 'back_in_stock', label: 'Voltou ao stock' },
     // O `emailKind()` do NewsletterWelcomeMail; as linhas das automações levam o passo.
     { value: 'newsletter_welcome', label: 'Boas-vindas da newsletter' },
-    { value: 'newsletter_welcome_1', label: 'Boas-vindas da newsletter: a história' },
-    { value: 'newsletter_welcome_2', label: 'Boas-vindas da newsletter: os mais procurados' },
+    {
+        value: 'newsletter_welcome_1',
+        label: 'Boas-vindas da newsletter: a história',
+    },
+    {
+        value: 'newsletter_welcome_2',
+        label: 'Boas-vindas da newsletter: os mais procurados',
+    },
     { value: 'conversation_opened', label: 'Conversa aberta' },
     { value: 'conversation_replied', label: 'Resposta a conversa' },
     { value: 'api_key_created', label: 'Chave API criada' },

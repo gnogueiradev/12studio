@@ -9,6 +9,7 @@ use App\Mcp\Tools\Concerns\HandlesCampaigns;
 use App\Mcp\Tools\WriteTool;
 use App\Models\Newsletter;
 use App\Models\User;
+use App\Newsletter\NewsletterRenderer;
 use App\Newsletter\NewsletterSender;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -27,9 +28,11 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
  * enganado (texto injetado num pedido) nao poe a loja a mandar uma campanha
  * numa so chamada.
  *
- *   1. sem `confirmacao`: as regras do backoffice (`ensureCanSchedule`), a
- *      frase do `CampaignAudience` e o aviso mensal; nao escreve nada e
- *      devolve uma confirmacao de uso unico, valida 10 minutos;
+ *   1. sem `confirmacao`: as regras do backoffice (`ensureCanSchedule`), o
+ *      que a confirmacao prende (o assunto, o pre-cabecalho e o corpo em
+ *      texto, do `NewsletterRenderer`), a frase do `CampaignAudience` e o
+ *      aviso mensal; nao escreve nada e devolve uma confirmacao de uso
+ *      unico, valida 10 minutos;
  *   2. com `confirmacao`: so agenda se nada mudou desde o primeiro passo (a
  *      campanha, quantos recebem, a hora, o conteudo, a conta e o token).
  *
@@ -41,7 +44,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
  */
 #[Name('campaign_schedule')]
 #[Title('Agendar uma campanha de email')]
-#[Description('Agenda uma campanha (rascunho ou já agendada, que muda de hora) para sair sozinha à hora escolhida. Não há "enviar agora" pelo MCP. Funciona em dois passos. 1) Sem "confirmacao": verifica as regras do backoffice (entre as 9h00 e as 19h59 de Lisboa, pelo menos 10 minutos à frente, até 90 dias) e devolve a frase com quantas pessoas recebem e quando ("sentence"), a hora em Lisboa, o aviso de "1 email por mês" se a última newsletter saiu há pouco ("monthly_warning") e uma "confirmacao" — e NÃO agenda nada. Mostra isso ao dono. 2) Só se o dono disser claramente que sim, repete a chamada com o mesmo id e scheduled_at e essa "confirmacao": aí agenda. A confirmação vale uma vez, durante 10 minutos; se entretanto o conteúdo, o segmento, o número de pessoas ou a hora mudarem, recusa e nada muda: pede de novo o primeiro passo. "scheduled_at" em ISO 8601 ("2026-12-12T10:00"); sem fuso é a hora de Lisboa. Gravar o rascunho depois (campaign_save_draft) tira-lhe a hora.')]
+#[Description('Agenda uma campanha (rascunho ou já agendada, que muda de hora) para sair sozinha à hora escolhida. Não há "enviar agora" pelo MCP. Funciona em dois passos. 1) Sem "confirmacao": verifica as regras do backoffice (entre as 9h00 e as 19h59 de Lisboa, pelo menos 10 minutos à frente, até 90 dias, e pelo menos uma pessoa a receber) e devolve o assunto ("subject"), o pré-cabeçalho ("preheader"), o conteúdo em texto ("text"), a frase com quantas pessoas recebem e quando ("sentence"), a hora em Lisboa, o aviso de "1 email por mês" se a última newsletter saiu há pouco ("monthly_warning") e uma "confirmacao" — e NÃO agenda nada. Mostra ao dono o assunto, o conteúdo, a frase, a hora e o aviso, se houver, antes de lhe pedires o sim. 2) Só se o dono disser claramente que sim, repete a chamada com o mesmo id e scheduled_at e essa "confirmacao": aí agenda. A confirmação vale uma vez, durante 10 minutos; se entretanto o conteúdo, o segmento, o número de pessoas ou a hora mudarem, recusa e nada muda: pede de novo o primeiro passo. "scheduled_at" em ISO 8601 ("2026-12-12T10:00"); sem fuso é a hora de Lisboa. Gravar o rascunho depois (campaign_save_draft) tira-lhe a hora.')]
 #[IsDestructive(false)]
 class CampaignScheduleTool extends WriteTool
 {
@@ -60,6 +63,7 @@ class CampaignScheduleTool extends WriteTool
         private NewsletterSender $sender,
         private CampaignAudience $audience,
         private ConfirmationTokens $confirmations,
+        private NewsletterRenderer $renderer,
     ) {}
 
     public function schema(JsonSchema $schema): array
@@ -146,10 +150,12 @@ class CampaignScheduleTool extends WriteTool
         $token = $this->confirmations->issue(self::CONFIRMATION_PURPOSE, $fingerprint);
 
         return Response::structured([
-            'message' => 'Nada mudou. Mostra isto ao dono (a frase, a hora e o aviso, se houver) e só repete a chamada, com o mesmo id e scheduled_at e esta "confirmacao", se ele disser claramente que sim.',
+            'message' => 'Nada mudou. Antes de pedires o sim, mostra ao dono o assunto, o conteúdo ("text"), a frase, a hora e o aviso, se houver; só repete a chamada, com o mesmo id e scheduled_at e esta "confirmacao", se ele disser claramente que sim.',
             'id' => $campaign->id,
             'type' => $campaign->campaignType(),
             'subject' => $campaign->subject,
+            'preheader' => $campaign->preheader,
+            'text' => $this->bodyText($campaign),
             'scheduled_at' => $this->lisbon($at),
             'sentence' => $sentence,
             'recipients' => $estimate['recipients'],
@@ -161,6 +167,25 @@ class CampaignScheduleTool extends WriteTool
             'confirmacao' => $token,
             'expira_em' => $this->lisbon($expires),
         ]);
+    }
+
+    /**
+     * O corpo do email em texto, como vai sair (o `NewsletterRenderer`), sem
+     * o rodape (a morada e o email da loja e as linhas de sair), que e igual
+     * em todas.
+     */
+    private function bodyText(Newsletter $campaign): string
+    {
+        $text = $this->renderer->render($campaign)['text'];
+
+        // O rodape comeca na ultima linha "--" (sem blocos, logo no inicio).
+        if ($text === '--' || str_starts_with($text, "--\n")) {
+            return '';
+        }
+
+        $footer = strrpos($text, "\n--");
+
+        return trim($footer === false ? $text : substr($text, 0, $footer));
     }
 
     /**

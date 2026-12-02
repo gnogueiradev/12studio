@@ -59,6 +59,22 @@ class NewsletterSignupTest extends TestCase
         $this->assertNotNull(session('inertia.flash_data.newsletter.signup_done'));
     }
 
+    public function test_signup_works_with_the_store_closed(): void
+    {
+        // O estado de producao: a montra fechada ("em breve"). O rodape
+        // continua a inscrever.
+        config(['access.store_open' => false]);
+
+        $this->from('/')->post('/newsletter', $this->payload())
+            ->assertRedirect('/')
+            ->assertSessionHasNoErrors();
+
+        $subscription = NewsletterSubscription::query()->sole();
+        $this->assertSame(NewsletterSubscription::STATUS_PENDING, $subscription->status);
+        $this->assertSame(NewsletterSubscription::SOURCE_FOOTER, $subscription->source);
+        Mail::assertQueued(NewsletterConfirmationMail::class, 1);
+    }
+
     public function test_signup_also_works_under_a_locale_prefix(): void
     {
         $this->from('/en')->post('/en/newsletter', $this->payload())->assertSessionHasNoErrors();

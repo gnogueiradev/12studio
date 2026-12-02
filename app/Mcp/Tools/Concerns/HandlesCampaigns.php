@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools\Concerns;
 
 use App\Models\Newsletter;
+use App\Support\LisbonTime;
 use Carbon\CarbonInterface;
 use Laravel\Mcp\Response;
 
@@ -24,9 +25,9 @@ trait HandlesCampaigns
         return Response::error('Campanha desconhecida. Usa campaigns_list para ver os ids.');
     }
 
-    /** Uma data guardada (no fuso da aplicacao), em hora de Lisboa. */
+    /** Uma data guardada (no fuso da aplicacao), em hora de Lisboa (`LisbonTime`). */
     protected function lisbon(?CarbonInterface $at): ?string
     {
-        return $at?->toImmutable()->setTimezone((string) config('email.timezone'))->format('Y-m-d H:i');
+        return LisbonTime::format($at);
     }
 }

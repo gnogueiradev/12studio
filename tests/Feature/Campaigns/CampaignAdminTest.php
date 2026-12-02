@@ -3,6 +3,7 @@
 namespace Tests\Feature\Campaigns;
 
 use App\Campaigns\CampaignAudience;
+use App\Campaigns\CampaignScheduler;
 use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignType;
@@ -15,12 +16,15 @@ use App\Models\EmailSuppression;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\User;
+use App\Newsletter\NewsletterSender;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -270,6 +274,7 @@ class CampaignAdminTest extends TestCase
 
     public function test_schedule_asks_for_confirm_recent_only_for_the_newsletter_type(): void
     {
+        NewsletterSubscription::factory()->create();
         $this->campaign(CampaignType::NEWSLETTER, [
             'status' => Newsletter::STATUS_SENT,
             'started_at' => '2026-11-27 10:00:00',
@@ -317,6 +322,85 @@ class CampaignAdminTest extends TestCase
         $this->actingAs(User::factory()->production()->create())
             ->post(route('admin.newsletter.cancel', $draft))
             ->assertForbidden();
+    }
+
+    public function test_staff_without_the_campaign_permission_can_neither_schedule_nor_cancel(): void
+    {
+        NewsletterSubscription::factory()->create();
+        $draft = $this->campaign(CampaignType::PROMO);
+        $scheduled = $this->campaign(CampaignType::PROMO, [
+            'status' => Newsletter::STATUS_SCHEDULED,
+            'scheduled_at' => '2026-12-12 10:00:00',
+        ]);
+        $production = User::factory()->production()->create();
+
+        // A mesma porta das outras rotas das campanhas (so um admin).
+        $this->actingAs($production)->get(route('admin.newsletter.edit', $draft))->assertForbidden();
+        $this->actingAs($production)
+            ->post(route('admin.newsletter.schedule', $draft), ['scheduled_at' => '2026-12-12T10:00'])
+            ->assertForbidden();
+        $this->actingAs($production)->post(route('admin.newsletter.cancel', $scheduled))->assertForbidden();
+
+        $this->assertSame(Newsletter::STATUS_DRAFT, $draft->fresh()->status);
+        $this->assertNull($draft->fresh()->scheduled_at);
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $scheduled->fresh()->status);
+        $this->assertNull($scheduled->fresh()->cancelled_at);
+    }
+
+    public function test_the_audience_endpoint_writes_nothing(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+        NewsletterSubscription::factory()->legacy()->create(['email' => 'rui@exemplo.pt']);
+        $category = Category::factory()->create();
+        $campaign = $this->campaign(CampaignType::NEWSLETTER, [
+            'status' => Newsletter::STATUS_SCHEDULED,
+            'scheduled_at' => '2026-12-12 10:00:00',
+        ]);
+        $newsletters = Newsletter::query()->orderBy('id')->get()->map->getAttributes()->all();
+        $subscriptions = NewsletterSubscription::query()->orderBy('id')->get()->map->getAttributes()->all();
+        $this->actingAs($this->admin());
+
+        // Outro tipo e outro segmento no pedido: so se contam.
+        foreach ([
+            [],
+            ['type' => CampaignType::PROMO],
+            ['type' => CampaignType::PROMO, 'segment' => ['key' => CampaignSegment::CATEGORY, 'category_id' => $category->id]],
+            ['type' => CampaignType::SERVICE, 'segment' => ['key' => CampaignSegment::OPEN_ORDERS]],
+        ] as $query) {
+            $this->getJson(route('admin.newsletter.audience', [$campaign, ...$query]))->assertOk();
+        }
+
+        $this->assertSame($newsletters, Newsletter::query()->orderBy('id')->get()->map->getAttributes()->all());
+        $this->assertSame($subscriptions, NewsletterSubscription::query()->orderBy('id')->get()->map->getAttributes()->all());
+        $this->assertDatabaseCount('newsletters', 1);
+        $this->assertDatabaseCount('outbound_emails', 0);
+    }
+
+    public function test_sending_or_scheduling_a_campaign_nobody_would_receive_is_refused(): void
+    {
+        // So uma inscricao v1: a promocao nao chega a ninguem.
+        NewsletterSubscription::factory()->legacy()->create();
+        $campaign = $this->campaign(CampaignType::PROMO);
+        $this->actingAs($this->admin());
+
+        $this->post(route('admin.newsletter.schedule', $campaign), ['scheduled_at' => '2026-12-12T10:00'])
+            ->assertSessionHasErrors(['newsletter' => NewsletterSender::NO_RECIPIENTS]);
+        $this->post(route('admin.newsletter.send', $campaign))
+            ->assertSessionHasErrors(['newsletter' => NewsletterSender::NO_RECIPIENTS]);
+
+        $campaign->refresh();
+        $this->assertSame(Newsletter::STATUS_DRAFT, $campaign->status);
+        $this->assertNull($campaign->scheduled_at);
+        $this->assertNull($campaign->started_at);
+        $this->assertDatabaseCount('outbound_emails', 0);
+
+        // O arranque sozinho recusa da mesma maneira: volta a rascunho, com um aviso.
+        $campaign->forceFill(['status' => Newsletter::STATUS_SCHEDULED, 'scheduled_at' => '2026-12-02 09:59:00'])->save();
+        Exceptions::fake();
+        $this->assertNull(app(CampaignScheduler::class)->startDue(CarbonImmutable::now()));
+        $this->assertSame(Newsletter::STATUS_DRAFT, $campaign->fresh()->status);
+        $this->assertDatabaseCount('outbound_emails', 0);
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), "#{$campaign->id}"));
     }
 
     public function test_saving_a_scheduled_campaign_returns_it_to_draft(): void

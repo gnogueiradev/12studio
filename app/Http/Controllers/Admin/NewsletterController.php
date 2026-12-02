@@ -19,8 +19,8 @@ use App\Models\OutboundEmail;
 use App\Models\Product;
 use App\Newsletter\NewsletterRenderer;
 use App\Newsletter\NewsletterSender;
+use App\Support\LisbonTime;
 use Carbon\CarbonImmutable;
-use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -59,7 +59,7 @@ class NewsletterController extends Controller
                     'subject' => $newsletter->subject,
                     'type' => $newsletter->campaignType(),
                     'status' => $newsletter->status,
-                    'scheduledAt' => $this->lisbon($newsletter->scheduled_at),
+                    'scheduledAt' => LisbonTime::format($newsletter->scheduled_at),
                     'recipientsCount' => $newsletter->recipients_count,
                     'sentCount' => $live['sent'] ?? $newsletter->sent_count,
                     'failedCount' => $live['failed'] ?? $newsletter->failed_count,
@@ -155,15 +155,14 @@ class NewsletterController extends Controller
                 // Uma linha de antes dos segmentos vai a todos (o primeiro).
                 'segment' => $newsletter->segment ?? ['key' => CampaignType::segments($newsletter->campaignType())[0]],
                 'editable' => $newsletter->isEditable(),
-                'scheduledAt' => $this->lisbon($newsletter->scheduled_at),
-                'cancelledAt' => $this->lisbon($newsletter->cancelled_at),
+                'scheduledAt' => LisbonTime::format($newsletter->scheduled_at),
+                'cancelledAt' => LisbonTime::format($newsletter->cancelled_at),
                 'startedAt' => $newsletter->started_at?->format('Y-m-d H:i'),
                 'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
             ],
             ...$this->campaignOptions(),
             'audience' => $estimate,
             'audienceError' => $audienceError,
-            'confirmedCount' => $this->confirmedCount(),
             'delivery' => $newsletter->isEditable() ? null : [
                 ...$newsletter->deliveryCounts(),
                 // Dos `pending`, os que esperam pelas 09:00 (horas de
@@ -517,12 +516,6 @@ class NewsletterController extends Controller
                 'confirm_recent' => NewsletterSender::monthlyWarningMessage($days),
             ]);
         }
-    }
-
-    /** Uma data guardada (no fuso da aplicacao), em hora de Lisboa. */
-    private function lisbon(?CarbonInterface $at): ?string
-    {
-        return $at?->toImmutable()->setTimezone((string) config('email.timezone'))->format('Y-m-d H:i');
     }
 
     private function confirmedCount(): int

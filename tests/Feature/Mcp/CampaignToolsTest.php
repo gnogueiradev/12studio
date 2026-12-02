@@ -20,7 +20,10 @@ use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
 use App\Models\User;
 use App\Newsletter\NewsletterSections;
+use App\Newsletter\NewsletterSender;
 use App\Services\ApiKeyService;
+use App\Services\SettingService;
+use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\Events\CacheHit;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -397,6 +400,45 @@ class CampaignToolsTest extends TestCase
         $this->assertStillDraft($monthly);
     }
 
+    public function test_schedule_first_call_shows_the_content_it_binds(): void
+    {
+        $this->audience();
+        // O email da loja vai no rodape do email, que aqui fica de fora.
+        app(SettingService::class)->set(StoreSettings::KEY_CONTACT_EMAIL, 'loja@exemplo.pt');
+        $campaign = $this->campaign(CampaignType::PROMO, [
+            'preheader' => 'So esta semana',
+            'sections' => [
+                ['type' => 'heading', 'text' => 'Natal'],
+                ['type' => 'text', 'html' => '<p>Um pinheiro azul de vidro para cada casa.</p>'],
+            ],
+        ]);
+
+        $this->writer()->tool(CampaignScheduleTool::class, ['id' => $campaign->id, 'scheduled_at' => '2026-12-12T10:00'])
+            ->assertOk()
+            ->assertSee('Um pinheiro azul de vidro para cada casa.')
+            ->assertSee('o assunto, o conteúdo')
+            ->assertDontSee('@')
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('subject', 'Promo de Natal')
+                ->where('preheader', 'So esta semana')
+                ->where('text', "NATAL\n\nUm pinheiro azul de vidro para cada casa.")
+                ->etc());
+
+        $this->assertStillDraft($campaign);
+    }
+
+    public function test_schedule_refuses_a_campaign_nobody_would_receive(): void
+    {
+        // So a inscricao v1, que nao aceita promocoes: 0 pessoas.
+        NewsletterSubscription::factory()->legacy()->create();
+        $campaign = $this->campaign();
+
+        $this->writer()->tool(CampaignScheduleTool::class, ['id' => $campaign->id, 'scheduled_at' => '2026-12-12T10:00'])
+            ->assertHasErrors([NewsletterSender::NO_RECIPIENTS]);
+
+        $this->assertStillDraft($campaign);
+    }
+
     public function test_schedule_second_call_with_the_token_schedules(): void
     {
         $this->audience();
@@ -586,6 +628,7 @@ class CampaignToolsTest extends TestCase
     public function test_schedule_refuses_an_impossible_offset(): void
     {
         Exceptions::fake();
+        $this->audience();
         $campaign = $this->campaign();
 
         foreach (['2026-12-12T10:00+99:99', '2026-12-12T10:00-15:00', '2026-12-12T10:00+01:60', '2026-12-12T10:00+9999'] as $bad) {
