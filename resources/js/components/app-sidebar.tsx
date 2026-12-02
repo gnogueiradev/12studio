@@ -21,6 +21,7 @@ import {
     TicketPercent,
     UserCog,
     Users,
+    Workflow,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
@@ -99,6 +100,12 @@ const backofficeNavItems: NavItem[] = [
         title: 'Contactos',
         href: '/admin/marketing/contactos',
         icon: BookUser,
+    },
+    {
+        // Os emails que a loja manda sozinha; nascem desligados.
+        title: 'Automações',
+        href: '/admin/marketing/automacoes',
+        icon: Workflow,
     },
     {
         // O assunto, a introdução e o fecho dos emails da loja.

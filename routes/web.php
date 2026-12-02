@@ -157,6 +157,24 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->whereNumber('note')
             ->name('marketing.contacts.notes.destroy');
 
+        // As automacoes (App\Automations\Automations). Uma chave fora da
+        // lista da 404 no controller. Ligar leva o numero que o dialogo
+        // mostrou; as definicoes sao so o link do pedido de opiniao.
+        Route::get('marketing/automacoes', [Admin\Marketing\AutomationController::class, 'index'])
+            ->name('marketing.automations.index');
+        Route::post('marketing/automacoes/{key}/ligar', [Admin\Marketing\AutomationController::class, 'enable'])
+            ->where('key', '[a-z_]+')
+            ->middleware('throttle:10,1')
+            ->name('marketing.automations.enable');
+        Route::post('marketing/automacoes/{key}/desligar', [Admin\Marketing\AutomationController::class, 'disable'])
+            ->where('key', '[a-z_]+')
+            ->middleware('throttle:10,1')
+            ->name('marketing.automations.disable');
+        Route::put('marketing/automacoes/{key}/definicoes', [Admin\Marketing\AutomationController::class, 'settings'])
+            ->where('key', '[a-z_]+')
+            ->middleware('throttle:10,1')
+            ->name('marketing.automations.settings');
+
         // Os templates dos emails (App\Email\Templates). `contactos` (a
         // pesquisa do "ver como", em JSON) antes de `{key}`; uma chave fora
         // do catalogo da 404 no controller. O teste vai so para quem pede.

@@ -1,0 +1,231 @@
+<?php
+
+namespace Tests\Feature\Admin;
+
+use App\Automations\AutomationCandidate;
+use App\Automations\Automations;
+use App\Automations\RepeatOfferAutomation;
+use App\Automations\ReviewRequestAutomation;
+use App\Email\EmailFamily;
+use App\Email\GateDecision;
+use App\Models\Automation as AutomationState;
+use App\Models\OutboundEmail;
+use App\Models\User;
+use App\Services\StoreSettings;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\Feature\Automations\TestAutomation;
+use Tests\TestCase;
+
+/**
+ * O backoffice das automacoes: a lista com os numeros, ligar (com a contagem
+ * que o dialogo mostrou), desligar e o link das opinioes. So para admins.
+ */
+class AutomationAdminTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private TestAutomation $automation;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        CarbonImmutable::setTestNow('2026-12-02 10:00:00');
+
+        $this->automation = new TestAutomation;
+        $this->automations()->register($this->automation);
+    }
+
+    private function automations(): Automations
+    {
+        return app(Automations::class);
+    }
+
+    private function admin(): User
+    {
+        return User::factory()->admin()->create(['name' => 'Rita Admin']);
+    }
+
+    private function candidate(int $subjectId, string $email): AutomationCandidate
+    {
+        return new AutomationCandidate('order', $subjectId, 1, $email, EmailFamily::CUSTOMER, CarbonImmutable::now());
+    }
+
+    public function test_lists_every_automation_with_numbers(): void
+    {
+        $admin = $this->admin();
+
+        // Dois agendados (um saiu, outro nao saiu por estar desligada) e
+        // tres candidatos por agendar.
+        $this->automations()->enable(TestAutomation::KEY, $admin);
+        $this->automations()->schedule($this->automation, $this->candidate(1, 'ana@exemplo.pt'));
+        $this->automations()->schedule($this->automation, $this->candidate(2, 'rui@exemplo.pt'));
+        $rows = OutboundEmail::query()->orderBy('id')->get();
+        $rows[0]->forceFill(['status' => OutboundEmail::STATUS_SENT, 'sent_at' => now()])->save();
+        $rows[1]->forceFill(['status' => OutboundEmail::STATUS_SKIPPED, 'skip_reason' => GateDecision::REASON_AUTOMATION_OFF])->save();
+        $this->automation->candidates = [
+            $this->candidate(1, 'ana@exemplo.pt'),
+            $this->candidate(3, 'eva@exemplo.pt'),
+            $this->candidate(4, 'ivo@exemplo.pt'),
+            $this->candidate(5, 'joao@exemplo.pt'),
+        ];
+
+        $response = $this->actingAs($admin)->get(route('admin.marketing.automations.index'));
+
+        $response->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('admin/automacoes/index')
+            ->has('automations', count(Automations::AUTOMATIONS) + 1)
+            ->where('automations.0.key', RepeatOfferAutomation::KEY)
+            ->where('automations.0.external', true)
+            ->where('automations.0.enabled', false)
+            ->where('automations.0.templates.0', ['key' => 'repeat_offer', 'label' => 'Oferta para voltar a comprar'])
+            ->where('automations.0.templates.1.key', 'repeat_offer_reminder')
+            ->where('automations.0.family', EmailFamily::CUSTOMER)
+            ->where('automations.5.key', ReviewRequestAutomation::KEY)
+            ->where('automations.5.settings', ['url' => null])
+            ->where('automations.11.key', TestAutomation::KEY)
+            ->where('automations.11.label', 'Automação de teste')
+            ->where('automations.11.description', 'Só existe nos testes.')
+            ->where('automations.11.external', false)
+            ->where('automations.11.enabled', true)
+            ->where('automations.11.enabledAt', '2026-12-02 10:00')
+            ->where('automations.11.changedBy', 'Rita Admin')
+            // Um template fora do catalogo nao da link nem familia.
+            ->where('automations.11.templates', [])
+            ->where('automations.11.family', null)
+            ->where('automations.11.settings', null)
+            ->where('automations.11.dueCount', 3)
+            ->where('automations.11.stats', [
+                'scheduled' => 2,
+                'sent' => 1,
+                'waiting' => 0,
+                'skipped' => [GateDecision::REASON_AUTOMATION_OFF => 1],
+            ])
+        );
+
+        // Nenhum email na pagina.
+        $this->assertStringNotContainsString('@exemplo.pt', (string) $response->getContent());
+    }
+
+    public function test_enable_with_the_same_count_and_refuse_when_it_changed(): void
+    {
+        $admin = $this->admin();
+        $this->automation->candidates = [$this->candidate(1, 'ana@exemplo.pt'), $this->candidate(2, 'rui@exemplo.pt')];
+
+        // O dialogo mostrou 1, mas agora saem 2: nada muda.
+        $this->actingAs($admin)
+            ->from(route('admin.marketing.automations.index'))
+            ->post(route('admin.marketing.automations.enable', TestAutomation::KEY), ['expected' => 1])
+            ->assertRedirect(route('admin.marketing.automations.index'))
+            ->assertSessionHasErrors(['expected' => 'O número mudou entretanto. Vê outra vez.']);
+
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+        $this->assertDatabaseCount('automations', 0);
+
+        // Sem numero tambem nao liga.
+        $this->actingAs($admin)
+            ->post(route('admin.marketing.automations.enable', TestAutomation::KEY))
+            ->assertSessionHasErrors('expected');
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+
+        $this->actingAs($admin)
+            ->from(route('admin.marketing.automations.index'))
+            ->post(route('admin.marketing.automations.enable', TestAutomation::KEY), ['expected' => 2])
+            ->assertRedirect(route('admin.marketing.automations.index'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertTrue($this->automations()->enabled(TestAutomation::KEY));
+        $state = AutomationState::query()->sole();
+        $this->assertSame($admin->id, $state->enabled_by);
+        $this->assertSame('2026-12-02 10:00:00', $state->enabled_at?->format('Y-m-d H:i:s'));
+        // Ligar nao agenda nada: isso e do varrimento.
+        $this->assertDatabaseCount('automation_runs', 0);
+
+        // A de interruptor proprio liga-se nas definicoes da montra.
+        $this->actingAs($admin)
+            ->post(route('admin.marketing.automations.enable', RepeatOfferAutomation::KEY), ['expected' => 0])
+            ->assertSessionHasNoErrors();
+        $this->assertTrue(app(StoreSettings::class)->offers()['enabled']);
+    }
+
+    public function test_disable(): void
+    {
+        $admin = $this->admin();
+        $this->automations()->enable(TestAutomation::KEY, null);
+
+        $this->actingAs($admin)
+            ->from(route('admin.marketing.automations.index'))
+            ->post(route('admin.marketing.automations.disable', TestAutomation::KEY))
+            ->assertRedirect(route('admin.marketing.automations.index'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+        $state = AutomationState::query()->sole();
+        $this->assertNull($state->enabled_at);
+        $this->assertSame($admin->id, $state->enabled_by);
+    }
+
+    public function test_review_url_is_validated(): void
+    {
+        $admin = $this->admin();
+        $url = route('admin.marketing.automations.settings', ReviewRequestAutomation::KEY);
+
+        foreach (['http://exemplo.pt/opiniao', 'não é um link', 'https://'.str_repeat('a', 500).'.pt'] as $invalid) {
+            $this->actingAs($admin)->put($url, ['url' => $invalid])->assertSessionHasErrors('url');
+        }
+        $this->assertNull(ReviewRequestAutomation::reviewUrl());
+
+        $this->actingAs($admin)->put($url, ['url' => ' https://g.page/r/12studio/review '])->assertSessionHasNoErrors();
+        $this->assertSame('https://g.page/r/12studio/review', ReviewRequestAutomation::reviewUrl());
+
+        // O link e opcional: vazio apaga-o, e gravar nao liga a automacao.
+        $this->actingAs($admin)->put($url, ['url' => ''])->assertSessionHasNoErrors();
+        $this->assertNull(ReviewRequestAutomation::reviewUrl());
+        $this->assertFalse($this->automations()->enabled(ReviewRequestAutomation::KEY));
+
+        // So o pedido de opiniao tem definicoes.
+        $this->actingAs($admin)
+            ->put(route('admin.marketing.automations.settings', TestAutomation::KEY), ['url' => 'https://exemplo.pt'])
+            ->assertNotFound();
+        $this->assertSame([], $this->automations()->settings(TestAutomation::KEY));
+    }
+
+    public function test_unknown_key_is_404(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->post(route('admin.marketing.automations.enable', 'nao_existe'), ['expected' => 0])->assertNotFound();
+        $this->actingAs($admin)->post(route('admin.marketing.automations.disable', 'nao_existe'))->assertNotFound();
+        $this->actingAs($admin)->put(route('admin.marketing.automations.settings', 'nao_existe'), ['url' => ''])->assertNotFound();
+        // Fora do formato da chave, nem chega ao controller.
+        $this->actingAs($admin)->post('/admin/marketing/automacoes/Nao-Existe/ligar', ['expected' => 0])->assertNotFound();
+
+        $this->assertDatabaseCount('automations', 0);
+    }
+
+    public function test_staff_without_admin_cannot(): void
+    {
+        $this->automation->candidates = [$this->candidate(1, 'ana@exemplo.pt')];
+
+        $requests = [
+            ['get', route('admin.marketing.automations.index'), []],
+            ['post', route('admin.marketing.automations.enable', TestAutomation::KEY), ['expected' => 1]],
+            ['post', route('admin.marketing.automations.disable', TestAutomation::KEY), []],
+            ['put', route('admin.marketing.automations.settings', ReviewRequestAutomation::KEY), ['url' => 'https://exemplo.pt']],
+        ];
+
+        foreach ($requests as [$method, $url, $data]) {
+            $this->{$method}($url, $data)->assertRedirect('/login');
+        }
+
+        $production = User::factory()->production()->create();
+        foreach ($requests as [$method, $url, $data]) {
+            $this->actingAs($production)->{$method}($url, $data)->assertForbidden();
+        }
+
+        $this->assertDatabaseCount('automations', 0);
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+    }
+}

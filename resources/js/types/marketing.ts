@@ -162,3 +162,36 @@ export const SKIP_REASONS = [
     { value: 'no_longer_applies', label: 'Já não se aplicava' },
     { value: 'no_base', label: 'Sem base legal' },
 ] as const;
+
+/** Os números das corridas de uma automação (`Automations::stats`). */
+export type AutomationStats = {
+    /** Os emails agendados (com linha na caixa de saída). */
+    scheduled: number;
+    sent: number;
+    /** Na fila ou a sair. */
+    waiting: number;
+    /** Os que não saíram, por motivo (`SKIP_REASONS`). */
+    skipped: Record<string, number>;
+};
+
+/** Uma automação no backoffice (`AutomationController::index`). */
+export type AutomationRow = {
+    key: string;
+    label: string;
+    description: string;
+    /** A família do primeiro template (`EMAIL_FAMILIES`), ou null. */
+    family: string | null;
+    /** Com interruptor próprio (as ofertas, nas definições da montra). */
+    external: boolean;
+    enabled: boolean;
+    /** Desde quando está ligada; null desligada ou com interruptor próprio. */
+    enabledAt: string | null;
+    /** Quem a ligou ou desligou por último. */
+    changedBy: string | null;
+    templates: { key: string; label: string }[];
+    /** Só o pedido de opinião tem definições. */
+    settings: { url: string | null } | null;
+    /** Quantos emails saem se se ligar agora. */
+    dueCount: number;
+    stats: AutomationStats;
+};

@@ -1,0 +1,326 @@
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { useState } from 'react';
+import { ConfirmDialog } from '@/components/admin/confirm-dialog';
+import { PageHeader } from '@/components/admin/page-header';
+import { Panel } from '@/components/admin/panel';
+import { StatusBadge } from '@/components/admin/status-badge';
+import InputError from '@/components/input-error';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Spinner } from '@/components/ui/spinner';
+import { label } from '@/lib/options';
+import {
+    disable,
+    enable,
+    settings,
+} from '@/routes/admin/marketing/automations';
+import { edit as editTemplate } from '@/routes/admin/marketing/templates';
+import type { AutomationRow } from '@/types/marketing';
+import { EMAIL_FAMILIES, SKIP_REASONS } from '@/types/marketing';
+
+type Props = {
+    automations: AutomationRow[];
+    statsDays: number;
+};
+
+/** "1 email" / "3 emails". */
+function emails(count: number): string {
+    return count === 1 ? '1 email' : `${count} emails`;
+}
+
+function stateText(automation: AutomationRow): string {
+    if (automation.external) {
+        return 'Liga-se aqui ou nas definições da montra.';
+    }
+
+    if (automation.enabled) {
+        return `Ligada desde ${automation.enabledAt ?? '—'}${automation.changedBy ? ` por ${automation.changedBy}` : ''}.`;
+    }
+
+    return automation.changedBy
+        ? `Desligada por ${automation.changedBy}.`
+        : 'Nunca foi ligada.';
+}
+
+/**
+ * As automações: os emails que a loja manda sozinha. Todas nascem
+ * desligadas; ligar mostra antes quantos emails saem já. Nenhum endereço
+ * aparece nesta página.
+ */
+export default function AutomationsIndex({ automations, statsDays }: Props) {
+    const [confirming, setConfirming] = useState<string | null>(null);
+    const [busy, setBusy] = useState<string | null>(null);
+    const errors = usePage().props.errors as Record<string, string | undefined>;
+    const pending =
+        automations.find((automation) => automation.key === confirming) ?? null;
+
+    const turnOn = () => {
+        if (pending === null) {
+            return;
+        }
+
+        setBusy(pending.key);
+        router.post(
+            enable(pending.key).url,
+            { expected: pending.dueCount },
+            {
+                preserveScroll: true,
+                // Com erro, o diálogo fica aberto com o número novo.
+                onSuccess: () => setConfirming(null),
+                onFinish: () => setBusy(null),
+            },
+        );
+    };
+
+    const turnOff = (automation: AutomationRow) => {
+        setBusy(automation.key);
+        router.post(
+            disable(automation.key).url,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setBusy(null),
+            },
+        );
+    };
+
+    return (
+        <>
+            <Head title="Automações" />
+            <div className="flex h-full w-full max-w-[1400px] flex-1 flex-col gap-4 p-6 pb-10">
+                <PageHeader
+                    title="Automações"
+                    description="Os emails que a loja manda sozinha. Todas nascem desligadas, e cada email passa pelas mesmas regras da caixa de saída."
+                />
+
+                {automations.map((automation) => (
+                    <AutomationPanel
+                        key={automation.key}
+                        automation={automation}
+                        statsDays={statsDays}
+                        busy={busy === automation.key}
+                        onEnable={() => setConfirming(automation.key)}
+                        onDisable={() => turnOff(automation)}
+                    />
+                ))}
+
+                <ConfirmDialog
+                    open={pending !== null}
+                    onOpenChange={(open) => {
+                        if (!open) {
+                            setConfirming(null);
+                        }
+                    }}
+                    title={
+                        pending === null ? 'Ligar' : `Ligar: ${pending.label}`
+                    }
+                    description={
+                        pending === null ? null : (
+                            <div className="flex flex-col gap-2">
+                                <p>
+                                    {pending.dueCount === 0
+                                        ? 'Ao ligar, não sai nenhum email já. Os próximos saem quando houver a quem os mandar.'
+                                        : `Ao ligar, saem já ${emails(pending.dueCount)}.`}
+                                </p>
+                                <InputError message={errors.expected} />
+                            </div>
+                        )
+                    }
+                    confirmLabel="Ligar"
+                    processing={pending !== null && busy === pending.key}
+                    onConfirm={turnOn}
+                />
+            </div>
+        </>
+    );
+}
+
+function AutomationPanel({
+    automation,
+    statsDays,
+    busy,
+    onEnable,
+    onDisable,
+}: {
+    automation: AutomationRow;
+    statsDays: number;
+    busy: boolean;
+    onEnable: () => void;
+    onDisable: () => void;
+}) {
+    return (
+        <Panel
+            title={automation.label}
+            description={automation.description}
+            aside={
+                <StatusBadge
+                    value={automation.enabled ? 'on' : 'off'}
+                    label={automation.enabled ? 'Ligada' : 'Desligada'}
+                    tone={automation.enabled ? 'success' : 'neutral'}
+                />
+            }
+        >
+            <div className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm text-muted-foreground">
+                        {stateText(automation)}
+                        {automation.family !== null &&
+                            ` Família: ${label(EMAIL_FAMILIES, automation.family)}.`}
+                    </p>
+                    {automation.enabled ? (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            onClick={onDisable}
+                        >
+                            {busy && <Spinner />}
+                            Desligar
+                        </Button>
+                    ) : (
+                        <Button size="sm" disabled={busy} onClick={onEnable}>
+                            Ligar
+                        </Button>
+                    )}
+                </div>
+
+                <Numbers automation={automation} statsDays={statsDays} />
+
+                {automation.templates.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="text-muted-foreground">
+                            {automation.templates.length === 1
+                                ? 'Template:'
+                                : 'Templates:'}
+                        </span>
+                        {automation.templates.map((template) => (
+                            <Button
+                                key={template.key}
+                                variant="outline"
+                                size="sm"
+                                asChild
+                            >
+                                <Link href={editTemplate(template.key)}>
+                                    {template.label}
+                                </Link>
+                            </Button>
+                        ))}
+                    </div>
+                )}
+
+                {automation.settings !== null && (
+                    <ReviewUrlForm
+                        automationKey={automation.key}
+                        url={automation.settings.url}
+                    />
+                )}
+            </div>
+        </Panel>
+    );
+}
+
+function Numbers({
+    automation,
+    statsDays,
+}: {
+    automation: AutomationRow;
+    statsDays: number;
+}) {
+    const { stats } = automation;
+    const skipped = Object.entries(stats.skipped);
+
+    return (
+        <div className="flex flex-col gap-2 text-sm">
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Figure title="Agendados" value={stats.scheduled} />
+                <Figure title="Saíram" value={stats.sent} />
+                <Figure title="À espera" value={stats.waiting} />
+                <Figure
+                    title={
+                        automation.enabled ? 'Por agendar' : 'Se ligares agora'
+                    }
+                    value={automation.dueCount}
+                />
+            </dl>
+            <p className="text-xs text-muted-foreground">
+                Agendados, saíram e à espera: nos últimos {statsDays} dias.{' '}
+                {automation.enabled
+                    ? `Por agendar no próximo varrimento: ${emails(automation.dueCount)}.`
+                    : `Se ligares agora, saem ${emails(automation.dueCount)}.`}
+            </p>
+            {skipped.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                    Não saíram:{' '}
+                    {skipped
+                        .map(
+                            ([reason, count]) =>
+                                `${label(SKIP_REASONS, reason)} (${count})`,
+                        )
+                        .join(', ')}
+                    .
+                </p>
+            )}
+        </div>
+    );
+}
+
+function Figure({ title, value }: { title: string; value: number }) {
+    return (
+        <div className="rounded-lg bg-muted/50 px-3 py-2">
+            <dt className="text-xs text-muted-foreground">{title}</dt>
+            <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+        </div>
+    );
+}
+
+/** O link onde se deixa a opinião (o Google, por exemplo). Opcional. */
+function ReviewUrlForm({
+    automationKey,
+    url,
+}: {
+    automationKey: string;
+    url: string | null;
+}) {
+    const form = useForm<{ url: string }>({ url: url ?? '' });
+
+    const submit = (event: React.FormEvent) => {
+        event.preventDefault();
+        form.put(settings(automationKey).url, { preserveScroll: true });
+    };
+
+    return (
+        <form onSubmit={submit} className="flex flex-col gap-2">
+            <Label htmlFor={`${automationKey}-url`}>
+                Link para deixar a opinião (opcional)
+            </Label>
+            <div className="flex flex-wrap gap-2">
+                <Input
+                    id={`${automationKey}-url`}
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://"
+                    value={form.data.url}
+                    onChange={(event) =>
+                        form.setData('url', event.target.value)
+                    }
+                    maxLength={500}
+                    className="min-w-0 flex-1"
+                />
+                <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={form.processing}
+                >
+                    {form.processing && <Spinner />}
+                    Gravar
+                </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+                Com o link, o email leva o botão "Deixar a minha opinião"; sem
+                ele, pede para responder ao email.
+            </p>
+            <InputError message={form.errors.url} />
+        </form>
+    );
+}

@@ -1,0 +1,148 @@
+<?php
+
+namespace App\Http\Controllers\Admin\Marketing;
+
+use App\Automations\Automation;
+use App\Automations\Automations;
+use App\Automations\ReviewRequestAutomation;
+use App\Email\Templates\TemplateCatalog;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\AdminActionRequest;
+use App\Models\Automation as AutomationState;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use InvalidArgumentException;
+
+/**
+ * As automacoes no backoffice: a lista (com os numeros dos ultimos 30 dias e
+ * quantos emails saem se se ligar agora), ligar, desligar e o link do pedido
+ * de opiniao. Nenhum email aparece na pagina.
+ *
+ * Ligar leva o `dueCount` que o dialogo mostrou: se entretanto mudou, recusa
+ * e nada muda (quem liga ve sempre quantos emails vao sair).
+ */
+class AutomationController extends Controller
+{
+    /** Os numeros da pagina sao dos ultimos dias. */
+    public const STATS_DAYS = 30;
+
+    public function __construct(private readonly Automations $automations) {}
+
+    public function index(Request $request): Response
+    {
+        abort_unless($request->user()?->isAdmin() === true, 403);
+
+        $now = CarbonImmutable::now();
+        $catalog = TemplateCatalog::all();
+        $states = AutomationState::query()
+            ->with('enabledBy:id,name')
+            ->get()
+            ->keyBy('key');
+
+        $rows = [];
+
+        foreach ($this->automations->all() as $key => $automation) {
+            $state = $states->get($key);
+            $templates = array_values(array_filter(
+                $automation->templateKeys(),
+                fn (string $template): bool => isset($catalog[$template]),
+            ));
+            $external = $automation->externalEnabled() !== null;
+
+            $rows[] = [
+                'key' => $key,
+                'label' => $automation->label(),
+                'description' => $automation->description(),
+                // A do primeiro template (o carrinho e o pagamento abandonados
+                // podem sair como marketing, a quem nao e cliente).
+                'family' => $templates === [] ? null : $catalog[$templates[0]]->family,
+                'external' => $external,
+                'enabled' => $this->automations->enabled($key),
+                // O interruptor proprio nao guarda quem nem quando.
+                'enabledAt' => $external ? null : $state?->enabled_at?->format('Y-m-d H:i'),
+                'changedBy' => $external ? null : $state?->enabledBy?->name,
+                'templates' => array_map(
+                    fn (string $template): array => ['key' => $template, 'label' => $catalog[$template]->label],
+                    $templates,
+                ),
+                'settings' => $key === ReviewRequestAutomation::KEY
+                    ? ['url' => ReviewRequestAutomation::reviewUrl()]
+                    : null,
+                'dueCount' => $this->automations->dueCount($key, $now),
+                'stats' => $this->automations->stats($key, $now->subDays(self::STATS_DAYS)),
+            ];
+        }
+
+        return Inertia::render('admin/automacoes/index', [
+            'automations' => $rows,
+            'statsDays' => self::STATS_DAYS,
+        ]);
+    }
+
+    /**
+     * Liga, com o numero que o dialogo mostrou (`expected`). O servidor volta
+     * a contar: se mudou, o erro, e nada muda.
+     */
+    public function enable(AdminActionRequest $request, string $key): RedirectResponse
+    {
+        $automation = $this->automation($key);
+
+        $validated = $request->validate([
+            'expected' => ['required', 'integer', 'min:0'],
+        ]);
+
+        if ((int) $validated['expected'] !== $this->automations->dueCount($key, CarbonImmutable::now())) {
+            throw ValidationException::withMessages(['expected' => 'O número mudou entretanto. Vê outra vez.']);
+        }
+
+        $this->automations->enable($key, $request->user());
+
+        $this->toast("{$automation->label()}: ligada.");
+
+        return back();
+    }
+
+    public function disable(AdminActionRequest $request, string $key): RedirectResponse
+    {
+        $automation = $this->automation($key);
+
+        $this->automations->disable($key, $request->user());
+
+        $this->toast("{$automation->label()}: desligada.");
+
+        return back();
+    }
+
+    /** So o pedido de opiniao tem definicoes: o link (opcional, `https://`). */
+    public function settings(AdminActionRequest $request, string $key): RedirectResponse
+    {
+        $this->automation($key);
+        abort_unless($key === ReviewRequestAutomation::KEY, 404);
+
+        $url = $request->input('url');
+
+        if ($url !== null && ! is_string($url)) {
+            throw ValidationException::withMessages(['url' => 'O link tem de ser um endereço completo que comece por https://.']);
+        }
+
+        ReviewRequestAutomation::saveUrl($url);
+
+        $this->toast('Link das opiniões gravado.');
+
+        return back();
+    }
+
+    /** Uma chave fora da lista e um 404. */
+    private function automation(string $key): Automation
+    {
+        try {
+            return $this->automations->get($key);
+        } catch (InvalidArgumentException) {
+            abort(404);
+        }
+    }
+}
