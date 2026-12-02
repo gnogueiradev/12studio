@@ -104,6 +104,10 @@ return [
         'win_back' => [
             'title' => 'Hay novedades en la tienda',
         ],
+        'first_order_anniversary' => [
+            'title' => 'Gracias por seguir por aquí',
+            'years' => 'un año|:count años',
+        ],
     ],
 
     'opt_out' => [
@@ -229,6 +233,11 @@ return [
             'subject' => 'Hay novedades en {{marca}}',
             'intro' => 'Hola, {{nome}}. Hace tiempo que no pasas por {{marca}}. Mientras tanto, han llegado piezas nuevas a la tienda.',
             'outro' => "Gracias,\n{{marca}}",
+        ],
+        'first_order_anniversary' => [
+            'subject' => 'Hoy hace {{anos}} que hiciste tu primer pedido',
+            'intro' => 'Hola, {{nome}}. Hace {{anos}} elegiste {{marca}} por primera vez. Gracias por seguir por aquí.',
+            'outro' => 'Descubre las novedades de la tienda.',
         ],
         'back_in_stock' => [
             'subject' => 'Ha vuelto: {{produto}}',

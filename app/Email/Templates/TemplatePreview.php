@@ -9,6 +9,7 @@ use App\Mail\AbandonedCartMail;
 use App\Mail\AbandonedPaymentMail;
 use App\Mail\BackInStockMail;
 use App\Mail\CareTipsMail;
+use App\Mail\FirstOrderAnniversaryMail;
 use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
@@ -54,7 +55,7 @@ use InvalidArgumentException;
  * (`@phpstan-import-type`) em vez de copiar a lista: com duas copias, um
  * Mailable novo no catalogo entrava so numa e o PHPStan partia na outra.
  *
- * @phpstan-type PreviewMail AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail
+ * @phpstan-type PreviewMail AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail|FirstOrderAnniversaryMail
  * @phpstan-type PreviewResult array{mail: PreviewMail, sample: bool}
  */
 class TemplatePreview
@@ -174,6 +175,7 @@ class TemplatePreview
                 $this->shippedSampleOrder(),
             ),
             'win_back' => $this->winBackMail($email, $shop),
+            'first_order_anniversary' => $this->anniversaryMail($email, $shop),
             // O ultimo aviso do contacto, ou uma peca de exemplo (so em
             // memoria). O botao e so a loja.
             'back_in_stock' => $this->backInStockMail($email, $shop),
@@ -289,6 +291,27 @@ class TemplatePreview
         }
 
         return [new WinBackMail((new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']), $shop, $shop), true];
+    }
+
+    /**
+     * O cliente com esse email, ou um de exemplo (so em memoria), a fazer um
+     * ano. O botao e a saida sao so a loja.
+     *
+     * @return array{0: FirstOrderAnniversaryMail, 1: bool}
+     */
+    private function anniversaryMail(?string $email, string $shop): array
+    {
+        $user = $email === null ? null : User::query()
+            ->customers()
+            ->whereRaw('lower(trim(email)) = ?', [$email])
+            ->orderBy('id')
+            ->first();
+
+        if ($user !== null) {
+            return [new FirstOrderAnniversaryMail($user, 1, $shop, $shop), false];
+        }
+
+        return [new FirstOrderAnniversaryMail((new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']), 1, $shop, $shop), true];
     }
 
     /** O passo 2 com as pecas de hoje, ou umas de exemplo (so em memoria) sem nenhuma na montra. */
