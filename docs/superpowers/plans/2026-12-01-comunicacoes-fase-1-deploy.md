@@ -348,3 +348,23 @@ O que muda no deploy:
     - **Os links de produtos e da loja em emails já mandados nessa língua (`/fr/produtos/...`) passam a dar 404.** É o mesmo que acontece na montra.
 35. **Templates por língua no MCP:** `template_get`, `template_preview` e `template_save` aceitam `locale` (por omissão `pt`). Uma língua que a loja não tem é recusada. O código de confirmação do `template_save` fica preso à língua. O `templates_list` mostra que línguas têm texto gravado. Não há ferramenta MCP para o interruptor: fica só no backoffice, só para o dono.
 36. **Voltar atrás com a migração** (`migrate:rollback`): só funciona enquanto não houver templates gravados noutras línguas. Se houver, o `down()` para com uma mensagem a pedir para os apagar primeiro. Apagar um template de outra língua não mexe no português.
+
+## Fase 7: horas e limite de envio
+
+O que muda no deploy:
+
+- **Não há migração.** Os valores ficam na tabela `settings`, como as outras definições.
+- **Nada muda sem tu mexeres.** Sem nada gravado, as regras são as de hoje: envios entre as 9:00 e as 20:00 de Lisboa e 1 email de marketing ou de cliente por pessoa e por dia.
+
+37. **Horas e limite de envio** (Marketing → Painel, cartão "Horas e limite de envio"). Qualquer admin vê os valores; só tu os mudas, com a password.
+    - Começar: entre as 7:00 e as 12:00.
+    - Parar: entre as 17:00 e as 22:00.
+    - Limite: de 1 a 3 emails por pessoa e por dia, somando marketing e cliente.
+
+    Os emails de encomenda e de conta não esperam nem contam, como até aqui.
+38. **O que acontece ao mudar:**
+    - os emails que já estão à espera saem à hora que tinham marcada e só então passam pelas regras novas (antecipar o início ou subir o limite não os liberta mais cedo);
+    - a janela de agendar campanhas (no backoffice e no MCP) passa a ser a nova: do início até um minuto antes do fim;
+    - **uma campanha já agendada fora da janela nova continua agendada.** Quando arranca, os emails esperam pela hora de início seguinte. Se não for isso que queres, muda-lhe a hora.
+39. **MCP:** o `marketing_overview` mostra as regras (`sending_rules`). Não há ferramenta para as mudar.
+40. **Subir o limite para 2 ou 3** faz chegar mais emails às mesmas pessoas no mesmo dia. Com um domínio novo, mantém 1 nas primeiras semanas (ver Riscos no desenho: entregabilidade).
