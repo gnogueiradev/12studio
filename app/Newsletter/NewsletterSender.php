@@ -19,8 +19,9 @@ use LogicException;
  * O envio da newsletter. Antes um email perdido do que um repetido.
  *
  * - `start` congela o conteudo e a lista de destinatarios.
- * - `sendBatch` corre a cada minuto (o `newsletter:send` do scheduler, nunca
- *   uma fila: o `--tries=3` do worker nunca pode repetir um envio) e manda ate
+ * - `sendBatch` corre a cada minuto (o `emails:send` do scheduler, depois dos
+ *   emails das automacoes, nunca uma fila: o `--tries=3` do worker nunca pode
+ *   repetir um envio) e manda ate
  *   `newsletter.per_minute` emails, um a um, pelo `OutboxDelivery`. Cada email
  *   e reservado de forma atomica antes de ir ao servidor; o que ficar
  *   reservado de um crash passa a `unknown` e nunca se reenvia, como o que

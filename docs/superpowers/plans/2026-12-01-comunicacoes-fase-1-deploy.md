@@ -107,16 +107,17 @@ todos os deploys voltam à imagem anterior.
 
 ## Pedidos do RGPD sem ficha de contacto
 
-11. Quem só está na lista "em breve" (`notify_subscriptions`) ou só tem
-    encomendas por pagar não aparece nos Contactos, por isso não há botões
-    de exportar nem de apagar. Faz-se à mão, no container, com o mesmo código
+11. Quem só está na lista "em breve" (`notify_subscriptions`), só tem
+    avisos de stock (`stock_alerts`) ou só tem encomendas por pagar não
+    aparece nos Contactos, por isso não há botões de exportar nem de apagar. Faz-se à mão, no container, com o mesmo código
     da ficha:
     - `php artisan tinker`
     - acesso: `app(App\Marketing\ContactPrivacy::class)->export('email@exemplo.pt')`
     - apagamento: `app(App\Marketing\ContactPrivacy::class)->erase('email@exemplo.pt')`
 
     O `erase` apaga `newsletter_subscriptions`, `notify_subscriptions`,
-    `contact_notes` e `outbound_emails`, desativa os `promo_codes` pessoais
+    `contact_notes`, `outbound_emails`, `automation_runs` e `stock_alerts`,
+    desativa os `promo_codes` pessoais
     por usar, marca `users.marketing_opt_out_at` e deixa uma supressão
     `erasure` em `email_suppressions` (só o hash).
 
@@ -155,18 +156,28 @@ O que muda no deploy:
     saem N emails". Se o número mudar entre abrir o diálogo e confirmar, nada
     se liga e a página pede para veres outra vez. Pelo MCP é igual:
     `automations_list`, e depois `automation_enable` em dois passos.
+
+    O pagamento abandonado e o carrinho abandonado, antes de ligar: estes
+    vão também, como marketing, a quem só está na newsletter. O
+    consentimento atual da newsletter fala em novidades e promoções, 1 por
+    mês. Confirmar se cobre isto (decisão do dono, ver política de
+    privacidade); se não, esperar pelo consentimento v2 da Fase 4.
 14. **Ordem sugerida:**
     1. as de serviço, que só reagem a eventos e não mandam nada para trás: encomenda em produção, cancelada, reembolsada, Multibanco a expirar;
     2. o pedido de opinião, depois de pôr o link;
     3. os cuidados, o pagamento abandonado e o carrinho abandonado;
-    4. o "voltou ao stock" e o "volta a comprar" (win-back).
+    4. o "voltou ao stock" e o "Saudades" (`win_back`).
 
     Entre cada uma, vê no dia seguinte os números da página: saíram, à espera, saltados e porquê.
 15. **O link das opiniões.** O pedido de opinião só tem botão quando há um
     link `https` guardado na própria automação (Marketing → Automações). Sem
     link, o email sai sem botão. Põe o link antes de a ligar.
 16. **O "avisa-me quando voltar"** aparece nas páginas de produto sem stock
-    quando a loja está a vender.
+    quando a loja está a vender, e só com a automação `back_in_stock` ligada.
+    Desligada, o formulário não aparece e nada se guarda.
+    - Ligar apanha as reposições feitas com ela desligada: o número do
+      diálogo conta-as, e o `automations:scan` agenda-as.
+    - Limite por IP: 5 pedidos por minuto e 20 por dia.
     - Cada email pode ter até 5 avisos pendentes, e um endereço suprimido não fica guardado.
     - O endereço não é confirmado: quem escrever o email de outra pessoa pode fazer-lhe chegar até 5 avisos de stock.
     - Se isto vier a ser um problema, a saída é uma confirmação por clique, como na newsletter.
