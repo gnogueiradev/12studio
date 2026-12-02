@@ -5,6 +5,7 @@ namespace App\Automations;
 use App\Email\EmailFamily;
 use App\Mail\BackInStockMail;
 use App\Models\AutomationRun;
+use App\Models\Product;
 use App\Models\StockAlert;
 use App\Models\Variant;
 use App\Shop\Buyable;
@@ -29,6 +30,13 @@ class BackInStockAutomation extends Automation
     public const KEY = 'back_in_stock';
 
     public const STEP = 1;
+
+    /**
+     * Avisos por varrimento, os mais antigos primeiro: os avisos sao de quem
+     * quiser (uma porta publica), e o varrimento nunca carrega a tabela
+     * inteira. O resto fica para o seguinte, 10 minutos depois.
+     */
+    public const SCAN_LIMIT = 500;
 
     /** O `subject_type` das corridas. */
     public const SUBJECT = 'stock_alert';
@@ -78,15 +86,26 @@ class BackInStockAutomation extends Automation
      * `available()`, o mesmo do listener). Uma lista, nao um cursor: o
      * agendamento escreve nos avisos enquanto se percorre.
      *
+     * No maximo `SCAN_LIMIT`, os mais antigos: o `dueCount` (o "se ligares
+     * agora, saem N") fica tambem limitado a `SCAN_LIMIT`. O que o
+     * `available()` pede vai quase todo para a consulta (como o
+     * `Buyable::forSale`), para que avisos que nao saem nao gastem o limite;
+     * o `available()` de cada um continua a ser a ultima palavra.
+     *
      * @return list<AutomationCandidate>
      */
     public function due(CarbonImmutable $now): array
     {
         $alerts = StockAlert::query()
             ->pending()
-            ->whereHas('variant', fn ($query) => $query->whereColumn('stock', '>', 'reserved_stock'))
+            ->whereHas('variant', fn ($query) => $query
+                ->visibleInStore()
+                ->whereColumn('stock', '>', 'reserved_stock')
+                ->where('price_cents', '>', 0)
+                ->whereIn('product_id', Product::query()->visibleInStore()->where('fulfillment_mode', 'in_stock')->select('products.id')))
             ->with('variant.product')
             ->orderBy('id')
+            ->limit(static::SCAN_LIMIT)
             ->get();
 
         $candidates = [];

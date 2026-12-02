@@ -274,6 +274,45 @@ class BackInStockTest extends TestCase
         $this->assertSame(0, $this->automations()->dueCount(BackInStockAutomation::KEY, CarbonImmutable::now()));
     }
 
+    public function test_each_scan_takes_at_most_the_limit_oldest_first(): void
+    {
+        $limited = new class extends BackInStockAutomation
+        {
+            public const SCAN_LIMIT = 2;
+        };
+        $this->automations()->register($limited);
+
+        $this->automations()->disable(BackInStockAutomation::KEY, null);
+        // Os mais antigos, fora da montra ou sem preco, nem entram na conta:
+        // nao gastam o limite.
+        $hidden = $this->soldOut();
+        $this->alert($hidden, 'gil@exemplo.pt');
+        $hidden->product->update(['status' => 'archived']);
+        $free = $this->soldOut();
+        $this->alert($free, 'eva@exemplo.pt');
+        $hidden->update(['stock' => 3]);
+        $free->update(['stock' => 3, 'price_cents' => 0]);
+
+        $variant = $this->soldOut();
+        $alerts = [];
+        foreach (['ana', 'rui', 'bia'] as $name) {
+            $alerts[] = $this->alert($variant, "{$name}@exemplo.pt");
+        }
+
+        $this->stock()->increment($variant, 5, 'restock');
+        $this->automations()->enable(BackInStockAutomation::KEY, null);
+
+        // O "se ligares agora" tambem fica no limite.
+        $this->assertSame(2, $this->automations()->dueCount(BackInStockAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame([BackInStockAutomation::KEY => 2], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertSame([$alerts[0]->id, $alerts[1]->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
+
+        // O resto fica para o varrimento seguinte.
+        $this->assertSame([BackInStockAutomation::KEY => 1], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertSame([BackInStockAutomation::KEY => 0], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertSame(array_map(fn (StockAlert $alert): int => $alert->id, $alerts), array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
+    }
+
     public function test_the_listener_and_the_scan_never_send_twice(): void
     {
         $this->automations()->disable(BackInStockAutomation::KEY, null);
