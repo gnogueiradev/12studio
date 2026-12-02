@@ -11,8 +11,10 @@ use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Mailable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -267,6 +269,59 @@ class OutboxDeliveryTest extends TestCase
         $next = $this->row('rui@exemplo.pt');
         $this->assertTrue($this->deliver($next));
         $this->assertSame(['rui@exemplo.pt'], $this->transport->recipients());
+    }
+
+    public function test_a_write_that_fails_after_the_claim_never_escapes(): void
+    {
+        Log::spy();
+        Exceptions::fake();
+        // A BD bloqueada depois da reserva: nada sai de `sending`.
+        DB::statement("CREATE TRIGGER outbox_locked BEFORE UPDATE ON outbound_emails WHEN OLD.status = 'sending' BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
+
+        $checkFails = $this->row('gate@exemplo.pt');
+        $skipped = $this->row('salta@exemplo.pt');
+        $buildFails = $this->row('monta@exemplo.pt');
+        $sent = $this->row('sai@exemplo.pt');
+
+        // O `$check` rebenta, e a linha nao volta a fila.
+        $this->assertFalse($this->deliver($checkFails, fn (): ?string => throw new RuntimeException('Rebentou para gate@exemplo.pt')));
+        // Saltar nao se grava.
+        $this->assertFalse($this->deliver($skipped, fn (): string => 'no_longer_applies'));
+        // Um erro a montar o email, e a linha nao volta a fila.
+        $this->assertFalse($this->deliver($buildFails, build: fn (): Mailable => throw new RuntimeException('Rebentou para monta@exemplo.pt')));
+        // O email saiu, mas o `sent` nao se grava.
+        $this->assertFalse($this->deliver($sent));
+
+        $this->assertSame(['sai@exemplo.pt'], $this->transport->recipients());
+        foreach ([$checkFails, $skipped, $buildFails, $sent] as $row) {
+            // Fica em `sending` ate passar a `unknown`: nunca se repete.
+            $this->assertSame(OutboundEmail::STATUS_SENDING, $row->refresh()->status);
+            Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'nao se gravou')
+                && ($context['delivery_id'] ?? null) === $row->id
+                && ($context['exception'] ?? null) === QueryException::class);
+        }
+
+        Exceptions::assertNothingReported();
+        foreach (['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug', 'log'] as $level) {
+            Log::shouldNotHaveReceived($level, fn (...$arguments): bool => str_contains((string) json_encode($arguments), 'exemplo.pt')
+                || str_contains((string) json_encode($arguments), 'locked'));
+        }
+    }
+
+    public function test_a_claim_that_fails_stops_the_batch_and_keeps_the_row_queued(): void
+    {
+        Log::spy();
+        DB::statement("CREATE TRIGGER outbox_locked BEFORE UPDATE ON outbound_emails WHEN OLD.status = 'queued' BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
+        $row = $this->row();
+
+        $this->assertFalse($this->deliver($row));
+
+        $row->refresh();
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $row->status);
+        $this->assertSame(0, $row->attempts);
+        $this->assertSame([], $this->transport->handedOver);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context = []): bool => ($context['delivery_id'] ?? null) === $row->id
+            && ($context['exception'] ?? null) === QueryException::class);
     }
 
     public function test_a_session_refusal_gives_the_attempt_back(): void

@@ -31,7 +31,10 @@ use Throwable;
  *    repeti-lo), para o endereco congelado na linha;
  * 5. `sent`, com o Message-ID e a versao do template gravado.
  *
- * Nenhum erro de envio sobe nem vai ao report(): a mensagem de um SMTP traz
+ * Nada sobe do `deliver()`: nem um erro de envio, nem uma escrita na BD que
+ * falhe (uma BD bloqueada), e a corrida para. Uma escrita que falha depois
+ * da reserva deixa a linha em `sending` ate passar a `unknown` (nunca se
+ * repete). Nenhum erro de envio vai ao report(): a mensagem de um SMTP traz
  * muitas vezes o email do destinatario, e o report() leva-a ao Discord. No
  * registo fica a linha, a classe do erro e o codigo.
  */
@@ -116,10 +119,10 @@ class OutboxDelivery
     }
 
     /**
-     * Um email. Devolve false numa recusa temporaria ou da sessao, ou se o
-     * gate rebentar, para parar a corrida; true no resto (enviado, saltado,
-     * a espera, recusado de vez, um erro deste email, ou reservado por outra
-     * corrida).
+     * Um email. Devolve false numa recusa temporaria ou da sessao, se o gate
+     * rebentar, ou se uma escrita na BD falhar, para parar a corrida; true no
+     * resto (enviado, saltado, a espera, recusado de vez, um erro deste
+     * email, ou reservado por outra corrida). Nunca lanca.
      *
      * @param  Closure(OutboundEmail): ?string  $check  o motivo para saltar (`skip_reason`), ou null; corre depois do gate
      * @param  Closure(OutboundEmail): Mailable  $build  monta o email
@@ -129,21 +132,49 @@ class OutboxDelivery
     {
         // A reserva: so uma corrida consegue passar esta linha de `queued` a
         // `sending`. Quem nao a conseguiu nao manda nada.
-        $claimed = OutboundEmail::query()
-            ->whereKey($outboundId)
-            ->where('status', OutboundEmail::STATUS_QUEUED)
-            ->update([
-                'status' => OutboundEmail::STATUS_SENDING,
-                'reserved_at' => now(),
-                'attempts' => DB::raw('attempts + 1'),
-                'updated_at' => now(),
+        try {
+            $claimed = OutboundEmail::query()
+                ->whereKey($outboundId)
+                ->where('status', OutboundEmail::STATUS_QUEUED)
+                ->update([
+                    'status' => OutboundEmail::STATUS_SENDING,
+                    'reserved_at' => now(),
+                    'attempts' => DB::raw('attempts + 1'),
+                    'updated_at' => now(),
+                ]);
+        } catch (Throwable $exception) {
+            // Nada mudou: a linha continua na fila. A corrida para.
+            Log::warning("{$label}: a reserva falhou, o email fica na fila.", [
+                'delivery_id' => $outboundId,
+                'exception' => $exception::class,
             ]);
+
+            return false;
+        }
 
         if ($claimed !== 1) {
             return true;
         }
 
-        $row = OutboundEmail::query()->findOrFail($outboundId);
+        try {
+            $row = OutboundEmail::query()->findOrFail($outboundId);
+        } catch (Throwable $exception) {
+            // Nada saiu: tenta devolver a linha a fila daqui a
+            // BACKOFF_MINUTES. Se nem isso der, fica em `sending` ate passar
+            // a `unknown`.
+            Log::warning("{$label}: a linha reservada nao se leu.", [
+                'delivery_id' => $outboundId,
+                'exception' => $exception::class,
+            ]);
+
+            $this->release($outboundId, [
+                'status' => OutboundEmail::STATUS_QUEUED,
+                'reserved_at' => null,
+                'next_attempt_at' => now()->addMinutes(self::BACKOFF_MINUTES),
+            ], $label);
+
+            return false;
+        }
 
         // As regras na hora de sair: quem saiu (ou foi suprimido) depois de a
         // linha entrar salta; fora de horas ou com o email do dia ja dado,
@@ -163,7 +194,7 @@ class OutboxDelivery
             // `unknown`. Volta a fila daqui a BACKOFF_MINUTES, com a
             // tentativa gasta: um erro que se repete acaba em `failed`. A
             // corrida para (uma BD bloqueada nao melhora no email seguinte).
-            $this->release($row, $this->retryLater($row));
+            $this->release($row->id, $this->retryLater($row), $label);
 
             Log::warning("{$label}: o gate falhou, o email volta a fila mais tarde.", [
                 ...$this->context($row),
@@ -174,7 +205,8 @@ class OutboxDelivery
         }
 
         if ($decision->action !== GateDecision::SEND) {
-            $this->release($row, $decision->action === GateDecision::DEFER
+            // Uma escrita que falha (a BD bloqueada) para a corrida.
+            return $this->release($row->id, $decision->action === GateDecision::DEFER
                 // Esperar nao e tentar: a tentativa que a reserva contou e
                 // devolvida, e a corrida segue com a seguinte.
                 ? [
@@ -183,9 +215,7 @@ class OutboxDelivery
                     'reserved_at' => null,
                     'next_attempt_at' => $decision->until,
                 ]
-                : ['status' => OutboundEmail::STATUS_SKIPPED, 'skip_reason' => $decision->reason]);
-
-            return true;
+                : ['status' => OutboundEmail::STATUS_SKIPPED, 'skip_reason' => $decision->reason], $label);
         }
 
         try {
@@ -213,15 +243,26 @@ class OutboxDelivery
             return $this->failed($row, $exception, $label);
         }
 
-        // Fora do try de proposito: se isto falhar, o email ja saiu, e a
-        // linha fica em `sending` ate passar a `unknown`. Nunca volta a fila.
-        // O Message-ID e o que os avisos do servidor (bounces, queixas) trazem.
-        $row->forceFill([
-            'status' => OutboundEmail::STATUS_SENT,
-            'sent_at' => now(),
-            'provider_message_id' => OutboundEmail::normalizeMessageId($sent?->getSymfonySentMessage()->getMessageId()),
-            'template_version' => $templateVersion,
-        ])->save();
+        // Fora do try do envio de proposito: se isto falhar, o email ja
+        // saiu, e a linha fica em `sending` ate passar a `unknown`. Nunca
+        // volta a fila. O Message-ID e o que os avisos do servidor (bounces,
+        // queixas) trazem.
+        try {
+            $row->forceFill([
+                'status' => OutboundEmail::STATUS_SENT,
+                'sent_at' => now(),
+                'provider_message_id' => OutboundEmail::normalizeMessageId($sent?->getSymfonySentMessage()->getMessageId()),
+                'template_version' => $templateVersion,
+            ])->save();
+        } catch (Throwable $exception) {
+            // A BD bloqueada nao melhora no email seguinte: a corrida para.
+            Log::warning("{$label}: o email saiu, mas a linha nao se gravou; fica em sending ate passar a unknown.", [
+                ...$this->context($row),
+                'exception' => $exception::class,
+            ]);
+
+            return false;
+        }
 
         return true;
     }
@@ -235,16 +276,29 @@ class OutboxDelivery
     }
 
     /**
-     * Larga a reserva desta corrida, e so se ainda e dela.
+     * Larga a reserva desta corrida, e so se ainda e dela. Devolve false se a
+     * escrita falhar (a BD bloqueada): a linha fica em `sending` ate passar a
+     * `unknown`, e quem chama para a corrida. No registo, so o id e a classe.
      *
      * @param  array<string, mixed>  $values
      */
-    private function release(OutboundEmail $row, array $values): void
+    private function release(int $id, array $values, string $label): bool
     {
-        OutboundEmail::query()
-            ->whereKey($row->id)
-            ->where('status', OutboundEmail::STATUS_SENDING)
-            ->update([...$values, 'updated_at' => now()]);
+        try {
+            OutboundEmail::query()
+                ->whereKey($id)
+                ->where('status', OutboundEmail::STATUS_SENDING)
+                ->update([...$values, 'updated_at' => now()]);
+        } catch (Throwable $exception) {
+            Log::warning("{$label}: a reserva nao se gravou; a linha fica em sending ate passar a unknown.", [
+                'delivery_id' => $id,
+                'exception' => $exception::class,
+            ]);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -269,7 +323,7 @@ class OutboxDelivery
     /**
      * Devolve false para parar a corrida: so uma recusa definitiva deste
      * destinatario, ou um erro deste email (nao do servidor), deixa seguir
-     * para o proximo.
+     * para o proximo, e so se a linha se largou.
      */
     private function failed(OutboundEmail $row, Throwable $exception, string $label): bool
     {
@@ -277,7 +331,7 @@ class OutboxDelivery
 
         // So se ainda esta reservada por esta corrida.
         if ($kind === self::ERROR_MESSAGE) {
-            $this->release($row, $this->retryLater($row));
+            $released = $this->release($row->id, $this->retryLater($row), $label);
         } else {
             $status = match (true) {
                 $kind === self::ERROR_UNCERTAIN => OutboundEmail::STATUS_UNKNOWN,
@@ -289,10 +343,10 @@ class OutboxDelivery
             // Um erro da sessao nao e culpa do destinatario: a tentativa que
             // a reserva contou e devolvida, e nunca chega a `failed` por
             // tentativas.
-            $this->release($row, [
+            $released = $this->release($row->id, [
                 'status' => $status,
                 ...($kind === self::ERROR_SESSION ? ['attempts' => DB::raw('attempts - 1')] : []),
-            ]);
+            ], $label);
         }
 
         // Nem o email nem a mensagem do servidor, que muitas vezes o traz.
@@ -303,7 +357,8 @@ class OutboxDelivery
             'kind' => $kind,
         ]);
 
-        return $kind === self::ERROR_PERMANENT || $kind === self::ERROR_MESSAGE;
+        // Uma escrita que falhou (a BD bloqueada) para a corrida.
+        return $released && ($kind === self::ERROR_PERMANENT || $kind === self::ERROR_MESSAGE);
     }
 
     /**
