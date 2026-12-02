@@ -44,6 +44,7 @@ use App\Mcp\Tools\Read\CategoriesListTool;
 use App\Mcp\Tools\Read\ColorsListTool;
 use App\Mcp\Tools\Read\ContactGetTool;
 use App\Mcp\Tools\Read\ContactsListTool;
+use App\Mcp\Tools\Read\MarketingCalendarTool;
 use App\Mcp\Tools\Read\MarketingOverviewTool;
 use App\Mcp\Tools\Read\MaterialsListTool;
 use App\Mcp\Tools\Read\OrderGetTool;
@@ -196,6 +197,7 @@ TXT;
         ContactsListTool::class,
         ContactGetTool::class,
         MarketingOverviewTool::class,
+        MarketingCalendarTool::class,
         // Templates de email — leitura
         TemplatesListTool::class,
         TemplateGetTool::class,
