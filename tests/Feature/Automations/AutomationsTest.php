@@ -258,6 +258,34 @@ class AutomationsTest extends TestCase
         $this->assertDatabaseCount('outbound_emails', 0);
     }
 
+    public function test_a_failing_due_does_not_stop_the_scan(): void
+    {
+        Exceptions::fake();
+
+        // A que rebenta vem antes na lista: as seguintes agendam na mesma.
+        $this->automation->dueFails = new RuntimeException('Falhou para ana@exemplo.pt');
+        $after = new class extends TestAutomation
+        {
+            public function key(): string
+            {
+                return 'teste_depois';
+            }
+        };
+        $after->candidates = [$this->candidate(1)];
+        $this->automations()->register($after);
+
+        $this->automations()->enable(TestAutomation::KEY, null);
+        $this->automations()->enable('teste_depois', null);
+
+        $this->assertSame([TestAutomation::KEY => 0, 'teste_depois' => 1], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertDatabaseCount('automation_runs', 1);
+
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), TestAutomation::KEY)
+            && str_contains($exception->getMessage(), 'RuntimeException')
+            && ! str_contains($exception->getMessage(), '@'));
+        Exceptions::assertNotReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), '@'));
+    }
+
     public function test_external_toggle_is_used_when_the_automation_has_one(): void
     {
         $this->automation->external = false;

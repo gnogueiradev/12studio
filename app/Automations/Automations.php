@@ -171,6 +171,9 @@ class Automations
      * O varrimento: agenda os candidatos das automacoes ligadas. Devolve,
      * por chave (so as ligadas), quantos emails agendou.
      *
+     * Uma automacao que rebente (o `due()`, o interruptor) vai ao relatorio
+     * de erros, so com a chave e a classe, conta 0, e as outras seguem.
+     *
      * @return array<string, int>
      */
     public function scan(CarbonImmutable $now): array
@@ -178,8 +181,15 @@ class Automations
         $scheduled = [];
 
         foreach (array_keys($this->all()) as $key) {
-            if ($this->enabled($key)) {
-                $scheduled[$key] = $this->scanOne($key, $now);
+            try {
+                if ($this->enabled($key)) {
+                    $scheduled[$key] = $this->scanOne($key, $now);
+                }
+            } catch (Throwable $exception) {
+                // A excecao original pode trazer um email (a BD).
+                report(new RuntimeException("Automacao {$key}: o varrimento falhou: ".class_basename($exception)));
+
+                $scheduled[$key] = 0;
             }
         }
 

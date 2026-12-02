@@ -9,6 +9,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Mail\Mailable;
 use Tests\Feature\Email\OutboxTestMail;
+use Throwable;
 
 /**
  * Uma automacao de teste: os candidatos, o `scheduled()` e o `stillApplies`
@@ -29,6 +30,9 @@ class TestAutomation extends Automation
 
     /** @var (Closure(AutomationRun): bool)|null */
     public ?Closure $applies = null;
+
+    /** O que o `due()` lanca, se o teste quiser. */
+    public ?Throwable $dueFails = null;
 
     /** @var list<int> as corridas que passaram pelo `scheduled()` */
     public array $scheduledRuns = [];
@@ -55,6 +59,10 @@ class TestAutomation extends Automation
 
     public function due(CarbonImmutable $now): iterable
     {
+        if ($this->dueFails !== null) {
+            throw $this->dueFails;
+        }
+
         return $this->candidates;
     }
 
