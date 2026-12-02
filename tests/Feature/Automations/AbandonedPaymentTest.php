@@ -292,6 +292,31 @@ class AbandonedPaymentTest extends TestCase
         Mail::assertNothingOutgoing();
     }
 
+    public function test_a_newer_checkout_after_scheduling_skips(): void
+    {
+        $this->customer('cliente@exemplo.pt');
+        $this->abandoned('cliente@exemplo.pt');
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->sole();
+        $this->assertTrue($this->automation()->stillApplies($run));
+
+        // Entretanto voltou ao pagamento (o mesmo email, escrito de outra
+        // maneira): essa compra ainda decorre, o lembrete ja nao faz sentido.
+        $this->travel(5)->minutes();
+        Checkout::factory()->create([
+            'customer' => ['name' => 'Ana Silva', 'email' => ' Cliente@Exemplo.pt', 'phone' => '912345678', 'nif' => null],
+            'status' => 'open',
+            'expires_at' => now()->addMinutes(30),
+        ]);
+        $this->assertFalse($this->automation()->stillApplies($run));
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
     public function test_the_mail_lists_items_has_the_link_and_the_opt_out(): void
     {
         $this->customer('cliente@exemplo.pt');

@@ -111,7 +111,10 @@ class AbandonedPaymentAutomation extends Automation
         return $candidates;
     }
 
-    /** O checkout ainda existe, aberto e sem encomenda, e o email nao comprou desde entao. */
+    /**
+     * O checkout ainda existe, aberto e sem encomenda; o email nao comecou
+     * outra compra (um checkout mais recente) nem comprou desde entao.
+     */
     public function stillApplies(AutomationRun $run): bool
     {
         $checkout = Checkout::query()->find($run->subject_id);
@@ -120,6 +123,7 @@ class AbandonedPaymentAutomation extends Automation
             && $checkout->status === 'open'
             && $checkout->order_id === null
             && self::emailOf($checkout) !== null
+            && ! $this->hasNewerCheckout($checkout, $run->email)
             && ! $this->boughtSince($run->email, $checkout->created_at ?? now());
     }
 
