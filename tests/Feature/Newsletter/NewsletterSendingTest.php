@@ -883,8 +883,9 @@ class NewsletterSendingTest extends TestCase
 
     public function test_the_command_is_scheduled_every_minute_in_the_background_without_overlapping(): void
     {
+        // O `emails:send` manda as automacoes e depois a newsletter.
         $event = collect(app(Schedule::class)->events())
-            ->first(fn ($event): bool => str_contains((string) $event->command, 'newsletter:send'));
+            ->first(fn ($event): bool => str_contains((string) $event->command, 'emails:send'));
 
         $this->assertNotNull($event);
         $this->assertSame('* * * * *', $event->expression);
@@ -905,6 +906,7 @@ class NewsletterSendingTest extends TestCase
     public function test_an_error_building_the_mail_goes_through_failed_and_never_leaves_the_row_reserved(): void
     {
         $ana = $this->subscriber('ana@exemplo.pt');
+        $bruno = $this->subscriber('bruno@exemplo.pt');
         $newsletter = $this->started();
 
         // O link de saida (assinado) rebenta antes de o email existir.
@@ -914,21 +916,43 @@ class NewsletterSendingTest extends TestCase
 
         $this->sender()->sendBatch();
 
-        $delivery = $this->delivery($ana)->refresh();
-        $this->assertSame(OutboundEmail::STATUS_QUEUED, $delivery->status);
-        $this->assertSame(1, $delivery->attempts);
+        // Um erro de cada linha, nao do servidor: a corrida segue, e cada
+        // uma volta daqui a 5 minutos com a tentativa gasta.
+        foreach ([$ana, $bruno] as $subscription) {
+            $delivery = $this->delivery($subscription)->refresh();
+            $this->assertSame(OutboundEmail::STATUS_QUEUED, $delivery->status);
+            $this->assertSame(1, $delivery->attempts);
+            $this->assertNull($delivery->reserved_at);
+            $this->assertSame('2026-12-02 10:05:00', $delivery->next_attempt_at?->utc()->format('Y-m-d H:i:s'));
+        }
         $this->assertSame([], $this->transport->handedOver);
         $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->refresh()->status);
+
+        // Antes da hora nao se tenta; a repetir-se, acaba em `failed`, e a
+        // newsletter acaba.
+        $this->assertSame(0, $this->sender()->sendBatch());
+
+        for ($attempt = 2; $attempt <= 5; $attempt++) {
+            CarbonImmutable::setTestNow(CarbonImmutable::now()->addMinutes(5));
+            $this->sender()->sendBatch();
+        }
+
+        $this->assertSame(OutboundEmail::STATUS_FAILED, $this->delivery($ana)->status);
+        $this->assertSame(OutboundEmail::STATUS_FAILED, $this->delivery($bruno)->status);
+        $this->assertSame(Newsletter::STATUS_SENT, $newsletter->refresh()->status);
+        $this->assertSame(2, $newsletter->failed_count);
     }
 
-    public function test_a_gate_that_throws_puts_the_row_back_in_the_queue_and_stops_the_batch(): void
+    public function test_a_gate_that_throws_backs_the_row_off_and_stops_the_batch(): void
     {
         $ana = $this->subscriber('ana@exemplo.pt');
         $bruno = $this->subscriber('bruno@exemplo.pt');
         $newsletter = $this->started();
 
         // A BD bloqueada (ou outro erro) a meio da decisao: nada saiu, por
-        // isso a linha nao pode ficar em `sending` e acabar `unknown`.
+        // isso a linha nao pode ficar em `sending` e acabar `unknown`. Volta
+        // a fila daqui a 5 minutos com a tentativa gasta: um erro que se
+        // repete acaba em `failed`, em vez de ser sempre a primeira.
         $gate = Mockery::mock(OutboxGate::class);
         $gate->shouldReceive('check')->once()->andThrow(new RuntimeException('database is locked'));
         $this->app->instance(OutboxGate::class, $gate);
@@ -936,12 +960,16 @@ class NewsletterSendingTest extends TestCase
 
         $this->sender()->sendBatch();
 
-        foreach ([$ana, $bruno] as $subscription) {
-            $delivery = $this->delivery($subscription)->refresh();
-            $this->assertSame(OutboundEmail::STATUS_QUEUED, $delivery->status);
-            $this->assertSame(0, $delivery->attempts);
-            $this->assertNull($delivery->reserved_at);
-        }
+        $delivery = $this->delivery($ana)->refresh();
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $delivery->status);
+        $this->assertSame(1, $delivery->attempts);
+        $this->assertNull($delivery->reserved_at);
+        $this->assertSame('2026-12-02 10:05:00', $delivery->next_attempt_at?->utc()->format('Y-m-d H:i:s'));
+
+        $untouched = $this->delivery($bruno)->refresh();
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $untouched->status);
+        $this->assertSame(0, $untouched->attempts);
+        $this->assertNull($untouched->next_attempt_at);
         $this->assertSame([], $this->transport->handedOver);
         $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->refresh()->status);
 

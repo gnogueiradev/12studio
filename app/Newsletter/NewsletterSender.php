@@ -5,39 +5,33 @@ namespace App\Newsletter;
 use App\Alerts\SystemAlerts;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
-use App\Email\OutboxGate;
+use App\Email\OutboxDelivery;
 use App\Mail\NewsletterMail;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
-use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
-use Symfony\Component\Mime\Email;
-use Symfony\Component\Mime\Exception\RfcComplianceException;
-use Throwable;
+use LogicException;
 
 /**
  * O envio da newsletter. Antes um email perdido do que um repetido.
  *
  * - `start` congela o conteudo e a lista de destinatarios.
- * - `sendBatch` corre a cada minuto (o `newsletter:send` do scheduler, nunca
- *   uma fila: o `--tries=3` do worker nunca pode repetir um envio) e manda ate
- *   `newsletter.per_minute` emails, um a um. Cada email e reservado de forma
- *   atomica antes de ir ao servidor; o que ficar reservado de um crash passa a
- *   `unknown` e nunca se reenvia, como o que caiu depois de o servidor aceitar
- *   o DATA (pode ter sido entregue).
+ * - `sendBatch` corre a cada minuto (o `emails:send` do scheduler, depois dos
+ *   emails das automacoes, nunca uma fila: o `--tries=3` do worker nunca pode
+ *   repetir um envio) e manda ate
+ *   `newsletter.per_minute` emails, um a um, pelo `OutboxDelivery`. Cada email
+ *   e reservado de forma atomica antes de ir ao servidor; o que ficar
+ *   reservado de um crash passa a `unknown` e nunca se reenvia, como o que
+ *   caiu depois de o servidor aceitar o DATA (pode ter sido entregue).
  * - Depois de reservado, cada email passa pelo `OutboxGate`: salta (com o
  *   `skip_reason`) ou espera ate `next_attempt_at` sem gastar tentativas.
  * - `retryFailed` repoe as que falharam de vez, e so essas.
  *
- * Nenhum erro de envio sobe nem vai ao report(): a mensagem de um SMTP traz
- * muitas vezes o email do destinatario, e o report() leva-a ao Discord. No
- * registo fica a linha, a classe do erro e o codigo.
+ * Nenhum erro de envio sobe nem vai ao report(); so os erros a montar a
+ * mensagem, um aviso por corrida sem enderecos (ver `OutboxDelivery`).
  */
 class NewsletterSender
 {
@@ -45,44 +39,14 @@ class NewsletterSender
 
     private const ANOTHER_SENDING = 'Já há uma newsletter a sair. Espera que acabe.';
 
-    /** Recusas da sessao SMTP (servico a fechar, autenticacao), nao do destinatario: nao podem gastar a lista. */
-    private const SERVER_SIDE_SMTP_CODES = [421, 530, 534, 535, 538];
-
-    /** O destinatario recusado de vez: `failed`. */
-    private const ERROR_PERMANENT = 'permanent';
-
-    /** O destinatario recusado por agora (4xx, o desconhecido): conta para as tentativas. */
-    private const ERROR_TEMPORARY = 'temporary';
-
-    /** O servidor em baixo ou a sessao recusada: volta a fila sem gastar tentativas. */
-    private const ERROR_SESSION = 'session';
-
-    /**
-     * A ligacao caiu (ou o servidor nao respondeu) depois de aceitar o DATA:
-     * o email pode ter sido entregue. `unknown`, e nunca volta a fila.
-     */
-    private const ERROR_UNCERTAIN = 'uncertain';
-
-    /**
-     * A resposta 354 ao DATA, na conversa que o SmtpTransport junta ao erro
-     * (getDebug): "[data] < 354 End data with ...".
-     */
-    private const DATA_ACCEPTED = '/\] < 354(?!\d)/';
-
-    /**
-     * Mailers que nao mandam cada email uma so vez: o `log` e o `array` nao
-     * entregam a ninguem, e o `failover` e o `roundrobin`, depois de um
-     * timeout a seguir ao DATA, tentam o mesmo email no transporte seguinte.
-     */
-    private const MAILERS_UNFIT_TO_SEND = ['log', 'array', 'failover', 'roundrobin'];
-
+    /** Ver `OutboxDelivery::mailerSendsOnce`. */
     private const MAILER_UNFIT = 'O serviço de email não está configurado para a newsletter (MAIL_MAILER=%s). Escolhe um servidor de email no .env antes de enviar.';
 
     public function __construct(
         private NewsletterRenderer $renderer,
         private Subscriptions $subscriptions,
         private SystemAlerts $alerts,
-        private OutboxGate $gate,
+        private OutboxDelivery $delivery,
     ) {}
 
     /**
@@ -171,35 +135,58 @@ class NewsletterSender
 
     /**
      * Uma corrida do scheduler. Nunca lanca por causa de um email.
+     *
+     * Manda ate `$limit` emails (null: `newsletter.per_minute`; 0: so marca os
+     * `unknown` e fecha a newsletter que ja acabou) e devolve quantas linhas
+     * tratou.
      */
-    public function sendBatch(): void
+    public function sendBatch(?int $limit = null): int
     {
-        $this->markStaleAsUnknown();
+        $this->delivery->markStaleAsUnknown();
 
         $newsletter = Newsletter::query()->where('status', Newsletter::STATUS_SENDING)->oldest('id')->first();
 
         if ($newsletter === null) {
-            return;
+            return 0;
         }
 
-        // As que esperam (horas de silencio, limite diario) ficam de fora
-        // ate chegar a hora delas.
-        $ids = $newsletter->deliveries()
-            ->where('status', OutboundEmail::STATUS_QUEUED)
-            ->where(fn ($query) => $query->whereNull('next_attempt_at')->orWhere('next_attempt_at', '<=', now()))
-            ->orderBy('id')
-            ->limit(max(1, (int) config('newsletter.per_minute')))
-            ->pluck('id');
+        $limit = $limit === null ? max(1, (int) config('newsletter.per_minute')) : max(0, $limit);
+        $handled = 0;
 
-        foreach ($ids as $id) {
-            if (! $this->deliver($newsletter, (int) $id)) {
-                // Recusa temporaria: o servidor esta em baixo ou no limite.
-                // Os outros esperam pelo proximo minuto sem gastar tentativas.
-                break;
-            }
+        if ($limit > 0) {
+            // As que esperam (horas de silencio, limite diario) ficam de fora
+            // ate chegar a hora delas.
+            $ids = $newsletter->deliveries()
+                ->where('status', OutboundEmail::STATUS_QUEUED)
+                ->where(fn ($query) => $query->whereNull('next_attempt_at')->orWhere('next_attempt_at', '<=', now()))
+                ->orderBy('id')
+                ->limit($limit)
+                ->pluck('id')
+                ->map(fn (mixed $id): int => (int) $id);
+
+            // Para numa recusa temporaria (o servidor em baixo ou no limite)
+            // ou em erros a montar a mensagem seguidos: os outros esperam
+            // pelo proximo minuto.
+            $handled = $this->delivery->deliverAll(
+                $ids,
+                // Sem a inscricao nao ha link para sair.
+                fn (OutboundEmail $row): ?string => $row->subscription === null ? GateDecision::REASON_NO_CONSENT : null,
+                fn (OutboundEmail $row): NewsletterMail => new NewsletterMail(
+                    $newsletter->subject,
+                    (string) $newsletter->preheader,
+                    (string) $newsletter->html,
+                    (string) $newsletter->text,
+                    // A inscricao so da o link para sair; o email vai para o
+                    // endereco congelado na linha, o que o gate verificou.
+                    $this->subscriptions->unsubscribeUrl($row->subscription ?? throw new LogicException('Linha da newsletter sem inscricao.')),
+                ),
+                'Newsletter',
+            );
         }
 
         $this->finishIfDone($newsletter);
+
+        return $handled;
     }
 
     /**
@@ -271,15 +258,8 @@ class NewsletterSender
      */
     private function ensureMailerSendsOnce(): void
     {
-        if (! app()->isProduction()) {
-            return;
-        }
-
-        $mailer = (string) config('mail.default');
-        $transport = (string) config("mail.mailers.{$mailer}.transport", $mailer);
-
-        if (in_array($mailer, self::MAILERS_UNFIT_TO_SEND, true) || in_array($transport, self::MAILERS_UNFIT_TO_SEND, true)) {
-            throw ValidationException::withMessages(['send' => sprintf(self::MAILER_UNFIT, $mailer)]);
+        if (! $this->delivery->mailerSendsOnce()) {
+            throw ValidationException::withMessages(['send' => sprintf(self::MAILER_UNFIT, (string) config('mail.default'))]);
         }
     }
 
@@ -289,208 +269,6 @@ class NewsletterSender
             ->whereKeyNot($newsletter->id)
             ->where('status', Newsletter::STATUS_SENDING)
             ->exists();
-    }
-
-    /**
-     * Para toda a caixa de saida, nao so a newsletter: uma linha reservada ha
-     * mais de `newsletter.stale_minutes` pode ter saido e nunca se reenvia.
-     */
-    private function markStaleAsUnknown(): void
-    {
-        OutboundEmail::query()
-            ->where('status', OutboundEmail::STATUS_SENDING)
-            ->where('reserved_at', '<', now()->subMinutes((int) config('newsletter.stale_minutes')))
-            ->update(['status' => OutboundEmail::STATUS_UNKNOWN, 'updated_at' => now()]);
-    }
-
-    /**
-     * Um email. Devolve false numa recusa temporaria, para parar a corrida.
-     */
-    private function deliver(Newsletter $newsletter, int $deliveryId): bool
-    {
-        // A reserva: so uma corrida consegue passar esta linha de `queued` a
-        // `sending`. Quem nao a conseguiu nao manda nada.
-        $claimed = OutboundEmail::query()
-            ->whereKey($deliveryId)
-            ->where('status', OutboundEmail::STATUS_QUEUED)
-            ->update([
-                'status' => OutboundEmail::STATUS_SENDING,
-                'reserved_at' => now(),
-                'attempts' => DB::raw('attempts + 1'),
-                'updated_at' => now(),
-            ]);
-
-        if ($claimed !== 1) {
-            return true;
-        }
-
-        $delivery = OutboundEmail::query()->with('subscription')->findOrFail($deliveryId);
-        $subscription = $delivery->subscription;
-
-        // As regras na hora de sair: quem saiu da newsletter (ou foi
-        // suprimido) depois do "Enviar" salta; fora de horas ou com o email
-        // do dia ja dado, espera. Sem a inscricao nao ha link para sair.
-        try {
-            $decision = $subscription === null
-                ? GateDecision::skip(GateDecision::REASON_NO_CONSENT)
-                : $this->gate->check($delivery, CarbonImmutable::now());
-        } catch (Throwable $exception) {
-            // Nada saiu: a linha volta a fila com a tentativa devolvida, em
-            // vez de ficar em `sending` e passar a `unknown`. A corrida para
-            // (uma BD bloqueada nao melhora no email seguinte).
-            $this->release($delivery, [
-                'status' => OutboundEmail::STATUS_QUEUED,
-                'attempts' => DB::raw('attempts - 1'),
-                'reserved_at' => null,
-            ]);
-
-            Log::warning('Newsletter: o gate falhou, o email volta a fila.', [
-                'newsletter_id' => $newsletter->id,
-                'delivery_id' => $delivery->id,
-                'exception' => $exception::class,
-            ]);
-
-            return false;
-        }
-
-        if ($subscription === null || $decision->action !== GateDecision::SEND) {
-            $this->release($delivery, $decision->action === GateDecision::DEFER
-                // Esperar nao e tentar: a tentativa que a reserva contou e
-                // devolvida, e a corrida segue com a seguinte.
-                ? [
-                    'status' => OutboundEmail::STATUS_QUEUED,
-                    'attempts' => DB::raw('attempts - 1'),
-                    'reserved_at' => null,
-                    'next_attempt_at' => $decision->until,
-                ]
-                : ['status' => OutboundEmail::STATUS_SKIPPED, 'skip_reason' => $decision->reason]);
-
-            return true;
-        }
-
-        try {
-            // Dentro do try: um erro a montar o email (o link de saida
-            // assinado) passa pelo failed() como os outros, e a linha nunca
-            // fica presa em `sending`.
-            $mail = new NewsletterMail(
-                $newsletter->subject,
-                (string) $newsletter->preheader,
-                (string) $newsletter->html,
-                (string) $newsletter->text,
-                $this->subscriptions->unsubscribeUrl($subscription),
-            );
-
-            // A marca da caixa de saida: o gate ja decidiu e a linha ja
-            // existe, por isso os listeners dos emails diretos
-            // (GuardDirectMail, RecordDirectMail) deixam-no passar sem o
-            // registar outra vez. So conta a presenca: o valor nao leva o id
-            // da linha, que e sequencial, a quem recebe.
-            $mail->withSymfonyMessage(fn (Email $message) => $message->getHeaders()
-                ->addTextHeader(EmailFamily::OUTBOX_HEADER, '1'));
-
-            // Para o endereco congelado na linha, o que o gate verificou; a
-            // inscricao so da o link para sair.
-            $sent = Mail::to($delivery->email)->send($mail);
-        } catch (Throwable $exception) {
-            return $this->failed($newsletter, $delivery, $exception);
-        }
-
-        // Fora do try de proposito: se isto falhar, o email ja saiu, e a
-        // linha fica em `sending` ate passar a `unknown`. Nunca volta a fila.
-        // O Message-ID e o que os avisos do servidor (bounces, queixas) trazem.
-        $delivery->forceFill([
-            'status' => OutboundEmail::STATUS_SENT,
-            'sent_at' => now(),
-            'provider_message_id' => OutboundEmail::normalizeMessageId($sent?->getSymfonySentMessage()->getMessageId()),
-        ])->save();
-
-        return true;
-    }
-
-    /**
-     * Larga a reserva desta corrida, e so se ainda e dela.
-     *
-     * @param  array<string, mixed>  $values
-     */
-    private function release(OutboundEmail $delivery, array $values): void
-    {
-        OutboundEmail::query()
-            ->whereKey($delivery->id)
-            ->where('status', OutboundEmail::STATUS_SENDING)
-            ->update([...$values, 'updated_at' => now()]);
-    }
-
-    /**
-     * Devolve false para parar a corrida: so uma recusa definitiva deste
-     * destinatario deixa seguir para o proximo.
-     */
-    private function failed(Newsletter $newsletter, OutboundEmail $delivery, Throwable $exception): bool
-    {
-        $kind = $this->classify($exception);
-
-        $status = match (true) {
-            $kind === self::ERROR_UNCERTAIN => OutboundEmail::STATUS_UNKNOWN,
-            $kind === self::ERROR_PERMANENT => OutboundEmail::STATUS_FAILED,
-            $kind === self::ERROR_TEMPORARY && $delivery->attempts >= (int) config('newsletter.max_attempts') => OutboundEmail::STATUS_FAILED,
-            default => OutboundEmail::STATUS_QUEUED,
-        };
-
-        // So se ainda esta reservada por esta corrida. Um erro da sessao nao
-        // e culpa do destinatario: a tentativa que a reserva contou e
-        // devolvida, e nunca chega a `failed` por tentativas.
-        OutboundEmail::query()
-            ->whereKey($delivery->id)
-            ->where('status', OutboundEmail::STATUS_SENDING)
-            ->update([
-                'status' => $status,
-                ...($kind === self::ERROR_SESSION ? ['attempts' => DB::raw('attempts - 1')] : []),
-                'updated_at' => now(),
-            ]);
-
-        // Nem o email nem a mensagem do servidor, que muitas vezes o traz.
-        Log::warning('Newsletter: um email nao saiu.', [
-            'newsletter_id' => $newsletter->id,
-            'delivery_id' => $delivery->id,
-            'exception' => $exception::class,
-            'code' => $exception->getCode(),
-            'kind' => $kind,
-        ]);
-
-        return $kind === self::ERROR_PERMANENT;
-    }
-
-    /**
-     * - definitiva: o SMTP recusou este destinatario com um 5xx (endereco
-     *   recusado, caixa que nao existe), ou o endereco nem e valido;
-     * - incerta: um erro de transporte sem codigo SMTP (timeout, ligacao
-     *   caida, resposta vazia) depois de o servidor aceitar o DATA. A
-     *   mensagem ja la estava: pode ter sido entregue;
-     * - da sessao: um codigo de SERVER_SIDE_SMTP_CODES, ou um erro de
-     *   transporte sem codigo SMTP antes do DATA (ligacao recusada, TLS,
-     *   autenticacao, timeout), ou sem conversa nenhuma;
-     * - temporaria: um 4xx deste destinatario, ou o que nao se conhece.
-     */
-    private function classify(Throwable $exception): string
-    {
-        if ($exception instanceof RfcComplianceException) {
-            return self::ERROR_PERMANENT;
-        }
-
-        if (! $exception instanceof TransportExceptionInterface) {
-            return self::ERROR_TEMPORARY;
-        }
-
-        $code = $exception instanceof UnexpectedResponseException ? (int) $exception->getCode() : 0;
-
-        if ($code === 0 && preg_match(self::DATA_ACCEPTED, $exception->getDebug()) === 1) {
-            return self::ERROR_UNCERTAIN;
-        }
-
-        if ($code < 400 || $code >= 600 || in_array($code, self::SERVER_SIDE_SMTP_CODES, true)) {
-            return self::ERROR_SESSION;
-        }
-
-        return $code >= 500 ? self::ERROR_PERMANENT : self::ERROR_TEMPORARY;
     }
 
     /**

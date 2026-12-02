@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Store\CartController;
+use App\Http\Controllers\Store\CartRecoveryController;
 use App\Http\Controllers\Store\CatalogController;
 use App\Http\Controllers\Store\CheckoutController;
 use App\Http\Controllers\Store\ConversationController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\Store\NewsletterSubscriptionController;
 use App\Http\Controllers\Store\PageController;
 use App\Http\Controllers\Store\ProductController;
 use App\Http\Controllers\Store\PurchaseController;
+use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
 use Illuminate\Support\Facades\Route;
 
@@ -98,6 +100,14 @@ $storefront = function (): void {
         Route::post('entrar/google', [GoogleLoginController::class, 'redirect'])
             ->middleware('throttle:google-login')
             ->name('store.login.google');
+
+        // "Avisa-me quando voltar", numa variante esgotada. Responde sempre o
+        // mesmo (StockAlertController). O limite 'stock-alert' esta no
+        // AppServiceProvider.
+        Route::post('avisar-stock/{variant}', StockAlertController::class)
+            ->whereNumber('variant')
+            ->middleware('throttle:stock-alert')
+            ->name('store.stock-alert');
     });
 
     // Sair nunca da 404: fora do `shop.open`, para se poder sair com as
@@ -221,6 +231,24 @@ Route::prefix('{locale}')
     ->group($conversations);
 
 Route::middleware($middleware)->group($storefront);
+
+// O link do email do pagamento abandonado: volta a encher o carrinho com o
+// que um checkout levava. Sem prefixo de idioma (o do aviso e o do checkout)
+// e sem sessao; assinado sobre o caminho, com prazo
+// (AbandonedPaymentAutomation::recoveryUrl). Antes das landing pages.
+Route::get('carrinho/recuperar/{checkout}', CartRecoveryController::class)
+    ->whereNumber('checkout')
+    ->middleware([...$middleware, 'shop.open', 'signed:relative', 'throttle:cart'])
+    ->name('store.cart.recover-checkout');
+
+// O link do email do carrinho abandonado: copia as linhas de um carrinho
+// guardado para o do cookie (o token do guardado nunca vai para o browser).
+// Como o de cima: sem idioma, sem sessao, assinado sobre o caminho, com
+// prazo (AbandonedCartAutomation::recoveryUrl).
+Route::get('carrinho/retomar/{cart}', [CartRecoveryController::class, 'cart'])
+    ->whereNumber('cart')
+    ->middleware([...$middleware, 'shop.open', 'signed:relative', 'throttle:cart'])
+    ->name('store.cart.recover-cart');
 
 // Onde o Google devolve quem entrou: um so endereco, sem prefixo de idioma,
 // para registar na consola do Google. O idioma vem da sessao (o POST de

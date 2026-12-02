@@ -287,4 +287,68 @@ class OutboxGateTest extends TestCase
         $this->row(EmailFamily::REQUEST, 'rui@exemplo.pt', ['status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-12-06 09:40:00', 'kind' => 'pedido']);
         $this->assertSame(GateDecision::SEND, $this->gate()->check($this->marketing('rui@exemplo.pt'), CarbonImmutable::parse('2026-12-06 10:00:00', 'UTC'))->action);
     }
+
+    /**
+     * Uma linha de automacao, a espera.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function automationRow(string $family, string $email, array $attributes = []): OutboundEmail
+    {
+        static $run = 0;
+        $run++;
+
+        return $this->row($family, $email, [
+            'kind' => 'automacao',
+            'source_type' => OutboundEmail::SOURCE_AUTOMATION,
+            'source_id' => $run,
+            'automation_run_id' => $run,
+            ...$attributes,
+        ]);
+    }
+
+    public function test_a_newsletter_row_yields_to_an_automation_due_today(): void
+    {
+        $now = $this->at('2026-12-02 15:00:00');
+        $this->customer('ana@exemplo.pt');
+        $newsletter = $this->marketing('ana@exemplo.pt', ['source_type' => OutboundEmail::SOURCE_NEWSLETTER, 'source_id' => 1]);
+
+        // A automacao sai hoje (ainda antes do fim do dia de Lisboa): a newsletter espera por amanha.
+        $automation = $this->automationRow(EmailFamily::CUSTOMER, 'ana@exemplo.pt', ['next_attempt_at' => '2026-12-02 23:30:00']);
+        $this->assertDeferred($this->gate()->check($newsletter, $now), '2026-12-03 09:00:00', GateDecision::REASON_AUTOMATION_FIRST);
+
+        // Sem hora marcada tambem e hoje.
+        $automation->forceFill(['next_attempt_at' => null])->save();
+        $this->assertDeferred($this->gate()->check($newsletter, $now), '2026-12-03 09:00:00', GateDecision::REASON_AUTOMATION_FIRST);
+
+        // Amanha, ja saiu, saltou, e transacional ou e de outra pessoa: nao espera.
+        foreach ([
+            ['next_attempt_at' => '2026-12-03 00:00:00'],
+            ['status' => OutboundEmail::STATUS_SKIPPED],
+            ['family' => EmailFamily::TRANSACTIONAL],
+            ['email' => 'rui@exemplo.pt'],
+        ] as $change) {
+            $automation->refresh()->forceFill(['next_attempt_at' => null, 'status' => OutboundEmail::STATUS_QUEUED, 'family' => EmailFamily::CUSTOMER, 'email' => 'ana@exemplo.pt', ...$change])->save();
+
+            $this->assertSame(GateDecision::SEND, $this->gate()->check($newsletter, $now)->action, (string) json_encode($change));
+        }
+
+        // Um email que nao e da newsletter nao cede o lugar.
+        $automation->refresh()->forceFill(['next_attempt_at' => null, 'status' => OutboundEmail::STATUS_QUEUED, 'email' => 'ana@exemplo.pt', 'family' => EmailFamily::MARKETING])->save();
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->marketing('ana@exemplo.pt', ['kind' => 'campanha']), $now)->action);
+        $this->assertDeferred($this->gate()->check($newsletter, $now), '2026-12-03 09:00:00', GateDecision::REASON_AUTOMATION_FIRST);
+    }
+
+    public function test_an_automation_row_does_not_yield_to_the_newsletter(): void
+    {
+        $now = $this->at('2026-12-02 15:00:00');
+        $this->customer('ana@exemplo.pt');
+        $this->marketing('ana@exemplo.pt', ['source_type' => OutboundEmail::SOURCE_NEWSLETTER, 'source_id' => 1]);
+        $other = $this->automationRow(EmailFamily::CUSTOMER, 'ana@exemplo.pt');
+
+        $automation = $this->automationRow(EmailFamily::CUSTOMER, 'ana@exemplo.pt');
+
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($automation, $now)->action);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($other, $now)->action);
+    }
 }

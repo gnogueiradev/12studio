@@ -7,11 +7,10 @@ use App\Email\Templates\StaleTemplateException;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplatePreview;
 use App\Mcp\CurrentToken;
+use App\Mcp\Support\ConfirmationTokens;
 use App\Mcp\Tools\WriteTool;
 use App\Models\User;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
@@ -39,13 +38,17 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 class TemplateSaveTool extends WriteTool
 {
     /** Quanto tempo vale a confirmacao da pre-visualizacao. */
-    public const CONFIRMATION_MINUTES = 10;
+    public const CONFIRMATION_MINUTES = ConfirmationTokens::MINUTES;
+
+    /** A chave na cache continua a de antes do `ConfirmationTokens`: `mcp:template-save:...`. */
+    private const CONFIRMATION_PURPOSE = 'template-save';
 
     public const EXPIRED_MESSAGE = 'A confirmação já não vale (expirou, foi usada ou o texto mudou). Pede de novo a pré-visualização.';
 
     public function __construct(
         private EmailTemplates $templates,
         private TemplatePreview $previews,
+        private ConfirmationTokens $confirmations,
     ) {}
 
     public function schema(JsonSchema $schema): array
@@ -101,9 +104,7 @@ class TemplateSaveTool extends WriteTool
         }
 
         // Uso unico: sai da cache mesmo quando nao bate certo.
-        $expected = Cache::pull($this->cacheKey($confirmation));
-
-        if (! is_string($expected) || ! hash_equals($expected, $fingerprint)) {
+        if (! $this->confirmations->consume(self::CONFIRMATION_PURPOSE, $confirmation, $fingerprint)) {
             return Response::error(self::EXPIRED_MESSAGE);
         }
 
@@ -133,9 +134,8 @@ class TemplateSaveTool extends WriteTool
      */
     private function ask(string $key, array $clean, string $fingerprint): ResponseFactory
     {
-        $token = Str::random(40);
-        $expires = now()->addMinutes(self::CONFIRMATION_MINUTES);
-        Cache::put($this->cacheKey($token), $fingerprint, $expires);
+        $expires = $this->confirmations->expiresAt();
+        $token = $this->confirmations->issue(self::CONFIRMATION_PURPOSE, $fingerprint);
 
         $previews = [];
 
@@ -176,10 +176,5 @@ class TemplateSaveTool extends WriteTool
             'user' => $user->getKey(),
             'token' => CurrentToken::id($user),
         ], JSON_THROW_ON_ERROR));
-    }
-
-    private function cacheKey(string $token): string
-    {
-        return 'mcp:template-save:'.hash('sha256', $token);
     }
 }

@@ -130,6 +130,14 @@ return [
         'selected' => 'Your choice',
     ],
 
+    'stock_alert' => [
+        'title' => 'Let me know when it’s back',
+        'text' => 'This piece is sold out. Leave your email and we’ll let you know once, when it’s back in stock.',
+        'email' => 'Your email',
+        'submit' => 'Notify me',
+        'sent' => 'We’ll let you know when it’s back.',
+    ],
+
     'error' => [
         'title_404' => 'Page not found',
         'text_404' => 'The address may be wrong, or the page no longer exists.',
@@ -309,6 +317,9 @@ return [
             'custom' => 'It is no longer for sale.',
         ],
         'blocked' => 'Some items can no longer be bought: remove them or change the quantity to continue.',
+        // O link do email do pagamento abandonado (CartRecoveryController).
+        'recover_skipped' => 'These can no longer be bought and were left out: :names.',
+        'recover_gone' => 'This purchase has already been completed or is no longer saved.',
         'below_minimum' => 'With this code the total falls below €0.50 and we cannot charge it here.',
         'talk_to_us' => 'Talk to us',
         'summary' => 'Summary',

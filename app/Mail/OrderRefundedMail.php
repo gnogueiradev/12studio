@@ -1,0 +1,79 @@
+<?php
+
+namespace App\Mail;
+
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\UsesEmailTemplate;
+use App\Models\Order;
+use App\Services\BrandSettings;
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Content;
+use Illuminate\Mail\Mailables\Envelope;
+
+/**
+ * O aviso do reembolso da encomenda
+ * (App\Automations\OrderRefundedAutomation). Transacional, sem promocao;
+ * sai pela caixa de saida, com `sendNow()`.
+ */
+class OrderRefundedMail extends Mailable
+{
+    use DeclaresEmailFamily, UsesEmailTemplate;
+
+    public function __construct(
+        public Order $order,
+    ) {}
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::TRANSACTIONAL;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'order_refunded';
+    }
+
+    public function envelope(): Envelope
+    {
+        return new Envelope(
+            subject: $this->templateSubject(),
+        );
+    }
+
+    public function content(): Content
+    {
+        $prose = $this->templateProse('intro', 'outro');
+
+        return new Content(
+            markdown: 'mail.orders.refunded',
+            with: [
+                'order' => $this->order,
+                'intro' => $prose['intro'],
+                'outro' => $prose['outro'],
+                // Uma introducao sem o numero (ou apagada) nao o tira do email.
+                'showOrderNumber' => ! str_contains($prose['intro']->plain, $this->order->order_number),
+            ],
+        );
+    }
+
+    protected function templateKey(): string
+    {
+        return 'order_refunded';
+    }
+
+    /**
+     * O nome como no pagamento recebido (o da encomenda).
+     *
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'nome' => $this->order->customer_name,
+            'encomenda' => $this->order->order_number,
+            'total' => number_format($this->order->total_cents / 100, 2, ',', ' ').' €',
+            'marca' => app(BrandSettings::class)->name(),
+        ];
+    }
+}

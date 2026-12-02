@@ -103,6 +103,16 @@ export const EMAIL_KINDS = [
     { value: 'welcome_promo_code', label: 'Código de boas-vindas' },
     { value: 'repeat_offer', label: 'Oferta de nova compra' },
     { value: 'repeat_offer_reminder', label: 'Lembrete da oferta' },
+    { value: 'multibanco_expiring', label: 'Referência Multibanco a expirar' },
+    { value: 'abandoned_payment', label: 'Pagamento abandonado' },
+    { value: 'abandoned_cart', label: 'Carrinho abandonado' },
+    { value: 'care_tips', label: 'Cuidados com a peça' },
+    { value: 'review_request', label: 'Pedido de opinião' },
+    { value: 'win_back', label: 'Saudades' },
+    { value: 'order_in_production', label: 'Encomenda em produção' },
+    { value: 'order_cancelled', label: 'Encomenda cancelada' },
+    { value: 'order_refunded', label: 'Encomenda reembolsada' },
+    { value: 'back_in_stock', label: 'Voltou ao stock' },
     { value: 'conversation_opened', label: 'Conversa aberta' },
     { value: 'conversation_replied', label: 'Resposta a conversa' },
     { value: 'api_key_created', label: 'Chave API criada' },
@@ -147,4 +157,48 @@ export const SKIP_REASONS = [
     { value: 'no_customer_base', label: 'Fora da base de clientes' },
     { value: 'quiet_hours', label: 'Horas de silêncio' },
     { value: 'daily_cap', label: 'Limite diário' },
+    { value: 'automation_first', label: 'Uma automação primeiro' },
+    { value: 'automation_off', label: 'Automação desligada' },
+    { value: 'no_longer_applies', label: 'Já não se aplicava' },
+    { value: 'no_base', label: 'Sem base legal' },
 ] as const;
+
+/** Os números das corridas de uma automação (`Automations::stats`). */
+export type AutomationStats = {
+    /** Os emails agendados (com linha na caixa de saída). */
+    scheduled: number;
+    sent: number;
+    /** Na fila ou a sair. */
+    waiting: number;
+    /** Os que não saíram, por motivo (`SKIP_REASONS`). */
+    skipped: Record<string, number>;
+};
+
+/** Uma automação no backoffice (`AutomationController::index`). */
+export type AutomationRow = {
+    key: string;
+    label: string;
+    description: string;
+    /**
+     * As famílias com que os emails podem sair (`EMAIL_FAMILIES`). O carrinho
+     * e o pagamento abandonados têm duas: cliente ou, a quem ainda não é
+     * cliente, marketing. Vazia sem templates no catálogo.
+     */
+    families: string[];
+    /** Com interruptor próprio (as ofertas, nas definições da montra). */
+    external: boolean;
+    enabled: boolean;
+    /** Desde quando está ligada; null desligada ou com interruptor próprio. */
+    enabledAt: string | null;
+    /** Quem a ligou ou desligou por último. */
+    changedBy: string | null;
+    templates: { key: string; label: string }[];
+    /** Só o pedido de opinião tem definições. */
+    settings: { url: string | null } | null;
+    /**
+     * Quantos emails saem se se ligar agora; null se a contagem falhou (e
+     * então não se pode ligar).
+     */
+    dueCount: number | null;
+    stats: AutomationStats;
+};

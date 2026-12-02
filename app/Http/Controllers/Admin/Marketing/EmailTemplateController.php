@@ -10,14 +10,24 @@ use App\Email\Templates\TemplatePreview;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SaveEmailTemplateRequest;
 use App\Http\Requests\AdminActionRequest;
+use App\Mail\AbandonedCartMail;
+use App\Mail\AbandonedPaymentMail;
+use App\Mail\BackInStockMail;
+use App\Mail\CareTipsMail;
+use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
+use App\Mail\OrderCancelledMail;
 use App\Mail\OrderConfirmationMail;
+use App\Mail\OrderInProductionMail;
 use App\Mail\OrderPaymentReceivedMail;
+use App\Mail\OrderRefundedMail;
 use App\Mail\OrderShippedMail;
 use App\Mail\RepeatOfferMail;
 use App\Mail\RepeatOfferReminderMail;
+use App\Mail\ReviewRequestMail;
 use App\Mail\WelcomePromoCodeMail;
+use App\Mail\WinBackMail;
 use App\Marketing\ContactKey;
 use App\Marketing\ContactRow;
 use App\Marketing\Contacts;
@@ -258,7 +268,7 @@ class EmailTemplateController extends Controller
     }
 
     /**
-     * @return array{mail: OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
+     * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
      */
     private function build(Request $request, string $key): array
     {

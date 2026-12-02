@@ -1,0 +1,202 @@
+<?php
+
+namespace App\Automations;
+
+use App\Automations\Concerns\FamilyByLegalBase;
+use App\Mail\AbandonedPaymentMail;
+use App\Models\AutomationRun;
+use App\Models\Checkout;
+use App\Models\Order;
+use App\Models\PromoCode;
+use Carbon\CarbonImmutable;
+use DateTimeInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Mail\Mailable;
+use Illuminate\Support\Facades\URL;
+use RuntimeException;
+
+/**
+ * O pagamento abandonado: um checkout da loja cuja sessao do Stripe expirou
+ * sem pagamento, ha entre 1 e 48 horas. A janela impede que ligar a
+ * automacao avise checkouts antigos; e os 48 h ficam muito antes do prune
+ * dos 30 dias.
+ *
+ * - so o checkout mais recente de cada email (um "Pagar" repetido, ou uma
+ *   compra ainda a decorrer, tira os anteriores);
+ * - nada se o email ja comprou (ou ficou a pagar no Multibanco) depois dele;
+ * - um por email por semana.
+ *
+ * A familia segue a regra D1(a): `customer` se o email e de um cliente da
+ * base, senao `marketing` com uma inscricao confirmada, senao nenhuma (a
+ * corrida fica com `no_base`, sem email). Sem nome no email: foi escrito
+ * por quem comprou e pode nao ser o dono do endereco.
+ */
+class AbandonedPaymentAutomation extends Automation
+{
+    use FamilyByLegalBase;
+
+    public const KEY = 'abandoned_payment';
+
+    public const STEP = 1;
+
+    /** A janela, em horas depois de a sessao expirar. */
+    private const FROM_HOURS = 1;
+
+    private const UNTIL_HOURS = 48;
+
+    /** Um email destes por endereco neste numero de dias. */
+    private const ONCE_EVERY_DAYS = 7;
+
+    /** A validade do link para voltar ao carrinho. */
+    public const LINK_DAYS = 14;
+
+    public function key(): string
+    {
+        return self::KEY;
+    }
+
+    public function label(): string
+    {
+        return 'Pagamento abandonado';
+    }
+
+    public function description(): string
+    {
+        return 'Um lembrete, entre 1 e 48 horas depois, a quem chegou ao pagamento na loja e não o terminou, com um link que volta a encher o carrinho. No máximo um por semana a cada pessoa.';
+    }
+
+    public function templateKeys(): array
+    {
+        return ['abandoned_payment'];
+    }
+
+    /**
+     * Uma lista (e nao um cursor): o varrimento escreve enquanto a percorre.
+     * Do mais recente para o mais antigo, para que o primeiro de cada email
+     * seja o que conta.
+     *
+     * @return list<AutomationCandidate>
+     */
+    public function due(CarbonImmutable $now): array
+    {
+        $candidates = [];
+        $seen = [];
+
+        $checkouts = Checkout::query()
+            ->where('status', 'open')
+            ->whereNull('order_id')
+            ->whereNotNull('customer')
+            ->whereBetween('expires_at', [$now->subHours(self::UNTIL_HOURS), $now->subHours(self::FROM_HOURS)])
+            ->orderByDesc('id')
+            ->get();
+
+        foreach ($checkouts as $checkout) {
+            $email = self::emailOf($checkout);
+
+            if ($email === null || isset($seen[$email])) {
+                continue;
+            }
+
+            $seen[$email] = true;
+
+            if ($this->hasNewerCheckout($checkout, $email)
+                || $this->boughtSince($email, $checkout->created_at ?? $now)
+                || $this->remindedRecently($email, $now)) {
+                continue;
+            }
+
+            $candidates[] = new AutomationCandidate('checkout', $checkout->id, self::STEP, $email, $this->familyFor($email), $now);
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * O checkout ainda existe, aberto e sem encomenda; o email nao comecou
+     * outra compra (um checkout mais recente) nem comprou desde entao.
+     */
+    public function stillApplies(AutomationRun $run): bool
+    {
+        $checkout = Checkout::query()->find($run->subject_id);
+
+        return $checkout !== null
+            && $checkout->status === 'open'
+            && $checkout->order_id === null
+            && self::emailOf($checkout) !== null
+            && ! $this->hasNewerCheckout($checkout, $run->email)
+            && ! $this->boughtSince($run->email, $checkout->created_at ?? now());
+    }
+
+    public function mail(AutomationRun $run): Mailable
+    {
+        $checkout = Checkout::query()->findOrFail($run->subject_id);
+        $family = (string) $run->family;
+        $optOut = OptOutLink::for($family, $run->email);
+
+        // O gate acabou de confirmar a base; sem saida, o email nao sai.
+        if ($optOut === null) {
+            throw new RuntimeException("A corrida #{$run->id} ja nao tem para onde sair.");
+        }
+
+        return new AbandonedPaymentMail($checkout, $family, self::recoveryUrl($checkout), $optOut);
+    }
+
+    /**
+     * O link para voltar ao carrinho: assinado sobre o caminho (so o id do
+     * checkout, nenhum dado pessoal), na rota sem idioma, com o host do
+     * `APP_URL`, como o `RepeatOffers::unsubscribeUrl`.
+     */
+    public static function recoveryUrl(Checkout $checkout): string
+    {
+        return rtrim((string) config('app.url'), '/')
+            .URL::temporarySignedRoute(
+                'store.cart.recover-checkout',
+                now()->addDays(self::LINK_DAYS),
+                ['checkout' => $checkout->id],
+                absolute: false,
+            );
+    }
+
+    private static function emailOf(Checkout $checkout): ?string
+    {
+        $email = $checkout->customer['email'] ?? null;
+
+        return is_string($email) ? PromoCode::normalizeEmail($email) : null;
+    }
+
+    /**
+     * Ha um checkout mais recente deste email (de qualquer estado). Os
+     * concluidos ja nao tem o email; esses apanha-os o `boughtSince`.
+     */
+    private function hasNewerCheckout(Checkout $checkout, string $email): bool
+    {
+        return Checkout::query()
+            ->where('id', '>', $checkout->id)
+            ->whereRaw("lower(trim(json_extract(customer, '$.email'))) = ?", [$email])
+            ->exists();
+    }
+
+    /**
+     * Uma encomenda deste email criada desde o checkout, paga ou ainda por
+     * pagar (no Multibanco): a compra fez-se, por este ou por outro caminho.
+     */
+    private function boughtSince(string $email, DateTimeInterface $since): bool
+    {
+        return Order::query()
+            ->whereRaw('lower(trim(email)) = ?', [$email])
+            ->where('created_at', '>=', $since)
+            ->where(fn (Builder $query) => $query
+                ->where('payment_status', 'paid')
+                ->orWhere('status', 'pending_payment'))
+            ->exists();
+    }
+
+    private function remindedRecently(string $email, CarbonImmutable $now): bool
+    {
+        return AutomationRun::query()
+            ->where('automation', self::KEY)
+            ->where('email', $email)
+            ->where('created_at', '>=', $now->subDays(self::ONCE_EVERY_DAYS))
+            ->exists();
+    }
+}

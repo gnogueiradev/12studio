@@ -193,6 +193,8 @@ export type ProductVariantData = {
         /** Peças prontas a enviar já (até ao limite geral); 0 por encomenda. */
         ready: number;
     };
+    /** Esgotada, de um produto de stock sem encomenda: o "Avisa-me quando voltar". */
+    notifyWhenBack: boolean;
 };
 
 export type ProductImageData = ResponsiveImageData & {

@@ -80,6 +80,151 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // Os avisos das automacoes dos eventos da encomenda, com o nome
+            // como no pagamento recebido. Sem promocao nenhuma.
+            new TemplateDefinition(
+                key: 'order_in_production',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Encomenda em produção',
+                fields: self::layeredFields(),
+                variables: $customer + $order,
+                defaults: [
+                    'subject' => 'A encomenda {{encomenda}} já está a ser feita',
+                    'intro' => 'Olá {{nome}}, começámos a fazer a encomenda **{{encomenda}}**. Avisamos-te quando seguir.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'order_cancelled',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Encomenda cancelada',
+                fields: self::layeredFields(),
+                variables: $customer + $order,
+                defaults: [
+                    'subject' => 'A encomenda {{encomenda}} foi cancelada',
+                    'intro' => "Olá {{nome}}, a encomenda **{{encomenda}}** foi cancelada.\n\nSe não pediste o cancelamento ou tens alguma dúvida, responde a este email.",
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'order_refunded',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Encomenda reembolsada',
+                fields: self::layeredFields(),
+                variables: $customer + $order,
+                defaults: [
+                    'subject' => 'Reembolso da encomenda {{encomenda}}',
+                    'intro' => 'Olá {{nome}}, fizemos o reembolso da encomenda **{{encomenda}}** ({{total}}). Conforme o meio de pagamento, pode demorar uns dias a aparecer na tua conta.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            // Sem nome, como a confirmacao. O painel Multibanco, o botao do
+            // talao e o aviso do cancelamento ficam fixos no Blade.
+            new TemplateDefinition(
+                key: 'multibanco_expiring',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Referência Multibanco a expirar',
+                fields: self::layeredFields(),
+                variables: [
+                    'encomenda' => $order['encomenda'],
+                    'total' => $order['total'],
+                    'validade' => self::variable('Pagar até', '2 de dezembro de 2026, 10:49'),
+                    'marca' => $order['marca'],
+                ],
+                defaults: [
+                    'subject' => 'Encomenda {{encomenda}}: a referência Multibanco expira em breve',
+                    'intro' => 'Olá, a referência Multibanco da encomenda **{{encomenda}}** expira a {{validade}}. Se ainda quiseres a encomenda, paga até lá com estes dados:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            // Sem nome (foi escrito por quem comprou). A lista dos itens, o
+            // botao para voltar ao carrinho e a saida da familia (`customer`
+            // ou `marketing`, a da corrida) ficam fixos no Blade.
+            new TemplateDefinition(
+                key: 'abandoned_payment',
+                family: EmailFamily::CUSTOMER,
+                label: 'Pagamento abandonado',
+                fields: self::layeredFields(),
+                variables: ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Ficou uma compra a meio na {{marca}}',
+                    'intro' => 'Começaste uma compra na {{marca}} e o pagamento não chegou ao fim. Guardámos o que escolheste:',
+                    'outro' => "Se tiveres alguma dúvida, responde a este email.\n\nObrigado,\n{{marca}}",
+                ],
+            ),
+            // O nome e o da conta (o carrinho e de um cliente com sessao). A
+            // lista dos itens, o botao para retomar o carrinho e a saida da
+            // familia (a da corrida) ficam fixos no Blade.
+            new TemplateDefinition(
+                key: 'abandoned_cart',
+                family: EmailFamily::CUSTOMER,
+                label: 'Carrinho abandonado',
+                fields: self::layeredFields(),
+                variables: $customer + ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Deixaste peças no carrinho da {{marca}}',
+                    'intro' => 'Olá {{nome}}, guardámos o teu carrinho. Quando quiseres, é só voltar:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            // Depois do envio. O nome e o da conta (o cliente da base). A
+            // saida das ofertas fica fixa no Blade; na opiniao, tambem o botao
+            // (so com o link gravado na automacao) ou a linha de recurso.
+            new TemplateDefinition(
+                key: 'care_tips',
+                family: EmailFamily::CUSTOMER,
+                label: 'Cuidados com a peça',
+                fields: self::layeredFields(),
+                variables: $customer + ['encomenda' => $order['encomenda'], 'marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Como cuidar da tua peça da {{marca}}',
+                    'intro' => "Olá {{nome}}, a encomenda **{{encomenda}}** já deve ter chegado. Ficam aqui uns cuidados para a peça durar muitos anos:\n\n– Longe do sol direto e de fontes de calor, como radiadores ou um carro ao sol: o plástico pode deformar.\n– Para limpar, chega um pano macio e ligeiramente húmido. Evita álcool e produtos agressivos.\n– Se a peça tiver partes que encaixam, encaixa e desencaixa com calma.",
+                    'outro' => "Qualquer dúvida, responde a este email.\n\nObrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'review_request',
+                family: EmailFamily::CUSTOMER,
+                label: 'Pedido de opinião',
+                fields: self::layeredFields(),
+                variables: $customer + ['encomenda' => $order['encomenda'], 'marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'O que achaste da encomenda {{encomenda}}?',
+                    'intro' => 'Olá {{nome}}, já passaram uns dias desde que a encomenda **{{encomenda}}** chegou. Gostávamos muito de saber o que achaste: a tua opinião ajuda-nos a melhorar e ajuda outras pessoas a escolher.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            // O botao para a loja e a saida das ofertas ficam fixos no Blade.
+            // Sem desconto.
+            new TemplateDefinition(
+                key: 'win_back',
+                family: EmailFamily::CUSTOMER,
+                label: 'Saudades',
+                fields: self::layeredFields(),
+                variables: $customer + ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Há novidades na {{marca}}',
+                    'intro' => 'Olá {{nome}}, já há algum tempo que não passas pela {{marca}}. Entretanto chegaram peças novas à loja.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            // O botao para a pagina do produto e a linha do rodape ficam
+            // fixos no Blade. Sem nome: o email foi escrito na montra.
+            new TemplateDefinition(
+                key: 'back_in_stock',
+                family: EmailFamily::REQUEST,
+                label: 'Voltou ao stock',
+                fields: self::layeredFields(),
+                variables: [
+                    'produto' => self::variable('Produto', 'Vaso Geométrico (Grande)'),
+                    'marca' => $order['marca'],
+                ],
+                defaults: [
+                    'subject' => 'Voltou: {{produto}}',
+                    'intro' => 'Pediste para te avisarmos: **{{produto}}** já está disponível na {{marca}}.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
             // Nas ofertas e nas boas-vindas, o painel do codigo, as condicoes
             // (com a validade) e a recusa ficam fixos no Blade.
             new TemplateDefinition(

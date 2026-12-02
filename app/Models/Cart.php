@@ -9,14 +9,22 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Prunable;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * O carrinho de quem compra sem conta: vive num cookie com o token e na base
  * de dados com as linhas. Nao guarda precos — o CartQuoter le-os sempre.
  *
+ * `user_id` e o cliente com sessao que lhe escreveu pela ultima vez (o
+ * CartService grava-o; nunca a equipa): e o carrinho abandonado que o
+ * procura (App\Automations\AbandonedCartAutomation). Sem chave estrangeira
+ * (no SQLite reconstruiria a tabela): apagar o utilizador deixa o id, e a
+ * relacao `user` devolve null.
+ *
  * @property int $id
  * @property string $token
+ * @property int|null $user_id
  * @property string|null $promo_code
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -28,6 +36,12 @@ class Cart extends Model
     use HasFactory;
 
     use Prunable;
+
+    /** @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
 
     /** @return HasMany<CartItem, $this> */
     public function items(): HasMany

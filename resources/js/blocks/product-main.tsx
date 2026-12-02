@@ -15,6 +15,7 @@ import { BuyBox } from '@/components/store/buy-box';
 import { ConversationForm } from '@/components/store/conversation-form';
 import { ProductPrice } from '@/components/store/product-card';
 import { ResponsiveImage } from '@/components/store/responsive-image';
+import { StockAlertForm } from '@/components/store/stock-alert-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -706,6 +707,13 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
                                     </span>
                                 )}
                         </p>
+                    )}
+
+                    {!canBuy && selected?.notifyWhenBack && (
+                        <StockAlertForm
+                            key={selected.id}
+                            variantId={selected.id}
+                        />
                     )}
 
                     {!canBuy && (

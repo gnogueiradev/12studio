@@ -80,7 +80,7 @@ final class CartQuoter
             itemId: $item->id,
             variant: $variant,
             productName: $product->name,
-            variantLabel: $this->variantLabel($variant),
+            variantLabel: self::variantLabel($variant),
             sku: $variant->sku,
             qty: $item->qty,
             maxQty: $check->maxQty,
@@ -102,7 +102,7 @@ final class CartQuoter
      * Stripe, no email e na encomenda. Com os nomes da lingua da loja, como o
      * resto da encomenda — o cliente ve-os traduzidos no CartPresenter.
      */
-    private function variantLabel(Variant $variant): ?string
+    public static function variantLabel(Variant $variant): ?string
     {
         $locale = (string) config('locales.default');
 

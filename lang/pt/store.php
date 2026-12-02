@@ -137,6 +137,14 @@ return [
         'selected' => 'A tua escolha',
     ],
 
+    'stock_alert' => [
+        'title' => 'Avisa-me quando voltar',
+        'text' => 'Esta peça esgotou. Deixa o teu email e avisamos-te uma vez, quando voltar ao stock.',
+        'email' => 'O teu email',
+        'submit' => 'Avisa-me',
+        'sent' => 'Avisamos-te quando voltar.',
+    ],
+
     'error' => [
         'title_404' => 'Página não encontrada',
         'text_404' => 'O endereço pode estar errado, ou a página já não existe.',
@@ -316,6 +324,9 @@ return [
             'custom' => 'Já não está à venda.',
         ],
         'blocked' => 'Há artigos que já não se podem comprar: remove-os ou acerta a quantidade para continuar.',
+        // O link do email do pagamento abandonado (CartRecoveryController).
+        'recover_skipped' => 'Já não se podem comprar e ficaram de fora: :names.',
+        'recover_gone' => 'Esta compra já foi concluída ou já não está guardada.',
         'below_minimum' => 'Com este código o total fica abaixo de 0,50 € e não o conseguimos cobrar aqui.',
         'talk_to_us' => 'Fala connosco',
         'summary' => 'Resumo',

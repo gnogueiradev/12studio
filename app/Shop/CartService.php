@@ -6,10 +6,12 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Product;
 use App\Models\PromoCode;
+use App\Models\User;
 use App\Models\Variant;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -18,6 +20,12 @@ use Illuminate\Validation\ValidationException;
  * Tudo o que muda um carrinho. Nao calcula precos (e do CartQuoter) e nao
  * cria nada em leituras: so o `add` cria o carrinho, e so depois de validar.
  * Cada escrita faz touch ao carrinho, que e o que o mantem vivo ate ao prune.
+ *
+ * Cada escrita de um cliente com sessao (a guarda `customer`, nunca a
+ * equipa) grava-o no carrinho (`user_id`); outro cliente passa a ser o dono,
+ * e uma escrita sem sessao de cliente (um visitante, ou a equipa) larga o
+ * dono (`user_id` a null). E o que o carrinho abandonado procura
+ * (App\Automations\AbandonedCartAutomation).
  */
 class CartService
 {
@@ -62,6 +70,7 @@ class CartService
 
                 $cart = new Cart;
                 $cart->token = Str::random(64);
+                $this->claim($cart);
                 $cart->save();
             }
 
@@ -73,7 +82,7 @@ class CartService
                 $this->writeLine($cart, $variant, $qty, $clean, $hash);
             }
 
-            $cart->touch();
+            $this->touch($cart);
 
             return $cart;
         });
@@ -89,7 +98,7 @@ class CartService
         $this->assertBuyable($item->variant, $qty);
 
         $item->update(['qty' => $qty]);
-        $cart->touch();
+        $this->touch($cart);
     }
 
     /**
@@ -100,7 +109,7 @@ class CartService
         $this->assertOwns($cart, $item);
 
         $item->delete();
-        $cart->touch();
+        $this->touch($cart);
     }
 
     /**
@@ -117,14 +126,14 @@ class CartService
         }
 
         $cart->update(['promo_code' => $code === '' ? null : $code]);
-        $cart->touch();
+        $this->touch($cart);
     }
 
     public function clear(Cart $cart): void
     {
         $cart->items()->delete();
         $cart->update(['promo_code' => null]);
-        $cart->touch();
+        $this->touch($cart);
     }
 
     /**
@@ -236,6 +245,27 @@ class CartService
             'personalization' => $clean === [] ? null : $clean,
             'personalization_hash' => $hash,
         ]);
+    }
+
+    /** O touch de cada escrita, com o cliente que a fez. */
+    private function touch(Cart $cart): void
+    {
+        $this->claim($cart);
+        $cart->touch();
+    }
+
+    /**
+     * Grava no carrinho quem lhe escreve (o `save` do touch leva-o): o
+     * cliente com sessao. Sem sessao de cliente (ou da equipa, que nunca e
+     * dona), o carrinho deixa de ser de alguem: num computador partilhado, o
+     * email do carrinho abandonado de um cliente podia levar o que outra
+     * pessoa la pos.
+     */
+    private function claim(Cart $cart): void
+    {
+        $user = Auth::guard('customer')->user();
+
+        $cart->user_id = $user instanceof User && ! $user->isStaff() ? $user->id : null;
     }
 
     private function assertOwns(Cart $cart, CartItem $item): void

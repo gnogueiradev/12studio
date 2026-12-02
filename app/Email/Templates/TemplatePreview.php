@@ -2,18 +2,34 @@
 
 namespace App\Email\Templates;
 
+use App\Email\EmailFamily;
+use App\Mail\AbandonedCartMail;
+use App\Mail\AbandonedPaymentMail;
+use App\Mail\BackInStockMail;
+use App\Mail\CareTipsMail;
+use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
+use App\Mail\OrderCancelledMail;
 use App\Mail\OrderConfirmationMail;
+use App\Mail\OrderInProductionMail;
 use App\Mail\OrderPaymentReceivedMail;
+use App\Mail\OrderRefundedMail;
 use App\Mail\OrderShippedMail;
 use App\Mail\RepeatOfferMail;
 use App\Mail\RepeatOfferReminderMail;
+use App\Mail\ReviewRequestMail;
 use App\Mail\WelcomePromoCodeMail;
+use App\Mail\WinBackMail;
+use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\RepeatOffer;
+use App\Models\StockAlert;
+use App\Models\User;
+use App\Models\Variant;
 use Illuminate\Database\Eloquent\Collection;
 use InvalidArgumentException;
 
@@ -57,7 +73,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail, sample: bool}
+     * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
@@ -94,6 +110,57 @@ class TemplatePreview
                     'tracking_url' => $shop,
                 ]),
             ),
+            'order_in_production' => $this->orderMail(
+                $email,
+                fn (Order $order): OrderInProductionMail => new OrderInProductionMail($order),
+                $this->sampleOrder(['status' => 'in_production']),
+            ),
+            // A ultima encomenda do contacto nesse estado, ou a de exemplo.
+            'order_cancelled' => $this->endedOrderMail(
+                $email,
+                'cancelled',
+                fn (Order $order): OrderCancelledMail => new OrderCancelledMail($order),
+                $this->sampleOrder(['status' => 'cancelled', 'cancelled_at' => now()]),
+            ),
+            'order_refunded' => $this->endedOrderMail(
+                $email,
+                'refunded',
+                fn (Order $order): OrderRefundedMail => new OrderRefundedMail($order),
+                $this->sampleOrder(['status' => 'refunded', 'payment_status' => 'refunded']),
+            ),
+            // Como a variante Multibanco da confirmacao: so dados de exemplo.
+            'multibanco_expiring' => [new MultibancoExpiringMail($this->multibancoOrder(1)), true],
+            // So dados de exemplo: o checkout de uma compra a meio nao fica
+            // ligado a um contacto. O link e a saida sao so a loja.
+            'abandoned_payment' => [new AbandonedPaymentMail($this->sampleCheckout(), EmailFamily::CUSTOMER, $shop, $shop), true],
+            // So dados de exemplo (um cliente e um carrinho em memoria). O
+            // link e a saida sao so a loja.
+            'abandoned_cart' => [new AbandonedCartMail(
+                (new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']),
+                [
+                    ['name' => 'Vaso Geométrico', 'label' => 'Grande', 'qty' => 2],
+                    ['name' => 'Marcador de livro', 'label' => null, 'qty' => 1],
+                ],
+                EmailFamily::CUSTOMER,
+                $shop,
+                $shop,
+            ), true],
+            // A ultima encomenda paga do contacto, ou a de exemplo (enviada).
+            // A saida e so a loja; o link das opinioes e o gravado, inerte.
+            'care_tips' => $this->orderMail(
+                $email,
+                fn (Order $order): CareTipsMail => new CareTipsMail($order, $shop),
+                $this->shippedSampleOrder(),
+            ),
+            'review_request' => $this->orderMail(
+                $email,
+                fn (Order $order): ReviewRequestMail => new ReviewRequestMail($order, $shop),
+                $this->shippedSampleOrder(),
+            ),
+            'win_back' => $this->winBackMail($email, $shop),
+            // O ultimo aviso do contacto, ou uma peca de exemplo (so em
+            // memoria). O botao e so a loja.
+            'back_in_stock' => $this->backInStockMail($email, $shop),
             'repeat_offer', 'repeat_offer_reminder' => $this->offerMail($key, $email, $shop),
             'welcome_promo_code' => $this->welcomeMail($email),
             'newsletter_confirmation' => [new NewsletterConfirmationMail($shop), true],
@@ -108,7 +175,7 @@ class TemplatePreview
     }
 
     /**
-     * @template TMail of OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail
+     * @template TMail of OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|CareTipsMail|ReviewRequestMail
      *
      * @param  callable(Order): TMail  $make
      * @return array{0: TMail, 1: bool}
@@ -120,6 +187,27 @@ class TemplatePreview
             ->where('payment_status', 'paid')
             ->whereNotIn('status', ['cancelled', 'refunded'])
             ->with('items')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        return $order === null ? [$make($sample), true] : [$make($order), false];
+    }
+
+    /**
+     * Uma encomenda cancelada ou reembolsada: a ultima do contacto nesse
+     * estado, ou a de exemplo.
+     *
+     * @template TMail of OrderCancelledMail|OrderRefundedMail
+     *
+     * @param  callable(Order): TMail  $make
+     * @return array{0: TMail, 1: bool}
+     */
+    private function endedOrderMail(?string $email, string $status, callable $make, Order $sample): array
+    {
+        $order = $email === null ? null : Order::query()
+            ->whereRaw('lower(trim(email)) = ?', [$email])
+            ->where('status', $status)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->first();
@@ -158,6 +246,51 @@ class TemplatePreview
             : new RepeatOfferReminderMail($promoCode, (string) $orderNumber, $shop);
 
         return [$mail, $sample];
+    }
+
+    /**
+     * O cliente com esse email, ou um de exemplo (so em memoria). O botao e a
+     * saida sao so a loja.
+     *
+     * @return array{0: WinBackMail, 1: bool}
+     */
+    private function winBackMail(?string $email, string $shop): array
+    {
+        $user = $email === null ? null : User::query()
+            ->customers()
+            ->whereRaw('lower(trim(email)) = ?', [$email])
+            ->orderBy('id')
+            ->first();
+
+        if ($user !== null) {
+            return [new WinBackMail($user, $shop, $shop), false];
+        }
+
+        return [new WinBackMail((new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']), $shop, $shop), true];
+    }
+
+    /**
+     * @return array{0: BackInStockMail, 1: bool}
+     */
+    private function backInStockMail(?string $email, string $shop): array
+    {
+        $alert = $email === null ? null : StockAlert::query()
+            ->where('email', $email)
+            ->whereHas('variant')
+            ->with(['variant.product', 'variant.color', 'variant.material'])
+            ->orderByDesc('id')
+            ->first();
+
+        if ($alert !== null) {
+            return [new BackInStockMail($alert->variant, $shop), false];
+        }
+
+        $variant = (new Variant)->forceFill(['size_label' => 'Grande', 'color_id' => null, 'material_id' => null]);
+        $variant->setRelation('product', (new Product)->forceFill(['name' => 'Vaso Geométrico', 'slug' => 'vaso-geometrico']));
+        $variant->setRelation('color', null);
+        $variant->setRelation('material', null);
+
+        return [new BackInStockMail($variant, $shop), true];
     }
 
     /**
@@ -233,10 +366,38 @@ class TemplatePreview
     }
 
     /**
-     * Por pagar no Multibanco, com a referencia ja guardada e a 3 dias de
-     * expirar: o `MultibancoReference` usa-a e nunca chama o Stripe.
+     * A encomenda de exemplo, ja enviada e com a conta do cliente (o nome dos
+     * emails de depois do envio e o da conta), so em memoria.
      */
-    private function multibancoOrder(): Order
+    private function shippedSampleOrder(): Order
+    {
+        $order = $this->sampleOrder(['status' => 'shipped', 'shipped_at' => now()]);
+        $order->setRelation('user', (new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']));
+
+        return $order;
+    }
+
+    /**
+     * Um checkout de exemplo, so em memoria, com os itens da encomenda de
+     * exemplo.
+     */
+    private function sampleCheckout(): Checkout
+    {
+        return (new Checkout)->forceFill([
+            'status' => 'open',
+            'items_snapshot' => [
+                ['product_name' => 'Vaso Geométrico', 'variant_label' => 'Grande', 'qty' => 2],
+                ['product_name' => 'Marcador de livro', 'variant_label' => null, 'qty' => 1],
+            ],
+        ]);
+    }
+
+    /**
+     * Por pagar no Multibanco, com a referencia ja guardada e a uns dias de
+     * expirar (3 na confirmacao, 1 no aviso de que expira): o
+     * `MultibancoReference` usa-a e nunca chama o Stripe.
+     */
+    private function multibancoOrder(int $expiresInDays = 3): Order
     {
         return $this->sampleOrder([
             'status' => 'pending_payment',
@@ -247,7 +408,7 @@ class TemplatePreview
             'multibanco_reference' => [
                 'entity' => '12345',
                 'reference' => '123456789',
-                'expires_at' => now()->addDays(3)->getTimestamp(),
+                'expires_at' => now()->addDays($expiresInDays)->getTimestamp(),
                 'voucher_url' => null,
             ],
         ]);

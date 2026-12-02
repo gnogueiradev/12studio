@@ -36,6 +36,12 @@ trait UsesEmailTemplate
     /** A chave do `TemplateCatalog`. */
     abstract protected function templateKey(): string;
 
+    /** A chave do template, para quem manda o email (a versao gravada vai para a caixa de saida). */
+    public function emailTemplateKey(): string
+    {
+        return $this->templateKey();
+    }
+
     /**
      * Os valores das variaveis deste envio.
      *

@@ -2,6 +2,8 @@
 
 namespace App\Store;
 
+use App\Automations\Automations;
+use App\Automations\BackInStockAutomation;
 use App\Models\Category;
 use App\Models\Color;
 use App\Models\Material;
@@ -62,6 +64,10 @@ final class ProductDetail
             $variants->each(fn (Variant $variant) => $variant->setRelation('product', $product));
         }
 
+        // O "Avisa-me" so com a automacao ligada: desligada, nao se guardam
+        // emails que nunca iam receber nada.
+        $alerts = $shop && app(Automations::class)->enabled(BackInStockAutomation::KEY);
+
         return [
             'id' => $product->id,
             'name' => (string) $product->translated('name', $locale),
@@ -87,24 +93,40 @@ final class ProductDetail
                 ->map(fn (Material $material): array => ['id' => $material->id, 'name' => $material->translatedName($locale)])
                 ->all(),
             'sizes' => $variants->pluck('size_label')->filter()->unique()->values()->all(),
-            'variants' => $variants->map(fn (Variant $variant): array => [
-                'id' => $variant->id,
-                'colorId' => $variant->color_id,
-                'materialId' => $variant->material_id,
-                'size' => $variant->size_label,
-                'price' => $variant->price_cents,
-                'compareAt' => $variant->isOnSale() ? $variant->compare_at_cents : null,
-                'ready' => $product->fulfillment_mode === 'in_stock' && $variant->available_stock > 0,
-                'specs' => array_filter([
-                    'length' => $variant->length_mm,
-                    'width' => $variant->width_mm,
-                    'height' => $variant->height_mm,
-                    'weight' => $variant->product_weight_grams,
-                ], fn (?int $value): bool => $value !== null && $value > 0),
-                'buy' => $shop ? self::buy($variant, $forSale[$variant->id] ?? false) : self::NOT_BUYING,
-            ])->values()->all(),
+            'variants' => $variants->map(fn (Variant $variant): array => self::variant($product, $variant, $shop, $forSale[$variant->id] ?? false, $alerts))->values()->all(),
             'defaultVariantId' => $default?->id,
             'personalization' => self::personalization($product, $locale ?? app()->getLocale()),
+        ];
+    }
+
+    /**
+     * Uma variante. A quem pode comprar, o `buy` e se a variante aceita o
+     * "Avisa-me quando voltar" (`notifyWhenBack`: com a automacao ligada,
+     * esgotada, de um produto de stock sem encomenda, o `SOLD_OUT` do
+     * Buyable).
+     *
+     * @return array<string, mixed>
+     */
+    private static function variant(Product $product, Variant $variant, bool $shop, bool $forSale, bool $alerts): array
+    {
+        $check = $shop ? Buyable::check($variant, 1, $forSale) : null;
+
+        return [
+            'id' => $variant->id,
+            'colorId' => $variant->color_id,
+            'materialId' => $variant->material_id,
+            'size' => $variant->size_label,
+            'price' => $variant->price_cents,
+            'compareAt' => $variant->isOnSale() ? $variant->compare_at_cents : null,
+            'ready' => $product->fulfillment_mode === 'in_stock' && $variant->available_stock > 0,
+            'specs' => array_filter([
+                'length' => $variant->length_mm,
+                'width' => $variant->width_mm,
+                'height' => $variant->height_mm,
+                'weight' => $variant->product_weight_grams,
+            ], fn (?int $value): bool => $value !== null && $value > 0),
+            'buy' => $check === null ? self::NOT_BUYING : self::buy($variant, $check),
+            'notifyWhenBack' => $alerts && $check !== null && $check->reason === Buyable::SOLD_OUT,
         ];
     }
 
@@ -117,9 +139,8 @@ final class ProductDetail
      *
      * @return array{ok: bool, mode: string|null, maxQty: int|null, ready: int}
      */
-    private static function buy(Variant $variant, bool $forSale): array
+    private static function buy(Variant $variant, Buyable $check): array
     {
-        $check = Buyable::check($variant, 1, $forSale);
         $ready = $check->ok && $variant->product->fulfillment_mode === 'in_stock'
             ? min(max(0, $variant->available_stock), (int) config('shop.cart.max_qty'))
             : 0;

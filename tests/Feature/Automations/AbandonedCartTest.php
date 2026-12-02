@@ -1,0 +1,496 @@
+<?php
+
+namespace Tests\Feature\Automations;
+
+use App\Automations\AbandonedCartAutomation;
+use App\Automations\AutomationCandidate;
+use App\Automations\Automations;
+use App\Automations\AutomationSender;
+use App\Email\EmailFamily;
+use App\Email\GateDecision;
+use App\Email\Templates\TemplateCatalog;
+use App\Email\Templates\TemplatePreview;
+use App\Mail\AbandonedCartMail;
+use App\Models\AutomationRun;
+use App\Models\Cart;
+use App\Models\CartItem;
+use App\Models\Checkout;
+use App\Models\Color;
+use App\Models\NewsletterSubscription;
+use App\Models\Order;
+use App\Models\OutboundEmail;
+use App\Models\Product;
+use App\Models\User;
+use App\Models\Variant;
+use App\Services\SettingService;
+use App\Services\StoreSettings;
+use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Email\Templates\ComparesMailFixtures;
+use Tests\Feature\Stripe\FakesStripe;
+use Tests\TestCase;
+
+/**
+ * O carrinho abandonado de quem tem sessao: o carrinho guarda o cliente que
+ * lhe escreveu (nunca a equipa) e, entre 24 e 72 horas depois da ultima
+ * escrita, sem checkout nem compra, sai um lembrete. Uma vez por carrinho e
+ * no maximo um a cada 14 dias por email; a familia segue a regra D1(a).
+ */
+class AbandonedCartTest extends TestCase
+{
+    use ComparesMailFixtures;
+    use FakesStripe;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Lisboa = UTC em novembro; dentro das horas de envio.
+        $this->travelTo(Carbon::parse('2026-11-25 10:00:00'));
+        $this->fixMailEnvironment();
+        Mail::fake();
+        $this->automations()->enable(AbandonedCartAutomation::KEY, null);
+    }
+
+    private function automations(): Automations
+    {
+        return app(Automations::class);
+    }
+
+    private function automation(): AbandonedCartAutomation
+    {
+        $automation = $this->automations()->get(AbandonedCartAutomation::KEY);
+        $this->assertInstanceOf(AbandonedCartAutomation::class, $automation);
+
+        return $automation;
+    }
+
+    private function deliver(): void
+    {
+        app(AutomationSender::class)->sendBatch(100);
+    }
+
+    /**
+     * Um carrinho de `$user` (ou de ninguem) com uma linha, escrito pela
+     * ultima vez ha `$hoursAgo` horas.
+     */
+    private function cart(?User $user, float $hoursAgo = 30, bool $withItems = true): Cart
+    {
+        $at = now()->subMinutes((int) round($hoursAgo * 60));
+        $cart = Cart::factory()->create(['user_id' => $user?->id, 'created_at' => $at, 'updated_at' => $at]);
+
+        if ($withItems) {
+            CartItem::factory()->for($cart)->create(['created_at' => $at, 'updated_at' => $at]);
+        }
+
+        return $cart;
+    }
+
+    /** Um cliente da base (CustomerBase), com a compra paga de ha um mes. */
+    private function customer(string $email, string $name = 'Ana Silva'): User
+    {
+        $user = User::factory()->create(['email' => $email, 'name' => $name]);
+        $order = Order::factory()->paid()->channel('website')->create([
+            'user_id' => $user->id,
+            'email' => $email,
+            'status' => 'shipped',
+            'created_at' => now()->subMonth(),
+        ]);
+        Checkout::factory()->create([
+            'user_id' => $user->id,
+            'order_id' => $order->id,
+            'customer' => null,
+            'status' => 'completed',
+            'marketing_opt_out' => false,
+            'created_at' => now()->subMonth(),
+        ]);
+
+        return $user;
+    }
+
+    /** @return list<int> */
+    private function dueIds(): array
+    {
+        return collect($this->automation()->due(CarbonImmutable::now()))
+            ->map(fn (AutomationCandidate $candidate): int => $candidate->subjectId)
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    private function openShop(): void
+    {
+        config(['access.store_open' => true]);
+        $this->fakeStripe();
+        app(SettingService::class)->set(StoreSettings::KEY_SHOP, 'on');
+        RateLimiter::clear('cart');
+    }
+
+    private function asGuest(): void
+    {
+        Auth::guard('customer')->forgetUser();
+        Auth::guard('web')->forgetUser();
+    }
+
+    public function test_a_customer_cart_gets_the_user_and_a_guest_or_staff_write_lets_go(): void
+    {
+        $this->openShop();
+        $cookie = (string) config('shop.cart.cookie');
+        $variant = Variant::factory()->create(['price_cents' => 1000]);
+        $other = Variant::factory()->create(['price_cents' => 500]);
+        $ana = User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $bruno = User::factory()->create(['email' => 'bruno@exemplo.pt']);
+        $admin = User::factory()->admin()->create();
+        $production = User::factory()->production()->create();
+
+        // Sem sessao, o carrinho nao e de ninguem.
+        $response = $this->post('/carrinho/itens', ['variant_id' => $variant->id, 'qty' => 1]);
+        $token = (string) $response->getCookie($cookie)?->getValue();
+        $cart = Cart::query()->where('token', $token)->sole();
+        $this->assertNull($cart->user_id);
+
+        // A primeira escrita de um cliente com sessao grava-o.
+        $this->actingAs($ana, 'customer')->withCookie($cookie, $token)
+            ->post('/carrinho/itens', ['variant_id' => $other->id, 'qty' => 1]);
+        $this->assertSame($ana->id, $cart->refresh()->user_id);
+
+        // Uma escrita sem sessao, mais tarde, larga-o: num computador
+        // partilhado, o email do carrinho abandonado da Ana podia levar o
+        // que outra pessoa la pos.
+        $this->asGuest();
+        $item = $cart->items()->where('variant_id', $other->id)->sole();
+        $this->withCookie($cookie, $token)->patch("/carrinho/itens/{$item->id}/quantidade", ['qty' => 2]);
+        $this->assertSame(2, $item->refresh()->qty);
+        $this->assertNull($cart->refresh()->user_id);
+
+        // A equipa nunca: nem pela guarda da equipa, nem pela do cliente. E
+        // tambem larga o dono que la estava.
+        $this->actingAs($ana, 'customer')->withCookie($cookie, $token)
+            ->post('/carrinho/codigo', ['promo_code' => 'ANA']);
+        $this->assertSame($ana->id, $cart->refresh()->user_id);
+        $this->asGuest();
+        $this->actingAs($admin, 'web')->withCookie($cookie, $token)
+            ->post('/carrinho/codigo', ['promo_code' => 'NADA']);
+        $this->assertNull($cart->refresh()->user_id);
+        $this->asGuest();
+        $this->actingAs($ana, 'customer')->withCookie($cookie, $token)
+            ->post('/carrinho/codigo', ['promo_code' => 'ANA']);
+        $this->assertSame($ana->id, $cart->refresh()->user_id);
+        $this->asGuest();
+        $this->actingAs($production, 'customer')->withCookie($cookie, $token)
+            ->delete('/carrinho/codigo/remover');
+        $this->assertNull($cart->refresh()->user_id);
+
+        // Outro cliente que escreve no mesmo carrinho passa a ser o dono.
+        $this->asGuest();
+        $this->actingAs($bruno, 'customer')->withCookie($cookie, $token)
+            ->delete("/carrinho/itens/{$item->id}/remover");
+        $this->assertSame($bruno->id, $cart->refresh()->user_id);
+
+        // Apagar o utilizador nao toca no carrinho: sem chave estrangeira, o
+        // id fica la, pendurado (o carrinho abandonado ignora-o).
+        $bruno->delete();
+        $this->assertSame($bruno->id, $cart->refresh()->user_id);
+        $this->assertSame(1, $cart->items()->count());
+
+        // Um carrinho novo (sem cookie) de um cliente com sessao ja nasce dele.
+        $this->defaultCookies = [];
+        $fresh = $this->actingAs($ana, 'customer')->post('/carrinho/itens', ['variant_id' => $variant->id, 'qty' => 1]);
+        $created = Cart::query()->where('token', (string) $fresh->getCookie($cookie)?->getValue())->sole();
+        $this->assertFalse($created->is($cart));
+        $this->assertSame($ana->id, $created->user_id);
+    }
+
+    public function test_due_window_and_exclusions(): void
+    {
+        $ana = $this->customer('Ana@Exemplo.pt');
+        $inside = $this->cart($ana, 30);
+        $nearStart = $this->cart(User::factory()->create(['email' => 'bruno@exemplo.pt']), 24.25);
+        $nearEnd = $this->cart(User::factory()->create(['email' => 'carla@exemplo.pt']), 71.5);
+
+        // Fora da janela, vazio, de ninguem, da equipa, sem email, desativado.
+        $this->cart(User::factory()->create(['email' => 'cedo@exemplo.pt']), 23);
+        $this->cart(User::factory()->create(['email' => 'tarde@exemplo.pt']), 73);
+        $this->cart(User::factory()->create(['email' => 'vazio@exemplo.pt']), 30, withItems: false);
+        $this->cart(null, 30);
+        $this->cart(User::factory()->admin()->create(['email' => 'admin@exemplo.pt']), 30);
+        $this->cart(User::factory()->production()->create(['email' => 'producao@exemplo.pt']), 30);
+        $this->cart(User::factory()->withoutEmail()->create(), 30);
+        $this->cart(User::factory()->disabled()->create(['email' => 'desativado@exemplo.pt']), 30);
+
+        // Do mesmo cliente, so o carrinho mais recente.
+        $dora = User::factory()->create(['email' => 'dora@exemplo.pt']);
+        $this->cart($dora, 60);
+        $newest = $this->cart($dora, 30);
+
+        // Um checkout deste carrinho nas ultimas 72 h tira-o; um mais antigo nao.
+        $withCheckout = $this->cart(User::factory()->create(['email' => 'eva@exemplo.pt']), 30);
+        Checkout::factory()->create(['cart_id' => $withCheckout->id, 'created_at' => now()->subHours(40)]);
+        $oldCheckout = $this->cart(User::factory()->create(['email' => 'filipa@exemplo.pt']), 30);
+        Checkout::factory()->create(['cart_id' => $oldCheckout->id, 'created_at' => now()->subHours(80)]);
+
+        // Uma compra paga (ou por pagar no Multibanco) depois da ultima escrita.
+        $gil = User::factory()->create(['email' => 'gil@exemplo.pt']);
+        $this->cart($gil, 30);
+        Order::factory()->paid()->create(['user_id' => $gil->id, 'email' => 'gil@exemplo.pt', 'created_at' => now()->subHours(20)]);
+        $hugo = User::factory()->create(['email' => 'hugo@exemplo.pt']);
+        $this->cart($hugo, 30);
+        Order::factory()->create(['user_id' => $hugo->id, 'email' => 'hugo@exemplo.pt', 'status' => 'pending_payment', 'payment_status' => 'pending', 'created_at' => now()->subHours(20)]);
+        // Uma compra de antes da ultima escrita nao conta (a da Ana, ha um mes).
+
+        // Um a cada 14 dias por email: ha 10 dias ja teve um, ha 15 ja pode.
+        $this->cart(User::factory()->create(['email' => 'ines@exemplo.pt']), 30);
+        AutomationRun::factory()->create(['automation' => AbandonedCartAutomation::KEY, 'subject_type' => 'cart', 'subject_id' => 999_001, 'email' => 'ines@exemplo.pt', 'created_at' => now()->subDays(10)]);
+        $again = $this->cart(User::factory()->create(['email' => 'joana@exemplo.pt']), 30);
+        AutomationRun::factory()->create(['automation' => AbandonedCartAutomation::KEY, 'subject_type' => 'cart', 'subject_id' => 999_002, 'email' => 'joana@exemplo.pt', 'created_at' => now()->subDays(15)]);
+        // A corrida de outra automacao nao conta.
+        $otherRun = $this->cart(User::factory()->create(['email' => 'luis@exemplo.pt']), 30);
+        AutomationRun::factory()->create(['automation' => 'abandoned_payment', 'email' => 'luis@exemplo.pt', 'created_at' => now()->subDay()]);
+
+        $expected = collect([$inside, $nearStart, $nearEnd, $newest, $oldCheckout, $again, $otherRun])
+            ->map(fn (Cart $cart): int => $cart->id)->sort()->values()->all();
+        $this->assertSame($expected, $this->dueIds());
+
+        foreach ($this->automation()->due(CarbonImmutable::now()) as $candidate) {
+            $this->assertSame('cart', $candidate->subjectType);
+            $this->assertSame(1, $candidate->step);
+            $this->assertSame(now()->toDateTimeString(), $candidate->runAt->toDateTimeString());
+
+            if ($candidate->subjectId === $inside->id) {
+                // O email da conta, normalizado, e a familia pela regra D1(a).
+                $this->assertSame('ana@exemplo.pt', $candidate->email);
+                $this->assertSame(EmailFamily::CUSTOMER, $candidate->family);
+            }
+        }
+
+        // O varrimento agenda uma vez, corra as vezes que correr.
+        $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now());
+        $this->assertSame(7, AutomationRun::query()->where('automation', AbandonedCartAutomation::KEY)->whereIn('subject_id', $expected)->count());
+        $runs = AutomationRun::query()->count();
+        $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now());
+        $this->assertSame($runs, AutomationRun::query()->count());
+
+        $this->travel(1)->hours();
+        $this->assertSame(0, $this->automations()->dueCount(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+    }
+
+    public function test_a_deleted_user_leaves_a_dangling_cart_that_never_applies(): void
+    {
+        $user = $this->customer('cliente@exemplo.pt');
+        $cart = $this->cart($user);
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->sole();
+
+        // Sem chave estrangeira: o id fica no carrinho, sem utilizador.
+        $user->delete();
+        $this->assertSame($user->id, $cart->refresh()->user_id);
+
+        $this->assertNotContains($cart->id, $this->dueIds());
+        $this->assertFalse($this->automation()->stillApplies($run));
+    }
+
+    public function test_family_follows_d1a_and_without_base_no_email(): void
+    {
+        $client = $this->cart($this->customer('cliente@exemplo.pt'));
+        $reader = $this->cart(User::factory()->create(['email' => 'leitor@exemplo.pt']));
+        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt']);
+        $nobody = $this->cart(User::factory()->create(['email' => 'ninguem@exemplo.pt']));
+
+        $families = collect($this->automation()->due(CarbonImmutable::now()))
+            ->mapWithKeys(fn (AutomationCandidate $candidate): array => [$candidate->subjectId => $candidate->family])
+            ->sortKeys()->all();
+        $this->assertSame([$client->id => EmailFamily::CUSTOMER, $reader->id => EmailFamily::MARKETING, $nobody->id => null], $families);
+
+        $this->assertSame(2, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->where('subject_id', $nobody->id)->sole();
+        $this->assertSame(GateDecision::REASON_NO_BASE, $run->skip_reason);
+        $this->assertSame(0, OutboundEmail::query()->where('automation_run_id', $run->id)->count());
+
+        $this->deliver();
+        Mail::assertSent(AbandonedCartMail::class, 2);
+    }
+
+    /**
+     * O que muda entre o agendamento e a saida.
+     *
+     * @return array<string, array{0: Closure(Cart): void, 1: string}>
+     */
+    public static function reasonsToSkip(): array
+    {
+        return [
+            'a checkout of the cart' => [fn (Cart $cart) => Checkout::factory()->create(['cart_id' => $cart->id]), GateDecision::REASON_NO_LONGER_APPLIES],
+            'a paid order' => [fn (Cart $cart) => Order::factory()->paid()->create(['user_id' => $cart->user_id, 'email' => 'outro@exemplo.pt']), GateDecision::REASON_NO_LONGER_APPLIES],
+            'a paid order with the email' => [fn (Cart $cart) => Order::factory()->paid()->create(['email' => 'Cliente@Exemplo.pt']), GateDecision::REASON_NO_LONGER_APPLIES],
+            'the cart was emptied' => [fn (Cart $cart) => $cart->items()->delete(), GateDecision::REASON_NO_LONGER_APPLIES],
+            'the cart was pruned' => [fn (Cart $cart) => $cart->delete(), GateDecision::REASON_NO_LONGER_APPLIES],
+            'the cart changed owner' => [fn (Cart $cart) => $cart->forceFill(['user_id' => User::factory()->create()->id])->save(), GateDecision::REASON_NO_LONGER_APPLIES],
+            'the user was disabled' => [fn (Cart $cart) => User::query()->whereKey($cart->user_id)->update(['disabled_at' => now()]), GateDecision::REASON_NO_LONGER_APPLIES],
+            'a newer cart with items elsewhere' => [fn (Cart $cart) => CartItem::factory()->for(Cart::factory()->create(['user_id' => $cart->user_id]))->create(), GateDecision::REASON_NO_LONGER_APPLIES],
+            'the automation was turned off' => [fn (Cart $cart) => app(Automations::class)->disable(AbandonedCartAutomation::KEY, null), GateDecision::REASON_AUTOMATION_OFF],
+        ];
+    }
+
+    /**
+     * @param  Closure(Cart): void  $change
+     */
+    #[DataProvider('reasonsToSkip')]
+    public function test_checkout_after_scheduling_skips(Closure $change, string $reason): void
+    {
+        $cart = $this->cart($this->customer('cliente@exemplo.pt'));
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertTrue($this->automation()->stillApplies(AutomationRun::query()->sole()));
+
+        $this->travel(5)->minutes();
+        $change($cart);
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame($reason, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_a_newer_active_cart_of_the_same_user_blocks_the_old_one(): void
+    {
+        // A Ana deixou um carrinho ha 30 h, mas tem outro com pecas, mexido
+        // ha 2 h (noutro dispositivo): o antigo nao e um abandono.
+        $ana = $this->customer('ana@exemplo.pt');
+        $old = $this->cart($ana, 30);
+        $this->cart($ana, 2);
+
+        // Um carrinho mais recente mas vazio nao conta.
+        $bruno = User::factory()->create(['email' => 'bruno@exemplo.pt']);
+        $kept = $this->cart($bruno, 30);
+        $this->cart($bruno, 2, withItems: false);
+
+        // Um carrinho mais antigo, fora da janela, tambem nao.
+        $carla = User::factory()->create(['email' => 'carla@exemplo.pt']);
+        $alsoKept = $this->cart($carla, 30);
+        $this->cart($carla, 100);
+
+        // Nem o carrinho recente de outra pessoa.
+        $this->cart(User::factory()->create(['email' => 'dora@exemplo.pt']), 2);
+
+        $this->assertSame([$kept->id, $alsoKept->id], $this->dueIds());
+        $this->assertNotContains($old->id, $this->dueIds());
+    }
+
+    public function test_a_cart_touched_after_scheduling_skips(): void
+    {
+        $cart = $this->cart($this->customer('cliente@exemplo.pt'));
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->sole();
+        $this->assertTrue($this->automation()->stillApplies($run));
+
+        // O cliente voltou ao carrinho: ja nao esta abandonado.
+        $this->travel(5)->minutes();
+        $cart->touch();
+        $this->assertFalse($this->automation()->stillApplies($run));
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_the_mail_lists_items_has_the_link_and_the_opt_out(): void
+    {
+        $user = $this->customer('cliente@exemplo.pt', 'Ana Silva');
+        $cart = $this->cart($user, 30, withItems: false);
+        $vase = Product::factory()->create(['name' => 'Vaso Geométrico']);
+        CartItem::factory()->for($cart)->create([
+            'variant_id' => Variant::factory()->for($vase)->create([
+                'size_label' => 'Grande',
+                'color_id' => Color::factory()->create(['name' => 'Azul'])->id,
+                'price_cents' => 1500,
+            ])->id,
+            'qty' => 2,
+        ]);
+        CartItem::factory()->for($cart)->create([
+            'variant_id' => Variant::factory()->for(Product::factory()->create(['name' => 'Marcador de livro']))->create(['price_cents' => 1500])->id,
+        ]);
+        $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now());
+        $this->deliver();
+
+        $mail = null;
+        Mail::assertSent(AbandonedCartMail::class, function (AbandonedCartMail $sent) use (&$mail): bool {
+            $mail = $sent;
+
+            return $sent->hasTo('cliente@exemplo.pt');
+        });
+        $this->assertInstanceOf(AbandonedCartMail::class, $mail);
+        $mail->assertHasSubject('Deixaste peças no carrinho da 12studio');
+
+        // O link: assinado sobre o caminho, com o host do APP_URL, 14 dias,
+        // so o id do carrinho (nem o token nem o email).
+        $url = $mail->recoverUrl;
+        $this->assertStringStartsWith("https://loja.test/carrinho/retomar/{$cart->id}?", $url);
+        $this->assertTrue(URL::hasValidRelativeSignature(Request::create($url)));
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $this->assertSame((string) now()->addDays(14)->getTimestamp(), $query['expires']);
+        $this->assertStringNotContainsString($cart->token, $url);
+        $this->assertStringNotContainsStringIgnoringCase('cliente', $url);
+
+        ['html' => $html, 'text' => $text] = $this->renderMail($mail);
+
+        foreach ([$html, $text] as $part) {
+            $this->assertStringContainsString('Olá Ana Silva, guardámos o teu carrinho.', $part);
+            $this->assertStringContainsString('Vaso Geométrico', $part);
+            $this->assertStringContainsString('Azul · Grande', $part);
+            $this->assertStringContainsString('× 2', $part);
+            $this->assertStringContainsString('Marcador de livro', $part);
+            $this->assertStringContainsString('Voltar ao carrinho', $part);
+            $this->assertStringContainsString('/carrinho/retomar/'.$cart->id, $part);
+            $this->assertStringNotContainsString($cart->token, $part);
+            $this->assertStringContainsString('/ofertas/sair/', $part);
+            // A saida e neutra: este email nao e uma oferta.
+            $this->assertStringContainsString('Se não quiseres receber mais emails destes,', $part);
+            $this->assertStringContainsString('sai aqui', $part);
+            $this->assertStringNotContainsString('ofertas,', $part);
+            // Sem precos (podem ter mudado).
+            $this->assertStringNotContainsString('€', $part);
+            $this->assertStringNotContainsString('15,00', $part);
+        }
+
+        $headers = $mail->headers()->text;
+        $this->assertSame(EmailFamily::CUSTOMER, $headers[EmailFamily::HEADER]);
+        $this->assertSame('abandoned_cart', $headers[EmailFamily::KIND_HEADER]);
+        $this->assertStringContainsString('/ofertas/sair/', $headers['List-Unsubscribe']);
+        $this->assertSame('List-Unsubscribe=One-Click', $headers['List-Unsubscribe-Post']);
+    }
+
+    public function test_preview_with_sample_data(): void
+    {
+        $definition = TemplateCatalog::get('abandoned_cart');
+        $this->assertSame(['nome', 'marca'], array_keys($definition->variables));
+        $this->assertSame(['subject', 'intro', 'outro'], $definition->fieldNames());
+        $this->assertSame(['default' => 'Normal'], TemplatePreview::variants('abandoned_cart'));
+        $this->assertSame(['abandoned_cart'], $this->automation()->templateKeys());
+
+        $admin = User::factory()->admin()->create();
+
+        $html = (string) $this->actingAs($admin)->get(route('admin.marketing.templates.preview', ['key' => 'abandoned_cart']))
+            ->assertOk()
+            ->assertHeader('X-Template-Sample', '1')
+            ->assertHeader('X-Template-Subject', rawurlencode('Deixaste peças no carrinho da 12studio'))
+            ->getContent();
+
+        $this->assertStringContainsString('Olá Ana Silva, guardámos o teu carrinho.', $html);
+        $this->assertStringContainsString('Vaso Geométrico', $html);
+        $this->assertStringContainsString('Voltar ao carrinho', $html);
+        // Links inertes: so a loja.
+        $this->assertStringNotContainsString('carrinho/retomar', $html);
+        $this->assertStringNotContainsString('signature=', $html);
+        $this->assertDatabaseCount('carts', 0);
+    }
+}
