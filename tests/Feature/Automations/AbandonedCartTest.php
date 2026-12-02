@@ -141,7 +141,7 @@ class AbandonedCartTest extends TestCase
         Auth::guard('web')->forgetUser();
     }
 
-    public function test_a_customer_cart_gets_the_user_and_staff_never(): void
+    public function test_a_customer_cart_gets_the_user_and_a_guest_or_staff_write_lets_go(): void
     {
         $this->openShop();
         $cookie = (string) config('shop.cart.cookie');
@@ -163,21 +163,32 @@ class AbandonedCartTest extends TestCase
             ->post('/carrinho/itens', ['variant_id' => $other->id, 'qty' => 1]);
         $this->assertSame($ana->id, $cart->refresh()->user_id);
 
-        // Uma escrita sem sessao, mais tarde, nao o apaga.
+        // Uma escrita sem sessao, mais tarde, larga-o: num computador
+        // partilhado, o email do carrinho abandonado da Ana podia levar o
+        // que outra pessoa la pos.
         $this->asGuest();
         $item = $cart->items()->where('variant_id', $other->id)->sole();
         $this->withCookie($cookie, $token)->patch("/carrinho/itens/{$item->id}/quantidade", ['qty' => 2]);
         $this->assertSame(2, $item->refresh()->qty);
-        $this->assertSame($ana->id, $cart->refresh()->user_id);
+        $this->assertNull($cart->refresh()->user_id);
 
-        // A equipa nunca: nem pela guarda da equipa, nem pela do cliente.
+        // A equipa nunca: nem pela guarda da equipa, nem pela do cliente. E
+        // tambem larga o dono que la estava.
+        $this->actingAs($ana, 'customer')->withCookie($cookie, $token)
+            ->post('/carrinho/codigo', ['promo_code' => 'ANA']);
+        $this->assertSame($ana->id, $cart->refresh()->user_id);
+        $this->asGuest();
         $this->actingAs($admin, 'web')->withCookie($cookie, $token)
             ->post('/carrinho/codigo', ['promo_code' => 'NADA']);
+        $this->assertNull($cart->refresh()->user_id);
+        $this->asGuest();
+        $this->actingAs($ana, 'customer')->withCookie($cookie, $token)
+            ->post('/carrinho/codigo', ['promo_code' => 'ANA']);
         $this->assertSame($ana->id, $cart->refresh()->user_id);
         $this->asGuest();
         $this->actingAs($production, 'customer')->withCookie($cookie, $token)
             ->delete('/carrinho/codigo/remover');
-        $this->assertSame($ana->id, $cart->refresh()->user_id);
+        $this->assertNull($cart->refresh()->user_id);
 
         // Outro cliente que escreve no mesmo carrinho passa a ser o dono.
         $this->asGuest();

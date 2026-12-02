@@ -254,16 +254,17 @@ class CartService
     }
 
     /**
-     * Grava no carrinho o cliente com sessao que lhe escreve (o `save` do
-     * touch leva-o). A equipa nunca, e sem sessao fica o que la estava.
+     * Grava no carrinho quem lhe escreve (o `save` do touch leva-o): o
+     * cliente com sessao. Sem sessao de cliente (ou da equipa, que nunca e
+     * dona), o carrinho deixa de ser de alguem: num computador partilhado, o
+     * email do carrinho abandonado de um cliente podia levar o que outra
+     * pessoa la pos.
      */
     private function claim(Cart $cart): void
     {
         $user = Auth::guard('customer')->user();
 
-        if ($user instanceof User && ! $user->isStaff()) {
-            $cart->user_id = $user->id;
-        }
+        $cart->user_id = $user instanceof User && ! $user->isStaff() ? $user->id : null;
     }
 
     private function assertOwns(Cart $cart, CartItem $item): void
