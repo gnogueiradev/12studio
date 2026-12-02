@@ -104,6 +104,10 @@ return [
         'win_back' => [
             'title' => 'What’s new in the shop',
         ],
+        'first_order_anniversary' => [
+            'title' => 'Thank you for staying with us',
+            'years' => 'one year|:count years',
+        ],
     ],
 
     'opt_out' => [
@@ -229,6 +233,11 @@ return [
             'subject' => 'What’s new at {{marca}}',
             'intro' => 'Hi {{nome}}, it’s been a while since you last stopped by {{marca}}. In the meantime, new pieces have arrived in the shop.',
             'outro' => "Thank you,\n{{marca}}",
+        ],
+        'first_order_anniversary' => [
+            'subject' => 'Today marks {{anos}} since your first order',
+            'intro' => 'Hi {{nome}}, it was {{anos}} ago that you first chose {{marca}}. Thank you for staying with us.',
+            'outro' => 'See what’s new in the shop.',
         ],
         'back_in_stock' => [
             'subject' => 'It’s back: {{produto}}',

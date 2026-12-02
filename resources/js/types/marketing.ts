@@ -124,6 +124,10 @@ export const EMAIL_KINDS = [
     { value: 'care_tips', label: 'Cuidados com a peça' },
     { value: 'review_request', label: 'Pedido de opinião' },
     { value: 'win_back', label: 'Saudades' },
+    {
+        value: 'first_order_anniversary',
+        label: 'Aniversário da primeira compra',
+    },
     { value: 'order_in_production', label: 'Encomenda em produção' },
     { value: 'order_cancelled', label: 'Encomenda cancelada' },
     { value: 'order_refunded', label: 'Encomenda reembolsada' },

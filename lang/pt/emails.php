@@ -111,6 +111,10 @@ return [
         'win_back' => [
             'title' => 'Há novidades na loja',
         ],
+        'first_order_anniversary' => [
+            'title' => 'Obrigado por continuares por aqui',
+            'years' => 'um ano|:count anos',
+        ],
     ],
 
     // Os rodapes de saida (App\Automations\OptOutLink e as ofertas).

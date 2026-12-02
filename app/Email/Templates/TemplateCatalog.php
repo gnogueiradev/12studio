@@ -209,6 +209,23 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // O aniversario da 1.ª compra: o botao e a saida ficam fixos.
+            // `{{anos}}` e "um ano" ou "N anos" na lingua do email. Sem desconto.
+            new TemplateDefinition(
+                key: 'first_order_anniversary',
+                family: EmailFamily::CUSTOMER,
+                label: 'Aniversário da primeira compra',
+                fields: self::layeredFields(),
+                variables: $customer + [
+                    'anos' => self::variable('Tempo desde a primeira compra', 'um ano'),
+                    'marca' => $order['marca'],
+                ],
+                defaults: [
+                    'subject' => 'Faz hoje {{anos}} que fizeste a tua primeira encomenda',
+                    'intro' => 'Olá {{nome}}, foi há {{anos}} que escolheste a {{marca}} pela primeira vez. Obrigado por continuares por aqui.',
+                    'outro' => 'Vê o que há de novo na loja.',
+                ],
+            ),
             // O botao para a pagina do produto e a linha do rodape ficam
             // fixos no Blade. Sem nome: o email foi escrito na montra.
             new TemplateDefinition(

@@ -45,6 +45,7 @@ class Automations
         CareTipsAutomation::class,
         ReviewRequestAutomation::class,
         WinBackAutomation::class,
+        FirstOrderAnniversaryAutomation::class,
         OrderInProductionAutomation::class,
         OrderCancelledAutomation::class,
         OrderRefundedAutomation::class,

@@ -1,0 +1,13 @@
+12studio: https://loja.test
+
+# Obrigado por continuares por aqui
+
+Olá Ana Silva, foi há um ano que escolheste a 12studio pela primeira vez. Obrigado por continuares por aqui.
+
+Vê o que há de novo na loja.
+
+Ver a loja: https://loja.test/
+
+Recebes este email porque compraste na loja. Se não quiseres receber mais emails destes, [sai aqui](https://loja.test/ofertas/sair/fixo).
+
+© ANO 12studio. Todos os direitos reservados.
