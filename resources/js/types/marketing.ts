@@ -243,3 +243,24 @@ export type AutomationRow = {
     /** Cliques e compras atribuídas, na mesma janela dos `stats`. */
     results: MarketingStats;
 };
+
+/** Os números de um mês de calendário em Lisboa (`MarketingStats::month`). */
+export type MarketingMonth = {
+    /** `AAAA-MM`. */
+    label: string;
+    /** Emails enviados no mês, por família (`EMAIL_FAMILIES`). */
+    sent_by_family: Record<string, number>;
+    clickers: number;
+    orders: number;
+    revenue_cents: number;
+    new_subscriptions: number;
+    unsubscribes: number;
+};
+
+/** Uma automação ligada, no painel de Marketing. */
+export type MarketingDashboardAutomation = {
+    key: string;
+    label: string;
+    stats: AutomationStats;
+    results: MarketingStats;
+};

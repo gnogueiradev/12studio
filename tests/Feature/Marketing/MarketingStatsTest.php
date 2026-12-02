@@ -183,4 +183,33 @@ class MarketingStatsTest extends TestCase
         $this->assertSame(['clickers' => 0, 'clicks' => 0, 'orders' => 0, 'revenue_cents' => 0], $stats[999_999]);
         $this->assertSame([], MarketingStats::campaigns([]));
     }
+
+    public function test_month_uses_the_lisbon_calendar_month(): void
+    {
+        // Em junho Lisboa esta uma hora a frente de UTC: o mes comeca a 31 de
+        // maio as 23:00 UTC e acaba a 30 de junho as 22:59 UTC.
+        $inJune = $this->outbound(Newsletter::factory()->create(), 'junho@example.com');
+        $inJune->forceFill(['sent_at' => '2026-05-31 23:30:00'])->save();
+        $this->link($inJune, 1)->forceFill(['first_clicked_at' => '2026-05-31 23:40:00', 'last_clicked_at' => '2026-06-02 10:00:00'])->save();
+
+        $inMay = $this->outbound(Newsletter::factory()->create(), 'maio@example.com');
+        $inMay->forceFill(['sent_at' => '2026-05-31 22:30:00'])->save();
+        $this->link($inMay, 1)->forceFill(['first_clicked_at' => '2026-05-31 22:40:00', 'last_clicked_at' => '2026-05-31 22:40:00'])->save();
+
+        $afterJune = $this->outbound(Newsletter::factory()->create(), 'julho@example.com');
+        $afterJune->forceFill(['sent_at' => '2026-06-30 23:00:00'])->save();
+
+        $this->attributedOrder(OutboundEmail::SOURCE_NEWSLETTER, 1, 2000, [], CarbonImmutable::parse('2026-06-30 22:30:00', 'UTC'));
+        $this->attributedOrder(OutboundEmail::SOURCE_NEWSLETTER, 1, 9000, [], CarbonImmutable::parse('2026-06-30 23:30:00', 'UTC'));
+
+        $june = MarketingStats::month(CarbonImmutable::parse('2026-06-01 00:00:00', 'Europe/Lisbon'));
+
+        $this->assertSame(1, $june['sent_by_family']['marketing']);
+        $this->assertSame(0, $june['sent_by_family']['customer']);
+        $this->assertSame(1, $june['clickers']);
+        $this->assertSame(1, $june['orders']);
+        $this->assertSame(2000, $june['revenue_cents']);
+        $this->assertSame(0, $june['new_subscriptions']);
+        $this->assertSame(0, $june['unsubscribes']);
+    }
 }

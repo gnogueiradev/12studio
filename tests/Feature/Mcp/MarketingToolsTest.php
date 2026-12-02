@@ -4,6 +4,7 @@ namespace Tests\Feature\Mcp;
 
 use App\Email\EmailFamily;
 use App\Email\Suppressions;
+use App\Email\Tracking\ClickTracking;
 use App\Marketing\ContactKey;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\ContactGetTool;
@@ -326,6 +327,38 @@ class MarketingToolsTest extends TestCase
                 ->where('newsletters_sending.0.id', $sending->id)
                 ->where('newsletters_sending.0.started_at', '2026-06-01 10:00')
                 ->etc());
+    }
+
+    public function test_marketing_overview_reports_tracking_and_the_month(): void
+    {
+        $this->travelTo('2026-12-15 12:00:00');
+
+        OutboundEmail::factory()->count(2)->create(['family' => EmailFamily::MARKETING, 'status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-12-03 10:00:00']);
+        // Do mes anterior: fica fora do "month".
+        OutboundEmail::factory()->create(['family' => EmailFamily::MARKETING, 'status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-11-30 10:00:00']);
+        NewsletterSubscription::factory()->create(['confirmed_at' => '2026-12-02 08:00:00']);
+        NewsletterSubscription::factory()->create(['confirmed_at' => '2026-11-02 08:00:00']);
+
+        $this->server()->tool(MarketingOverviewTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('click_tracking', false)
+                ->where('month.sent_by_family.marketing', 2)
+                ->where('month.clickers', 0)
+                ->where('month.orders', 0)
+                ->where('month.revenue_cents', 0)
+                ->where('month.new_subscriptions', 1)
+                ->where('month.unsubscribes', 0)
+                // O que ja la estava continua.
+                ->has('subscriptions')
+                ->has('emails_sent_last_30_days')
+                ->etc());
+
+        app(ClickTracking::class)->enable();
+
+        $this->server()->tool(MarketingOverviewTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json->where('click_tracking', true)->etc());
     }
 
     public function test_read_only_tokens_see_the_three_tools(): void

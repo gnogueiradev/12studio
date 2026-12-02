@@ -2,8 +2,10 @@
 
 namespace App\Marketing;
 
+use App\Email\EmailFamily;
 use App\Models\AutomationRun;
 use App\Models\Newsletter;
+use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
 use Carbon\CarbonImmutable;
@@ -127,6 +129,78 @@ final class MarketingStats
             'clicks' => (int) $clicks?->getAttribute('clicks'),
             'orders' => (int) $sales?->getAttribute('orders'),
             'revenue_cents' => (int) $sales?->getAttribute('revenue_cents'),
+        ];
+    }
+
+    /**
+     * Os numeros de um mes de calendario em Lisboa (`email.timezone`), para o
+     * painel de Marketing. O mes vai do primeiro dia de `$monthStartLisbon` ate
+     * ao primeiro do seguinte, e a base de dados guarda UTC, por isso os
+     * limites convertem-se.
+     *
+     * - `sent_by_family`: emails enviados no mes, por familia (todas, a zeros).
+     * - `clickers`: pessoas (email normalizado, de qualquer origem) cujo
+     *   primeiro clique num link foi neste mes.
+     * - `orders` e `revenue_cents`: compras validas atribuidas (a uma campanha
+     *   ou a uma automacao) pagas no mes.
+     * - `new_subscriptions` e `unsubscribes`: inscricoes confirmadas e
+     *   cancelamentos no mes.
+     *
+     * @return array{sent_by_family: array<string, int>, clickers: int, orders: int, revenue_cents: int, new_subscriptions: int, unsubscribes: int}
+     */
+    public static function month(CarbonImmutable $monthStartLisbon): array
+    {
+        $start = $monthStartLisbon->setTimezone((string) config('email.timezone'))->startOfMonth();
+        $from = $start->setTimezone((string) config('app.timezone'));
+        $to = $start->addMonth()->setTimezone((string) config('app.timezone'));
+
+        $sent = OutboundEmail::query()
+            ->where('status', OutboundEmail::STATUS_SENT)
+            ->where('sent_at', '>=', $from)
+            ->where('sent_at', '<', $to)
+            ->groupBy('family')
+            ->selectRaw('family, count(*) as total')
+            ->pluck('total', 'family');
+
+        $sentByFamily = [];
+
+        foreach (EmailFamily::ALL as $family) {
+            $sentByFamily[$family] = (int) ($sent[$family] ?? 0);
+        }
+
+        foreach ($sent as $family => $total) {
+            $sentByFamily[(string) $family] ??= (int) $total;
+        }
+
+        $clickers = OutboundEmail::query()
+            ->join('email_links', 'email_links.outbound_email_id', '=', 'outbound_emails.id')
+            ->where('email_links.clicks', '>', 0)
+            ->where('email_links.first_clicked_at', '>=', $from)
+            ->where('email_links.first_clicked_at', '<', $to)
+            ->selectRaw('count(distinct '.Purchases::emailExpression().') as clickers')
+            ->first();
+
+        $sales = Purchases::validOrders()
+            ->whereNotNull('attribution_source_type')
+            ->where('paid_at', '>=', $from)
+            ->where('paid_at', '<', $to)
+            ->selectRaw('count(*) as orders')
+            ->selectRaw('coalesce(sum(total_cents), 0) as revenue_cents')
+            ->first();
+
+        return [
+            'sent_by_family' => $sentByFamily,
+            'clickers' => (int) $clickers?->getAttribute('clickers'),
+            'orders' => (int) $sales?->getAttribute('orders'),
+            'revenue_cents' => (int) $sales?->getAttribute('revenue_cents'),
+            'new_subscriptions' => NewsletterSubscription::query()
+                ->where('confirmed_at', '>=', $from)
+                ->where('confirmed_at', '<', $to)
+                ->count(),
+            'unsubscribes' => NewsletterSubscription::query()
+                ->where('unsubscribed_at', '>=', $from)
+                ->where('unsubscribed_at', '<', $to)
+                ->count(),
         ];
     }
 
