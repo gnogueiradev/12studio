@@ -46,17 +46,22 @@ class SeasonalCalendarTest extends TestCase
     {
         $this->assertSame('2027-05-02', SeasonalCalendar::date('mothers_day', 2027)->toDateString());
         $this->assertSame('2026-05-03', SeasonalCalendar::date('mothers_day', 2026)->toDateString());
+        // 1 de maio de 2033 e domingo: e esse o dia, nao o seguinte.
+        $this->assertSame('2033-05-01', SeasonalCalendar::date('mothers_day', 2033)->toDateString());
     }
 
     public function test_black_friday_is_the_day_after_the_fourth_thursday_of_november(): void
     {
         $this->assertSame('2026-11-27', SeasonalCalendar::date('black_friday', 2026)->toDateString());
+        // 1 de novembro de 2029 e quinta-feira: a quarta e a 22, a Black Friday a 23.
+        $this->assertSame('2029-11-23', SeasonalCalendar::date('black_friday', 2029)->toDateString());
         $this->assertSame('2027-11-26', SeasonalCalendar::date('black_friday', 2027)->toDateString());
         $this->assertSame('2026-11-30', SeasonalCalendar::date('cyber_monday', 2026)->toDateString());
     }
 
     public function test_the_window_of_90_days_from_mid_december_has_christmas_new_year_and_valentines(): void
     {
+        $this->travelTo('2026-12-15 12:00:00');
         $keys = $this->keys('2026-12-15');
 
         $this->assertSame(['christmas', 'new_year', 'valentines'], $keys);
@@ -73,6 +78,25 @@ class SeasonalCalendarTest extends TestCase
         $this->assertSame('2027-01-31', $rows[2]['prepare_by']);
         $this->assertFalse($rows[2]['prepare_expired']);
         $this->assertSame('Prendas para o Natal', $rows[0]['subject']);
+    }
+
+    public function test_the_deadline_and_the_days_left_count_from_today_not_from_the_window_start(): void
+    {
+        $this->travelTo('2026-12-02 12:00:00');
+
+        // Uma janela que comeca no futuro: o Dia da Mae continua longe e a preparar a tempo.
+        $row = $this->calendar()->upcoming($this->day('2027-05-01'), 40)[0];
+
+        $this->assertSame('mothers_day', $row['key']);
+        $this->assertSame('2027-04-18', $row['prepare_by']);
+        $this->assertFalse($row['prepare_expired']);
+        $this->assertSame(151, $row['days_until']);
+
+        // E a partir de hoje, um prazo que ja passou continua a passado.
+        $this->travelTo('2027-04-20 12:00:00');
+        $row = $this->calendar()->upcoming($this->day('2027-05-01'), 40)[0];
+        $this->assertTrue($row['prepare_expired']);
+        $this->assertSame(12, $row['days_until']);
     }
 
     public function test_the_window_includes_today_and_the_last_day(): void

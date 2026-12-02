@@ -17,6 +17,8 @@ use InvalidArgumentException;
  * Todas as datas sao dias de calendario, em UTC a meia-noite, sem hora: o
  * "hoje" conta-se em Lisboa (`today()`). Cada linha diz ate quando convem
  * preparar a campanha (a data menos a antecedencia) e se esse prazo ja passou.
+ * Os dias que faltam e o prazo contam-se sempre a partir de hoje, nunca do
+ * `from` da janela.
  */
 final class SeasonalCalendar
 {
@@ -99,7 +101,7 @@ final class SeasonalCalendar
     /** O "hoje" de Lisboa, como dia de calendario. */
     public function today(): CarbonImmutable
     {
-        return self::day(...array_map('intval', explode('-', CarbonImmutable::now()->setTimezone((string) config('email.timezone'))->format('Y-n-j'))));
+        return CarbonImmutable::createFromFormat('!Y-m-d', CarbonImmutable::now((string) config('email.timezone'))->toDateString(), 'UTC');
     }
 
     /**
@@ -112,6 +114,7 @@ final class SeasonalCalendar
     {
         $from = $from->startOfDay();
         $until = $from->addDays($days);
+        $today = $this->today();
         $hidden = $this->hidden();
         $own = MarketingDate::query()->orderBy('id')->get();
         $rows = [];
@@ -122,11 +125,11 @@ final class SeasonalCalendar
                     continue;
                 }
 
-                $rows[] = $this->row($from, $until, $key, 'catalogue', null, $definition['name'], self::date($key, $year), $definition['lead'], $definition['subject']);
+                $rows[] = $this->row($from, $until, $today, $key, 'catalogue', null, $definition['name'], self::date($key, $year), $definition['lead'], $definition['subject']);
             }
 
             foreach ($own as $date) {
-                $rows[] = $this->row($from, $until, 'own:'.$date->id, 'own', $date->id, $date->name, self::ownDate($date, $year), $date->lead_days, $date->subject ?? $date->name);
+                $rows[] = $this->row($from, $until, $today, 'own:'.$date->id, 'own', $date->id, $date->name, self::ownDate($date, $year), $date->lead_days, $date->subject ?? $date->name);
             }
         }
 
@@ -195,7 +198,7 @@ final class SeasonalCalendar
     }
 
     /** @return Row|null null se a data cai fora da janela */
-    private function row(CarbonImmutable $from, CarbonImmutable $until, string $key, string $source, ?int $id, string $name, CarbonImmutable $date, int $lead, string $subject): ?array
+    private function row(CarbonImmutable $from, CarbonImmutable $until, CarbonImmutable $today, string $key, string $source, ?int $id, string $name, CarbonImmutable $date, int $lead, string $subject): ?array
     {
         if ($date->lt($from) || $date->gt($until)) {
             return null;
@@ -209,11 +212,11 @@ final class SeasonalCalendar
             'id' => $id,
             'name' => $name,
             'date' => $date->toDateString(),
-            'days_until' => (int) $from->diffInDays($date),
+            'days_until' => (int) $today->diffInDays($date),
             'lead_days' => $lead,
             'prepare_by' => $prepareBy->toDateString(),
             // O prazo conta-se a partir de hoje, nao da data de `from`.
-            'prepare_expired' => $prepareBy->lt($from),
+            'prepare_expired' => $prepareBy->lt($today),
             'subject' => $subject,
         ];
     }

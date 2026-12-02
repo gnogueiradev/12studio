@@ -23,7 +23,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('marketing_calendar')]
 #[Title('Calendário de datas sazonais')]
-#[Description('As próximas datas sazonais para preparar campanhas (Dia da Mãe, Natal, Black Friday, etc.) e as datas que o dono acrescentou, as mesmas do cartão "Próximas datas" do painel de Marketing. Por omissão os próximos 90 dias a contar de hoje (dia de Lisboa); "from" (AAAA-MM-DD) e "days" (0 a 365) são opcionais. Cada data traz a chave, o nome, a data, os dias que faltam, os dias de antecedência sugeridos, "prepare_by" (até quando convém preparar a campanha; "prepare_expired" diz se esse prazo já passou) e um assunto sugerido. As datas que o dono escondeu não aparecem. Só leitura: as datas gerem-se no backoffice.')]
+#[Description('As próximas datas sazonais para preparar campanhas (Dia da Mãe, Natal, Black Friday, etc.) e as datas que o dono acrescentou, as mesmas do cartão "Próximas datas" do painel de Marketing. Por omissão os próximos 90 dias a contar de hoje (dia de Lisboa); "from" (AAAA-MM-DD) e "days" (0 a 365) são opcionais. Cada data traz a chave, o nome, a data, os dias que faltam, os dias de antecedência sugeridos, "prepare_by" (até quando convém preparar a campanha; "prepare_expired" diz se esse prazo já passou) e um assunto sugerido. Os dias que faltam e "prepare_expired" contam-se sempre a partir de hoje, mesmo com "from" no futuro. Numa janela longa a mesma "key" pode repetir-se (uma entrada por ano). As datas que o dono escondeu não aparecem. Só leitura: as datas gerem-se no backoffice.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class MarketingCalendarTool extends StudioTool

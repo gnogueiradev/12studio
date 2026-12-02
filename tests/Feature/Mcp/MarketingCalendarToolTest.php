@@ -64,6 +64,20 @@ class MarketingCalendarToolTest extends TestCase
         $this->server()->tool(MarketingCalendarTool::class, ['from' => '31-12-2026'])->assertHasErrors();
     }
 
+    public function test_a_future_from_still_counts_the_deadline_from_today(): void
+    {
+        $this->travelTo('2026-12-02 12:00:00');
+
+        $this->server()->tool(MarketingCalendarTool::class, ['from' => '2027-05-01', 'days' => 10])
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('dates.0.key', 'mothers_day')
+                ->where('dates.0.prepare_by', '2027-04-18')
+                ->where('dates.0.prepare_expired', false)
+                ->where('dates.0.days_until', 151)
+                ->etc());
+    }
+
     public function test_it_follows_hidden_and_own_dates(): void
     {
         app(SeasonalCalendar::class)->hide('christmas');
