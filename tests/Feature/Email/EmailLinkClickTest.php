@@ -3,6 +3,7 @@
 namespace Tests\Feature\Email;
 
 use App\Automations\AbandonedCartAutomation;
+use App\Email\Tracking\Clicks;
 use App\Email\Tracking\ClickTracking;
 use App\Models\Cart;
 use App\Models\CartItem;
@@ -10,6 +11,7 @@ use App\Models\EmailLink;
 use App\Models\Variant;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
@@ -160,6 +162,37 @@ class EmailLinkClickTest extends TestCase
         $target = (string) $redirect->headers->get('Location');
         $this->assertNotSame(403, $this->get($target)->getStatusCode());
         $this->get($target)->assertRedirect();
+    }
+
+    public function test_a_click_on_a_fresh_browser_starts_no_session_and_sets_no_cookie(): void
+    {
+        $link = EmailLink::factory()->create();
+        $sessions = DB::table('sessions')->count();
+
+        $known = $this->get('/e/'.$link->token);
+        $unknown = $this->get('/e/'.str_repeat('b', EmailLink::TOKEN_LENGTH));
+
+        $known->assertRedirect();
+        $unknown->assertRedirect(route('home'));
+        $this->assertSame([], $known->headers->getCookies());
+        $this->assertSame([], $unknown->headers->getCookies());
+        $this->assertSame($sessions, DB::table('sessions')->count());
+    }
+
+    public function test_last_clicked_at_never_goes_backwards(): void
+    {
+        $link = EmailLink::factory()->create();
+        $clicks = app(Clicks::class);
+        $newer = CarbonImmutable::parse('2026-12-02 12:00:00');
+        $older = CarbonImmutable::parse('2026-12-02 11:00:00');
+
+        $clicks->record($link, null, $newer);
+        $clicks->record($link->fresh(), null, $older);
+
+        $link->refresh();
+        $this->assertSame(2, $link->clicks);
+        $this->assertTrue($newer->equalTo($link->last_clicked_at));
+        $this->assertTrue($older->equalTo($link->first_clicked_at) || $newer->equalTo($link->first_clicked_at));
     }
 
     public function test_clicks_are_throttled_per_ip(): void

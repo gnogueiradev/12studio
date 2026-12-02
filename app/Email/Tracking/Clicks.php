@@ -15,10 +15,16 @@ final class Clicks
     public function record(EmailLink $link, ?Cart $cart, CarbonImmutable $now): void
     {
         // Atomico (`clicks = clicks + 1`): dois cliques seguidos nao perdem a conta.
-        $link->increment('clicks', 1, ['last_clicked_at' => $now]);
+        $link->increment('clicks');
 
         EmailLink::query()->whereKey($link->getKey())->whereNull('first_clicked_at')
             ->update(['first_clicked_at' => $now]);
+
+        // Nunca para tras: um pedido mais antigo, que acabe depois, nao
+        // desfaz o `last_clicked_at` de um mais recente.
+        EmailLink::query()->whereKey($link->getKey())
+            ->where(fn ($query) => $query->whereNull('last_clicked_at')->orWhere('last_clicked_at', '<', $now))
+            ->update(['last_clicked_at' => $now]);
 
         if ($cart === null) {
             return;
