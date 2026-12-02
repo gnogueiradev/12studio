@@ -28,7 +28,7 @@ class SubscriptionsTest extends TestCase
 
         $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->status);
         $this->assertNotNull($subscription->confirmed_at);
-        $this->assertSame(1, $subscription->consent_version);
+        $this->assertSame(2, $subscription->consent_version);
         $this->assertSame('google', $subscription->source);
         $this->assertSame($user->id, $subscription->user_id);
         $this->assertTrue(app(Subscriptions::class)->isSubscribed('ana@exemplo.pt'));

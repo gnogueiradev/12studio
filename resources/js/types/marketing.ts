@@ -42,6 +42,8 @@ export type ContactSubscription = {
     status: string;
     source: string;
     consentVersion: number;
+    /** Os temas que aceitou (`NEWSLETTER_TOPICS`); uma v1 só tem o resumo mensal. */
+    topics: string[];
     confirmedAt: string | null;
     unsubscribedAt: string | null;
     createdAt: string | null;
@@ -132,6 +134,15 @@ export const SUBSCRIPTION_SOURCES = [
     { value: 'purchase', label: 'Compra' },
     { value: 'account', label: 'Conta' },
     { value: 'waitlist', label: 'Lista de espera' },
+    { value: 'footer', label: 'Rodapé' },
+] as const;
+
+/** Os temas da newsletter (`App\Newsletter\NewsletterTopics`), pela ordem de lá. */
+export const NEWSLETTER_TOPICS = [
+    { value: 'monthly', label: 'Resumo mensal' },
+    { value: 'news', label: 'Novidades' },
+    { value: 'promos', label: 'Promoções' },
+    { value: 'reminders', label: 'Lembretes de compras' },
 ] as const;
 
 export const EMAIL_FAMILIES = [
@@ -154,6 +165,7 @@ export const EMAIL_STATUSES = [
 export const SKIP_REASONS = [
     { value: 'suppressed', label: 'Endereço suprimido' },
     { value: 'no_consent', label: 'Sem consentimento' },
+    { value: 'no_topic', label: 'Tema não escolhido' },
     { value: 'no_customer_base', label: 'Fora da base de clientes' },
     { value: 'quiet_hours', label: 'Horas de silêncio' },
     { value: 'daily_cap', label: 'Limite diário' },

@@ -34,6 +34,7 @@ import {
     EMAIL_KINDS,
     EMAIL_STATUSES,
     MAX_NOTE_LENGTH,
+    NEWSLETTER_TOPICS,
     SKIP_REASONS,
     SUBSCRIPTION_SOURCES,
     SUBSCRIPTION_STATUSES,
@@ -253,6 +254,15 @@ function Consent({
                     </Row>
                     <Row label="Versão do consentimento">
                         {subscription.consentVersion}
+                    </Row>
+                    <Row label="Temas">
+                        {subscription.topics.length === 0
+                            ? '—'
+                            : subscription.topics
+                                  .map((topic) =>
+                                      label(NEWSLETTER_TOPICS, topic),
+                                  )
+                                  .join(', ')}
                     </Row>
                     <Row label="Pedida em">{subscription.createdAt ?? '—'}</Row>
                     {subscription.unsubscribedAt !== null && (

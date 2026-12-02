@@ -5,11 +5,14 @@ namespace App\Automations\Concerns;
 use App\Customers\CustomerBase;
 use App\Email\EmailFamily;
 use App\Models\NewsletterSubscription;
+use App\Newsletter\NewsletterTopics;
 
 /**
  * A regra D1(a) do pagamento e do carrinho abandonados: `customer` se o
  * email e de um cliente da base, senao `marketing` com uma inscricao
- * confirmada, senao nenhuma (a corrida fica com `no_base`, sem email).
+ * confirmada que aceita os lembretes (`NewsletterTopics::REMINDERS`), senao
+ * nenhuma (a corrida fica com `no_base`, sem email). Uma inscricao v1 (so o
+ * resumo mensal) nao chega.
  */
 trait FamilyByLegalBase
 {
@@ -23,6 +26,12 @@ trait FamilyByLegalBase
         return [EmailFamily::CUSTOMER, EmailFamily::MARKETING];
     }
 
+    /** Como `marketing`, o tema dos lembretes; como `customer`, nenhum. */
+    public function topicFor(string $family): ?string
+    {
+        return $family === EmailFamily::MARKETING ? NewsletterTopics::REMINDERS : null;
+    }
+
     /** O email ja vem normalizado. */
     private function familyFor(string $email): ?string
     {
@@ -30,11 +39,11 @@ trait FamilyByLegalBase
             return EmailFamily::CUSTOMER;
         }
 
-        $subscribed = NewsletterSubscription::query()
+        $subscription = NewsletterSubscription::query()
             ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
             ->where('email', $email)
-            ->exists();
+            ->first();
 
-        return $subscribed ? EmailFamily::MARKETING : null;
+        return $subscription?->accepts(NewsletterTopics::REMINDERS) === true ? EmailFamily::MARKETING : null;
     }
 }

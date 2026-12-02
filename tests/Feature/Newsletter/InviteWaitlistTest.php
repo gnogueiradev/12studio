@@ -93,7 +93,7 @@ class InviteWaitlistTest extends TestCase
         $html = (new NewsletterInviteMail('https://loja.test/newsletter/confirmar/abc'))->render();
 
         $this->assertStringContainsString('A loja abriu', $html);
-        $this->assertStringContainsString('1 por mês', $html);
+        $this->assertStringContainsString('escolhes os temas', $html);
         $this->assertStringContainsString('https://loja.test/newsletter/confirmar/abc', $html);
         $this->assertStringContainsString('Sem este clique', $html);
         $this->assertStringNotContainsStringIgnoringCase('desconto', $html);

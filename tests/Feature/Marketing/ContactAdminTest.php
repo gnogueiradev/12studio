@@ -135,6 +135,8 @@ class ContactAdminTest extends TestCase
                 ->where('subscription.status', NewsletterSubscription::STATUS_CONFIRMED)
                 ->where('subscription.source', NewsletterSubscription::SOURCE_PURCHASE)
                 ->where('subscription.consentVersion', 1)
+                // Uma inscricao v1 (sem temas): so o resumo mensal.
+                ->where('subscription.topics', ['monthly'])
                 ->where('subscription.confirmedAt', '2026-10-02 10:30')
                 ->has('orders', 2)
                 ->where('orders.0.status', 'cancelled')

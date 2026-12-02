@@ -22,6 +22,12 @@ final readonly class GateDecision
     /** `marketing` sem uma inscricao confirmada na newsletter, agora. */
     public const REASON_NO_CONSENT = 'no_consent';
 
+    /**
+     * `marketing` de uma inscricao confirmada que nao aceita o tema da linha
+     * (sem tema, o resumo mensal): a pessoa nao o escolheu.
+     */
+    public const REASON_NO_TOPIC = 'no_topic';
+
     /** `customer` de quem nao esta na base (`CustomerBase`). */
     public const REASON_NO_CUSTOMER_BASE = 'no_customer_base';
 

@@ -82,6 +82,7 @@ class ContactPrivacy
                 'status' => $subscription->status,
                 'source' => $subscription->source,
                 'consent_version' => $subscription->consent_version,
+                'topics' => $subscription->topicList(),
                 'created_at' => $this->date($subscription->created_at),
                 'confirmation_sent_at' => $this->date($subscription->confirmation_sent_at),
                 'confirmed_at' => $this->date($subscription->confirmed_at),

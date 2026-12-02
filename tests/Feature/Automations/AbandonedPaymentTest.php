@@ -18,6 +18,7 @@ use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\PromoCode;
 use App\Models\User;
+use App\Newsletter\NewsletterTopics;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -211,7 +212,7 @@ class AbandonedPaymentTest extends TestCase
         $this->customer('cliente@exemplo.pt');
         $this->customer('ambos@exemplo.pt');
         NewsletterSubscription::factory()->create(['email' => 'ambos@exemplo.pt']);
-        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt', 'topics' => NewsletterTopics::ALL]);
         NewsletterSubscription::factory()->pending()->create(['email' => 'pendente@exemplo.pt']);
         NewsletterSubscription::factory()->unsubscribed()->create(['email' => 'saiu@exemplo.pt']);
 
@@ -244,6 +245,11 @@ class AbandonedPaymentTest extends TestCase
         $this->assertSame(
             ['ambos@exemplo.pt' => EmailFamily::CUSTOMER, 'cliente@exemplo.pt' => EmailFamily::CUSTOMER, 'leitor@exemplo.pt' => EmailFamily::MARKETING],
             OutboundEmail::query()->where('kind', 'abandoned_payment')->orderBy('email')->pluck('family', 'email')->all(),
+        );
+        // Como marketing, a linha leva o tema dos lembretes; como cliente, nenhum.
+        $this->assertSame(
+            ['ambos@exemplo.pt' => null, 'cliente@exemplo.pt' => null, 'leitor@exemplo.pt' => NewsletterTopics::REMINDERS],
+            OutboundEmail::query()->where('kind', 'abandoned_payment')->orderBy('email')->pluck('topic', 'email')->all(),
         );
 
         $this->deliver();
@@ -320,7 +326,7 @@ class AbandonedPaymentTest extends TestCase
     public function test_the_mail_lists_items_has_the_link_and_the_opt_out(): void
     {
         $this->customer('cliente@exemplo.pt');
-        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt', 'topics' => NewsletterTopics::ALL]);
         $checkout = $this->abandoned('Cliente@Exemplo.pt');
         $this->abandoned('leitor@exemplo.pt');
         $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now());

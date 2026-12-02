@@ -17,13 +17,17 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * As inscricoes na newsletter mensal, com dupla confirmacao.
+ * As inscricoes na newsletter, com dupla confirmacao.
  *
  * Um email que a pessoa acabou de provar (entrou com um link ou com o Google)
  * inscreve-se logo. Um que so foi escrito num formulario fica `pending` e
  * recebe um link: so o botao dessa pagina confirma. Do segredo so se guarda o
  * sha256. Sair apaga-o, para um link de confirmacao antigo nao voltar a
  * inscrever quem saiu.
+ *
+ * Uma inscricao nova (ou que volta de `pending` ou `unsubscribed`) grava o
+ * consentimento v2 e os temas pedidos (por omissao, todos). Uma ja
+ * confirmada fica como esta: os temas mudam-se no `updateTopics`.
  *
  * Os dois caminhos que confirmam (`saveVerified` e `confirm`) levantam um
  * apagamento antigo (a supressao `erasure`): a pessoa voltou a dar o email.
@@ -40,14 +44,19 @@ class Subscriptions
     /**
      * O email ja esta provado: fica `confirmed`, mesmo que tivesse saido,
      * porque e uma acao explicita. Quem ja estava confirmado mantem a data e
-     * a fonte de origem.
+     * a fonte de origem (e os temas).
+     *
+     * @param  array<array-key, mixed>|null  $topics  null: todos
      */
-    public function subscribeVerified(string $email, string $source, ?User $user = null): NewsletterSubscription
+    public function subscribeVerified(string $email, string $source, ?User $user = null, ?array $topics = null): NewsletterSubscription
     {
-        return $this->despiteARace(fn (): NewsletterSubscription => $this->saveVerified($email, $source, $user));
+        return $this->despiteARace(fn (): NewsletterSubscription => $this->saveVerified($email, $source, $user, $topics));
     }
 
-    private function saveVerified(string $email, string $source, ?User $user): NewsletterSubscription
+    /**
+     * @param  array<array-key, mixed>|null  $topics
+     */
+    private function saveVerified(string $email, string $source, ?User $user, ?array $topics): NewsletterSubscription
     {
         $subscription = $this->find($email) ?? new NewsletterSubscription(['email' => $this->normalize($email)]);
 
@@ -56,6 +65,7 @@ class Subscriptions
                 'status' => NewsletterSubscription::STATUS_CONFIRMED,
                 'source' => $source,
                 'consent_version' => NewsletterSubscription::CONSENT_VERSION,
+                'topics' => NewsletterTopics::normalize($topics ?? NewsletterTopics::ALL),
                 'confirmation_token_hash' => null,
                 'confirmed_at' => now(),
                 'unsubscribed_at' => null,
@@ -75,11 +85,14 @@ class Subscriptions
 
     /**
      * O email nao esta provado: fica `pending`, com um segredo novo, e sai o
-     * email de confirmacao. Quem ja esta confirmado nao recebe nada.
+     * email de confirmacao. Quem ja esta confirmado nao recebe nada (e
+     * mantem os temas).
+     *
+     * @param  array<array-key, mixed>|null  $topics  null: todos
      */
-    public function request(string $email, string $source, ?User $user = null): void
+    public function request(string $email, string $source, ?User $user = null, ?array $topics = null): void
     {
-        $pending = $this->despiteARace(fn (): ?array => $this->savePending($email, $source, $user));
+        $pending = $this->despiteARace(fn (): ?array => $this->savePending($email, $source, $user, $topics));
 
         if ($pending === null) {
             return;
@@ -102,9 +115,10 @@ class Subscriptions
     /**
      * Null quando ja esta confirmada: nao sai nada.
      *
+     * @param  array<array-key, mixed>|null  $topics
      * @return array{0: NewsletterSubscription, 1: string}|null a inscricao e o segredo em claro
      */
-    private function savePending(string $email, string $source, ?User $user): ?array
+    private function savePending(string $email, string $source, ?User $user, ?array $topics): ?array
     {
         $subscription = $this->find($email) ?? new NewsletterSubscription(['email' => $this->normalize($email)]);
 
@@ -118,6 +132,7 @@ class Subscriptions
             'status' => NewsletterSubscription::STATUS_PENDING,
             'source' => $source,
             'consent_version' => NewsletterSubscription::CONSENT_VERSION,
+            'topics' => NewsletterTopics::normalize($topics ?? NewsletterTopics::ALL),
             'confirmation_token_hash' => hash('sha256', $token),
             'confirmation_sent_at' => now(),
             'confirmed_at' => null,
@@ -206,6 +221,29 @@ class Subscriptions
             'status' => NewsletterSubscription::STATUS_UNSUBSCRIBED,
             'unsubscribed_at' => now(),
             'confirmation_token_hash' => null,
+        ])->save();
+    }
+
+    /**
+     * Os temas que a pessoa escolheu agora (o centro de preferencias). Sem
+     * nenhum, sai. Com algum, grava-os com o consentimento v2: o texto que
+     * os mostra e o desta versao.
+     *
+     * @param  array<array-key, mixed>  $topics
+     */
+    public function updateTopics(NewsletterSubscription $subscription, array $topics): void
+    {
+        $topics = NewsletterTopics::normalize($topics);
+
+        if ($topics === []) {
+            $this->unsubscribe($subscription);
+
+            return;
+        }
+
+        $subscription->forceFill([
+            'topics' => $topics,
+            'consent_version' => NewsletterSubscription::CONSENT_VERSION,
         ])->save();
     }
 

@@ -27,8 +27,9 @@ use RuntimeException;
  * - um por email por semana.
  *
  * A familia segue a regra D1(a): `customer` se o email e de um cliente da
- * base, senao `marketing` com uma inscricao confirmada, senao nenhuma (a
- * corrida fica com `no_base`, sem email). Sem nome no email: foi escrito
+ * base, senao `marketing` com uma inscricao confirmada que aceita os
+ * lembretes, senao nenhuma (a corrida fica com `no_base`, sem email).
+ * Sem nome no email: foi escrito
  * por quem comprou e pode nao ser o dono do endereco.
  */
 class AbandonedPaymentAutomation extends Automation

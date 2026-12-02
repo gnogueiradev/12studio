@@ -284,6 +284,7 @@ class Automations
                 'email' => $run->email,
                 'family' => $run->family,
                 'kind' => $automation->templateKey($run->step),
+                'topic' => $automation->topicFor($run->family),
                 'source_type' => OutboundEmail::SOURCE_AUTOMATION,
                 'source_id' => $run->id,
                 'automation_run_id' => $run->id,

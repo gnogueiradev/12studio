@@ -277,7 +277,7 @@ final class TemplateCatalog
                 variables: ['marca' => $order['marca']],
                 defaults: [
                     'subject' => 'Confirma a tua inscrição na newsletter',
-                    'intro' => 'Pediste para receber novidades e promoções da {{marca}} por email, 1 por mês. Carrega no botão para confirmares:',
+                    'intro' => 'Pediste para receber os emails da {{marca}}: o resumo mensal, novidades, promoções e lembretes. Em cada email podes escolher os temas ou sair. Carrega no botão para confirmares:',
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
@@ -289,7 +289,7 @@ final class TemplateCatalog
                 variables: ['marca' => $order['marca']],
                 defaults: [
                     'subject' => 'A loja abriu: queres receber as novidades?',
-                    'intro' => "Deixaste-nos o teu email para saberes quando a {{marca}} abrisse. Já abriu!\n\nSe quiseres, também podes receber as novidades e promoções da {{marca}} por email, 1 por mês. Carrega no botão para confirmares:",
+                    'intro' => "Deixaste-nos o teu email para saberes quando a {{marca}} abrisse. Já abriu!\n\nSe quiseres, também podes receber os emails da {{marca}}: o resumo mensal, novidades e promoções, e escolhes os temas quando quiseres. Carrega no botão para confirmares:",
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),

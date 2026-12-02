@@ -22,6 +22,7 @@ use App\Models\OutboundEmail;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use App\Newsletter\NewsletterTopics;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
@@ -302,7 +303,7 @@ class AbandonedCartTest extends TestCase
     {
         $client = $this->cart($this->customer('cliente@exemplo.pt'));
         $reader = $this->cart(User::factory()->create(['email' => 'leitor@exemplo.pt']));
-        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt', 'topics' => NewsletterTopics::ALL]);
         $nobody = $this->cart(User::factory()->create(['email' => 'ninguem@exemplo.pt']));
 
         $families = collect($this->automation()->due(CarbonImmutable::now()))
@@ -317,6 +318,26 @@ class AbandonedCartTest extends TestCase
 
         $this->deliver();
         Mail::assertSent(AbandonedCartMail::class, 2);
+    }
+
+    public function test_v1_subscribers_get_no_abandoned_reminder(): void
+    {
+        // Uma inscricao v1 (sem temas) so aceitou o resumo mensal, e uma que
+        // nao escolheu os lembretes tambem nao: nenhuma e base para o
+        // carrinho como marketing. A corrida fica, sem email.
+        $reader = $this->cart(User::factory()->create(['email' => 'antigo@exemplo.pt']));
+        NewsletterSubscription::factory()->create(['email' => 'antigo@exemplo.pt', 'consent_version' => 1, 'topics' => null]);
+        $chosen = $this->cart(User::factory()->create(['email' => 'escolheu@exemplo.pt']));
+        NewsletterSubscription::factory()->create(['email' => 'escolheu@exemplo.pt', 'topics' => [NewsletterTopics::MONTHLY, NewsletterTopics::NEWS]]);
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+
+        foreach ([$reader, $chosen] as $cart) {
+            $run = AutomationRun::query()->where('subject_id', $cart->id)->sole();
+            $this->assertNull($run->family);
+            $this->assertSame(GateDecision::REASON_NO_BASE, $run->skip_reason);
+        }
+        $this->assertSame(0, OutboundEmail::query()->count());
     }
 
     /**
