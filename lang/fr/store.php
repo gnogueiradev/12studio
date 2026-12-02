@@ -527,6 +527,8 @@ return [
             'leave_all_hint' => 'Vous ne recevez plus la newsletter ni les offres de votre compte.',
             'saved' => 'C\'est fait : vos préférences sont enregistrées.',
             'left' => 'C\'est fait : vous ne recevrez plus d\'emails marketing de 12studio.',
+            'left_newsletter' => 'Voilà : vous ne recevrez plus la newsletter. Les autres emails marketing de votre compte continuent.',
+            'confirmation_sent' => 'Nous avons envoyé un lien à votre email. Confirmez pour recommencer à recevoir.',
             'none_hint' => 'Sans aucun thème choisi, vous ne recevez plus ces emails.',
             'topics' => [
                 'monthly' => 'Résumé mensuel',

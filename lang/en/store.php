@@ -527,6 +527,8 @@ return [
             'leave_all_hint' => 'You stop receiving the newsletter and the offers for your account.',
             'saved' => 'Done: we saved your preferences.',
             'left' => 'Done: you will not receive any more marketing emails from 12studio.',
+            'left_newsletter' => 'Done: you will not receive the newsletter any more. Other marketing emails for your account keep coming.',
+            'confirmation_sent' => 'We have sent a link to your email. Confirm it to start receiving again.',
             'none_hint' => 'With no topic chosen, you stop receiving these emails.',
             'topics' => [
                 'monthly' => 'Monthly roundup',

@@ -19,17 +19,26 @@ use Symfony\Component\HttpFoundation\Response;
  * Como o "sair": sem sessao nem CSRF (fica de fora no bootstrap/app.php) e
  * guardado pela assinatura, que prova o email. Fora da porta das compras. O
  * GET so mostra a pagina; quem grava e o POST, que responde com a propria
- * pagina. Sai sem indexar e sem Referer, e o email so aparece mascarado.
+ * pagina. Quem esta `pending` ou saiu nao volta so por este link: recebe o
+ * email de confirmacao. Sai sem indexar e sem Referer, e o email so aparece mascarado.
  */
 class NewsletterPreferencesController extends Controller
 {
+    private const SAVED = 'saved';
+
+    private const LEFT_NEWSLETTER = 'left_newsletter';
+
+    private const LEFT_ALL = 'left_all';
+
+    private const CONFIRMATION_SENT = 'confirmation_sent';
+
     public function __construct(
         private Subscriptions $subscriptions,
     ) {}
 
     public function show(Request $request, NewsletterSubscription $subscription): Response
     {
-        return $this->page($request, $subscription, saved: false);
+        return $this->page($request, $subscription, outcome: null);
     }
 
     public function store(Request $request, NewsletterSubscription $subscription): Response
@@ -40,17 +49,30 @@ class NewsletterPreferencesController extends Controller
             'leave_all' => ['nullable', 'boolean'],
         ]);
 
+        $topics = NewsletterTopics::normalize((array) ($data['topics'] ?? []));
+
         if ($request->boolean('leave_all')) {
             $this->subscriptions->unsubscribeEverything($subscription);
-        } else {
+            $outcome = self::LEFT_ALL;
+        } elseif ($subscription->status === NewsletterSubscription::STATUS_CONFIRMED) {
             // Sem nenhum tema, sai (o updateTopics trata disso).
-            $this->subscriptions->updateTopics($subscription, (array) ($data['topics'] ?? []));
+            $this->subscriptions->updateTopics($subscription, $topics);
+            $outcome = $topics === [] ? self::LEFT_NEWSLETTER : self::SAVED;
+        } elseif ($topics === []) {
+            // Quem esta `pending` ou saiu e nao escolhe nada: nada a fazer.
+            $outcome = self::LEFT_NEWSLETTER;
+        } else {
+            // O link assinado nao expira nem leva CSRF: nao da consentimento
+            // sozinho. Quem volta a escolher temas recebe o email de
+            // confirmacao (dupla confirmacao), com os temas escolhidos.
+            $this->subscriptions->request($subscription->email, $subscription->source, null, $topics);
+            $outcome = self::CONFIRMATION_SENT;
         }
 
-        return $this->page($request, $subscription->refresh(), saved: true);
+        return $this->page($request, $subscription->refresh(), outcome: $outcome);
     }
 
-    private function page(Request $request, NewsletterSubscription $subscription, bool $saved): Response
+    private function page(Request $request, NewsletterSubscription $subscription, ?string $outcome): Response
     {
         $response = Inertia::render('store/newsletter/preferences', [
             // O proprio endereco assinado, para os botoes fazerem o POST.
@@ -59,7 +81,8 @@ class NewsletterPreferencesController extends Controller
             'topics' => $subscription->status === NewsletterSubscription::STATUS_CONFIRMED ? $subscription->topicList() : [],
             'allTopics' => NewsletterTopics::ALL,
             'status' => $subscription->status,
-            'saved' => $saved,
+            // O que o POST fez (a pagina escolhe o texto); null ao abrir.
+            'outcome' => $outcome,
         ])->withViewData(['seo' => Seo::make(path: '/', title: trans('store.newsletter.preferences.title'), index: false)])
             ->toResponse($request);
 

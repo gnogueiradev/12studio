@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\Newsletter;
 
+use App\Mail\NewsletterConfirmationMail;
 use App\Models\NewsletterSubscription;
 use App\Models\User;
 use App\Newsletter\NewsletterTopics;
 use App\Newsletter\Subscriptions;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -55,7 +57,7 @@ class NewsletterPreferencesTest extends TestCase
                 ->where('topics', ['news', 'promos'])
                 ->where('allTopics', NewsletterTopics::ALL)
                 ->where('status', 'confirmed')
-                ->where('saved', false));
+                ->where('outcome', null));
     }
 
     public function test_a_legacy_subscription_shows_only_the_monthly_topic(): void
@@ -73,7 +75,7 @@ class NewsletterPreferencesTest extends TestCase
         $this->post($this->path($ana), ['topics' => ['promos', 'x', 'news']])
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('saved', true)
+                ->where('outcome', 'saved')
                 ->where('topics', ['news', 'promos'])
                 ->where('status', 'confirmed'));
 
@@ -89,7 +91,7 @@ class NewsletterPreferencesTest extends TestCase
 
         $this->post($this->path($ana))
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('status', 'unsubscribed')->where('saved', true));
+            ->assertInertia(fn (Assert $page) => $page->where('status', 'unsubscribed')->where('outcome', 'left_newsletter'));
 
         $this->assertSame(NewsletterSubscription::STATUS_UNSUBSCRIBED, $ana->refresh()->status);
     }
@@ -101,7 +103,9 @@ class NewsletterPreferencesTest extends TestCase
         $staff = User::factory()->create(['email' => 'ana@exemplo.pt', 'is_admin' => true, 'marketing_opt_out_at' => null]);
         $other = User::factory()->create(['email' => 'rui@exemplo.pt', 'marketing_opt_out_at' => null]);
 
-        $this->post($this->path($ana), ['leave_all' => '1', 'topics' => ['news']])->assertOk();
+        $this->post($this->path($ana), ['leave_all' => '1', 'topics' => ['news']])
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('outcome', 'left_all'));
 
         $this->assertSame(NewsletterSubscription::STATUS_UNSUBSCRIBED, $ana->refresh()->status);
         $this->assertNotNull($customer->refresh()->marketing_opt_out_at);
@@ -119,30 +123,47 @@ class NewsletterPreferencesTest extends TestCase
         $this->assertSame('2026-01-05 10:00:00', $customer->refresh()->marketing_opt_out_at?->format('Y-m-d H:i:s'));
     }
 
-    public function test_an_unsubscribed_person_can_choose_topics_again(): void
+    public function test_an_unsubscribed_person_who_chooses_topics_gets_a_confirmation_email(): void
     {
-        $ana = NewsletterSubscription::factory()->unsubscribed()->create(['confirmation_token_hash' => str_repeat('a', 64)]);
+        Mail::fake();
+        $ana = NewsletterSubscription::factory()->unsubscribed()->create(['email' => 'ana@exemplo.pt']);
 
-        $this->post($this->path($ana), ['topics' => ['news']])->assertOk();
+        $this->post($this->path($ana), ['topics' => ['news']])
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('outcome', 'confirmation_sent')->where('status', 'pending'));
 
+        // O link assinado nao da consentimento sozinho: fica por confirmar.
         $ana->refresh();
-        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $ana->status);
+        $this->assertSame(NewsletterSubscription::STATUS_PENDING, $ana->status);
         $this->assertSame(['news'], $ana->topics);
-        $this->assertNull($ana->unsubscribed_at);
-        $this->assertNull($ana->confirmation_token_hash);
-        $this->assertNotNull($ana->confirmed_at);
+        $this->assertNull($ana->confirmed_at);
+        Mail::assertQueued(NewsletterConfirmationMail::class, fn ($mail): bool => $mail->hasTo('ana@exemplo.pt'));
     }
 
-    public function test_choosing_topics_on_a_pending_subscription_confirms_it(): void
+    public function test_a_pending_person_who_chooses_nothing_gets_no_email_and_stays_unsubscribed_state(): void
     {
-        $ana = NewsletterSubscription::factory()->pending()->create(['confirmation_token_hash' => str_repeat('a', 64)]);
+        Mail::fake();
+        $ana = NewsletterSubscription::factory()->pending()->create();
 
-        app(Subscriptions::class)->updateTopics($ana, ['promos']);
+        $this->post($this->path($ana))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('outcome', 'left_newsletter'));
 
-        $ana->refresh();
-        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $ana->status);
-        $this->assertNotNull($ana->confirmed_at);
-        $this->assertNull($ana->confirmation_token_hash);
+        $this->assertSame(NewsletterSubscription::STATUS_PENDING, $ana->refresh()->status);
+        Mail::assertNothingQueued();
+    }
+
+    public function test_update_topics_leaves_a_non_confirmed_subscription_alone(): void
+    {
+        $pending = NewsletterSubscription::factory()->pending()->create();
+        $gone = NewsletterSubscription::factory()->unsubscribed()->create();
+
+        app(Subscriptions::class)->updateTopics($pending, ['promos']);
+        app(Subscriptions::class)->updateTopics($gone, ['promos']);
+
+        $this->assertSame(NewsletterSubscription::STATUS_PENDING, $pending->refresh()->status);
+        $this->assertSame(NewsletterSubscription::STATUS_UNSUBSCRIBED, $gone->refresh()->status);
+        $this->assertSame(NewsletterTopics::ALL, $gone->topics);
     }
 
     public function test_the_signature_and_not_csrf_guard_the_post(): void
@@ -181,5 +202,17 @@ class NewsletterPreferencesTest extends TestCase
         }
 
         $this->get($path)->assertStatus(429);
+    }
+
+    public function test_the_one_click_unsubscribe_post_is_never_throttled(): void
+    {
+        $ana = NewsletterSubscription::factory()->create();
+        $url = app(Subscriptions::class)->unsubscribeUrl($ana);
+        $path = (string) parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY);
+
+        // O RFC 8058 chega de IPs partilhados dos fornecedores de email.
+        for ($i = 0; $i < 31; $i++) {
+            $this->post($path)->assertOk();
+        }
     }
 }

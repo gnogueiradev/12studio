@@ -214,7 +214,9 @@ $conversations = function (): void {
         ->name('store.newsletter.unsubscribe');
     Route::post('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribeStore'])
         ->whereNumber('subscription')
-        ->middleware(['signed:relative', 'throttle:newsletter-links'])
+        // Sem limitador: e a recusa de um clique (RFC 8058), que os fornecedores
+        // de email fazem de IPs partilhados; perder uma saida e um incumprimento.
+        ->middleware('signed:relative')
         ->name('store.newsletter.unsubscribe.store');
 
     // O centro de preferencias (os temas da newsletter): assinado como o sair,

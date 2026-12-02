@@ -326,11 +326,14 @@ class AbandonedCartTest extends TestCase
         Mail::assertSent(AbandonedCartMail::class, function (AbandonedCartMail $sent) use ($preferences): bool {
             $html = $sent->render();
 
-            return match (true) {
-                $sent->hasTo('leitor@exemplo.pt') => str_contains($html, e($preferences)) && str_contains($html, 'Escolher os temas'),
-                default => ! str_contains($html, 'Escolher os temas'),
-            };
+            return $sent->hasTo('leitor@exemplo.pt')
+                && str_contains($html, 'Escolher os temas')
+                && str_contains($html, e($preferences));
         });
+        Mail::assertSent(AbandonedCartMail::class, fn (AbandonedCartMail $sent): bool => $sent->hasTo('cliente@exemplo.pt'));
+        // Nenhum email do cliente (ofertas da conta, sem temas) leva o link.
+        $this->assertSame([], Mail::sent(AbandonedCartMail::class, fn (AbandonedCartMail $sent): bool => $sent->hasTo('cliente@exemplo.pt')
+            && str_contains($sent->render(), 'Escolher os temas'))->all());
     }
 
     public function test_v1_subscribers_get_no_abandoned_reminder(): void

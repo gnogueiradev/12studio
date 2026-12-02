@@ -19,15 +19,15 @@ export default function NewsletterPreferences({
     email,
     topics,
     allTopics,
-    status,
-    saved,
+    outcome,
 }: {
     action: string;
     email: string;
     topics: string[];
     allTopics: string[];
     status: 'pending' | 'confirmed' | 'unsubscribed';
-    saved: boolean;
+    outcome:
+        'saved' | 'left_newsletter' | 'left_all' | 'confirmation_sent' | null;
 }) {
     const t = useT();
     const form = useForm<{ topics: string[]; leave_all: boolean }>({
@@ -59,9 +59,6 @@ export default function NewsletterPreferences({
         });
     };
 
-    // Quem saiu (aqui ou antes) vê os temas desmarcados; escolher e guardar volta a inscrevê-lo.
-    const unsubscribed = status === 'unsubscribed';
-
     return (
         <>
             <Head title={t('newsletter.preferences.title')}>
@@ -71,11 +68,11 @@ export default function NewsletterPreferences({
                 <h1 className="text-2xl font-semibold tracking-tight">
                     {t('newsletter.preferences.title')}
                 </h1>
-                {saved && (
+                {outcome !== null && (
                     <p role="status" className="text-foreground">
-                        {unsubscribed
-                            ? t('newsletter.preferences.left')
-                            : t('newsletter.preferences.saved')}
+                        {t(
+                            `newsletter.preferences.${outcome === 'left_all' ? 'left' : outcome}`,
+                        )}
                     </p>
                 )}
                 <form

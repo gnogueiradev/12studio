@@ -527,6 +527,8 @@ return [
             'leave_all_hint' => 'Dejas de recibir la newsletter y las ofertas de tu cuenta.',
             'saved' => 'Listo: hemos guardado tus preferencias.',
             'left' => 'Listo: no recibirás más emails de marketing de 12studio.',
+            'left_newsletter' => 'Listo: no recibirás más la newsletter. Los demás emails de marketing de tu cuenta siguen llegando.',
+            'confirmation_sent' => 'Hemos enviado un enlace a tu email. Confírmalo para volver a recibirlos.',
             'none_hint' => 'Sin ningún tema elegido, dejas de recibir estos emails.',
             'topics' => [
                 'monthly' => 'Resumen mensual',

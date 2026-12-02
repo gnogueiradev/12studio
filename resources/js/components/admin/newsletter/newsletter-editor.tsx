@@ -54,6 +54,7 @@ type Props = {
 };
 
 const UNSUBSCRIBE_MARKER = '__UNSUBSCRIBE_URL__';
+const PREFERENCES_MARKER = '__PREFERENCES_URL__';
 
 function blank(type: SectionType): NewsletterSection {
     switch (type) {
@@ -200,8 +201,14 @@ export function NewsletterEditor({
             })
                 .then((response) => response.text())
                 .then((html) =>
-                    // O link de saída só existe para cada destinatário.
-                    setSrcDoc(html.split(UNSUBSCRIBE_MARKER).join('#')),
+                    // Os links de saída e de preferências só existem para cada destinatário.
+                    setSrcDoc(
+                        html
+                            .split(UNSUBSCRIBE_MARKER)
+                            .join('#')
+                            .split(PREFERENCES_MARKER)
+                            .join('#'),
+                    ),
                 )
                 .catch(() => setSrcDoc(null));
         });

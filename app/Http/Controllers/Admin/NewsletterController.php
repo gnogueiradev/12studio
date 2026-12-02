@@ -201,7 +201,15 @@ class NewsletterController extends Controller
     {
         abort_unless($request->user()?->isAdmin() === true, 403);
 
-        return response($renderer->render($newsletter)['html'], 200, [
+        // Os links de sair e de preferencias so existem para cada destinatario:
+        // na pre-visualizacao ficam inertes.
+        $html = str_replace(
+            [NewsletterRenderer::UNSUBSCRIBE_MARKER, NewsletterRenderer::PREFERENCES_MARKER],
+            '#',
+            $renderer->render($newsletter)['html'],
+        );
+
+        return response($html, 200, [
             'Content-Type' => 'text/html; charset=UTF-8',
             'X-Frame-Options' => 'SAMEORIGIN',
             'X-Robots-Tag' => 'noindex, nofollow',

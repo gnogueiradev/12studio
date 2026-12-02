@@ -243,14 +243,20 @@ class Subscriptions
      * nenhum, sai. Com algum, grava-os com o consentimento v2: o texto que
      * os mostra e o desta versao.
      *
-     * O link assinado do centro de preferencias prova o email: quem estava
-     * `pending` ou tinha saido e escolhe temas fica `confirmed`, sem nova
-     * confirmacao.
+     * So age numa inscricao `confirmed`: o link do centro de preferencias
+     * nao expira nem tem CSRF, e quem o tem (um email reencaminhado) nao
+     * pode dar consentimento por outra pessoa. Quem esta `pending` ou saiu
+     * volta pela dupla confirmacao (`request`), que o controlador pede; aqui
+     * nao se mexe em nada.
      *
      * @param  array<array-key, mixed>  $topics
      */
     public function updateTopics(NewsletterSubscription $subscription, array $topics): void
     {
+        if ($subscription->status !== NewsletterSubscription::STATUS_CONFIRMED) {
+            return;
+        }
+
         $topics = NewsletterTopics::normalize($topics);
 
         if ($topics === []) {
@@ -262,20 +268,7 @@ class Subscriptions
         $subscription->forceFill([
             'topics' => $topics,
             'consent_version' => NewsletterSubscription::CONSENT_VERSION,
-        ]);
-
-        if ($subscription->status !== NewsletterSubscription::STATUS_CONFIRMED) {
-            $subscription->forceFill([
-                'status' => NewsletterSubscription::STATUS_CONFIRMED,
-                'confirmed_at' => $subscription->confirmed_at ?? now(),
-                'unsubscribed_at' => null,
-                'confirmation_token_hash' => null,
-            ]);
-        }
-
-        $subscription->save();
-
-        $this->suppressions->lift($subscription->email, EmailSuppression::REASON_ERASURE);
+        ])->save();
     }
 
     /**

@@ -206,7 +206,11 @@ class NewsletterAdminTest extends TestCase
         $response->assertSeeInOrder(['Vaso Sol', 'desde 20,00', 'Porta-chaves Lua', '12,90']);
         $response->assertDontSee('Produto Arquivado');
         $response->assertSee(rtrim((string) config('app.url'), '/').'/produtos/'.$first->slug, false);
-        $response->assertSee('__UNSUBSCRIBE_URL__', false);
+        // Nenhum link vivo: so ha de sair e de preferencias por destinatario.
+        $response->assertDontSee('__UNSUBSCRIBE_URL__', false);
+        $response->assertDontSee('__PREFERENCES_URL__', false);
+        $response->assertSee('href="#"', false);
+        $response->assertDontSee('/email/preferencias/', false);
     }
 
     public function test_a_products_section_without_products_on_sale_renders_nothing(): void
