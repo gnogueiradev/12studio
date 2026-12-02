@@ -5,6 +5,8 @@ namespace App\Marketing;
 use App\Customers\CustomerBase;
 use App\Email\Suppressions;
 use App\Models\AutomationRun;
+use App\Models\Cart;
+use App\Models\Checkout;
 use App\Models\ContactNote;
 use App\Models\EmailLink;
 use App\Models\EmailSuppression;
@@ -232,6 +234,30 @@ class ContactPrivacy
             // `automation_run_id` nao tem chave estrangeira (ver a migracao).
             $this->byEmail(OutboundEmail::query(), $email)->delete();
             $this->byEmail(AutomationRun::query(), $email)->delete();
+
+            // "Esta compra veio da campanha X" e dado dos cliques, nao fiscal:
+            // sai com eles. As encomendas ficam iguais, so sem a origem, e os
+            // checkouts sem o clique que levavam (os das encomendas, os com
+            // este email e os da conta e dos carrinhos dela). Escrita direta
+            // (`toBase`): o `updated_at` nao mexe.
+            $orders = $this->byEmail(Order::query(), $email)->select('id');
+            $accounts = $this->byEmail(User::query()->customers(), $email)->select('id');
+
+            Checkout::query()
+                ->whereNotNull('attribution')
+                ->where(fn ($query) => $query
+                    ->whereIn('order_id', $orders)
+                    ->orWhereRaw("lower(trim(json_extract(customer, '$.email'))) = ?", [$email])
+                    ->orWhereIn('user_id', $accounts)
+                    ->orWhereIn('cart_id', Cart::query()->whereIn('user_id', $accounts)->select('id')))
+                ->toBase()
+                ->update(['attribution' => null]);
+
+            $this->byEmail(Order::query(), $email)->toBase()->update([
+                'attribution_link_id' => null,
+                'attribution_source_type' => null,
+                'attribution_source_id' => null,
+            ]);
 
             // Os pessoais por usar deixam de servir; os usados ficam, presos a
             // uma encomenda.
