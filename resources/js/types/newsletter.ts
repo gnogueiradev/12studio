@@ -86,6 +86,9 @@ export type CampaignTypeOption = {
 
 export type CategoryOption = { id: number; name: string };
 
+/** Uma opção do campo "Língua"; `null` é "todas, em português" (`CampaignLanguage::options`). */
+export type CampaignLocaleOption = { value: string | null; label: string };
+
 /** Quantos recebem e quantos saltam, e a frase (`CampaignAudience::sentence`). */
 export type AudienceEstimate = {
     recipients: number;
@@ -117,6 +120,8 @@ export type NewsletterDetail = {
     sections: NewsletterSection[];
     status: string;
     type: string;
+    /** A língua da campanha; null vai a todos, em português. */
+    locale: string | null;
     segment: CampaignSegment | null;
     /** Rascunho ou agendada. */
     editable: boolean;
@@ -148,6 +153,7 @@ export type NewsletterFormData = {
     sections: NewsletterSection[];
     type: string;
     segment: CampaignSegment;
+    locale: string | null;
 };
 
 /** Um modelo de newsletter guardado (EmailTemplate do tipo `blocks`). */

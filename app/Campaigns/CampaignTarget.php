@@ -14,16 +14,17 @@ use Illuminate\Validation\ValidationException;
  * - `type` em falta ou nulo: o gravado (numa nova, a newsletter).
  * - `segment` em falta: o gravado, se o tipo nao mudou; senao o primeiro do
  *   tipo. Nulo: o primeiro do tipo.
+ * - `locale` em falta: o gravado. Nulo ou vazio: todas, em portugues.
  */
 final class CampaignTarget
 {
     public const UNKNOWN_TYPE = 'Escolhe um tipo de campanha que exista.';
 
     /**
-     * @param  array<array-key, mixed>  $input  com `type` e `segment`, se vierem
-     * @return array{type: string, segment: array{key: string, category_id?: int}}
+     * @param  array<array-key, mixed>  $input  com `type`, `segment` e `locale`, se vierem
+     * @return array{type: string, segment: array{key: string, category_id?: int}, locale: string|null}
      *
-     * @throws ValidationException em `type`, `segment.key` ou `segment.category_id`
+     * @throws ValidationException em `type`, `segment.key`, `segment.category_id` ou `locale`
      */
     public static function resolve(?Newsletter $saved, array $input): array
     {
@@ -44,6 +45,13 @@ final class CampaignTarget
             throw ValidationException::withMessages(['segment.key' => CampaignSegment::UNKNOWN_SEGMENT]);
         }
 
-        return ['type' => $type, 'segment' => CampaignSegment::clean($type, $segment)];
+        // A lingua: em falta, a gravada (sem a revalidar: uma lingua que a
+        // loja entretanto desligou nao impede de gravar o resto); nula ou
+        // vazia, "todas, em portugues"; senao tem de ser uma que a loja tenha.
+        $locale = array_key_exists('locale', $input)
+            ? CampaignLanguage::resolve($input['locale'])
+            : ($saved === null ? null : CampaignLanguage::of($saved));
+
+        return ['type' => $type, 'segment' => CampaignSegment::clean($type, $segment), 'locale' => $locale];
     }
 }

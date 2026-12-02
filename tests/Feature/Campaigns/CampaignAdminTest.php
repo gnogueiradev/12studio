@@ -197,12 +197,12 @@ class CampaignAdminTest extends TestCase
             [['segment' => null], CampaignType::PROMO, ['key' => CampaignSegment::ALL]],
             [['type' => null, 'segment' => ['key' => CampaignSegment::NEVER_BOUGHT]], CampaignType::PROMO, ['key' => CampaignSegment::NEVER_BOUGHT]],
         ] as [$input, $type, $segment]) {
-            $this->assertSame(['type' => $type, 'segment' => $segment], CampaignTarget::resolve($saved, $input));
+            $this->assertSame(['type' => $type, 'segment' => $segment, 'locale' => null], CampaignTarget::resolve($saved, $input));
         }
 
         // Uma nova: a newsletter, a todos.
         $this->assertSame(
-            ['type' => CampaignType::NEWSLETTER, 'segment' => ['key' => CampaignSegment::ALL]],
+            ['type' => CampaignType::NEWSLETTER, 'segment' => ['key' => CampaignSegment::ALL], 'locale' => null],
             CampaignTarget::resolve(null, []),
         );
 

@@ -7,6 +7,7 @@ import type { MarketingStats } from '@/types/marketing';
 import { CAMPAIGN_TYPES, NEWSLETTER_STATUSES } from '@/types/newsletter';
 import type {
     AudienceEstimate,
+    CampaignLocaleOption,
     CampaignTypeOption,
     CategoryOption,
     DeliveryCounts,
@@ -19,6 +20,8 @@ type Props = {
     campaign: NewsletterDetail;
     types: CampaignTypeOption[];
     categories: CategoryOption[];
+    /** As línguas que se podem escolher. */
+    locales: CampaignLocaleOption[];
     /** Quantos recebem com o que está gravado; null depois de sair ou com um segmento que deixou de servir. */
     audience: AudienceEstimate | null;
     audienceError: string | null;
@@ -34,6 +37,7 @@ export default function NewsletterEdit({
     campaign,
     types,
     categories,
+    locales,
     audience,
     audienceError,
     knownProducts,
@@ -67,6 +71,7 @@ export default function NewsletterEdit({
                     newsletter={campaign}
                     types={types}
                     categories={categories}
+                    locales={locales}
                     audience={audience}
                     audienceError={audienceError}
                     knownProducts={knownProducts}

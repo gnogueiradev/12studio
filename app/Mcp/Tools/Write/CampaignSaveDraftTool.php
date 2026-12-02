@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools\Write;
 
+use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignType;
 use App\Http\Requests\Newsletter\SaveNewsletterRequest;
@@ -34,7 +35,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
  */
 #[Name('campaign_save_draft')]
 #[Title('Gravar o rascunho de uma campanha')]
-#[Description('Cria (sem "id") ou grava (com "id") o rascunho de uma campanha de email, com as mesmas regras do editor do backoffice. Não envia nada. Manda sempre o conteúdo completo: "subject" (obrigatório, até 150 caracteres), "preheader" (opcional, até 150) e "sections" (a lista toda; [] para vazia). "type" (newsletter, launch, promo, customers, service) e "segment" ({"key": ..., "category_id": ...}): sem eles ficam os gravados (numa nova, a newsletter, a todos). Segmentos: newsletter/launch/promo aceitam all, never_bought, category (com category_id de categories_list) e inactive_90; customers aceita all, category e inactive_90; service só open_orders. Secções: {"type":"heading","text"}, {"type":"text","html"}, {"type":"image","media_id","alt"}, {"type":"button","label","url"} (url a começar por / ou https://), {"type":"products","product_ids":[1 a 6]}, {"type":"coupon","code","text"} (um código público válido), {"type":"divider"}; o tipo service não aceita coupon nem products. Uma campanha agendada que mude volta a rascunho e perde a hora: a resposta diz isso ("reverted_to_draft"), e é preciso agendá-la outra vez com campaign_schedule. Uma que já saiu ou foi cancelada não se muda.')]
+#[Description('Cria (sem "id") ou grava (com "id") o rascunho de uma campanha de email, com as mesmas regras do editor do backoffice. Não envia nada. Manda sempre o conteúdo completo: "subject" (obrigatório, até 150 caracteres), "preheader" (opcional, até 150) e "sections" (a lista toda; [] para vazia). "type" (newsletter, launch, promo, customers, service) e "segment" ({"key": ..., "category_id": ...}): sem eles ficam os gravados (numa nova, a newsletter, a todos). "locale": a língua da campanha (uma que a loja tenha ligada: pt, es, en, fr), e então só vai a quem tem essa língua e sai toda nela; null é todas, em português; sem ele fica a gravada. Segmentos: newsletter/launch/promo aceitam all, never_bought, category (com category_id de categories_list) e inactive_90; customers aceita all, category e inactive_90; service só open_orders. Secções: {"type":"heading","text"}, {"type":"text","html"}, {"type":"image","media_id","alt"}, {"type":"button","label","url"} (url a começar por / ou https://), {"type":"products","product_ids":[1 a 6]}, {"type":"coupon","code","text"} (um código público válido), {"type":"divider"}; o tipo service não aceita coupon nem products. Uma campanha agendada que mude volta a rascunho e perde a hora: a resposta diz isso ("reverted_to_draft"), e é preciso agendá-la outra vez com campaign_schedule. Uma que já saiu ou foi cancelada não se muda.')]
 #[IsDestructive(false)]
 class CampaignSaveDraftTool extends WriteTool
 {
@@ -43,7 +44,7 @@ class CampaignSaveDraftTool extends WriteTool
     public const NOT_EDITABLE = 'Esta campanha já saiu (ou foi cancelada): já não se muda. Nada mudou.';
 
     /** Os argumentos que vao para o pedido do editor, e so esses. */
-    private const FORM_FIELDS = ['type', 'subject', 'preheader', 'sections', 'segment'];
+    private const FORM_FIELDS = ['type', 'subject', 'preheader', 'sections', 'segment', 'locale'];
 
     public function __construct(
         private FormRequestRunner $forms,
@@ -68,6 +69,7 @@ class CampaignSaveDraftTool extends WriteTool
                 ]),
                 'category_id' => $schema->integer()->min(1),
             ])->description('A quem vai. Sem ele fica o gravado, se o tipo não mudou; senão o primeiro do tipo.'),
+            'locale' => $schema->string()->nullable()->description('A língua da campanha: uma que a loja tenha ligada (pt, es, en, fr), e então só vai a quem tem essa língua e sai toda nela; null para todos, em português. Sem ele fica a gravada (numa nova, null).'),
         ];
     }
 
@@ -158,6 +160,7 @@ class CampaignSaveDraftTool extends WriteTool
             'status' => $campaign->status,
             'type' => $campaign->campaignType(),
             'segment' => $campaign->segment,
+            'locale' => CampaignLanguage::of($campaign),
             'reverted_to_draft' => $reverted,
         ]);
     }
@@ -173,6 +176,7 @@ class CampaignSaveDraftTool extends WriteTool
             'status' => $campaign->status,
             'type' => $campaign->campaignType(),
             'segment' => $campaign->segment,
+            'locale' => CampaignLanguage::of($campaign),
             'subject' => $campaign->subject,
             'scheduled_at' => $campaign->scheduled_at?->format('Y-m-d H:i'),
         ];

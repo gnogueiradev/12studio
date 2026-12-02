@@ -5,6 +5,7 @@ namespace App\Newsletter;
 use App\Alerts\SystemAlerts;
 use App\Automations\OptOutLink;
 use App\Campaigns\CampaignAudience;
+use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
@@ -308,7 +309,10 @@ class NewsletterSender
             }
             $type = $campaign->campaignType();
             $campaign->segment = CampaignSegment::clean($type, $campaign->segment);
-            $rendered = $this->renderer->render($campaign);
+            // A lingua da campanha (escolha do dono, sem o interruptor): sem ela,
+            // a de omissao e as linhas sem lingua, como sempre.
+            $locale = CampaignLanguage::of($campaign);
+            $rendered = $this->renderer->render($campaign, $locale);
 
             $row = [
                 'family' => CampaignType::family($type),
@@ -316,6 +320,7 @@ class NewsletterSender
                 'topic' => CampaignType::topic($type),
                 'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
                 'source_id' => $campaign->id,
+                'locale' => $locale,
                 'status' => OutboundEmail::STATUS_QUEUED,
                 'attempts' => 0,
                 'created_at' => $now,
@@ -401,18 +406,7 @@ class NewsletterSender
             $handled = $this->delivery->deliverAll(
                 $ids,
                 fn (OutboundEmail $row): ?string => $this->skipReason($row),
-                fn (OutboundEmail $row): NewsletterMail => new NewsletterMail(
-                    $newsletter->subject,
-                    (string) $newsletter->preheader,
-                    (string) $newsletter->html,
-                    (string) $newsletter->text,
-                    // Os links so dizem por onde sair; o email vai para o
-                    // endereco congelado na linha, o que o gate verificou.
-                    $this->optOutUrl($row),
-                    $row->family === EmailFamily::MARKETING ? $this->subscriptions->preferencesUrl($this->subscriptionOf($row)) : null,
-                    (string) $row->family,
-                    (string) $row->kind,
-                ),
+                fn (OutboundEmail $row): NewsletterMail => $this->mailFor($newsletter, $row),
                 'Newsletter',
             );
         }
@@ -532,11 +526,38 @@ class NewsletterSender
      * (cliente), nenhum (transacional). Quem devia ter e nao tem nao sai
      * (lanca, sem o email na mensagem).
      */
-    private function optOutUrl(OutboundEmail $row): ?string
+    /**
+     * O email desta linha: o html e o texto congelados, na lingua da campanha
+     * (a da linha; as de antes desta fase nao a tem e herdam a da campanha).
+     * Os links de sair e de preferencias levam o prefixo dessa lingua; o
+     * `List-Unsubscribe` nunca (`OptOutLink::headers`).
+     */
+    private function mailFor(Newsletter $newsletter, OutboundEmail $row): NewsletterMail
+    {
+        $locale = CampaignLanguage::clean($row->locale) ?? CampaignLanguage::of($newsletter);
+
+        $mail = new NewsletterMail(
+            $newsletter->subject,
+            (string) $newsletter->preheader,
+            (string) $newsletter->html,
+            (string) $newsletter->text,
+            // Os links so dizem por onde sair; o email vai para o
+            // endereco congelado na linha, o que o gate verificou.
+            $this->optOutUrl($row, $locale),
+            $row->family === EmailFamily::MARKETING ? $this->subscriptions->preferencesUrl($this->subscriptionOf($row), $locale) : null,
+            (string) $row->family,
+            (string) $row->kind,
+        );
+
+        // A caixa de saida le a lingua do email para a versao do template.
+        return $locale === null ? $mail : $mail->locale($locale);
+    }
+
+    private function optOutUrl(OutboundEmail $row, ?string $locale = null): ?string
     {
         return match ($row->family) {
-            EmailFamily::MARKETING => $this->subscriptions->unsubscribeUrl($this->subscriptionOf($row)),
-            EmailFamily::CUSTOMER => OptOutLink::for(EmailFamily::CUSTOMER, $row->email)
+            EmailFamily::MARKETING => $this->subscriptions->unsubscribeUrl($this->subscriptionOf($row), $locale),
+            EmailFamily::CUSTOMER => OptOutLink::for(EmailFamily::CUSTOMER, $row->email, $locale)
                 ?? throw new RuntimeException("A linha #{$row->id} ja nao tem para onde sair."),
             default => null,
         };
