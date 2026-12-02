@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Campaigns\CampaignAudience;
-use App\Campaigns\CampaignSegment;
+use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
 use App\Email\Templates\EmailTemplates;
@@ -28,7 +28,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -248,13 +247,24 @@ class NewsletterController extends Controller
         return back();
     }
 
+    /**
+     * Apaga-se um rascunho ou uma cancelada: nenhuma chegou a arrancar, por
+     * isso nao ha linhas de envio. Uma agendada cancela-se primeiro. O estado
+     * confirma-se no proprio DELETE: uma que o agendador arrancou entretanto
+     * fica.
+     */
     public function destroy(Request $request, Newsletter $newsletter): RedirectResponse
     {
-        abort_unless($request->user()?->isAdmin() && $newsletter->isEditable(), 403);
+        abort_unless($request->user()?->isAdmin() === true, 403);
 
-        $newsletter->delete();
+        $deleted = Newsletter::query()
+            ->whereKey($newsletter->id)
+            ->whereIn('status', [Newsletter::STATUS_DRAFT, Newsletter::STATUS_CANCELLED])
+            ->delete();
 
-        $this->toast('Rascunho apagado.');
+        abort_unless($deleted === 1, 403);
+
+        $this->toast($newsletter->status === Newsletter::STATUS_CANCELLED ? 'Campanha cancelada apagada.' : 'Rascunho apagado.');
 
         return to_route('admin.newsletter.index');
     }
@@ -377,13 +387,9 @@ class NewsletterController extends Controller
             throw ValidationException::withMessages(['scheduled_at' => 'Escolhe o dia e a hora.']);
         }
 
-        // Primeiro o que nao tem volta, como no "Enviar".
-        $sender->ensureMailerSendsOnce();
-
-        if (! $newsletter->isEditable()) {
-            throw ValidationException::withMessages(['newsletter' => 'Esta campanha já saiu.']);
-        }
-
+        // Primeiro o que nao tem volta (o estado, a hora), como no "Enviar":
+        // nao vale a pena pedir a segunda confirmacao para depois recusar.
+        $sender->ensureCanSchedule($newsletter, $at);
         $this->ensureRecentConfirmed($request, $newsletter, $sender);
 
         $sender->schedule($newsletter, $at);
@@ -418,22 +424,11 @@ class NewsletterController extends Controller
     {
         abort_unless($request->user()?->isAdmin() === true, 403);
 
-        $request->validate([
-            'type' => ['sometimes', 'nullable', 'string', Rule::in(CampaignType::ALL)],
-            'segment' => ['sometimes', 'nullable', 'array'],
-        ]);
-
-        $type = $request->query('type');
-        $type = is_string($type) ? $type : $newsletter->campaignType();
-        $segment = $request->has('segment')
-            ? $request->query('segment')
-            : ($newsletter->campaignType() === $type ? $newsletter->segment : null);
+        // A mesma regra do gravar (`SaveNewsletterRequest`).
+        $target = CampaignTarget::resolve($newsletter, $request->query());
 
         // Uma copia so em memoria (com o estado e a hora): nada se grava.
-        $probe = $newsletter->replicate()->forceFill([
-            'type' => $type,
-            'segment' => CampaignSegment::clean($type, is_array($segment) ? $segment : null),
-        ]);
+        $probe = $newsletter->replicate()->forceFill($target);
 
         return response()->json($this->estimate($audience, $probe));
     }

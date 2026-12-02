@@ -125,7 +125,9 @@ export function NewsletterSignupForm({ className }: { className?: string }) {
                     required
                     placeholder={t('newsletter.signup_email')}
                     aria-invalid={errors.email ? true : undefined}
-                    aria-describedby={errors.email ? id('email-error') : undefined}
+                    aria-describedby={
+                        errors.email ? id('email-error') : undefined
+                    }
                     className="h-11"
                     value={data.email}
                     onChange={(event) => setData('email', event.target.value)}
@@ -154,10 +156,7 @@ export function NewsletterSignupForm({ className }: { className?: string }) {
                         {t('newsletter.consent')}
                     </Label>
                 </div>
-                <InputError
-                    id={id('consent-error')}
-                    message={errors.consent}
-                />
+                <InputError id={id('consent-error')} message={errors.consent} />
                 <InputError message={fieldErrors.started} />
             </div>
 

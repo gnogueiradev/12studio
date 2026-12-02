@@ -4,6 +4,7 @@ namespace Tests\Feature\Campaigns;
 
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignSegment;
+use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
 use App\Email\Suppressions;
@@ -18,6 +19,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -168,6 +170,102 @@ class CampaignAdminTest extends TestCase
         $this->assertSame('2026-06-10 08:30:00', $summer->fresh()->scheduled_at?->format('Y-m-d H:i:s'));
         $this->post(route('admin.newsletter.schedule', $summer), ['scheduled_at' => '2026-06-10T08:30'])
             ->assertSessionHasErrors('scheduled_at');
+    }
+
+    public function test_saving_and_counting_resolve_type_and_segment_the_same_way(): void
+    {
+        $category = Category::factory()->create();
+        $categorySegment = ['key' => CampaignSegment::CATEGORY, 'category_id' => $category->id];
+        $saved = $this->campaign(CampaignType::PROMO, ['segment' => $categorySegment]);
+
+        foreach ([
+            // Nada: o gravado.
+            [[], CampaignType::PROMO, $categorySegment],
+            // O mesmo tipo, sem segmento: o segmento gravado.
+            [['type' => CampaignType::PROMO], CampaignType::PROMO, $categorySegment],
+            // Outro tipo, sem segmento: o primeiro do tipo novo.
+            [['type' => CampaignType::CUSTOMERS], CampaignType::CUSTOMERS, ['key' => CampaignSegment::ALL]],
+            // Um segmento nulo e o primeiro do tipo.
+            [['segment' => null], CampaignType::PROMO, ['key' => CampaignSegment::ALL]],
+            [['type' => null, 'segment' => ['key' => CampaignSegment::NEVER_BOUGHT]], CampaignType::PROMO, ['key' => CampaignSegment::NEVER_BOUGHT]],
+        ] as [$input, $type, $segment]) {
+            $this->assertSame(['type' => $type, 'segment' => $segment], CampaignTarget::resolve($saved, $input));
+        }
+
+        // Uma nova: a newsletter, a todos.
+        $this->assertSame(
+            ['type' => CampaignType::NEWSLETTER, 'segment' => ['key' => CampaignSegment::ALL]],
+            CampaignTarget::resolve(null, []),
+        );
+
+        foreach ([
+            [['type' => 'sms'], 'type'],
+            [['type' => [CampaignType::PROMO]], 'type'],
+            [['segment' => CampaignSegment::ALL], 'segment.key'],
+            [['type' => CampaignType::SERVICE, 'segment' => ['key' => CampaignSegment::ALL]], 'segment.key'],
+        ] as [$input, $key]) {
+            try {
+                CampaignTarget::resolve($saved, $input);
+                $this->fail("Esperava um erro em {$key}.");
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey($key, $e->errors());
+            }
+        }
+
+        // Os dois caminhos (gravar e contar) recusam o mesmo, no mesmo campo.
+        $this->actingAs($this->admin());
+        $this->put(route('admin.newsletter.update', $saved), $this->form(['type' => [CampaignType::PROMO]]))
+            ->assertSessionHasErrors('type');
+        $this->getJson(route('admin.newsletter.audience', [$saved, 'type' => [CampaignType::PROMO]]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('type');
+        $this->put(route('admin.newsletter.update', $saved), $this->form(['segment' => CampaignSegment::ALL]))
+            ->assertSessionHasErrors('segment.key');
+        $this->getJson(route('admin.newsletter.audience', [$saved, 'segment' => CampaignSegment::ALL]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('segment.key');
+        $this->assertSame($categorySegment, $saved->fresh()->segment);
+    }
+
+    public function test_schedule_reports_a_bad_hour_before_asking_confirm_recent(): void
+    {
+        $this->campaign(CampaignType::NEWSLETTER, [
+            'status' => Newsletter::STATUS_SENT,
+            'started_at' => '2026-11-27 10:00:00',
+            'finished_at' => '2026-11-27 11:00:00',
+        ]);
+        $newsletter = $this->campaign(CampaignType::NEWSLETTER);
+        $this->actingAs($this->admin());
+
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T21:00'])
+            ->assertSessionHasErrors(['scheduled_at' => 'Escolhe uma hora entre as 9h00 e as 19h59 (hora de Lisboa).'])
+            ->assertSessionDoesntHaveErrors('confirm_recent');
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-02T10:05'])
+            ->assertSessionHasErrors('scheduled_at')
+            ->assertSessionDoesntHaveErrors('confirm_recent');
+        $this->assertSame(Newsletter::STATUS_DRAFT, $newsletter->fresh()->status);
+
+        // Uma cancelada diz que foi cancelada, e nao que ja saiu.
+        $cancelled = $this->campaign(CampaignType::PROMO, ['status' => Newsletter::STATUS_CANCELLED, 'cancelled_at' => '2026-12-01 10:00:00']);
+        $this->post(route('admin.newsletter.schedule', $cancelled), ['scheduled_at' => '2026-12-12T10:00'])
+            ->assertSessionHasErrors(['newsletter' => 'Esta campanha foi cancelada: já não se envia nem se agenda.']);
+        $sent = $this->campaign(CampaignType::PROMO, ['status' => Newsletter::STATUS_SENT]);
+        $this->post(route('admin.newsletter.schedule', $sent), ['scheduled_at' => '2026-12-12T10:00'])
+            ->assertSessionHasErrors(['newsletter' => 'Esta newsletter já saiu.']);
+    }
+
+    public function test_a_cancelled_campaign_can_be_deleted_but_a_scheduled_one_cannot(): void
+    {
+        $cancelled = $this->campaign(CampaignType::PROMO, ['status' => Newsletter::STATUS_CANCELLED, 'cancelled_at' => '2026-12-01 10:00:00']);
+        $scheduled = $this->campaign(CampaignType::PROMO, ['status' => Newsletter::STATUS_SCHEDULED, 'scheduled_at' => '2026-12-12 10:00:00']);
+        $this->actingAs($this->admin());
+
+        $this->delete(route('admin.newsletter.destroy', $cancelled))->assertRedirect(route('admin.newsletter.index'));
+        $this->assertModelMissing($cancelled);
+
+        // A agendada cancela-se primeiro; so depois se apaga.
+        $this->delete(route('admin.newsletter.destroy', $scheduled))->assertForbidden();
+        $this->assertModelExists($scheduled);
     }
 
     public function test_schedule_asks_for_confirm_recent_only_for_the_newsletter_type(): void

@@ -53,6 +53,8 @@ class NewsletterSender
 {
     private const ALREADY_STARTED = 'Esta newsletter já saiu.';
 
+    private const CANCELLED = 'Esta campanha foi cancelada: já não se envia nem se agenda.';
+
     private const ANOTHER_SENDING = 'Já há uma newsletter a sair. Espera que acabe.';
 
     /** Ver `OutboxDelivery::mailerSendsOnce`. */
@@ -92,14 +94,58 @@ class NewsletterSender
     public function ensureCanStart(Newsletter $newsletter): void
     {
         $this->ensureMailerSendsOnce();
-
-        if (! $newsletter->isEditable()) {
-            throw ValidationException::withMessages(['newsletter' => self::ALREADY_STARTED]);
-        }
+        $this->ensureEditable($newsletter);
 
         if ($this->anotherIsSending($newsletter)) {
             throw ValidationException::withMessages(['newsletter' => self::ANOTHER_SENDING]);
         }
+    }
+
+    /**
+     * Antes de perguntar seja o que for a quem carrega em "Agendar" (e de
+     * novo no `schedule`): o servico de email, o estado, e a hora entre as
+     * 9h00 e as 19h59 de Lisboa, entre `SCHEDULE_MIN_MINUTES` minutos e
+     * `SCHEDULE_MAX_DAYS` dias a partir de agora. Sem o "outra a sair":
+     * quando chegar a hora, espera.
+     *
+     * @throws ValidationException
+     */
+    public function ensureCanSchedule(Newsletter $newsletter, CarbonImmutable $at): void
+    {
+        $this->ensureMailerSendsOnce();
+        $this->ensureEditable($newsletter);
+
+        $now = CarbonImmutable::now();
+        $local = $at->setTimezone((string) config('email.timezone'));
+
+        if ($local->hour < self::SCHEDULE_FIRST_HOUR || $local->hour > self::SCHEDULE_LAST_HOUR) {
+            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_HOURS]);
+        }
+
+        if ($at->lessThan($now->addMinutes(self::SCHEDULE_MIN_MINUTES))) {
+            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_TOO_SOON]);
+        }
+
+        if ($at->greaterThan($now->addDays(self::SCHEDULE_MAX_DAYS))) {
+            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_TOO_LATE]);
+        }
+    }
+
+    /**
+     * Um rascunho ou uma agendada. Senao, diz porque: cancelada, ou ja saiu
+     * (ou esta a sair).
+     *
+     * @throws ValidationException
+     */
+    private function ensureEditable(Newsletter $newsletter): void
+    {
+        if ($newsletter->isEditable()) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'newsletter' => $newsletter->status === Newsletter::STATUS_CANCELLED ? self::CANCELLED : self::ALREADY_STARTED,
+        ]);
     }
 
     /**
@@ -127,35 +173,16 @@ class NewsletterSender
     }
 
     /**
-     * Agendar: o que o "Enviar" pergunta (sem o "outra a sair": quando
-     * chegar a hora, espera), a hora entre as 9h00 e as 19h59 de Lisboa, e
-     * entre `SCHEDULE_MIN_MINUTES` minutos e `SCHEDULE_MAX_DAYS` dias a
-     * partir de agora. Uma agendada pode mudar de hora.
+     * Agendar: as regras do `ensureCanSchedule` (o unico sitio delas e das
+     * mensagens) e o segmento. Uma agendada pode mudar de hora.
      *
      * @throws ValidationException
      */
     public function schedule(Newsletter $newsletter, CarbonImmutable $at): void
     {
-        $this->ensureMailerSendsOnce();
-
-        if (! $newsletter->isEditable()) {
-            throw ValidationException::withMessages(['newsletter' => self::ALREADY_STARTED]);
-        }
+        $this->ensureCanSchedule($newsletter, $at);
 
         $now = CarbonImmutable::now();
-        $local = $at->setTimezone((string) config('email.timezone'));
-
-        if ($local->hour < self::SCHEDULE_FIRST_HOUR || $local->hour > self::SCHEDULE_LAST_HOUR) {
-            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_HOURS]);
-        }
-
-        if ($at->lessThan($now->addMinutes(self::SCHEDULE_MIN_MINUTES))) {
-            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_TOO_SOON]);
-        }
-
-        if ($at->greaterThan($now->addDays(self::SCHEDULE_MAX_DAYS))) {
-            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_TOO_LATE]);
-        }
 
         // O segmento valida-se ja (uma categoria apagada da erro agora, e
         // nao na hora de sair), lido da BD: o modelo de quem chama pode ser

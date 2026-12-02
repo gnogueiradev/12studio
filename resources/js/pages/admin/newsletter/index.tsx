@@ -1,12 +1,14 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 import { AdminTable } from '@/components/admin/admin-table';
 import type { Column } from '@/components/admin/admin-table';
+import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import { PageHeader } from '@/components/admin/page-header';
 import { StatusBadge } from '@/components/admin/status-badge';
 import type { Tone } from '@/components/admin/status-badge';
 import { Button } from '@/components/ui/button';
 import { label } from '@/lib/options';
-import { create, edit } from '@/routes/admin/newsletter';
+import { create, destroy, edit } from '@/routes/admin/newsletter';
 import { CAMPAIGN_TYPES, NEWSLETTER_STATUSES } from '@/types/newsletter';
 import type { NewsletterRow } from '@/types/newsletter';
 
@@ -27,11 +29,32 @@ const STATUS_TONES: Record<string, Tone> = {
 /** Ainda sem envio: rascunho, agendada ou cancelada antes de sair. */
 const NOT_SENT = ['draft', 'scheduled', 'cancelled'];
 
+/** Nunca arrancaram, por isso não têm envios: apagam-se. Uma agendada cancela-se primeiro. */
+const DELETABLE = ['draft', 'cancelled'];
+
 export default function NewsletterIndex({
     newsletters,
     confirmedCount,
     lastSentAt,
 }: Props) {
+    const [deleting, setDeleting] = useState<NewsletterRow | null>(null);
+    const [processing, setProcessing] = useState(false);
+
+    const confirmDelete = () => {
+        if (deleting === null) {
+            return;
+        }
+
+        setProcessing(true);
+        router.delete(destroy(deleting.id).url, {
+            preserveScroll: true,
+            onFinish: () => {
+                setProcessing(false);
+                setDeleting(null);
+            },
+        });
+    };
+
     const columns: Column<NewsletterRow>[] = [
         {
             key: 'subject',
@@ -84,13 +107,24 @@ export default function NewsletterIndex({
             header: '',
             className: 'text-right',
             cell: (newsletter) => (
-                <Button variant="outline" size="sm" asChild>
-                    <Link href={edit(newsletter.id)}>
-                        {['draft', 'scheduled'].includes(newsletter.status)
-                            ? 'Editar'
-                            : 'Ver'}
-                    </Link>
-                </Button>
+                <div className="flex justify-end gap-2">
+                    {DELETABLE.includes(newsletter.status) && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setDeleting(newsletter)}
+                        >
+                            Apagar
+                        </Button>
+                    )}
+                    <Button variant="outline" size="sm" asChild>
+                        <Link href={edit(newsletter.id)}>
+                            {['draft', 'scheduled'].includes(newsletter.status)
+                                ? 'Editar'
+                                : 'Ver'}
+                        </Link>
+                    </Button>
+                </div>
             ),
         },
     ];
@@ -113,6 +147,26 @@ export default function NewsletterIndex({
                     rows={newsletters}
                     rowKey={(newsletter) => newsletter.id}
                     empty="Ainda não há campanhas."
+                />
+
+                <ConfirmDialog
+                    open={deleting !== null}
+                    onOpenChange={(open) => {
+                        if (!open) {
+                            setDeleting(null);
+                        }
+                    }}
+                    title="Apagar esta campanha?"
+                    description={
+                        <p>
+                            "{deleting?.subject}" desaparece da lista. Não se
+                            pode desfazer.
+                        </p>
+                    }
+                    confirmLabel="Apagar"
+                    destructive
+                    processing={processing}
+                    onConfirm={confirmDelete}
                 />
             </div>
         </>

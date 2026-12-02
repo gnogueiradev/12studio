@@ -333,7 +333,7 @@ export function NewsletterEditor({
     const destroyDraft = () => {
         if (
             newsletter !== null &&
-            window.confirm('Apagar este rascunho? Não se pode desfazer.')
+            window.confirm('Apagar esta campanha? Não se pode desfazer.')
         ) {
             router.delete(destroy(newsletter.id).url);
         }
@@ -648,14 +648,20 @@ export function NewsletterEditor({
                                     {busy === 'test' ? <Spinner /> : <Send />}
                                     Enviar teste para mim
                                 </Button>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    onClick={destroyDraft}
-                                >
-                                    Apagar rascunho
-                                </Button>
                             </>
+                        )}
+                        {/* Só as que nunca arrancaram; uma agendada cancela-se primeiro. */}
+                        {(newsletter?.status === 'draft' ||
+                            newsletter?.status === 'cancelled') && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={destroyDraft}
+                            >
+                                {newsletter.status === 'draft'
+                                    ? 'Apagar rascunho'
+                                    : 'Apagar campanha'}
+                            </Button>
                         )}
                         <Button type="button" variant="ghost" asChild>
                             <Link href={index()}>Voltar à lista</Link>
