@@ -18,7 +18,8 @@ use Throwable;
 
 /**
  * As automacoes que nascem de uma mudanca na encomenda: em producao (o
- * primeiro item a ir para a impressora, numa encomenda paga), cancelada e
+ * primeiro avanco de um item para a impressora, o controlo de qualidade ou
+ * pronto, numa encomenda paga: o quadro deixa saltar colunas), cancelada e
  * reembolsada. O `Automations::schedule` so faz algo com a automacao ligada,
  * e a corrida unica por (encomenda, passo 1) da um email por encomenda,
  * venham os eventos que vierem.
@@ -33,6 +34,13 @@ use Throwable;
 class TriggerOrderAutomations
 {
     private const CHANNELS = ['website', 'manual'];
+
+    /**
+     * O percurso de producao de um item (o do `OrderService`), pela ordem.
+     * Avancar para qualquer coluna depois da espera e "comecamos"; recuar
+     * (o controlo de qualidade chumbou) nao.
+     */
+    private const PRODUCTION_PIPELINE = ['awaiting_production', 'printing', 'quality_check', 'ready'];
 
     public function __construct(private readonly Automations $automations) {}
 
@@ -51,7 +59,10 @@ class TriggerOrderAutomations
 
     public function handleProduction(OrderItemProductionChanged $event): void
     {
-        if ($event->to !== 'printing') {
+        $from = array_search($event->from, self::PRODUCTION_PIPELINE, true);
+        $to = array_search($event->to, self::PRODUCTION_PIPELINE, true);
+
+        if ($from === false || $to === false || $to === 0 || $to <= $from) {
             return;
         }
 

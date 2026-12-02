@@ -243,8 +243,6 @@ class OrderEventsTest extends TestCase
         $this->orders()->transitionOrder($order, 'in_production');
 
         // A espera ainda nao e "a ser feita".
-        $this->orders()->setItemProductionStatus($first, 'quality_check');
-        $this->orders()->setItemProductionStatus($first->refresh(), 'awaiting_production');
         $this->assertSame([], $this->runs(OrderInProductionAutomation::KEY));
 
         $this->orders()->setItemProductionStatus($first->refresh(), 'printing');
@@ -303,6 +301,35 @@ class OrderEventsTest extends TestCase
         $skipped = OutboundEmail::query()->where('kind', 'order_in_production')->where('status', OutboundEmail::STATUS_SKIPPED)->sole();
         $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $skipped->skip_reason);
         Mail::assertSent(OrderInProductionMail::class, 1);
+    }
+
+    public function test_in_production_also_when_a_later_stage_comes_first(): void
+    {
+        // Sem passar pela impressora (o quadro deixa saltar colunas).
+        $skipped = $this->paidOrder();
+        $this->orders()->setItemProductionStatus($this->printedItem($skipped), 'quality_check');
+
+        $straight = $this->paidOrder();
+        $this->orders()->setItemProductionStatus($this->printedItem($straight), 'ready');
+
+        $this->assertSame([$skipped->id, $straight->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs(OrderInProductionAutomation::KEY)));
+
+        // Feito antes de estar paga: so um avanco depois de paga conta, e
+        // um recuo (o controlo de qualidade chumbou) nao e "comecamos".
+        $late = Order::factory()->channel('website')->create(['email' => 'rui@exemplo.pt', 'status' => 'in_production']);
+        $item = $this->printedItem($late);
+        $this->orders()->setItemProductionStatus($item, 'quality_check');
+        $late->update(['payment_status' => 'paid', 'paid_at' => now()]);
+        $this->orders()->setItemProductionStatus($item->refresh(), 'printing');
+        $this->assertCount(2, $this->runs(OrderInProductionAutomation::KEY));
+
+        $this->orders()->setItemProductionStatus($item->refresh(), 'quality_check');
+        $this->assertSame($late->id, $this->runs(OrderInProductionAutomation::KEY)[2]->subject_id);
+
+        // Uma so vez por encomenda, venham os avancos que vierem.
+        $this->orders()->setItemProductionStatus($item->refresh(), 'printing');
+        $this->orders()->setItemProductionStatus($item->refresh(), 'quality_check');
+        $this->assertCount(3, $this->runs(OrderInProductionAutomation::KEY));
     }
 
     public function test_cancelled_and_refunded_only_for_website_and_manual_with_email(): void
