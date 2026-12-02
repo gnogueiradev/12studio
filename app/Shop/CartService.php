@@ -129,10 +129,15 @@ class CartService
         $this->touch($cart);
     }
 
+    /**
+     * Esvazia o carrinho depois da compra. O clique num email que trazia
+     * tambem sai: ja passou para o checkout, e uma compra seguinte neste
+     * browser nao lho volta a dever.
+     */
     public function clear(Cart $cart): void
     {
         $cart->items()->delete();
-        $cart->update(['promo_code' => null]);
+        $cart->update(['promo_code' => null, 'attribution' => null]);
         $this->touch($cart);
     }
 

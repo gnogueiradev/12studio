@@ -21,6 +21,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * sai ao fim de 30 dias (prunable). Com encomenda fica, que e o rasto dela,
  * mas sem os dados pessoais, que passaram para a encomenda.
  *
+ * `attribution`: o clique num email que o carrinho trazia no "Pagar", tal e
+ * qual; a janela so se ve ao pagar (App\Marketing\Attribution).
+ *
  * @property int $id
  * @property int|null $user_id
  * @property string|null $token
@@ -39,6 +42,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property bool|null $marketing_opt_out
  * @property string|null $stripe_session_id
  * @property string $status
+ * @property array{link_id?: mixed, clicked_at?: mixed}|null $attribution
  * @property CarbonImmutable|null $expires_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -46,7 +50,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'user_id', 'token', 'cart_id', 'order_id', 'items_snapshot', 'customer', 'shipping_address',
     'subtotal_cents', 'shipping_cents', 'discount_cents', 'promo_code_id', 'promo_code', 'total_cents',
-    'locale', 'marketing_opt_out', 'stripe_session_id', 'status', 'expires_at', 'ip_hash',
+    'locale', 'marketing_opt_out', 'stripe_session_id', 'status', 'expires_at', 'ip_hash', 'attribution',
 ])]
 class Checkout extends Model
 {
@@ -77,6 +81,7 @@ class Checkout extends Model
             'total_cents' => 'integer',
             'marketing_opt_out' => 'boolean',
             'expires_at' => 'datetime',
+            'attribution' => 'array',
         ];
     }
 

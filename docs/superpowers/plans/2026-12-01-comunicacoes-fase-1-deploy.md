@@ -256,3 +256,53 @@ O que muda no deploy:
     novidades e promoções, sem lembretes, porque o convite não os menciona.
     Se essa pessoa vier a comprar, não recebe lembretes de carrinho nem de
     pagamento até os marcar no centro de preferências.
+
+## Fase 5: métricas
+
+O que muda no deploy:
+
+- **Migração aditiva** `2026_12_05_000010`:
+  - a tabela nova `email_links`;
+  - `carts.attribution` e `checkouts.attribution` (json, anuláveis);
+  - em `orders`, as colunas anuláveis `attribution_link_id`, `attribution_source_type` e `attribution_source_id`, com índices.
+
+  Nada é preenchido para trás. As encomendas antigas ficam sem origem.
+- **Agendador:** nada de novo. O `model:prune` passa a apagar as `email_links` com mais de 24 meses.
+- **PHP 8.4:** continua a valer o aviso da Fase 4. Não baixar a versão da imagem.
+
+25. **A medição de cliques nasce desligada** (Marketing → Painel, só o dono,
+    com a password). Desligada:
+    - nenhum link é trocado;
+    - os links `/e/...` já mandados continuam a abrir, mas não contam;
+    - as compras até 7 dias depois de cliques já registados continuam a ser atribuídas.
+
+    **Antes de ligar, a política de privacidade tem de falar dos cliques** (ponto 26).
+26. **Política de privacidade** (junta ao ponto 10). Com a medição ligada:
+    - os links da própria loja nos emails de marketing e de cliente passam por `/e/...`;
+    - guarda-se por link de cada email quantas vezes foi aberto, o primeiro clique e o último, durante 24 meses;
+    - não se guarda IP nem browser, e o clique não põe cookies;
+    - se a pessoa já tinha carrinho, o clique fica lembrado nesse carrinho;
+    - uma compra paga até 7 dias depois do clique é ligada ao email (pelo carrinho ou pelo mesmo endereço de email), para saber que campanha a trouxe;
+    - não se medem aberturas;
+    - o exportar da ficha de contacto inclui os cliques (sem os links) e a origem das encomendas;
+    - o apagar remove os cliques e tira a origem das encomendas.
+27. **O log do proxy (NPM) regista o IP, o browser e o `/e/<token>` de cada
+    clique.** A promessa "sem IP" vale para a base de dados da loja. No proxy,
+    depende do tempo que esse log é guardado (ver a secção Logs).
+    O `laravel.log` também pode ficar com um bocado do token: o rasto de
+    um erro no `/e/` mostra os primeiros 15 caracteres, a não ser que o PHP
+    tenha `zend.exception_ignore_args=On`. Esse é o valor de produção do
+    php.ini. Confirma no servidor:
+    `docker compose exec -T app php -i | grep exception_ignore_args`.
+    Com 15 dos 32 caracteres não se abre o link, mas o combinado é não
+    haver tokens nos logs.
+28. **Antivírus e filtros de email abrem links sozinhos.** Contam como
+    cliques, por isso "pessoas que clicaram" fica inflacionado. Pelo
+    caminho do email, um destes cliques pode até ligar uma compra a uma
+    campanha. Lê os números como tendência, não como contagem exata.
+29. **O que conta como venda de uma campanha:**
+    - só encomendas da montra pagas (não as manuais, as da Etsy nem as registadas no backoffice);
+    - o clique mais recente dos 7 dias antes do pagamento;
+    - as encomendas canceladas ou reembolsadas saem da receita.
+
+    Os números estão nas campanhas, nas automações (últimos 30 dias), no painel (este mês e o anterior) e no MCP (`campaigns_list`, `campaign_get`, `automations_list`, `marketing_overview`).

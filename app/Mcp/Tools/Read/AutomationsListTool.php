@@ -5,6 +5,8 @@ namespace App\Mcp\Tools\Read;
 use App\Automations\Automations;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\TemplateCatalog;
+use App\Email\Tracking\ClickTracking;
+use App\Marketing\MarketingStats;
 use App\Mcp\Tools\StudioTool;
 use App\Models\Automation as AutomationState;
 use App\Models\User;
@@ -25,7 +27,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('automations_list')]
 #[Title('Listar automações de email')]
-#[Description('Os emails que a loja manda sozinha (automações): chave, nome, descrição, famílias (todas as que os emails podem usar: o carrinho e o pagamento abandonados saem como "customer" ou, a quem ainda não é cliente, como "marketing"), se está ligada (e desde quando e por quem), os templates (chave, nome e versão; edita-os com template_get/template_save), os números dos últimos 30 dias (agendados, enviados, à espera e os que não saíram, por motivo) e "due_count": quantos emails saem já se for ligada agora (null se a contagem falhou; nesse caso não a ligues). "external" quer dizer que o interruptor é o das definições da montra (as ofertas). Para ligar usa automation_enable; para desligar, automation_disable.')]
+#[Description('Os emails que a loja manda sozinha (automações): chave, nome, descrição, famílias (todas as que os emails podem usar: o carrinho e o pagamento abandonados saem como "customer" ou, a quem ainda não é cliente, como "marketing"), se está ligada (e desde quando e por quem), os templates (chave, nome e versão; edita-os com template_get/template_save), os números dos últimos 30 dias (agendados, enviados, à espera e os que não saíram, por motivo), "results" (pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos, na mesma janela; "click_tracking" diz se a medição de cliques está ligada) e "due_count": quantos emails saem já se for ligada agora (null se a contagem falhou; nesse caso não a ligues). "external" quer dizer que o interruptor é o das definições da montra (as ofertas). Para ligar usa automation_enable; para desligar, automation_disable.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class AutomationsListTool extends StudioTool
@@ -36,6 +38,7 @@ class AutomationsListTool extends StudioTool
     public function __construct(
         private Automations $automations,
         private EmailTemplates $templates,
+        private ClickTracking $tracking,
     ) {}
 
     protected function run(Request $request, User $user): Response|ResponseFactory
@@ -82,12 +85,15 @@ class AutomationsListTool extends StudioTool
                 // Null se a contagem falhou (vai ao relatorio de erros).
                 'due_count' => $this->automations->tryDueCount($key, $now),
                 'stats' => $this->automations->stats($key, $now->subDays(self::STATS_DAYS)),
+                // Cliques e compras atribuidas, na mesma janela de `stats_days`.
+                'results' => MarketingStats::automation($key, $now->subDays(self::STATS_DAYS)),
             ];
         }
 
         return Response::structured([
             'automations' => $rows,
             'stats_days' => self::STATS_DAYS,
+            'click_tracking' => $this->tracking->enabled(),
         ]);
     }
 }

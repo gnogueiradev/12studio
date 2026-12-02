@@ -100,6 +100,21 @@ class SystemAlertsTest extends TestCase
         $this->assertStringNotContainsString('x=1', $text);
     }
 
+    public function test_the_request_label_hides_a_token_with_trailing_punctuation(): void
+    {
+        $token = Str::random(32);
+
+        // Um link `/e/` em texto, com o ponto final da frase colado.
+        (fn () => $this->isRunningInConsole = false)->call($this->app);
+        $this->app->instance('request', Request::create('/e/'.$token.').'));
+
+        report($this->boom());
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::SYSTEM, 'Erro — RuntimeException'));
+        $this->assertStringContainsString('GET /e/…', $text);
+        $this->assertStringNotContainsString($token, $text);
+    }
+
     public function test_an_error_on_a_customer_request_never_names_the_customer(): void
     {
         // Como numa rota `auth:customer`: a guarda por omissao passa a ser a

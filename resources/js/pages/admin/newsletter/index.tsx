@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { AdminTable } from '@/components/admin/admin-table';
 import type { Column } from '@/components/admin/admin-table';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
+import { MarketingResults } from '@/components/admin/marketing-results';
 import { PageHeader } from '@/components/admin/page-header';
 import { StatusBadge } from '@/components/admin/status-badge';
 import type { Tone } from '@/components/admin/status-badge';
@@ -16,6 +17,7 @@ type Props = {
     newsletters: NewsletterRow[];
     confirmedCount: number;
     lastSentAt: string | null;
+    clickTracking: boolean;
 };
 
 const STATUS_TONES: Record<string, Tone> = {
@@ -36,6 +38,7 @@ export default function NewsletterIndex({
     newsletters,
     confirmedCount,
     lastSentAt,
+    clickTracking,
 }: Props) {
     const [deleting, setDeleting] = useState<NewsletterRow | null>(null);
     const [processing, setProcessing] = useState(false);
@@ -91,6 +94,20 @@ export default function NewsletterIndex({
                 NOT_SENT.includes(newsletter.status)
                     ? '—'
                     : `${newsletter.sentCount} / ${newsletter.recipientsCount}${newsletter.failedCount > 0 ? ` · ${newsletter.failedCount} falhados` : ''}`,
+        },
+        {
+            key: 'results',
+            header: 'Resultados',
+            className: 'tabular-nums',
+            cell: (newsletter) =>
+                newsletter.stats === null ? (
+                    '—'
+                ) : (
+                    <MarketingResults
+                        stats={newsletter.stats}
+                        clickTracking={clickTracking}
+                    />
+                ),
         },
         {
             key: 'date',

@@ -1,7 +1,9 @@
 import { Head } from '@inertiajs/react';
+import { MarketingResults } from '@/components/admin/marketing-results';
 import { NewsletterEditor } from '@/components/admin/newsletter/newsletter-editor';
 import { PageHeader } from '@/components/admin/page-header';
 import { label } from '@/lib/options';
+import type { MarketingStats } from '@/types/marketing';
 import { CAMPAIGN_TYPES, NEWSLETTER_STATUSES } from '@/types/newsletter';
 import type {
     AudienceEstimate,
@@ -23,6 +25,9 @@ type Props = {
     knownProducts: KnownProducts;
     knownMedia: KnownMedia;
     delivery: DeliveryCounts | null;
+    /** Cliques e compras; null enquanto a campanha não saiu. */
+    stats: MarketingStats | null;
+    clickTracking: boolean;
 };
 
 export default function NewsletterEdit({
@@ -34,6 +39,8 @@ export default function NewsletterEdit({
     knownProducts,
     knownMedia,
     delivery,
+    stats,
+    clickTracking,
 }: Props) {
     return (
         <>
@@ -45,6 +52,16 @@ export default function NewsletterEdit({
                         NEWSLETTER_STATUSES[campaign.status] ?? campaign.status
                     }`}
                 />
+                {stats !== null && (
+                    <p className="text-sm text-muted-foreground">
+                        Resultados:{' '}
+                        <MarketingResults
+                            stats={stats}
+                            clickTracking={clickTracking}
+                            className="font-medium text-foreground tabular-nums"
+                        />
+                    </p>
+                )}
                 <NewsletterEditor
                     key={campaign.id}
                     newsletter={campaign}

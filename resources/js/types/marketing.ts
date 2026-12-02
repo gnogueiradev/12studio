@@ -57,6 +57,8 @@ export type ContactOrder = {
     paymentStatus: string;
     totalCents: number;
     createdAt: string | null;
+    /** A campanha ou automação de onde veio a compra. */
+    attribution: string | null;
 };
 
 /** Uma linha da caixa de saída (`outbound_emails`). */
@@ -74,6 +76,10 @@ export type ContactEmail = {
     problem: string | null;
     createdAt: string | null;
     sentAt: string | null;
+    /** Cliques somados em todos os links do email. */
+    clicks: number;
+    /** O primeiro clique em qualquer link do email. */
+    clickedAt: string | null;
 };
 
 export type ContactNote = {
@@ -202,6 +208,17 @@ export type AutomationStats = {
     skipped: Record<string, number>;
 };
 
+/**
+ * Os números de uma campanha ou de uma automação (`App\Marketing\MarketingStats`):
+ * as pessoas que clicaram, os cliques, as compras atribuídas e a receita delas.
+ */
+export type MarketingStats = {
+    clickers: number;
+    clicks: number;
+    orders: number;
+    revenue_cents: number;
+};
+
 /** Uma automação no backoffice (`AutomationController::index`). */
 export type AutomationRow = {
     key: string;
@@ -229,4 +246,27 @@ export type AutomationRow = {
      */
     dueCount: number | null;
     stats: AutomationStats;
+    /** Cliques e compras atribuídas, na mesma janela dos `stats`. */
+    results: MarketingStats;
+};
+
+/** Os números de um mês de calendário em Lisboa (`MarketingStats::month`). */
+export type MarketingMonth = {
+    /** `AAAA-MM`. */
+    label: string;
+    /** Emails enviados no mês, por família (`EMAIL_FAMILIES`). */
+    sent_by_family: Record<string, number>;
+    clickers: number;
+    orders: number;
+    revenue_cents: number;
+    new_subscriptions: number;
+    unsubscribes: number;
+};
+
+/** Uma automação ligada, no painel de Marketing. */
+export type MarketingDashboardAutomation = {
+    key: string;
+    label: string;
+    stats: AutomationStats;
+    results: MarketingStats;
 };

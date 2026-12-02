@@ -7,6 +7,7 @@ use App\Http\Controllers\Store\CheckoutController;
 use App\Http\Controllers\Store\ConversationController;
 use App\Http\Controllers\Store\CustomerAccountController;
 use App\Http\Controllers\Store\CustomerLoginController;
+use App\Http\Controllers\Store\EmailLinkController;
 use App\Http\Controllers\Store\GoogleLoginController;
 use App\Http\Controllers\Store\LandingPageController;
 use App\Http\Controllers\Store\NewsletterPreferencesController;
@@ -17,7 +18,13 @@ use App\Http\Controllers\Store\ProductController;
 use App\Http\Controllers\Store\PurchaseController;
 use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
+use App\Http\Middleware\EnsureAccountUsable;
+use App\Http\Middleware\HandleInertiaRequests;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Session\Middleware\AuthenticateSession;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /*
 |--------------------------------------------------------------------------
@@ -272,6 +279,27 @@ Route::get('carrinho/retomar/{cart}', [CartRecoveryController::class, 'cart'])
     ->whereNumber('cart')
     ->middleware([...$middleware, 'shop.open', 'signed:relative', 'throttle:cart'])
     ->name('store.cart.recover-cart');
+
+// Os links dos emails para o site: contam o clique e redirecionam. Um so
+// endereco, sem idioma, fora do `store.open` e do `shop.open` (um email
+// antigo abre com a loja fechada) e antes das landing pages (`e` casa com o
+// padrao do endereco). Sem sessao, CSRF nem conta: um clique de um browser
+// novo nao pode criar uma sessao nem pôr cookies (so le o do carrinho, por
+// isso o EncryptCookies fica). O token aceita um pouco de pontuacao no fim
+// (`/e/<token>.`, `/e/<token>)`), que um cliente de email cola a um link em
+// texto: o controlador tira-a. O limite `email-links` vive no controlador:
+// acima dele, quem clica segue na mesma, so nao conta.
+Route::get('e/{token}', EmailLinkController::class)
+    ->where('token', '[A-Za-z0-9]+[.,;:!?)\]\'"]{0,4}')
+    ->withoutMiddleware([
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        PreventRequestForgery::class,
+        AuthenticateSession::class,
+        EnsureAccountUsable::class,
+        HandleInertiaRequests::class,
+    ])
+    ->name('store.email-link');
 
 // Onde o Google devolve quem entrou: um so endereco, sem prefixo de idioma,
 // para registar na consola do Google. O idioma vem da sessao (o POST de

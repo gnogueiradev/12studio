@@ -9,12 +9,16 @@ use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
 use App\Email\Suppressions;
+use App\Email\Tracking\ClickTracking;
 use App\Http\Requests\Newsletter\SaveNewsletterRequest;
 use App\Mail\NewsletterMail;
 use App\Models\Category;
+use App\Models\EmailLink;
 use App\Models\EmailSuppression;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
+use App\Models\Order;
+use App\Models\OutboundEmail;
 use App\Models\User;
 use App\Newsletter\NewsletterSender;
 use Carbon\CarbonImmutable;
@@ -639,5 +643,42 @@ class CampaignAdminTest extends TestCase
                 ->where('newsletters.0.scheduledAt', null)
                 ->where('newsletters.1.type', CampaignType::PROMO)
                 ->where('newsletters.1.scheduledAt', '2026-12-12 10:00'));
+    }
+
+    public function test_sent_campaigns_show_clicks_and_sales_and_the_others_do_not(): void
+    {
+        $sent = Newsletter::factory()->create(['status' => Newsletter::STATUS_SENT, 'finished_at' => now()]);
+        $draft = Newsletter::factory()->create(['status' => Newsletter::STATUS_DRAFT]);
+        $outbound = OutboundEmail::factory()->create([
+            'email' => 'ana@exemplo.pt',
+            'family' => EmailFamily::MARKETING,
+            'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+            'source_id' => $sent->id,
+            'status' => OutboundEmail::STATUS_SENT,
+        ]);
+        EmailLink::factory()->create(['outbound_email_id' => $outbound->id, 'clicks' => 4]);
+        Order::factory()->paid()->channel('website')->create(['total_cents' => 3500])
+            ->forceFill(['attribution_source_type' => OutboundEmail::SOURCE_NEWSLETTER, 'attribution_source_id' => $sent->id])
+            ->save();
+
+        $expected = ['clickers' => 1, 'clicks' => 4, 'orders' => 1, 'revenue_cents' => 3500];
+
+        // Com a medicao desligada a pagina diz-o, e leva os numeros que houver.
+        $response = $this->actingAs($this->admin())->get(route('admin.newsletter.index'));
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('clickTracking', false)
+            ->where('newsletters.0.id', $draft->id)
+            ->where('newsletters.0.stats', null)
+            ->where('newsletters.1.id', $sent->id)
+            ->where('newsletters.1.stats', $expected));
+        $this->assertStringNotContainsString('@exemplo.pt', (string) $response->getContent());
+
+        app(ClickTracking::class)->enable();
+
+        $this->get(route('admin.newsletter.index'))->assertInertia(fn (Assert $page) => $page->where('clickTracking', true));
+        $this->get(route('admin.newsletter.edit', $sent))->assertInertia(fn (Assert $page) => $page
+            ->where('stats', $expected)
+            ->where('clickTracking', true));
+        $this->get(route('admin.newsletter.edit', $draft))->assertInertia(fn (Assert $page) => $page->where('stats', null));
     }
 }

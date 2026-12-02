@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Um email que a loja manda, a uma pessoa. A caixa de saida de todas as
@@ -119,6 +120,17 @@ class OutboundEmail extends Model
     public function subscription(): BelongsTo
     {
         return $this->belongsTo(NewsletterSubscription::class, 'newsletter_subscription_id');
+    }
+
+    /**
+     * Os links para o proprio site que este email levou com token
+     * (App\Email\Tracking\TrackedLinks).
+     *
+     * @return HasMany<EmailLink, $this>
+     */
+    public function links(): HasMany
+    {
+        return $this->hasMany(EmailLink::class);
     }
 
     /**

@@ -15,8 +15,10 @@ use App\Mcp\Tools\Write\CampaignCancelTool;
 use App\Mcp\Tools\Write\CampaignSaveDraftTool;
 use App\Mcp\Tools\Write\CampaignScheduleTool;
 use App\Mcp\Tools\Write\CampaignSendTestTool;
+use App\Models\EmailLink;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
+use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\User;
 use App\Newsletter\NewsletterSections;
@@ -260,6 +262,44 @@ class CampaignToolsTest extends TestCase
                 ->etc());
 
         $this->reader()->tool(CampaignGetTool::class, ['id' => 9999])->assertHasErrors(['Campanha desconhecida']);
+    }
+
+    public function test_read_tools_give_the_click_and_sales_numbers_without_emails(): void
+    {
+        $sent = $this->campaign(CampaignType::NEWSLETTER, ['status' => Newsletter::STATUS_SENT, 'finished_at' => '2026-11-02 10:05:00']);
+        $draft = $this->campaign();
+        $outbound = OutboundEmail::factory()->create([
+            'family' => EmailFamily::MARKETING,
+            'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+            'source_id' => $sent->id,
+            'status' => OutboundEmail::STATUS_SENT,
+            'email' => 'ana@exemplo.pt',
+        ]);
+        EmailLink::factory()->create(['outbound_email_id' => $outbound->id, 'clicks' => 5]);
+        Order::factory()->paid()->channel('website')->create(['total_cents' => 2750])
+            ->forceFill(['attribution_source_type' => OutboundEmail::SOURCE_NEWSLETTER, 'attribution_source_id' => $sent->id])
+            ->save();
+
+        $stats = ['clickers' => 1, 'clicks' => 5, 'orders' => 1, 'revenue_cents' => 2750];
+
+        $this->reader()->tool(CampaignsListTool::class)
+            ->assertOk()
+            ->assertDontSee('@')
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('click_tracking', false)
+                ->where('campaigns.0.id', $draft->id)
+                ->where('campaigns.0.stats', ['clickers' => 0, 'clicks' => 0, 'orders' => 0, 'revenue_cents' => 0])
+                ->where('campaigns.1.id', $sent->id)
+                ->where('campaigns.1.stats', $stats)
+                ->etc());
+
+        $this->reader()->tool(CampaignGetTool::class, ['id' => $sent->id])
+            ->assertOk()
+            ->assertDontSee('@')
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('stats', $stats)
+                ->where('click_tracking', false)
+                ->etc());
     }
 
     public function test_save_draft_validates_like_the_backoffice(): void

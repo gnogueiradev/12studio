@@ -5,12 +5,17 @@ namespace Tests\Feature\Marketing;
 use App\Email\EmailFamily;
 use App\Email\Suppressions;
 use App\Mail\NewsletterConfirmationMail;
+use App\Marketing\Attribution;
 use App\Marketing\ContactKey;
 use App\Marketing\ContactPrivacy;
 use App\Models\Address;
 use App\Models\AutomationRun;
+use App\Models\Cart;
+use App\Models\Checkout;
 use App\Models\ContactNote;
+use App\Models\EmailLink;
 use App\Models\EmailSuppression;
+use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\NotifySubscription;
 use App\Models\Order;
@@ -20,6 +25,7 @@ use App\Models\PromoCodeRedemption;
 use App\Models\RepeatOffer;
 use App\Models\User;
 use App\Newsletter\Subscriptions;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -226,6 +232,142 @@ class ContactPrivacyTest extends TestCase
 
         $this->assertDatabaseCount('contact_notes', 0);
         $this->assertDatabaseCount('outbound_emails', 0);
+    }
+
+    public function test_export_includes_clicks_and_attribution_without_urls(): void
+    {
+        $this->ana();
+        $newsletter = Newsletter::factory()->create(['subject' => 'Novidades de dezembro']);
+        $outbound = OutboundEmail::query()->where('email', 'ana@exemplo.pt')->firstOrFail();
+        $quiet = OutboundEmail::factory()->create(['email' => 'ana@exemplo.pt', 'created_at' => '2026-11-16 10:00:00']);
+        $first = EmailLink::factory()->create([
+            'outbound_email_id' => $outbound->id,
+            'url' => 'https://exemplo.test/produtos/segredo-url',
+            'clicks' => 2,
+            'first_clicked_at' => '2026-11-16 09:00:00',
+            'last_clicked_at' => '2026-11-17 09:00:00',
+        ]);
+        EmailLink::factory()->create([
+            'outbound_email_id' => $outbound->id,
+            'clicks' => 1,
+            'first_clicked_at' => '2026-11-18 09:00:00',
+            'last_clicked_at' => '2026-11-18 09:00:00',
+        ]);
+        Order::query()->where('order_number', '2026-0042')->firstOrFail()->forceFill([
+            'attribution_link_id' => $first->id,
+            'attribution_source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+            'attribution_source_id' => $newsletter->id,
+        ])->save();
+
+        $export = $this->privacy()->export('ana@exemplo.pt');
+
+        $this->assertSame('Novidades de dezembro', $export['orders'][0]['attribution']);
+
+        $this->assertSame(3, $export['emails'][0]['clicks']['count']);
+        $this->assertStringStartsWith('2026-11-16T09:00:00', (string) $export['emails'][0]['clicks']['first_clicked_at']);
+        $this->assertStringStartsWith('2026-11-18T09:00:00', (string) $export['emails'][0]['clicks']['last_clicked_at']);
+        $this->assertSame(['count' => 0, 'first_clicked_at' => null, 'last_clicked_at' => null], $export['emails'][1]['clicks']);
+        $this->assertSame($quiet->created_at?->format('Y-m-d'), substr((string) $export['emails'][1]['created_at'], 0, 10));
+
+        $json = (string) json_encode($export);
+        $this->assertStringNotContainsString('/e/', $json);
+        $this->assertStringNotContainsString('segredo-url', $json);
+        $this->assertStringNotContainsString($first->token, $json);
+        $this->assertStringNotContainsString($first->url_hash, $json);
+    }
+
+    public function test_erase_deletes_the_email_links(): void
+    {
+        $this->ana();
+        $mine = OutboundEmail::query()->where('email', 'ana@exemplo.pt')->firstOrFail();
+        $other = OutboundEmail::factory()->create(['email' => 'bia@exemplo.pt']);
+        EmailLink::factory()->count(2)->create(['outbound_email_id' => $mine->id]);
+        $kept = EmailLink::factory()->create(['outbound_email_id' => $other->id]);
+
+        $this->actingAs($this->owner());
+        $this->privacy()->erase('ana@exemplo.pt');
+
+        $this->assertDatabaseMissing('email_links', ['outbound_email_id' => $mine->id]);
+        $this->assertDatabaseHas('email_links', ['id' => $kept->id]);
+    }
+
+    public function test_erase_clears_the_click_attribution_and_keeps_the_orders(): void
+    {
+        $newsletter = Newsletter::factory()->create(['subject' => 'Novidades de dezembro']);
+        $clicked = fn (EmailLink $link): array => ['link_id' => $link->id, 'clicked_at' => '2026-11-19T10:00:00+00:00'];
+
+        // A encomenda e o email guardados sem normalizar (linhas antigas ou
+        // escritas a mao): o apagamento chega la na mesma.
+        $mine = OutboundEmail::factory()->create(['source_type' => OutboundEmail::SOURCE_NEWSLETTER, 'source_id' => $newsletter->id]);
+        DB::table('outbound_emails')->where('id', $mine->id)->update(['email' => ' ANA@Exemplo.pt ']);
+        $link = EmailLink::factory()->create(['outbound_email_id' => $mine->id]);
+        $order = Order::factory()->paid()->create(['order_number' => '2026-0050']);
+        DB::table('orders')->where('id', $order->id)->update([
+            'email' => ' ANA@Exemplo.pt ',
+            'attribution_link_id' => $link->id,
+            'attribution_source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+            'attribution_source_id' => $newsletter->id,
+            'updated_at' => '2026-11-20 10:00:00',
+        ]);
+        $before = (array) DB::table('orders')->where('id', $order->id)->first();
+
+        // Os checkouts que levavam o clique: o da encomenda, um por pagar com
+        // o email, e um do carrinho da conta (com outro email no formulario).
+        $ofOrder = Checkout::factory()->create(['order_id' => $order->id, 'status' => 'completed', 'customer' => null, 'attribution' => $clicked($link)]);
+        $open = Checkout::factory()->create([
+            'customer' => ['name' => 'Ana Silva', 'email' => ' Ana@Exemplo.PT ', 'phone' => '912345678', 'nif' => null],
+            'attribution' => $clicked($link),
+        ]);
+        $account = User::factory()->create(['email' => 'Ana@Exemplo.pt']);
+        $cart = Cart::factory()->create();
+        DB::table('carts')->where('id', $cart->id)->update(['user_id' => $account->id]);
+        $ofCart = Checkout::factory()->create(['cart_id' => $cart->id, 'attribution' => $clicked($link)]);
+
+        // De outra pessoa: fica tudo.
+        $theirs = OutboundEmail::factory()->create(['email' => 'bia@exemplo.pt', 'source_type' => OutboundEmail::SOURCE_NEWSLETTER, 'source_id' => $newsletter->id]);
+        $theirLink = EmailLink::factory()->create(['outbound_email_id' => $theirs->id]);
+        $other = Order::factory()->paid()->create(['email' => 'bia@exemplo.pt']);
+        $other->forceFill([
+            'attribution_link_id' => $theirLink->id,
+            'attribution_source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+            'attribution_source_id' => $newsletter->id,
+        ])->save();
+        $otherCheckout = Checkout::factory()->create(['order_id' => $other->id, 'status' => 'completed', 'customer' => null, 'attribution' => $clicked($theirLink)]);
+
+        $this->actingAs($this->owner());
+        $this->privacy()->erase('ana@exemplo.pt');
+
+        $this->assertDatabaseMissing('email_links', ['id' => $link->id]);
+        $this->assertDatabaseMissing('outbound_emails', ['id' => $mine->id]);
+
+        // A encomenda fica, igual, so sem a origem (nem o `updated_at` mexe).
+        $after = (array) DB::table('orders')->where('id', $order->id)->first();
+        $this->assertNull($after['attribution_link_id']);
+        $this->assertNull($after['attribution_source_type']);
+        $this->assertNull($after['attribution_source_id']);
+        $unchanged = array_diff_key($before, array_flip(['attribution_link_id', 'attribution_source_type', 'attribution_source_id']));
+        $this->assertSame($unchanged, array_intersect_key($after, $unchanged));
+        $this->assertNull(Attribution::label($order->fresh() ?? $order));
+
+        foreach ([$ofOrder, $open, $ofCart] as $checkout) {
+            $this->assertNull(DB::table('checkouts')->where('id', $checkout->id)->value('attribution'));
+        }
+
+        $this->assertDatabaseHas('email_links', ['id' => $theirLink->id]);
+        $other = $other->fresh() ?? $other;
+        $this->assertSame($theirLink->id, $other->attribution_link_id);
+        $this->assertSame(OutboundEmail::SOURCE_NEWSLETTER, $other->attribution_source_type);
+        $this->assertSame($newsletter->id, $other->attribution_source_id);
+        $this->assertSame($theirLink->id, $otherCheckout->fresh()?->attribution['link_id'] ?? null);
+    }
+
+    public function test_email_links_are_in_the_prune_list(): void
+    {
+        $event = collect(app(Schedule::class)->events())
+            ->first(fn ($event): bool => str_contains((string) ($event->command ?? ''), 'model:prune'));
+
+        $this->assertNotNull($event);
+        $this->assertStringContainsString(EmailLink::class, str_replace('\\\\', '\\', (string) $event->command));
     }
 
     public function test_erase_removes_marketing_data_and_keeps_orders_and_the_account(): void

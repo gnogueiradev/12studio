@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin\Marketing;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
+use App\Marketing\Attribution;
 use App\Marketing\ContactKey;
 use App\Marketing\ContactPrivacy;
 use App\Marketing\ContactRow;
@@ -12,6 +13,7 @@ use App\Models\ContactNote;
 use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Support\ShortDate;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -93,6 +95,8 @@ class ContactController extends Controller
                 'paymentStatus' => $order->payment_status,
                 'totalCents' => $order->total_cents,
                 'createdAt' => $order->created_at?->format('Y-m-d H:i'),
+                // De que campanha ou automacao veio a compra (ou null).
+                'attribution' => Attribution::label($order),
             ])->all(),
             'emails' => $profile->emails->map(fn (OutboundEmail $email): array => [
                 'id' => $email->id,
@@ -103,6 +107,11 @@ class ContactController extends Controller
                 'problem' => $email->problem,
                 'createdAt' => $email->created_at?->format('Y-m-d H:i'),
                 'sentAt' => $email->sent_at?->format('Y-m-d H:i'),
+                'clicks' => (int) $email->getAttribute('clicks_total'),
+                // O primeiro clique em qualquer link do email (null sem cliques).
+                'clickedAt' => is_string($first = $email->getAttribute('first_clicked_at'))
+                    ? CarbonImmutable::parse($first)->format('Y-m-d H:i')
+                    : null,
             ])->all(),
             'emailsLimit' => Contacts::PROFILE_EMAILS,
             'notes' => $profile->notes->map(fn (ContactNote $note): array => [

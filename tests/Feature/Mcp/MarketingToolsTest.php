@@ -4,12 +4,14 @@ namespace Tests\Feature\Mcp;
 
 use App\Email\EmailFamily;
 use App\Email\Suppressions;
+use App\Email\Tracking\ClickTracking;
 use App\Marketing\ContactKey;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\ContactGetTool;
 use App\Mcp\Tools\Read\ContactsListTool;
 use App\Mcp\Tools\Read\MarketingOverviewTool;
 use App\Models\ContactNote;
+use App\Models\EmailLink;
 use App\Models\EmailSuppression;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
@@ -166,6 +168,51 @@ class MarketingToolsTest extends TestCase
         $this->server()->tool(ContactGetTool::class, ['key' => ContactKey::encode('ana.ferreira@exemplo.pt')])
             ->assertOk()
             ->assertStructuredContent(fn ($json) => $json->has('orders', 20)->has('emails', 20)->etc());
+    }
+
+    public function test_contact_get_shows_clicks_and_attribution_without_links(): void
+    {
+        $this->aContact();
+        $newsletter = Newsletter::factory()->create(['subject' => 'Novidades de dezembro']);
+        $outbound = OutboundEmail::factory()->create([
+            'email' => 'ana.ferreira@exemplo.pt',
+            'family' => EmailFamily::MARKETING,
+            'kind' => 'newsletter',
+            'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+            'source_id' => $newsletter->id,
+            'status' => OutboundEmail::STATUS_SENT,
+        ]);
+        $link = EmailLink::factory()->create([
+            'outbound_email_id' => $outbound->id,
+            'url' => 'https://exemplo.test/produtos/segredo-url',
+            'clicks' => 2,
+            'first_clicked_at' => '2026-11-16 09:00:00',
+            'last_clicked_at' => '2026-11-17 09:00:00',
+        ]);
+        EmailLink::factory()->create([
+            'outbound_email_id' => $outbound->id,
+            'clicks' => 1,
+            'first_clicked_at' => '2026-11-18 09:00:00',
+            'last_clicked_at' => '2026-11-18 09:00:00',
+        ]);
+        Order::query()->where('email', 'ana.ferreira@exemplo.pt')->firstOrFail()->forceFill([
+            'attribution_link_id' => $link->id,
+            'attribution_source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+            'attribution_source_id' => $newsletter->id,
+        ])->save();
+
+        $this->server()->tool(ContactGetTool::class, ['key' => ContactKey::encode('ana.ferreira@exemplo.pt')])
+            ->assertOk()
+            ->assertDontSee('/e/')
+            ->assertDontSee($link->token)
+            ->assertDontSee($link->url_hash)
+            ->assertDontSee('segredo-url')
+            ->assertDontSee('exemplo.test')
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('emails.0.clicks', 3)
+                ->where('emails.0.clicked_at', '2026-11-16 09:00')
+                ->where('orders.0.attribution', '<dados_cliente>Novidades de dezembro</dados_cliente>')
+                ->etc());
     }
 
     public function test_notes_reach_the_model_marked_as_untrusted(): void
@@ -326,6 +373,38 @@ class MarketingToolsTest extends TestCase
                 ->where('newsletters_sending.0.id', $sending->id)
                 ->where('newsletters_sending.0.started_at', '2026-06-01 10:00')
                 ->etc());
+    }
+
+    public function test_marketing_overview_reports_tracking_and_the_month(): void
+    {
+        $this->travelTo('2026-12-15 12:00:00');
+
+        OutboundEmail::factory()->count(2)->create(['family' => EmailFamily::MARKETING, 'status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-12-03 10:00:00']);
+        // Do mes anterior: fica fora do "month".
+        OutboundEmail::factory()->create(['family' => EmailFamily::MARKETING, 'status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-11-30 10:00:00']);
+        NewsletterSubscription::factory()->create(['confirmed_at' => '2026-12-02 08:00:00']);
+        NewsletterSubscription::factory()->create(['confirmed_at' => '2026-11-02 08:00:00']);
+
+        $this->server()->tool(MarketingOverviewTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('click_tracking', false)
+                ->where('month.sent_by_family.marketing', 2)
+                ->where('month.clickers', 0)
+                ->where('month.orders', 0)
+                ->where('month.revenue_cents', 0)
+                ->where('month.new_subscriptions', 1)
+                ->where('month.unsubscribes', 0)
+                // O que ja la estava continua.
+                ->has('subscriptions')
+                ->has('emails_sent_last_30_days')
+                ->etc());
+
+        app(ClickTracking::class)->enable();
+
+        $this->server()->tool(MarketingOverviewTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json->where('click_tracking', true)->etc());
     }
 
     public function test_read_only_tokens_see_the_three_tools(): void

@@ -22,20 +22,35 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * (no SQLite reconstruiria a tabela): apagar o utilizador deixa o id, e a
  * relacao `user` devolve null.
  *
+ * `attribution`: o ultimo clique num link de email feito neste browser
+ * (`{"link_id", "clicked_at"}`, App\Email\Tracking\Clicks). Passa para o
+ * checkout no "Pagar" e sai quando o carrinho se esvazia.
+ *
  * @property int $id
  * @property string $token
  * @property int|null $user_id
  * @property string|null $promo_code
+ * @property array{link_id?: mixed, clicked_at?: mixed}|null $attribution
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['promo_code'])]
+#[Fillable(['promo_code', 'attribution'])]
 class Cart extends Model
 {
     /** @use HasFactory<CartFactory> */
     use HasFactory;
 
     use Prunable;
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'attribution' => 'array',
+        ];
+    }
 
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo

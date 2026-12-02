@@ -1,6 +1,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
+import { MarketingResults } from '@/components/admin/marketing-results';
 import { PageHeader } from '@/components/admin/page-header';
 import { Panel } from '@/components/admin/panel';
 import { StatusBadge } from '@/components/admin/status-badge';
@@ -22,6 +23,7 @@ import { EMAIL_FAMILIES, SKIP_REASONS } from '@/types/marketing';
 type Props = {
     automations: AutomationRow[];
     statsDays: number;
+    clickTracking: boolean;
 };
 
 /** "1 email" / "3 emails". */
@@ -68,7 +70,11 @@ function familiesText(families: string[]): string | null {
  * desligadas; ligar mostra antes quantos emails saem já. Nenhum endereço
  * aparece nesta página.
  */
-export default function AutomationsIndex({ automations, statsDays }: Props) {
+export default function AutomationsIndex({
+    automations,
+    statsDays,
+    clickTracking,
+}: Props) {
     const [confirming, setConfirming] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
     // O erro é deste diálogo: não passa para o de outra automação.
@@ -128,6 +134,7 @@ export default function AutomationsIndex({ automations, statsDays }: Props) {
                         key={automation.key}
                         automation={automation}
                         statsDays={statsDays}
+                        clickTracking={clickTracking}
                         busy={busy === automation.key}
                         onEnable={() => openDialog(automation.key)}
                         onDisable={() => turnOff(automation)}
@@ -172,12 +179,14 @@ export default function AutomationsIndex({ automations, statsDays }: Props) {
 function AutomationPanel({
     automation,
     statsDays,
+    clickTracking,
     busy,
     onEnable,
     onDisable,
 }: {
     automation: AutomationRow;
     statsDays: number;
+    clickTracking: boolean;
     busy: boolean;
     onEnable: () => void;
     onDisable: () => void;
@@ -224,7 +233,11 @@ function AutomationPanel({
                     )}
                 </div>
 
-                <Numbers automation={automation} statsDays={statsDays} />
+                <Numbers
+                    automation={automation}
+                    statsDays={statsDays}
+                    clickTracking={clickTracking}
+                />
 
                 {automation.templates.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -262,9 +275,11 @@ function AutomationPanel({
 function Numbers({
     automation,
     statsDays,
+    clickTracking,
 }: {
     automation: AutomationRow;
     statsDays: number;
+    clickTracking: boolean;
 }) {
     const { stats } = automation;
     const skipped = Object.entries(stats.skipped);
@@ -282,6 +297,17 @@ function Numbers({
                     value={automation.dueCount}
                 />
             </dl>
+            <p className="text-sm">
+                <MarketingResults
+                    stats={automation.results}
+                    clickTracking={clickTracking}
+                    className="tabular-nums"
+                />
+                <span className="text-xs text-muted-foreground">
+                    {' '}
+                    (nos últimos {statsDays} dias)
+                </span>
+            </p>
             <p className="text-xs text-muted-foreground">
                 Agendados, saíram e à espera: nos últimos {statsDays} dias.{' '}
                 {automation.dueCount === null

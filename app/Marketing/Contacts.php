@@ -130,12 +130,16 @@ class Contacts
                 ->first(),
             orders: Order::query()
                 ->whereRaw('lower(trim(email)) = ?', [$email])
-                ->select(['id', 'order_number', 'created_at', 'total_cents', 'status', 'payment_status'])
+                ->select(['id', 'order_number', 'created_at', 'total_cents', 'status', 'payment_status', 'attribution_source_type', 'attribution_source_id'])
                 ->orderByDesc('created_at')
                 ->orderByDesc('id')
                 ->get(),
             emails: OutboundEmail::query()
                 ->where('email', $email)
+                // Os cliques por email numa so consulta (sem N+1).
+                ->withSum('links as clicks_total', 'clicks')
+                ->withMin('links as first_clicked_at', 'first_clicked_at')
+                ->withMax('links as last_clicked_at', 'last_clicked_at')
                 ->orderByDesc('created_at')
                 ->orderByDesc('id')
                 ->limit(self::PROFILE_EMAILS)

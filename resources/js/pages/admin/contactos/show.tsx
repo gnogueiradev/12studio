@@ -308,6 +308,11 @@ function Orders({ orders }: { orders: ContactOrder[] }) {
                             <span className="block text-xs text-muted-foreground">
                                 {order.createdAt ?? '—'}
                             </span>
+                            {order.attribution !== null && (
+                                <span className="block text-xs text-muted-foreground">
+                                    veio de: {order.attribution}
+                                </span>
+                            )}
                         </span>
 
                         <span className="flex flex-none flex-wrap items-center gap-2">
@@ -369,6 +374,14 @@ function Emails({ emails }: { emails: ContactEmail[] }) {
                                 <span className="block text-xs text-muted-foreground">
                                     {label(EMAIL_FAMILIES, email.family)}
                                 </span>
+                                {email.clickedAt !== null && (
+                                    <span className="block text-xs text-muted-foreground">
+                                        clicou {email.clickedAt}
+                                        {email.clicks > 1
+                                            ? ` (${email.clicks} cliques)`
+                                            : ''}
+                                    </span>
+                                )}
                             </td>
                             <td className="px-3 py-2">
                                 <StatusBadge

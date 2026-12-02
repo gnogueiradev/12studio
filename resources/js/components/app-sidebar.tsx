@@ -9,6 +9,7 @@ import {
     FolderTree,
     LayoutGrid,
     Mail,
+    Megaphone,
     MessagesSquare,
     Package,
     Palette,
@@ -89,6 +90,12 @@ const backofficeNavItems: NavItem[] = [
         title: 'Códigos',
         href: '/admin/codigos',
         icon: TicketPercent,
+    },
+    {
+        // O mês em números, o que está agendado e a medição de cliques.
+        title: 'Marketing',
+        href: '/admin/marketing',
+        icon: Megaphone,
     },
     {
         // A newsletter e os outros tipos de campanha (o caminho ficou).

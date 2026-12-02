@@ -1,3 +1,4 @@
+import type { MarketingStats } from '@/types/marketing';
 import type { MediaItem, ProductOption } from '@/types/page-builder';
 
 export type HeadingSection = { type: 'heading'; text: string };
@@ -105,6 +106,8 @@ export type NewsletterRow = {
     unknownCount: number;
     createdAt: string | null;
     finishedAt: string | null;
+    /** Cliques e compras; null enquanto não saiu (rascunho, agendada, cancelada). */
+    stats: MarketingStats | null;
 };
 
 export type NewsletterDetail = {

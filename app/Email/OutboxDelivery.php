@@ -3,6 +3,7 @@
 namespace App\Email;
 
 use App\Email\Templates\EmailTemplates;
+use App\Email\Tracking\TrackedLinks;
 use App\Models\OutboundEmail;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -97,6 +98,7 @@ class OutboxDelivery
     public function __construct(
         private OutboxGate $gate,
         private EmailTemplates $templates,
+        private TrackedLinks $links,
     ) {}
 
     /**
@@ -292,13 +294,29 @@ class OutboxDelivery
             // `sending`.
             $mail = $build($row);
 
+            // Com a medicao ligada, os links para o proprio site de um email
+            // marketing ou cliente saem com token (TrackedLinks). Decidido
+            // aqui, antes do envio.
+            $tracked = $this->links->applies($row);
+
             // A marca da caixa de saida: o gate ja decidiu e a linha ja
             // existe, por isso os listeners dos emails diretos
             // (GuardDirectMail, RecordDirectMail) deixam-no passar sem o
             // registar outra vez. So conta a presenca: o valor nao leva o id
             // da linha, que e sequencial, a quem recebe.
-            $mail->withSymfonyMessage(fn (Email $message) => $message->getHeaders()
-                ->addTextHeader(EmailFamily::OUTBOX_HEADER, '1'));
+            //
+            // Os links trocam-se aqui porque so aqui o HTML e o texto ja
+            // estao montados (o Mailer poe o conteudo antes das callbacks).
+            // Um erro a troca-los (a BD bloqueada a gravar um link) rebenta
+            // antes de o transporte ver a mensagem: e um erro deste email
+            // (`classify`), a linha volta a fila e nada sai sem medicao.
+            $mail->withSymfonyMessage(function (Email $message) use ($row, $tracked): void {
+                $message->getHeaders()->addTextHeader(EmailFamily::OUTBOX_HEADER, '1');
+
+                if ($tracked) {
+                    $this->links->rewrite($row, $message);
+                }
+            });
 
             // A versao lida mesmo antes de o email se montar no envio.
             $templateVersion = method_exists($mail, 'emailTemplateKey')

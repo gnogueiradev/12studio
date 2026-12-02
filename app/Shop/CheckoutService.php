@@ -220,6 +220,10 @@ class CheckoutService
             'locale' => $locale,
             'status' => 'open',
             'ip_hash' => $ipHash,
+            // O clique num email que o carrinho trazia, tal e qual: a janela
+            // conta-se do pagamento, que pode vir dias depois (o Multibanco),
+            // e e o App\Marketing\Attribution que a ve.
+            'attribution' => $cart->attribution,
         ]);
 
         try {

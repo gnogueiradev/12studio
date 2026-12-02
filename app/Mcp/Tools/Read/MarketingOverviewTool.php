@@ -4,6 +4,8 @@ namespace App\Mcp\Tools\Read;
 
 use App\Customers\CustomerBase;
 use App\Email\EmailFamily;
+use App\Email\Tracking\ClickTracking;
+use App\Marketing\MarketingStats;
 use App\Mcp\McpFormat;
 use App\Mcp\Tools\Concerns\HandlesCampaigns;
 use App\Mcp\Tools\StudioTool;
@@ -12,6 +14,7 @@ use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Request;
@@ -25,12 +28,14 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('marketing_overview')]
 #[Title('Resumo de marketing')]
-#[Description('Números do marketing: inscrições na newsletter (confirmadas e por confirmar), tamanho da base de clientes, supressões por motivo, emails enviados nos últimos 30 dias por família, newsletters a enviar neste momento e campanhas agendadas (id, tipo, assunto e hora de Lisboa). Só contagens, sem dados de pessoas.')]
+#[Description('Números do marketing: inscrições na newsletter (confirmadas e por confirmar), tamanho da base de clientes, supressões por motivo, emails enviados nos últimos 30 dias por família, se a medição de cliques está ligada, os números do mês de calendário atual (enviados por família, pessoas que clicaram, compras atribuídas e receita, inscrições novas e cancelamentos), newsletters a enviar neste momento e campanhas agendadas (id, tipo, assunto e hora de Lisboa). Só contagens, sem dados de pessoas.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class MarketingOverviewTool extends StudioTool
 {
     use HandlesCampaigns;
+
+    public function __construct(private ClickTracking $tracking) {}
 
     protected function run(Request $request, User $user): Response|ResponseFactory
     {
@@ -71,6 +76,9 @@ class MarketingOverviewTool extends StudioTool
                 'pending' => (int) ($subscriptions[NewsletterSubscription::STATUS_PENDING] ?? 0),
             ],
             'customer_base' => CustomerBase::users()->count(),
+            'click_tracking' => $this->tracking->enabled(),
+            // O mes de calendario em Lisboa, em curso.
+            'month' => MarketingStats::month(CarbonImmutable::now()->setTimezone((string) config('email.timezone'))->startOfMonth()),
             'suppressions' => $this->counts($suppressions, [
                 EmailSuppression::REASON_HARD_BOUNCE,
                 EmailSuppression::REASON_COMPLAINT,

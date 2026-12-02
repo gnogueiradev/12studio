@@ -13,6 +13,8 @@ use App\Automations\ReviewRequestAutomation;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
 use App\Models\Automation as AutomationState;
+use App\Models\EmailLink;
+use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\User;
 use App\Services\StoreSettings;
@@ -71,6 +73,11 @@ class AutomationAdminTest extends TestCase
         $rows = OutboundEmail::query()->orderBy('id')->get();
         $rows[0]->forceFill(['status' => OutboundEmail::STATUS_SENT, 'sent_at' => now()])->save();
         $rows[1]->forceFill(['status' => OutboundEmail::STATUS_SKIPPED, 'skip_reason' => GateDecision::REASON_AUTOMATION_OFF])->save();
+        // Um clique no email que saiu e uma compra paga atribuida a ele.
+        EmailLink::factory()->create(['outbound_email_id' => $rows[0]->id, 'clicks' => 3]);
+        Order::factory()->paid()->channel('website')->create(['total_cents' => 1999])
+            ->forceFill(['attribution_source_type' => OutboundEmail::SOURCE_AUTOMATION, 'attribution_source_id' => $rows[0]->source_id])
+            ->save();
         $this->automation->candidates = [
             $this->candidate(1, 'ana@exemplo.pt'),
             $this->candidate(3, 'eva@exemplo.pt'),
@@ -82,6 +89,7 @@ class AutomationAdminTest extends TestCase
 
         $response->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('admin/automacoes/index')
+            ->where('clickTracking', false)
             ->has('automations', count(Automations::AUTOMATIONS) + 1));
 
         // Pela chave, nao pela posicao: a ordem da lista pode mudar.
@@ -114,6 +122,8 @@ class AutomationAdminTest extends TestCase
             'waiting' => 0,
             'skipped' => [GateDecision::REASON_AUTOMATION_OFF => 1],
         ], $test['stats']);
+        $this->assertSame(['clickers' => 1, 'clicks' => 3, 'orders' => 1, 'revenue_cents' => 1999], $test['results']);
+        $this->assertSame(['clickers' => 0, 'clicks' => 0, 'orders' => 0, 'revenue_cents' => 0], $offers['results']);
 
         // Nenhum email na pagina.
         $this->assertStringNotContainsString('@exemplo.pt', (string) $response->getContent());
