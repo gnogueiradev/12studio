@@ -7,6 +7,7 @@ use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignTestSend;
 use App\Campaigns\CampaignType;
+use App\Email\SendingRules;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
 use App\Email\Tracking\ClickTracking;
@@ -142,7 +143,7 @@ class NewsletterController extends Controller
         return to_route('admin.newsletter.edit', $newsletter);
     }
 
-    public function edit(Newsletter $newsletter, CampaignAudience $audience, ClickTracking $tracking): Response
+    public function edit(Newsletter $newsletter, CampaignAudience $audience, ClickTracking $tracking, SendingRules $rules): Response
     {
         $estimate = null;
         $audienceError = null;
@@ -174,13 +175,15 @@ class NewsletterController extends Controller
                 'cancelledAt' => LisbonTime::format($newsletter->cancelled_at),
                 'startedAt' => $newsletter->started_at?->format('Y-m-d H:i'),
                 'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
+                // As horas em que pode sair (SendingRules): agenda-se das `opens`h00 as (`closes`-1)h59 de Lisboa.
+                'sendingHours' => ['opens' => $rules->opens(), 'closes' => $rules->closes()],
             ],
             ...$this->campaignOptions($newsletter->locale),
             'audience' => $estimate,
             'audienceError' => $audienceError,
             'delivery' => $newsletter->isEditable() ? null : [
                 ...$newsletter->deliveryCounts(),
-                // Dos `pending`, os que esperam pelas 09:00 (horas de
+                // Dos `pending`, os que esperam pela hora de inicio (horas de
                 // silencio ou limite diario): nao estao presos.
                 'waiting' => $newsletter->deliveries()
                     ->where('status', OutboundEmail::STATUS_QUEUED)

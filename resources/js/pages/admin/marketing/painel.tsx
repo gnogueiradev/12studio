@@ -3,11 +3,20 @@ import { useState } from 'react';
 import { MarketingResults } from '@/components/admin/marketing-results';
 import { PageHeader } from '@/components/admin/page-header';
 import { Panel } from '@/components/admin/panel';
+import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
-import { tracking } from '@/routes/admin/marketing';
+import { rules as rulesRoute, tracking } from '@/routes/admin/marketing';
 import { index as automationsIndex } from '@/routes/admin/marketing/automations';
 import { edit as editCampaign } from '@/routes/admin/newsletter';
 import type {
@@ -22,8 +31,21 @@ type Props = {
     automations: MarketingDashboardAutomation[];
     statsDays: number;
     clickTracking: boolean;
-    /** Só o dono liga ou desliga a medição. */
+    /** Só o dono liga ou desliga a medição e muda as regras de envio. */
     canToggle: boolean;
+    sendingRules: SendingRulesProps;
+};
+
+type SendingRulesProps = {
+    opens: number;
+    /** A hora a que se pára: envia-se até às `closes` − 1 h 59. */
+    closes: number;
+    daily_cap: number;
+    limits: {
+        opens: [number, number];
+        closes: [number, number];
+        daily_cap: [number, number];
+    };
 };
 
 /** "2026-12" → "dezembro de 2026". */
@@ -56,6 +78,7 @@ export default function MarketingDashboard({
     statsDays,
     clickTracking,
     canToggle,
+    sendingRules,
 }: Props) {
     return (
         <>
@@ -67,6 +90,8 @@ export default function MarketingDashboard({
                 />
 
                 <TrackingSwitch enabled={clickTracking} canToggle={canToggle} />
+
+                <SendingRulesPanel rules={sendingRules} canToggle={canToggle} />
 
                 <div className="grid gap-4 lg:grid-cols-2">
                     <MonthPanel
@@ -258,6 +283,147 @@ function TrackingSwitch({
                     </p>
                 )}
             </div>
+        </Panel>
+    );
+}
+
+/** As horas inclusivas de `min` a `max`. */
+function range([min, max]: [number, number]): number[] {
+    return Array.from({ length: max - min + 1 }, (_, i) => min + i);
+}
+
+/**
+ * As horas e o limite de envio dos emails de marketing e de cliente. Qualquer
+ * admin os vê; só o dono os muda (o servidor pede-lhe a password).
+ */
+function SendingRulesPanel({
+    rules: current,
+    canToggle,
+}: {
+    rules: SendingRulesProps;
+    canToggle: boolean;
+}) {
+    const [opens, setOpens] = useState(current.opens);
+    const [closes, setCloses] = useState(current.closes);
+    const [dailyCap, setDailyCap] = useState(current.daily_cap);
+    const [busy, setBusy] = useState(false);
+    const [errors, setErrors] = useState<Record<string, string>>({});
+
+    const save = () => {
+        setBusy(true);
+        setErrors({});
+        router.post(
+            rulesRoute().url,
+            { opens, closes, daily_cap: dailyCap },
+            {
+                preserveScroll: true,
+                onError: setErrors,
+                onFinish: () => setBusy(false),
+            },
+        );
+    };
+
+    return (
+        <Panel
+            title="Horas e limite de envio"
+            description="Valem para os emails de marketing e de cliente. Os de encomenda e de conta saem sempre logo."
+            aside={`${current.opens}h00–${current.closes - 1}h59 · ${current.daily_cap} por dia`}
+        >
+            {canToggle ? (
+                <div className="flex flex-col gap-3">
+                    <div className="flex flex-wrap items-start gap-4">
+                        <div className="grid gap-2">
+                            <Label htmlFor="rules-opens">Começa às</Label>
+                            <Select
+                                value={String(opens)}
+                                onValueChange={(v) => setOpens(Number(v))}
+                            >
+                                <SelectTrigger
+                                    id="rules-opens"
+                                    className="w-28"
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {range(current.limits.opens).map((h) => (
+                                        <SelectItem key={h} value={String(h)}>
+                                            {h}h00
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <InputError message={errors.opens} />
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="rules-closes">Pára às</Label>
+                            <Select
+                                value={String(closes)}
+                                onValueChange={(v) => setCloses(Number(v))}
+                            >
+                                <SelectTrigger
+                                    id="rules-closes"
+                                    className="w-28"
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {range(current.limits.closes).map((h) => (
+                                        <SelectItem key={h} value={String(h)}>
+                                            {h}h00
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <InputError message={errors.closes} />
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="rules-cap">
+                                Por pessoa e por dia
+                            </Label>
+                            <Select
+                                value={String(dailyCap)}
+                                onValueChange={(v) => setDailyCap(Number(v))}
+                            >
+                                <SelectTrigger id="rules-cap" className="w-32">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {range(current.limits.daily_cap).map(
+                                        (n) => (
+                                            <SelectItem
+                                                key={n}
+                                                value={String(n)}
+                                            >
+                                                {n}{' '}
+                                                {n === 1 ? 'email' : 'emails'}
+                                            </SelectItem>
+                                        ),
+                                    )}
+                                </SelectContent>
+                            </Select>
+                            <InputError message={errors.daily_cap} />
+                        </div>
+                        <Button
+                            size="sm"
+                            className="mt-[1.625rem]"
+                            disabled={busy}
+                            onClick={save}
+                        >
+                            {busy && <Spinner />}
+                            Gravar
+                        </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                        Os emails que já estão à espera saem à hora que tinham
+                        marcada e passam então pelas regras novas. As campanhas
+                        novas só se agendam dentro destas horas.
+                    </p>
+                </div>
+            ) : (
+                <p className="text-xs text-muted-foreground">
+                    Só o dono as pode mudar.
+                </p>
+            )}
         </Panel>
     );
 }

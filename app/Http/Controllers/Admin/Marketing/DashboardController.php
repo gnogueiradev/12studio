@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin\Marketing;
 
 use App\Automations\Automations;
+use App\Email\SendingRules;
 use App\Email\Tracking\ClickTracking;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
@@ -16,17 +17,19 @@ use Inertia\Response;
 
 /**
  * O painel de Marketing: o mes (e o anterior, para comparar), as campanhas
- * agendadas, as automacoes ligadas e o interruptor da medicao de cliques.
- * So numeros e assuntos: nenhum email aparece na pagina.
+ * agendadas, as automacoes ligadas, o interruptor da medicao de cliques e as
+ * horas e o limite de envio. So numeros e assuntos: nenhum email aparece na
+ * pagina.
  *
- * Ligar ou desligar a medicao e so do dono, com a password confirmada ha pouco
- * (a rota). Ligar so depois de a politica de privacidade falar dos cliques.
+ * Ligar ou desligar a medicao e mudar as horas e o limite de envio sao so do
+ * dono, com a password confirmada ha pouco (a rota). Ligar so depois de a
+ * politica de privacidade falar dos cliques.
  */
 class DashboardController extends Controller
 {
     public function __construct(private readonly Automations $automations) {}
 
-    public function index(AdminActionRequest $request, ClickTracking $tracking): Response
+    public function index(AdminActionRequest $request, ClickTracking $tracking, SendingRules $rules): Response
     {
         $now = CarbonImmutable::now();
         $thisMonth = $now->setTimezone((string) config('email.timezone'))->startOfMonth();
@@ -67,7 +70,31 @@ class DashboardController extends Controller
             'statsDays' => AutomationController::STATS_DAYS,
             'clickTracking' => $tracking->enabled(),
             'canToggle' => $request->user()?->isOwner() === true,
+            'sendingRules' => [
+                ...$rules->toArray(),
+                'limits' => [
+                    'opens' => [SendingRules::OPENS_MIN, SendingRules::OPENS_MAX],
+                    'closes' => [SendingRules::CLOSES_MIN, SendingRules::CLOSES_MAX],
+                    'daily_cap' => [SendingRules::CAP_MIN, SendingRules::CAP_MAX],
+                ],
+            ],
         ]);
+    }
+
+    /** Grava as horas e o limite de envio. Os emails ja a espera saem a hora que tinham e passam entao pelas regras novas. */
+    public function rules(AdminActionRequest $request, SendingRules $rules): RedirectResponse
+    {
+        $data = $request->validate([
+            'opens' => ['required', 'integer', 'between:'.SendingRules::OPENS_MIN.','.SendingRules::OPENS_MAX],
+            'closes' => ['required', 'integer', 'between:'.SendingRules::CLOSES_MIN.','.SendingRules::CLOSES_MAX],
+            'daily_cap' => ['required', 'integer', 'between:'.SendingRules::CAP_MIN.','.SendingRules::CAP_MAX],
+        ]);
+
+        $rules->update((int) $data['opens'], (int) $data['closes'], (int) $data['daily_cap']);
+
+        $this->toast('Horas e limite de envio gravados.');
+
+        return to_route('admin.marketing.dashboard');
     }
 
     /** Liga ou desliga a medicao de cliques. Mexer nela nao apaga nada. */

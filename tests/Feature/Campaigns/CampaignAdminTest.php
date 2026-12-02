@@ -8,6 +8,7 @@ use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
+use App\Email\SendingRules;
 use App\Email\Suppressions;
 use App\Email\Tracking\ClickTracking;
 use App\Http\Requests\Newsletter\SaveNewsletterRequest;
@@ -260,6 +261,28 @@ class CampaignAdminTest extends TestCase
         $sent = $this->campaign(CampaignType::PROMO, ['status' => Newsletter::STATUS_SENT]);
         $this->post(route('admin.newsletter.schedule', $sent), ['scheduled_at' => '2026-12-12T10:00'])
             ->assertSessionHasErrors(['newsletter' => 'Esta campanha já saiu.']);
+    }
+
+    public function test_the_schedule_window_follows_the_sending_rules(): void
+    {
+        $newsletter = $this->campaign(CampaignType::PROMO);
+        $this->actingAs($this->admin());
+        app(SendingRules::class)->update(10, 18, 1);
+        $message = 'Escolhe uma hora entre as 10h00 e as 17h59 (hora de Lisboa).';
+
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T09:30'])
+            ->assertSessionHasErrors(['scheduled_at' => $message]);
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T18:00'])
+            ->assertSessionHasErrors(['scheduled_at' => $message]);
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T09:59'])
+            ->assertSessionHasErrors(['scheduled_at' => $message]);
+
+        // Dentro da janela: passa a hora e so falha mais adiante (0 pessoas).
+        foreach (['10:00', '17:30', '17:59'] as $time) {
+            $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => "2026-12-12T{$time}"])
+                ->assertSessionDoesntHaveErrors('scheduled_at')
+                ->assertSessionHasErrors(['newsletter' => NewsletterSender::NO_RECIPIENTS]);
+        }
     }
 
     public function test_a_cancelled_campaign_can_be_deleted_but_a_scheduled_one_cannot(): void
@@ -592,6 +615,22 @@ class CampaignAdminTest extends TestCase
             && $mail->kind === 'campaign_customers'
             && $mail->unsubscribeUrl === $shop
             && $mail->preferencesUrl === null);
+    }
+
+    public function test_the_edit_page_tells_the_sending_hours(): void
+    {
+        $campaign = $this->campaign(CampaignType::PROMO);
+        $this->actingAs($this->admin());
+
+        $this->get(route('admin.newsletter.edit', $campaign))->assertInertia(fn (Assert $page) => $page
+            ->where('campaign.sendingHours.opens', 9)
+            ->where('campaign.sendingHours.closes', 20));
+
+        app(SendingRules::class)->update(10, 18, 1);
+
+        $this->get(route('admin.newsletter.edit', $campaign))->assertInertia(fn (Assert $page) => $page
+            ->where('campaign.sendingHours.opens', 10)
+            ->where('campaign.sendingHours.closes', 18));
     }
 
     public function test_the_edit_page_carries_types_categories_and_the_audience(): void

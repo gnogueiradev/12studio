@@ -5,6 +5,7 @@ namespace Tests\Feature\Email;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
 use App\Email\OutboxGate;
+use App\Email\SendingRules;
 use App\Email\Suppressions;
 use App\Models\Checkout;
 use App\Models\EmailSuppression;
@@ -243,6 +244,50 @@ class OutboxGateTest extends TestCase
 
         // Outra pessoa nao conta.
         $this->assertSame(GateDecision::SEND, $this->gate()->check($this->marketing('rui@exemplo.pt'), $now)->action);
+    }
+
+    public function test_the_hours_and_the_cap_follow_the_sending_rules(): void
+    {
+        // A hora de inicio, o fim e o limite diário vêm das SendingRules.
+        app(SendingRules::class)->update(10, 18, 2);
+
+        // Em dezembro, Lisboa = UTC.
+        $this->at('2026-12-05 09:30:00');
+        $this->assertDeferred(
+            $this->gate()->check($this->marketing('ana@exemplo.pt'), CarbonImmutable::parse('2026-12-05 09:30:00', 'UTC')),
+            '2026-12-05 10:00:00',
+            GateDecision::REASON_QUIET_HOURS,
+        );
+        $this->at('2026-12-05 10:00:00');
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->marketing('ana@exemplo.pt'), CarbonImmutable::parse('2026-12-05 10:00:00', 'UTC'))->action);
+        $this->at('2026-12-05 18:00:00');
+        $this->assertDeferred(
+            $this->gate()->check($this->marketing('ana@exemplo.pt'), CarbonImmutable::parse('2026-12-05 18:00:00', 'UTC')),
+            '2026-12-06 10:00:00',
+            GateDecision::REASON_QUIET_HOURS,
+        );
+
+        // O limite diário conta `marketing` e `customer` juntos, por endereco.
+        $now = $this->at('2026-12-02 15:00:00');
+        $this->customer('ana@exemplo.pt');
+        $this->row(EmailFamily::CUSTOMER, 'ana@exemplo.pt', [
+            'status' => OutboundEmail::STATUS_SENT,
+            'sent_at' => '2026-12-02 10:00:00',
+            'reserved_at' => '2026-12-02 10:00:00',
+        ]);
+        // Com um ja saiu hoje, sobra mais um (cap 2): sai.
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->marketing('ana@exemplo.pt'), $now)->action);
+        // Com dois ja saiu hoje, nao entra mais nada ate amanha (pela hora de inicio).
+        $this->row(EmailFamily::CUSTOMER, 'ana@exemplo.pt', [
+            'status' => OutboundEmail::STATUS_SENT,
+            'sent_at' => '2026-12-02 11:00:00',
+            'reserved_at' => '2026-12-02 11:00:00',
+        ]);
+        $this->assertDeferred(
+            $this->gate()->check($this->marketing('ana@exemplo.pt'), $now),
+            '2026-12-03 10:00:00',
+            GateDecision::REASON_DAILY_CAP,
+        );
     }
 
     public function test_a_row_still_sending_counts_for_the_cap_but_the_row_itself_does_not(): void

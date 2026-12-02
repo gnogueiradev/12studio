@@ -312,7 +312,9 @@ export function SendPanel({
 
                     <div className="grid gap-1.5">
                         <Label htmlFor="scheduled-at">
-                            Agendar (hora de Lisboa, entre as 9h00 e as 19h59)
+                            Agendar (hora de Lisboa, entre as{' '}
+                            {newsletter.sendingHours.opens}h00 e as{' '}
+                            {newsletter.sendingHours.closes - 1}h59)
                         </Label>
                         <div className="flex flex-wrap gap-2">
                             <Input
@@ -489,7 +491,8 @@ export function SendPanel({
             </dl>
             {sending && delivery.waiting > 0 && (
                 <p className="mt-3 text-sm text-muted-foreground">
-                    {delivery.waiting} à espera das 09:00 (horas de silêncio ou
+                    {delivery.waiting} à espera das{' '}
+                    {newsletter.sendingHours.opens}h00 (horas de silêncio ou
                     limite diário).
                 </p>
             )}

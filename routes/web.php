@@ -142,12 +142,16 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->except(['show']);
 
         // O painel de Marketing: qualquer admin o ve; a medicao de cliques
-        // so o dono a liga ou desliga, com a password confirmada ha pouco.
+        // so o dono a liga ou desliga, e so ele muda as horas e o limite de
+        // envio, com a password confirmada ha pouco.
         Route::get('marketing', [Admin\Marketing\DashboardController::class, 'index'])
             ->name('marketing.dashboard');
         Route::post('marketing/medicao', [Admin\Marketing\DashboardController::class, 'tracking'])
             ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
             ->name('marketing.tracking');
+        Route::post('marketing/regras-de-envio', [Admin\Marketing\DashboardController::class, 'rules'])
+            ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
+            ->name('marketing.rules');
 
         // Os contactos (App\Marketing\Contacts). A ficha abre por uma chave
         // cifrada (App\Marketing\ContactKey): o email nunca vai no URL.

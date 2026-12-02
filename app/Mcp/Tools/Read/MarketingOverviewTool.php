@@ -4,6 +4,7 @@ namespace App\Mcp\Tools\Read;
 
 use App\Customers\CustomerBase;
 use App\Email\EmailFamily;
+use App\Email\SendingRules;
 use App\Email\Tracking\ClickTracking;
 use App\Marketing\MarketingStats;
 use App\Mcp\McpFormat;
@@ -28,14 +29,14 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('marketing_overview')]
 #[Title('Resumo de marketing')]
-#[Description('Números do marketing: inscrições na newsletter (confirmadas e por confirmar), tamanho da base de clientes, supressões por motivo, emails enviados nos últimos 30 dias por família, se a medição de cliques está ligada, os números do mês de calendário atual (enviados por família, pessoas que clicaram, compras atribuídas e receita, inscrições novas e cancelamentos), newsletters a enviar neste momento e campanhas agendadas (id, tipo, assunto e hora de Lisboa). Só contagens, sem dados de pessoas.')]
+#[Description('Números do marketing: inscrições na newsletter (confirmadas e por confirmar), tamanho da base de clientes, supressões por motivo, emails enviados nos últimos 30 dias por família, se a medição de cliques está ligada, as horas de envio e o limite diário ("sending_rules": opens, closes, daily_cap; só leitura, mudam-se no backoffice), os números do mês de calendário atual (enviados por família, pessoas que clicaram, compras atribuídas e receita, inscrições novas e cancelamentos), newsletters a enviar neste momento e campanhas agendadas (id, tipo, assunto e hora de Lisboa). Só contagens, sem dados de pessoas.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class MarketingOverviewTool extends StudioTool
 {
     use HandlesCampaigns;
 
-    public function __construct(private ClickTracking $tracking) {}
+    public function __construct(private ClickTracking $tracking, private SendingRules $rules) {}
 
     protected function run(Request $request, User $user): Response|ResponseFactory
     {
@@ -77,6 +78,9 @@ class MarketingOverviewTool extends StudioTool
             ],
             'customer_base' => CustomerBase::users()->count(),
             'click_tracking' => $this->tracking->enabled(),
+            // As horas (de Lisboa) e o limite por pessoa e por dia dos emails de marketing e de cliente.
+            // So se mudam no backoffice, pelo dono.
+            'sending_rules' => $this->rules->toArray(),
             // O mes de calendario em Lisboa, em curso.
             'month' => MarketingStats::month(CarbonImmutable::now()->setTimezone((string) config('email.timezone'))->startOfMonth()),
             'suppressions' => $this->counts($suppressions, [

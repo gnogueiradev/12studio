@@ -31,7 +31,7 @@ final readonly class GateDecision
     /** `customer` de quem nao esta na base (`CustomerBase`). */
     public const REASON_NO_CUSTOMER_BASE = 'no_customer_base';
 
-    /** Fora das 09:00-20:00 de Lisboa: espera. */
+    /** Fora das horas de envio (SendingRules, por omissao 09:00-20:00 de Lisboa): espera. */
     public const REASON_QUIET_HOURS = 'quiet_hours';
 
     /** Ja saiu o do dia (de Lisboa) para este endereco: espera. */

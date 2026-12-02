@@ -137,6 +137,8 @@ export type NewsletterDetail = {
     cancelledAt: string | null;
     startedAt: string | null;
     finishedAt: string | null;
+    /** As horas de envio em vigor (Lisboa): das `opens`h00 às (`closes` − 1)h59. */
+    sendingHours: { opens: number; closes: number };
 };
 
 /** Os emails de um envio, por estado, contados agora. */
@@ -144,7 +146,7 @@ export type DeliveryCounts = {
     recipients: number;
     /** À espera ou a sair. */
     pending: number;
-    /** Dos `pending`, os que esperam pelas 09:00 (horas de silêncio ou limite diário). */
+    /** Dos `pending`, os que esperam pela hora de início (horas de silêncio ou limite diário). */
     waiting: number;
     sent: number;
     failed: number;
