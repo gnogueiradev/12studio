@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Presenters;
 
+use App\Marketing\Attribution;
 use App\Marketing\ContactKey;
 use App\Marketing\ContactProfile;
 use App\Marketing\ContactRow;
@@ -10,6 +11,7 @@ use App\Models\ContactNote;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
+use Carbon\CarbonImmutable;
 
 /**
  * Contactos no formato do MCP. O que sai vai para a Anthropic: o email so
@@ -54,6 +56,9 @@ final class ContactPresenter
                     'total' => McpFormat::money($order->total_cents),
                     'status' => $order->status,
                     'payment_status' => $order->payment_status,
+                    // Campanha ou automacao de onde veio a compra: texto da
+                    // equipa, embrulhado como o resto.
+                    'attribution' => McpFormat::untrusted(Attribution::label($order)),
                 ])->values()->all(),
             'emails' => $profile->emails->take(self::PROFILE_LIMIT)
                 ->map(fn (OutboundEmail $email): array => [
@@ -62,6 +67,10 @@ final class ContactPresenter
                     'status' => $email->status,
                     'skip_reason' => $email->skip_reason,
                     'sent_at' => $email->sent_at?->format('Y-m-d H:i'),
+                    'clicks' => (int) $email->getAttribute('clicks_total'),
+                    'clicked_at' => is_string($first = $email->getAttribute('first_clicked_at'))
+                        ? CarbonImmutable::parse($first)->format('Y-m-d H:i')
+                        : null,
                 ])->values()->all(),
             // Texto livre da equipa: pode ter sido copiado de uma mensagem de
             // um cliente, por isso vai embrulhado como o resto.

@@ -6,6 +6,7 @@ use App\Customers\CustomerBase;
 use App\Email\Suppressions;
 use App\Models\AutomationRun;
 use App\Models\ContactNote;
+use App\Models\EmailLink;
 use App\Models\EmailSuppression;
 use App\Models\NewsletterSubscription;
 use App\Models\NotifySubscription;
@@ -16,6 +17,7 @@ use App\Models\RepeatOffer;
 use App\Models\StockAlert;
 use App\Models\User;
 use App\Shop\CartQuoter;
+use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -107,6 +109,8 @@ class ContactPrivacy
                     'payment_status' => $order->payment_status,
                     'total_cents' => $order->total_cents,
                     'currency' => $order->currency,
+                    // Campanha ou automacao de onde veio a compra (so o nome).
+                    'attribution' => Attribution::label($order),
                 ])->values()->all(),
             'offers' => $this->byEmail(RepeatOffer::query(), $email)
                 ->with(['order:id,order_number', 'promoCode:id,code'])
@@ -133,6 +137,11 @@ class ContactPrivacy
                     'created_at' => $this->date($code->created_at),
                 ])->values()->all(),
             'emails' => $this->byEmail(OutboundEmail::query(), $email)
+                // Os cliques so em numeros e datas: os URLs levam tokens e
+                // links assinados, por isso nunca saem.
+                ->withSum('links as clicks_total', 'clicks')
+                ->withMin('links as first_clicked_at', 'first_clicked_at')
+                ->withMax('links as last_clicked_at', 'last_clicked_at')
                 ->orderBy('created_at')
                 ->orderBy('id')
                 ->get()
@@ -144,6 +153,11 @@ class ContactPrivacy
                     'problem' => $outbound->problem,
                     'created_at' => $this->date($outbound->created_at),
                     'sent_at' => $this->date($outbound->sent_at),
+                    'clicks' => [
+                        'count' => (int) $outbound->getAttribute('clicks_total'),
+                        'first_clicked_at' => $this->aggregateDate($outbound->getAttribute('first_clicked_at')),
+                        'last_clicked_at' => $this->aggregateDate($outbound->getAttribute('last_clicked_at')),
+                    ],
                 ])->values()->all(),
             'automation_runs' => $this->byEmail(AutomationRun::query(), $email)
                 ->orderBy('created_at')
@@ -210,6 +224,10 @@ class ContactPrivacy
             $this->byEmail(NotifySubscription::query(), $email)->delete();
             $this->byEmail(ContactNote::query(), $email)->delete();
             $this->byEmail(StockAlert::query(), $email)->delete();
+            // Os links com token antes das linhas a que pertencem.
+            EmailLink::query()
+                ->whereIn('outbound_email_id', $this->byEmail(OutboundEmail::query(), $email)->select('id'))
+                ->delete();
             // As linhas da caixa de saida antes das corridas: a
             // `automation_run_id` nao tem chave estrangeira (ver a migracao).
             $this->byEmail(OutboundEmail::query(), $email)->delete();
@@ -262,5 +280,11 @@ class ContactPrivacy
     private function date(?DateTimeInterface $date): ?string
     {
         return $date?->format(DateTimeInterface::ATOM);
+    }
+
+    /** O MIN/MAX de uma coluna de data chega como texto da BD (ou null). */
+    private function aggregateDate(mixed $value): ?string
+    {
+        return is_string($value) ? $this->date(CarbonImmutable::parse($value)) : null;
     }
 }

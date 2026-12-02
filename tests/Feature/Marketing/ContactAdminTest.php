@@ -7,7 +7,9 @@ use App\Email\GateDecision;
 use App\Email\Suppressions;
 use App\Marketing\ContactKey;
 use App\Models\ContactNote;
+use App\Models\EmailLink;
 use App\Models\EmailSuppression;
+use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
@@ -148,6 +150,52 @@ class ContactAdminTest extends TestCase
                 ->has('notes', 1)
                 ->where('notes.0.body', 'Ligou a pedir fatura.')
                 ->where('notes.0.author', 'Rita Admin'));
+    }
+
+    public function test_the_contact_page_shows_clicks_and_attributed_orders(): void
+    {
+        $newsletter = Newsletter::factory()->create(['subject' => 'Novidades de dezembro']);
+        $clicked = OutboundEmail::factory()->create([
+            'email' => 'ana@exemplo.pt',
+            'created_at' => '2026-11-20 10:00:00',
+            'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+            'source_id' => $newsletter->id,
+        ]);
+        $quiet = OutboundEmail::factory()->create(['email' => 'ana@exemplo.pt', 'created_at' => '2026-11-10 10:00:00']);
+        EmailLink::factory()->create([
+            'outbound_email_id' => $clicked->id,
+            'clicks' => 2,
+            'first_clicked_at' => '2026-11-21 09:00:00',
+            'last_clicked_at' => '2026-11-22 09:00:00',
+        ]);
+        EmailLink::factory()->create([
+            'outbound_email_id' => $clicked->id,
+            'clicks' => 1,
+            'first_clicked_at' => '2026-11-20 18:30:00',
+            'last_clicked_at' => '2026-11-20 18:30:00',
+        ]);
+        EmailLink::factory()->create(['outbound_email_id' => $quiet->id, 'clicks' => 0]);
+
+        Order::factory()->paid()->create(['email' => 'ana@exemplo.pt', 'created_at' => '2026-11-23 12:00:00'])
+            ->forceFill([
+                'attribution_source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+                'attribution_source_id' => $newsletter->id,
+            ])->save();
+        Order::factory()->paid()->create(['email' => 'ana@exemplo.pt', 'created_at' => '2026-11-01 12:00:00']);
+
+        $this->actingAs($this->admin())
+            ->get(route('admin.marketing.contacts.show', ContactKey::encode('ana@exemplo.pt')))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('emails', 2)
+                ->where('emails.0.id', $clicked->id)
+                ->where('emails.0.clicks', 3)
+                ->where('emails.0.clickedAt', '2026-11-20 18:30')
+                ->where('emails.1.clicks', 0)
+                ->where('emails.1.clickedAt', null)
+                ->has('orders', 2)
+                ->where('orders.0.attribution', 'Novidades de dezembro')
+                ->where('orders.1.attribution', null));
     }
 
     public function test_links_to_a_profile_never_contain_the_email(): void

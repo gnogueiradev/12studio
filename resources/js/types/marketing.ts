@@ -57,6 +57,8 @@ export type ContactOrder = {
     paymentStatus: string;
     totalCents: number;
     createdAt: string | null;
+    /** A campanha ou automação de onde veio a compra. */
+    attribution: string | null;
 };
 
 /** Uma linha da caixa de saída (`outbound_emails`). */
@@ -74,6 +76,10 @@ export type ContactEmail = {
     problem: string | null;
     createdAt: string | null;
     sentAt: string | null;
+    /** Cliques somados em todos os links do email. */
+    clicks: number;
+    /** O primeiro clique em qualquer link do email. */
+    clickedAt: string | null;
 };
 
 export type ContactNote = {
