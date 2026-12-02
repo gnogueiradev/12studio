@@ -19,6 +19,8 @@ type Props = {
     destructive?: boolean;
     processing?: boolean;
     onConfirm: () => void;
+    /** Para onde vai o foco ao fechar, quando o botão que o abriu já não existe. */
+    onCloseAutoFocus?: (event: Event) => void;
 };
 
 /**
@@ -35,10 +37,20 @@ export function ConfirmDialog({
     destructive = false,
     processing = false,
     onConfirm,
+    onCloseAutoFocus,
 }: Props) {
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent>
+        <Dialog
+            open={open}
+            // Esc e o clique fora não fecham a meio do pedido: o resultado
+            // chegava com o diálogo já fechado e sem se ver se correu bem.
+            onOpenChange={(next) => {
+                if (next || !processing) {
+                    onOpenChange(next);
+                }
+            }}
+        >
+            <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
                 <DialogHeader>
                     <DialogTitle>{title}</DialogTitle>
                     <DialogDescription asChild>

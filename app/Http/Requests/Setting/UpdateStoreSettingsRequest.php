@@ -10,6 +10,49 @@ use Illuminate\Validation\Rule;
 class UpdateStoreSettingsRequest extends AdminFormRequest
 {
     /**
+     * As paginas das Definicoes (Estado, Montra, Promocoes) enviam so os campos
+     * da sua parte, com a `section`; o resto vem do que esta gravado agora.
+     * Mandar o formulario inteiro a partir das props nao chegava: o Inertia
+     * repoe props velhas do historico no Back do browser, e gravar as
+     * Promocoes a seguir voltava a fechar a loja aberta noutra pagina.
+     *
+     * Sem `section` (o MCP, um cliente antigo) nada se completa: o pedido vale
+     * como veio, como sempre valeu.
+     */
+    protected function prepareForValidation(): void
+    {
+        if (! $this->filled('section')) {
+            return;
+        }
+
+        $this->replace($this->fillIn(app(StoreSettings::class)->toForm(), $this->all()));
+    }
+
+    /**
+     * O array_replace_recursive() sem o defeito das listas: esse fundia os
+     * `locales` indice a indice, e ['pt', 'fr'] por cima de ['pt', 'es', 'en',
+     * 'fr'] dava ['pt', 'fr', 'en', 'fr'] — desligar um idioma nao o
+     * desligava. Uma lista que vem no pedido substitui a gravada por inteiro;
+     * so os grupos com chaves (`social`, `announcement`, `offers`) se fundem.
+     *
+     * @param  array<array-key, mixed>  $saved
+     * @param  array<array-key, mixed>  $sent
+     * @return array<array-key, mixed>
+     */
+    private function fillIn(array $saved, array $sent): array
+    {
+        foreach ($sent as $key => $value) {
+            $current = $saved[$key] ?? null;
+
+            $saved[$key] = is_array($value) && is_array($current) && ! array_is_list($value) && ! array_is_list($current)
+                ? $this->fillIn($current, $value)
+                : $value;
+        }
+
+        return $saved;
+    }
+
+    /**
      * @return array<string, array<int, mixed>>
      */
     public function rules(): array
@@ -46,6 +89,9 @@ class UpdateStoreSettingsRequest extends AdminFormRequest
             'offers.days_after_shipping' => ['required_with:offers', 'integer', 'min:1', 'max:120'],
             'offers.valid_days' => ['required_with:offers', 'integer', 'min:7', 'max:365'],
             'offers.reminder_days' => ['required_with:offers', 'integer', 'min:1', 'max:30', 'lt:offers.valid_days'],
+            // A pagina das Definicoes de onde veio o pedido, so para lhe
+            // voltar. Nao se grava.
+            'section' => ['nullable', 'in:estado,montra,promocoes'],
         ];
 
         foreach (array_keys((array) config('locales.available')) as $locale) {

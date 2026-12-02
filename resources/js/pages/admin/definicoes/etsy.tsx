@@ -94,7 +94,7 @@ export default function EtsySettings(props: Props) {
     return (
         <>
             <Head title="Etsy" />
-            <div className="flex h-full flex-1 flex-col gap-4 p-4">
+            <div className="flex flex-col gap-4">
                 <PageHeader
                     title="Etsy"
                     description="A loja da Etsy ligada ao 12studio: os produtos daqui tornam-se anúncios lá, e as encomendas de lá entram aqui."

@@ -180,10 +180,165 @@ class StoreSettingsTest extends TestCase
         ]])->assertSessionHasErrors('announcement.text.pt');
     }
 
+    /**
+     * Estado, Montra e Promocoes: tres paginas com os mesmos dados, porque
+     * gravam todas pelo mesmo pedido.
+     */
+    public function test_the_status_and_promotions_pages_open_for_the_admin(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+
+        foreach ([
+            'admin.definicoes.estado' => 'admin/definicoes/estado',
+            'admin.montra.index' => 'admin/definicoes/montra',
+            'admin.definicoes.promocoes' => 'admin/definicoes/promocoes',
+        ] as $route => $component) {
+            $this->get(route($route))->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->component($component)
+                ->has('store.open')
+                ->has('store.announcement')
+                ->has('store.offers')
+                ->has('networks')
+                ->has('languages'));
+        }
+    }
+
+    public function test_each_section_returns_to_its_page(): void
+    {
+        $this->save(['section' => 'estado'])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('admin.definicoes.estado'));
+
+        $this->save(['section' => 'promocoes'])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('admin.definicoes.promocoes'));
+
+        $this->save(['section' => 'montra'])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('admin.montra.index'));
+    }
+
+    public function test_an_unknown_section_is_refused(): void
+    {
+        $this->save(['section' => 'outra'])->assertSessionHasErrors('section');
+    }
+
+    public function test_the_section_is_not_stored(): void
+    {
+        $this->save(['section' => 'estado'])->assertSessionHasNoErrors();
+
+        $this->assertDatabaseMissing('settings', ['key' => 'section']);
+    }
+
+    /**
+     * Com `section`, cada pagina so manda a sua parte e o resto vem do que esta
+     * gravado: props velhas (o Back do browser) ja nao repoem nada das outras.
+     */
+    private function saveSection(string $section, array $payload): TestResponse
+    {
+        return $this->actingAs(User::factory()->admin()->create())
+            ->patch(route('admin.montra.update'), ['section' => $section, ...$payload]);
+    }
+
+    public function test_saving_the_promotions_leaves_the_status_and_contacts_alone(): void
+    {
+        $this->save(['open' => true, 'shop' => 'staff'])->assertSessionHasNoErrors();
+
+        $this->saveSection('promocoes', ['announcement' => [
+            'enabled' => true,
+            'text' => ['pt' => 'Portes grátis'],
+            'link' => '',
+        ]])->assertSessionHasNoErrors()->assertRedirect(route('admin.definicoes.promocoes'));
+
+        $store = app(StoreSettings::class)->toForm();
+        $this->assertTrue($store['open']);
+        $this->assertSame('staff', $store['shop']);
+        $this->assertSame('ola@oficina.pt', $store['contact_email']);
+        $this->assertSame('+351 912 345 678', $store['phone']);
+        $this->assertSame(24, $store['response_hours']);
+        $this->assertTrue($store['announcement']['enabled']);
+        $this->assertSame('Portes grátis', $store['announcement']['text']['pt']);
+    }
+
+    public function test_saving_the_status_keeps_contacts_and_networks(): void
+    {
+        $this->save()->assertSessionHasNoErrors();
+
+        $this->saveSection('estado', ['open' => true, 'shop' => 'on'])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('admin.definicoes.estado'));
+
+        $store = app(StoreSettings::class)->toForm();
+        $this->assertTrue($store['open']);
+        $this->assertSame('on', $store['shop']);
+        $this->assertSame('ola@oficina.pt', $store['contact_email']);
+        $this->assertSame('Rua das Flores 12, Porto', $store['address']);
+        $this->assertSame('https://www.instagram.com/oficina', $store['social']['instagram']);
+        $this->assertSame('https://www.etsy.com/shop/Oficina', $store['social']['etsy']);
+    }
+
+    /**
+     * A lista do pedido substitui a gravada: fundida indice a indice, o ingles
+     * ficava ligado.
+     */
+    public function test_saving_the_storefront_with_fewer_locales_turns_them_off(): void
+    {
+        $this->save(['locales' => ['pt', 'es', 'en', 'fr']])->assertSessionHasNoErrors();
+
+        $this->saveSection('montra', ['locales' => ['pt', 'fr']])->assertSessionHasNoErrors();
+
+        $store = app(StoreSettings::class)->toForm();
+        $this->assertSame(['pt', 'fr'], $store['locales']);
+        $this->assertSame('ola@oficina.pt', $store['contact_email']);
+    }
+
+    public function test_a_section_fills_in_the_saved_networks_it_does_not_send(): void
+    {
+        $this->save()->assertSessionHasNoErrors();
+
+        $this->saveSection('montra', ['social' => ['tiktok' => 'https://www.tiktok.com/@oficina']])
+            ->assertSessionHasNoErrors();
+
+        $social = app(StoreSettings::class)->toForm()['social'];
+        $this->assertSame('https://www.tiktok.com/@oficina', $social['tiktok']);
+        $this->assertSame('https://www.instagram.com/oficina', $social['instagram']);
+    }
+
+    /**
+     * Sem `section` (o MCP, um cliente antigo) nada se completa: o pedido vale
+     * como veio, como antes.
+     */
+    public function test_without_a_section_nothing_is_filled_in(): void
+    {
+        $this->save()->assertSessionHasNoErrors();
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->patch(route('admin.montra.update'), ['announcement' => ['enabled' => false, 'text' => [], 'link' => '']])
+            ->assertSessionHasErrors(['open', 'shop']);
+
+        $form = $this->form();
+        unset($form['phone']);
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->patch(route('admin.montra.update'), $form)
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('admin.montra.index'));
+
+        $this->assertSame('', app(StoreSettings::class)->toForm()['phone']);
+    }
+
     public function test_only_admins_reach_the_page(): void
     {
         $this->actingAs(User::factory()->production()->create())
             ->get(route('admin.montra.index'))
+            ->assertForbidden();
+
+        $this->actingAs(User::factory()->production()->create())
+            ->get(route('admin.definicoes.estado'))
+            ->assertForbidden();
+
+        $this->actingAs(User::factory()->production()->create())
+            ->get(route('admin.definicoes.promocoes'))
             ->assertForbidden();
 
         $this->actingAs(User::factory()->production()->create())

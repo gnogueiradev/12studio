@@ -1,11 +1,11 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import { BrandSettingsPanel } from '@/components/admin/brand-settings-panel';
+import type { BrandForm } from '@/components/admin/brand-settings-panel';
 import { PageHeader } from '@/components/admin/page-header';
 import { Panel } from '@/components/admin/panel';
-import { PricingSettingsPanel } from '@/components/admin/pricing-settings-panel';
+import { SaveBar } from '@/components/admin/save-bar';
 import InputError from '@/components/input-error';
-import { Button } from '@/components/ui/button';
 import {
     Select,
     SelectContent,
@@ -13,22 +13,15 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { Spinner } from '@/components/ui/spinner';
+import { useUnsavedChanges } from '@/hooks/use-unsaved-changes';
 import { formatCentsIn } from '@/lib/money';
 import type { Option } from '@/lib/options';
-import { cn } from '@/lib/utils';
-import { index as alertsIndex } from '@/routes/admin/alertas';
-import { index as apiKeysIndex } from '@/routes/admin/chaves-api';
-import { index, update } from '@/routes/admin/definicoes';
-import { index as etsyIndex } from '@/routes/admin/etsy';
-import { index as storeIndex } from '@/routes/admin/montra';
-import type { PricingSettingsForm } from '@/types/pricing';
+import { index, marca, update } from '@/routes/admin/definicoes';
 
 type Props = {
     settings: { currency: string };
     currencies: Option[];
-    pricing: PricingSettingsForm;
-    brand: { name: string; tagline: string };
+    brand: BrandForm;
 };
 
 /**
@@ -38,70 +31,127 @@ type Props = {
  */
 const EXAMPLE_CENTS = 2490;
 
-export default function SettingsIndex({
-    settings,
-    currencies,
-    pricing,
-    brand,
-}: Props) {
-    const { data, setData, patch, processing, errors } = useForm({
-        currency: settings.currency,
-    });
+/**
+ * Definições → Geral: a identidade da loja e a moeda. Um formulário e uma
+ * barra de guardar, mas dois pedidos — cada parte tem a sua rota e a sua
+ * validação (ver SettingController) —, e só o da parte que mudou.
+ */
+export default function SettingsIndex({ settings, currencies, brand }: Props) {
+    const brandForm = useForm<BrandForm>({ ...brand });
+    const currencyForm = useForm({ currency: settings.currency });
 
     /**
-     * Moeda da última gravação bem-sucedida, ou null. O toast do servidor
+     * O texto da última gravação bem-sucedida, ou null. O toast do servidor
      * desaparece sozinho; esta linha fica, e é ela que diz em que é que a
      * loja ficou.
      */
     const [saved, setSaved] = useState<string | null>(null);
 
-    const dirty = data.currency !== settings.currency;
+    // Contra as props e não contra os valores iniciais do useForm: depois de
+    // gravar, as props trazem o estado novo e cada formulário é realinhado com
+    // elas no seu onSuccess — o que o servidor normalizou (espaços a mais no
+    // nome) não fica "por guardar".
+    const brandDirty =
+        brandForm.data.name !== brand.name ||
+        brandForm.data.tagline !== brand.tagline;
+    const currencyDirty = currencyForm.data.currency !== settings.currency;
+    const dirty = brandDirty || currencyDirty;
+    const processing = brandForm.processing || currencyForm.processing;
+
+    useUnsavedChanges(dirty);
+
+    const saveCurrency = () => {
+        const currency = currencyForm.data.currency;
+
+        currencyForm.patch(update().url, {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const fresh = {
+                    currency: (page.props as unknown as Props).settings
+                        .currency,
+                };
+
+                currencyForm.setData(fresh);
+                currencyForm.setDefaults(fresh);
+                setSaved(
+                    `Guardado. A loja passa a mostrar ${formatCentsIn(EXAMPLE_CENTS, currency)}.`,
+                );
+                // O prefetch da barra lateral guardou as páginas com as props
+                // de antes de gravar.
+                router.flushAll();
+            },
+        });
+    };
 
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
-        patch(update().url, { onSuccess: () => setSaved(data.currency) });
+
+        if (!brandDirty) {
+            saveCurrency();
+
+            return;
+        }
+
+        let ok = false;
+
+        brandForm.patch(marca().url, {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const fresh = { ...(page.props as unknown as Props).brand };
+
+                ok = true;
+                brandForm.setData(fresh);
+                brandForm.setDefaults(fresh);
+                router.flushAll();
+
+                if (!currencyDirty) {
+                    setSaved('Guardado.');
+                }
+            },
+            // A moeda só depois de a identidade acabar de vez: começado no
+            // onSuccess, o segundo pedido cancelava a visita que ainda está a
+            // fechar. Se a identidade falhar, a moeda fica por guardar.
+            onFinish: () => {
+                if (ok && currencyDirty) {
+                    saveCurrency();
+                }
+            },
+        });
     };
 
-    const status = saved
-        ? {
-              text: `Guardado. A loja passa a mostrar ${formatCentsIn(EXAMPLE_CENTS, saved)}.`,
-              className: 'text-success',
-          }
-        : dirty
-          ? { text: 'Alterações por guardar.', className: 'text-warning' }
-          : {
-                text: 'Sem alterações por guardar.',
-                className: 'text-muted-foreground',
-            };
+    const discard = () => {
+        brandForm.setData({ ...brand });
+        brandForm.clearErrors();
+        currencyForm.setData({ currency: settings.currency });
+        currencyForm.clearErrors();
+    };
 
     return (
         <>
-            <Head title="Definições" />
-            <div className="flex h-full flex-1 flex-col gap-4 p-4">
+            <Head title="Geral" />
+            <div className="flex flex-col gap-4">
                 <PageHeader
-                    title="Definições"
+                    title="Geral"
                     description="O que podes mudar sem um novo deploy."
-                >
-                    <Button variant="outline" asChild>
-                        <Link href={storeIndex()}>Montra</Link>
-                    </Button>
-                    <Button variant="outline" asChild>
-                        <Link href={etsyIndex()}>Etsy</Link>
-                    </Button>
-                    <Button variant="outline" asChild>
-                        <Link href={alertsIndex()}>Alertas</Link>
-                    </Button>
-                    <Button variant="outline" asChild>
-                        <Link href={apiKeysIndex()}>Chaves de API</Link>
-                    </Button>
-                </PageHeader>
-
-                <BrandSettingsPanel brand={brand} />
+                />
 
                 <form
                     onSubmit={submit}
                     className="flex max-w-2xl flex-col gap-4"
                 >
+                    <BrandSettingsPanel
+                        brand={brand}
+                        data={brandForm.data}
+                        errors={brandForm.errors}
+                        onChange={(key, value) => {
+                            setSaved(null);
+                            brandForm.setData((current) => ({
+                                ...current,
+                                [key]: value,
+                            }));
+                        }}
+                    />
+
                     <Panel
                         title="Moeda"
                         description={
@@ -121,10 +171,10 @@ export default function SettingsIndex({
                     >
                         <div className="flex flex-wrap items-center gap-4">
                             <Select
-                                value={data.currency}
+                                value={currencyForm.data.currency}
                                 onValueChange={(value) => {
                                     setSaved(null);
-                                    setData('currency', value);
+                                    currencyForm.setData('currency', value);
                                 }}
                             >
                                 {/*
@@ -168,45 +218,25 @@ export default function SettingsIndex({
                                 <span className="font-semibold text-foreground tabular-nums">
                                     {formatCentsIn(
                                         EXAMPLE_CENTS,
-                                        data.currency,
+                                        currencyForm.data.currency,
                                     )}
                                 </span>
                             </p>
                         </div>
 
                         <InputError
-                            message={errors.currency}
+                            message={currencyForm.errors.currency}
                             className="mt-3"
                         />
                     </Panel>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                        <Button type="submit" disabled={!dirty || processing}>
-                            {processing && <Spinner />}
-                            Guardar
-                        </Button>
-                        {/*
-                         * `role="status"` porque o botão passa a desativado sem
-                         * dizer nada: é esta linha que anuncia a mudança a quem
-                         * não a vê.
-                         */}
-                        <p
-                            role="status"
-                            className={cn('text-sm', status.className)}
-                        >
-                            {status.text}
-                        </p>
-                    </div>
+                    <SaveBar
+                        dirty={dirty}
+                        processing={processing}
+                        saved={saved}
+                        onDiscard={discard}
+                    />
                 </form>
-
-                {/*
-                 * Formulário próprio, com rota própria. Quem vem trocar o
-                 * símbolo da moeda não pode levar com um erro de validação no
-                 * custo de manuseamento em que não tocou — e um endpoint único
-                 * obrigava todas as regras de preço a `sometimes`, o que fazia
-                 * uma gravação parcial saltar a validação em silêncio.
-                 */}
-                <PricingSettingsPanel pricing={pricing} />
             </div>
         </>
     );

@@ -4,7 +4,7 @@ import {
     Image as ImageIcon,
     Menu as MenuIcon,
     Paintbrush,
-    Settings2,
+    Settings,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -14,11 +14,15 @@ import { edit as menus } from '@/routes/admin/montra/menus';
 import { index as pages } from '@/routes/admin/montra/paginas';
 import { edit as theme } from '@/routes/admin/montra/tema';
 
-type Section = 'paginas' | 'menus' | 'media' | 'tema' | 'definicoes';
+type Section = 'paginas' | 'menus' | 'media' | 'tema';
 
 /**
  * Os separadores da área Montra do backoffice. O tema só aparece ao dono
  * (o servidor dá 403 na mesma a quem não for).
+ *
+ * Aqui vive o trabalho do dia a dia; a configuração da montra (estado,
+ * contactos, promoções) vive nas Definições, e daqui só há uma porta para lá,
+ * discreta, no fim da linha.
  */
 export function MontraNav({ current }: { current: Section }) {
     const { auth } = usePage().props;
@@ -42,12 +46,6 @@ export function MontraNav({ current }: { current: Section }) {
                   },
               ]
             : []),
-        {
-            key: 'definicoes',
-            label: 'Contactos e estado',
-            href: settings().url,
-            icon: Settings2,
-        },
     ];
 
     return (
@@ -71,6 +69,13 @@ export function MontraNav({ current }: { current: Section }) {
                     {label}
                 </Link>
             ))}
+            <Link
+                href={settings().url}
+                className="ml-auto flex shrink-0 items-center gap-2 px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+                <Settings aria-hidden className="size-4" />
+                Definições
+            </Link>
         </nav>
     );
 }

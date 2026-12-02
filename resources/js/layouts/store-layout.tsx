@@ -8,7 +8,7 @@ import { StoreFooter } from '@/components/store/store-footer';
 import { StoreHeader } from '@/components/store/store-header';
 import { useLocale, useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { index as storeSettings } from '@/routes/admin/montra';
+import { estado as storeSettings } from '@/routes/admin/definicoes';
 import type { CartData } from '@/types/shop';
 import type { Storefront } from '@/types/store';
 

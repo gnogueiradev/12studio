@@ -295,10 +295,17 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('definicoes.precos');
         Route::patch('definicoes/marca', [Admin\SettingController::class, 'updateBrand'])
             ->name('definicoes.marca');
+        Route::get('definicoes/producao', [Admin\SettingController::class, 'production'])
+            ->name('definicoes.producao');
 
-        // A montra publica: aberta ou fechada, contactos e redes sociais.
+        // A montra publica, em tres paginas que gravam pelo mesmo PATCH: o
+        // estado (aberta, compras), os contactos e redes, e as promocoes.
+        Route::get('definicoes/estado', [Admin\StoreSettingsController::class, 'status'])
+            ->name('definicoes.estado');
         Route::get('definicoes/montra', [Admin\StoreSettingsController::class, 'index'])
             ->name('montra.index');
+        Route::get('definicoes/promocoes', [Admin\StoreSettingsController::class, 'promotions'])
+            ->name('definicoes.promocoes');
         Route::patch('definicoes/montra/guardar', [Admin\StoreSettingsController::class, 'update'])
             ->name('montra.update');
 

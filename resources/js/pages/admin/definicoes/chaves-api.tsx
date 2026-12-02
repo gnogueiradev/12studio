@@ -136,7 +136,7 @@ export default function ApiKeysIndex({
     return (
         <>
             <Head title="Chaves de API" />
-            <div className="flex h-full flex-1 flex-col gap-4 p-4">
+            <div className="flex flex-col gap-4">
                 <PageHeader
                     title="Chaves de API"
                     description="Ligam o Claude ao backoffice pelo MCP: ver e criar produtos, mexer em preços e stock, registar encomendas."

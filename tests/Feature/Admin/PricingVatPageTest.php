@@ -180,7 +180,7 @@ class PricingVatPageTest extends TestCase
                 ...app(PricingSettings::class)->toForm(),
                 'cost_vat_percent' => '0',
             ])
-            ->assertRedirect(route('admin.definicoes.index'));
+            ->assertRedirect(route('admin.definicoes.producao'));
 
         $this->assertSame(0, app(PricingSettings::class)->costVatRateBp());
 
