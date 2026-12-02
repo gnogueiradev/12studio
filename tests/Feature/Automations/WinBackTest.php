@@ -28,7 +28,7 @@ use Tests\TestCase;
 
 /**
  * Saudades: a clientes da base cuja ultima compra paga foi ha entre 120 e
- * 365 dias. Uma por pessoa e por ano (o passo e o ano de Lisboa).
+ * 365 dias. Uma por pessoa a cada 365 dias (o passo e o ano de Lisboa).
  */
 class WinBackTest extends TestCase
 {
@@ -70,6 +70,7 @@ class WinBackTest extends TestCase
             'email' => $email,
             'status' => 'delivered',
             'created_at' => $createdAt,
+            'paid_at' => $createdAt,
         ]);
         Checkout::factory()->create([
             'user_id' => $user->id,
@@ -90,10 +91,13 @@ class WinBackTest extends TestCase
      */
     private function otherOrder(User $user, float $daysAgo, array $attributes = []): Order
     {
+        $createdAt = now()->subMinutes((int) round($daysAgo * 24 * 60));
+
         return Order::factory()->paid()->create([
             'user_id' => $user->id,
             'email' => $user->email,
-            'created_at' => now()->subMinutes((int) round($daysAgo * 24 * 60)),
+            'created_at' => $createdAt,
+            'paid_at' => $createdAt,
             ...$attributes,
         ]);
     }
@@ -152,24 +156,45 @@ class WinBackTest extends TestCase
         $this->assertSame(6, OutboundEmail::query()->where('kind', 'win_back')->where('family', EmailFamily::CUSTOMER)->count());
     }
 
-    public function test_once_per_person_per_year(): void
+    public function test_not_again_within_365_days_across_new_year(): void
     {
         $user = $this->customer('ana@exemplo.pt', 150);
 
         $this->assertSame(1, $this->automations()->scanOne(WinBackAutomation::KEY, CarbonImmutable::now()));
         $this->assertSame(0, $this->automations()->scanOne(WinBackAutomation::KEY, CarbonImmutable::now()));
 
-        // Um mes depois, ainda na janela e no mesmo ano: nada.
+        // Um mes depois, ainda na janela: nada.
         $this->travel(30)->days();
-        $this->assertSame([$user->id], $this->dueIds());
-        $this->assertSame(0, $this->automations()->dueCount(WinBackAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame([], $this->dueIds());
         $this->assertSame(0, $this->automations()->scanOne(WinBackAutomation::KEY, CarbonImmutable::now()));
 
-        // No ano seguinte (de Lisboa), outra.
+        // No ano seguinte (de Lisboa), mas so a 38 dias da primeira: nada.
         $this->travelTo(Carbon::parse('2027-01-02 10:00:00'));
+        $this->assertSame([], $this->dueIds());
+        $this->assertSame(0, $this->automations()->scanOne(WinBackAutomation::KEY, CarbonImmutable::now()));
+
+        // Uma corrida saltada tambem conta: a de outra pessoa, saltada ha
+        // 300 dias, trava-a na mesma.
+        $bruno = $this->customer('bruno@exemplo.pt', 150);
+        AutomationRun::factory()->create([
+            'automation' => WinBackAutomation::KEY,
+            'subject_type' => 'user',
+            'subject_id' => $bruno->id,
+            'step' => 2026,
+            'email' => 'bruno@exemplo.pt',
+            'skip_reason' => GateDecision::REASON_NO_LONGER_APPLIES,
+            'created_at' => now()->subDays(300),
+        ]);
+        $this->assertSame([], $this->dueIds());
+
+        // Passados 365 dias, com uma compra que a pos outra vez na janela: outra.
+        $this->travelTo(Carbon::parse('2027-05-01 10:00:00'));
+        $this->otherOrder($user, 0);
+        $this->travelTo(Carbon::parse('2027-11-26 10:00:00'));
+        $this->assertSame([$user->id], $this->dueIds());
         $this->assertSame(1, $this->automations()->scanOne(WinBackAutomation::KEY, CarbonImmutable::now()));
 
-        $this->assertSame([2026, 2027], AutomationRun::query()->where('automation', WinBackAutomation::KEY)->orderBy('step')->pluck('step')->all());
+        $this->assertSame([2026, 2027], AutomationRun::query()->where('automation', WinBackAutomation::KEY)->where('subject_id', $user->id)->orderBy('step')->pluck('step')->all());
         $this->assertSame(2, OutboundEmail::query()->where('kind', 'win_back')->count());
     }
 
@@ -204,6 +229,27 @@ class WinBackTest extends TestCase
         $row = OutboundEmail::query()->sole();
         $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
         $this->assertSame($reason, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_an_order_paid_after_scheduling_skips(): void
+    {
+        // Uma encomenda de ha dois dias, ainda por pagar: nao e uma compra.
+        $user = $this->customer('ana@exemplo.pt', 150);
+        $order = Order::factory()->create(['user_id' => $user->id, 'email' => $user->email, 'status' => 'pending_payment', 'payment_status' => 'pending', 'paid_at' => null, 'created_at' => now()->subDays(2)]);
+        $this->assertSame(1, $this->automations()->scanOne(WinBackAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->sole();
+        $this->assertTrue($this->automations()->get(WinBackAutomation::KEY)->stillApplies($run));
+
+        // Paga depois do agendamento: conta, mesmo criada antes.
+        $this->travel(5)->minutes();
+        $order->forceFill(['status' => 'paid', 'payment_status' => 'paid', 'paid_at' => now()])->save();
+        $this->assertFalse($this->automations()->get(WinBackAutomation::KEY)->stillApplies($run));
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
         Mail::assertNothingOutgoing();
     }
 
