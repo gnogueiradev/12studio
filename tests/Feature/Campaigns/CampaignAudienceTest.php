@@ -325,6 +325,43 @@ class CampaignAudienceTest extends TestCase
         $this->assertSame(2, $this->audience()->estimate($newsletter)['skipped']['suppressed']);
     }
 
+    public function test_the_audience_and_blocks_agree_on_who_is_suppressed(): void
+    {
+        $suppressions = app(Suppressions::class);
+
+        foreach (['rebentou', 'queixou', 'limpo'] as $name) {
+            $this->subscription("{$name}@x.pt");
+            $this->order("{$name}@x.pt", ['status' => 'paid', 'sales_channel' => 'website']);
+        }
+
+        $suppressions->suppress('rebentou@x.pt', EmailSuppression::REASON_HARD_BOUNCE);
+        $suppressions->suppress('queixou@x.pt', EmailSuppression::REASON_COMPLAINT);
+
+        foreach ([CampaignType::NEWSLETTER, CampaignType::SERVICE] as $type) {
+            $campaign = $this->campaign($type);
+            $family = CampaignType::family($type);
+            $recipients = $this->emails($campaign);
+            $blocked = 0;
+
+            foreach (['rebentou@x.pt', 'queixou@x.pt', 'limpo@x.pt'] as $email) {
+                $blocks = $suppressions->blocks($email, $family);
+                $blocked += (int) $blocks;
+
+                $this->assertSame(! $blocks, in_array($email, $recipients, true), "{$type} / {$email}");
+            }
+
+            $this->assertSame(
+                ['recipients' => 3 - $blocked, 'skipped' => ['suppressed' => $blocked, 'no_base' => 0]],
+                $this->audience()->estimate($campaign),
+                $type,
+            );
+        }
+
+        // E os numeros esperados: o marketing salta os dois; o servico so o hard_bounce.
+        $this->assertSame(['limpo@x.pt'], $this->emails($this->campaign(CampaignType::NEWSLETTER)));
+        $this->assertSame(['limpo@x.pt', 'queixou@x.pt'], $this->emails($this->campaign(CampaignType::SERVICE)));
+    }
+
     public function test_unknown_segment_or_missing_category_is_a_validation_error(): void
     {
         $category = Category::factory()->create();

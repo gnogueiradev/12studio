@@ -6,7 +6,6 @@ use App\Customers\CustomerBase;
 use App\Email\EmailFamily;
 use App\Email\Suppressions;
 use App\Marketing\Purchases;
-use App\Models\EmailSuppression;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -45,8 +44,8 @@ use Illuminate\Validation\ValidationException;
  * discordam. Cada pessoa conta num so balde, por esta ordem:
  * - `skipped.no_base`: no segmento mas fora da base (marketing: sem o tema
  *   do tipo; customers: fora da `CustomerBase`);
- * - `skipped.suppressed`: na base, mas suprimida para a familia do tipo (a
- *   regra do `Suppressions::blocks`: no transacional so o hard_bounce);
+ * - `skipped.suppressed`: na base, mas suprimida para a familia do tipo
+ *   (`Suppressions::blockedHashes`, a mesma regra do `blocks`);
  * - `recipients`: os restantes, os que `recipients()` devolve.
  *
  * O tema filtra-se em PHP, sobre as inscricoes lidas em lotes por id: e a
@@ -68,6 +67,8 @@ class CampaignAudience
 
     private const CHUNK = 500;
 
+    public function __construct(private readonly Suppressions $suppressions) {}
+
     /**
      * Quem recebe: emails normalizados e unicos, com a inscricao nos de
      * marketing (null nos outros). O segmento valida-se ja; a leitura so
@@ -83,7 +84,7 @@ class CampaignAudience
         $segment = CampaignSegment::clean($type, $newsletter->segment);
 
         return LazyCollection::make(function () use ($type, $segment) {
-            $suppressed = $this->suppressedHashes(CampaignType::family($type));
+            $suppressed = $this->suppressions->blockedHashes(CampaignType::family($type));
 
             foreach ($this->population($type, $segment) as $person) {
                 if ($person['in_base'] && ! isset($suppressed[Suppressions::hash($person['email'])])) {
@@ -104,7 +105,7 @@ class CampaignAudience
     {
         $type = $newsletter->campaignType();
         $segment = CampaignSegment::clean($type, $newsletter->segment);
-        $suppressed = $this->suppressedHashes(CampaignType::family($type));
+        $suppressed = $this->suppressions->blockedHashes(CampaignType::family($type));
 
         $recipients = 0;
         $blocked = 0;
@@ -294,29 +295,5 @@ class CampaignAudience
             ->orderBy('segment.email')
             ->lazy(self::CHUNK)
             ->map(fn (object $row): string => (string) data_get($row, 'email'));
-    }
-
-    /**
-     * Os hashes de quem esta suprimido para esta familia, lidos uma vez.
-     * A mesma regra do `Suppressions::blocks`: no transacional so o
-     * hard_bounce; nas outras, qualquer motivo.
-     *
-     * @return array<string, true>
-     */
-    private function suppressedHashes(string $family): array
-    {
-        $query = EmailSuppression::query();
-
-        if ($family === EmailFamily::TRANSACTIONAL) {
-            $query->where('reason', EmailSuppression::REASON_HARD_BOUNCE);
-        }
-
-        $hashes = [];
-
-        foreach ($query->pluck('email_hash') as $hash) {
-            $hashes[(string) $hash] = true;
-        }
-
-        return $hashes;
     }
 }
