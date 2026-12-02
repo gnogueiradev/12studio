@@ -11,6 +11,7 @@ use App\Email\Locale\LocalizedEmails;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplatePreview;
 use App\Mail\FirstOrderAnniversaryMail;
+use App\Models\Automation as AutomationState;
 use App\Models\AutomationRun;
 use App\Models\Checkout;
 use App\Models\Order;
@@ -332,7 +333,9 @@ class FirstOrderAnniversaryTest extends TestCase
 
     public function test_it_starts_off_and_is_listed(): void
     {
-        $this->automations()->disable(FirstOrderAnniversaryAutomation::KEY, null);
+        // O estado por omissao: sem linha na tabela, e desligada. (O setUp liga-a, por isso apaga-se.)
+        AutomationState::query()->where('key', FirstOrderAnniversaryAutomation::KEY)->delete();
+        $this->assertDatabaseMissing('automations', ['key' => FirstOrderAnniversaryAutomation::KEY]);
         $this->assertFalse($this->automations()->enabled(FirstOrderAnniversaryAutomation::KEY));
 
         $automation = $this->automation();
@@ -340,6 +343,35 @@ class FirstOrderAnniversaryTest extends TestCase
         $this->assertNotSame('', $automation->description());
         $this->assertSame(['first_order_anniversary'], $automation->templateKeys());
         $this->assertSame([EmailFamily::CUSTOMER], $automation->families());
+    }
+
+    public function test_a_backoffice_order_on_the_website_channel_is_not_a_shop_purchase(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        // So uma encomenda do backoffice (canal website, com autor): nada.
+        $only = $this->customer('so@exemplo.pt', '2026-06-01 10:00:00');
+        $this->order($only, '2025-11-25 08:30:00', 'website', ['created_by_user_id' => $admin->id]);
+        $alone = User::factory()->create(['email' => 'sozinha@exemplo.pt']);
+        $this->websiteOrder($alone, '2025-11-25 08:30:00')->forceFill(['created_by_user_id' => $admin->id])->save();
+        $this->assertSame([], $this->dueIds());
+
+        // A primeira foi do backoffice, a segunda (um ano depois) da loja: conta a da loja.
+        $second = User::factory()->create(['email' => 'segunda@exemplo.pt']);
+        $this->order($second, '2024-11-25 08:30:00', 'website', ['created_by_user_id' => $admin->id]);
+        $this->websiteOrder($second, '2025-11-25 08:30:00');
+        $this->assertSame([$second->id], $this->dueIds());
+        $this->assertSame(1, $this->due()[0]->step);
+    }
+
+    public function test_a_first_purchase_on_another_day_is_not_picked(): void
+    {
+        $this->customer('outro-dia@exemplo.pt', '2025-03-14 10:00:00');
+        $this->customer('semana@exemplo.pt', '2025-11-18 10:00:00');
+
+        $this->assertSame([], $this->dueIds());
+        $this->assertSame(0, $this->scan());
+        $this->assertSame(0, AutomationRun::query()->count());
     }
 
     public function test_english_with_the_switch_on_has_an_english_subject(): void
@@ -354,7 +386,7 @@ class FirstOrderAnniversaryTest extends TestCase
 
         Mail::assertSent(FirstOrderAnniversaryMail::class, function (FirstOrderAnniversaryMail $mail): bool {
             $this->assertSame('en', $mail->locale);
-            $mail->assertHasSubject('It’s been one year since your first order');
+            $mail->assertHasSubject('Today marks one year since your first order');
 
             $html = (string) $mail->render();
             $this->assertStringContainsString('lang="en"', $html);

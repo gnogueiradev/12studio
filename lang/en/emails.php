@@ -235,7 +235,7 @@ return [
             'outro' => "Thank you,\n{{marca}}",
         ],
         'first_order_anniversary' => [
-            'subject' => 'It’s been {{anos}} since your first order',
+            'subject' => 'Today marks {{anos}} since your first order',
             'intro' => 'Hi {{nome}}, it was {{anos}} ago that you first chose {{marca}}. Thank you for staying with us.',
             'outro' => 'See what’s new in the shop.',
         ],

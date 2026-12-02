@@ -72,8 +72,13 @@ class FirstOrderAnniversaryAutomation extends Automation
             ->where('orders.payment_status', 'paid')
             ->whereNotIn('orders.status', ['cancelled', 'refunded'])
             ->whereNotNull('orders.paid_at')
+            // Uma compra da montra de verdade: as do backoffice (mesmo no canal website) nao contam.
+            ->whereNull('orders.created_by_user_id')
             ->whereNotExists(fn (QueryBuilder $query) => $this->paidOrders($query)->where('recent.paid_at', '>=', $now->subDays(self::RECENT_DAYS)))
             ->groupBy('users.id')
+            // Pre-filtro barato (o varrimento corre de 10 em 10 minutos): o dia de Lisboa de um
+            // instante UTC e o dia UTC ou o seguinte. O teste exato e o de PHP, la em baixo.
+            ->havingRaw("strftime('%m-%d', min(orders.paid_at)) in (?, ?, ?)", $this->monthDays($today))
             ->selectRaw('users.id as id, min(orders.paid_at) as first_paid_at')
             ->get();
 
@@ -130,6 +135,23 @@ class FirstOrderAnniversaryAutomation extends Automation
             ),
             $locale,
         );
+    }
+
+    /**
+     * Os "mes-dia" UTC que podem ser o dia de Lisboa de hoje: hoje, ontem e,
+     * a 28 de fevereiro, o 29 (sempre 3, para a consulta ter marcadores fixos).
+     *
+     * @return list<string>
+     */
+    private function monthDays(CarbonImmutable $today): array
+    {
+        $days = [$today->format('m-d'), $today->subDay()->format('m-d'), $today->format('m-d')];
+
+        if ($days[0] === '02-28') {
+            $days[2] = '02-29';
+        }
+
+        return $days;
     }
 
     /**
