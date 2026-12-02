@@ -2,11 +2,9 @@
 
 namespace App\Http\Requests\Store;
 
-use App\Http\Requests\Conversation\OpenConversationRequest;
+use App\Http\Requests\Concerns\DetectsBotSubmissions;
 use App\Models\PromoCode;
-use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\Validator;
 
 /**
@@ -18,6 +16,8 @@ use Illuminate\Validation\Validator;
  */
 class NewsletterSignupRequest extends FormRequest
 {
+    use DetectsBotSubmissions;
+
     private ?bool $spam = null;
 
     public function authorize(): bool
@@ -31,12 +31,7 @@ class NewsletterSignupRequest extends FormRequest
             return $this->spam;
         }
 
-        $started = $this->startedAt();
-        $elapsed = $started === null ? null : now()->getTimestamp() - $started;
-
-        return $this->spam = trim((string) $this->input('website', '')) !== ''
-            || $elapsed === null
-            || $elapsed < OpenConversationRequest::MIN_SECONDS;
+        return $this->spam = $this->looksLikeABot();
     }
 
     /**
@@ -66,9 +61,7 @@ class NewsletterSignupRequest extends FormRequest
         }
 
         return [function (Validator $validator): void {
-            $started = $this->startedAt();
-
-            if ($started !== null && now()->getTimestamp() - $started > OpenConversationRequest::MAX_SECONDS) {
+            if ($this->startedTooLongAgo()) {
                 $validator->errors()->add('started', trans('store.conversation.expired'));
             }
         }];
@@ -89,16 +82,5 @@ class NewsletterSignupRequest extends FormRequest
     public function email(): ?string
     {
         return PromoCode::normalizeEmail((string) $this->validated('email'));
-    }
-
-    private function startedAt(): ?int
-    {
-        try {
-            $value = Crypt::decryptString((string) $this->input('started', ''));
-        } catch (DecryptException) {
-            return null;
-        }
-
-        return ctype_digit($value) ? (int) $value : null;
     }
 }

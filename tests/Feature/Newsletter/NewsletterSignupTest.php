@@ -7,6 +7,7 @@ use App\Models\NewsletterSubscription;
 use App\Newsletter\NewsletterTopics;
 use App\Newsletter\Subscriptions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
@@ -87,6 +88,8 @@ class NewsletterSignupTest extends TestCase
 
     public function test_honeypot_and_too_fast_submissions_pretend_to_succeed(): void
     {
+        // Sao mais de 5 pedidos: o limite por minuto tem o seu proprio teste.
+        $this->withoutMiddleware(ThrottleRequests::class);
         $this->from('/')->post('/newsletter', $this->payload(['email' => 'real@exemplo.pt']))->assertRedirect('/');
         $answer = session('inertia.flash_data');
         $this->assertNotEmpty($answer);
@@ -98,6 +101,8 @@ class NewsletterSignupTest extends TestCase
             'too fast' => $this->payload(['started' => Crypt::encryptString((string) now()->timestamp)]),
             'no token' => $this->payload(['started' => '']),
             'forged token' => $this->payload(['started' => 'lixo']),
+            'array honeypot' => $this->payload(['website' => ['x']]),
+            'array token' => $this->payload(['started' => ['x']]),
         ];
 
         foreach ($cases as $label => $payload) {

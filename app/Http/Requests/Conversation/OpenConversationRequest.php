@@ -2,15 +2,14 @@
 
 namespace App\Http\Requests\Conversation;
 
+use App\Http\Requests\Concerns\DetectsBotSubmissions;
 use App\Models\Conversation;
 use App\Models\Product;
 use App\Models\Variant;
 use App\Rules\ConversationFile;
 use Closure;
-use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -28,9 +27,7 @@ use Illuminate\Validation\Validator;
  */
 class OpenConversationRequest extends FormRequest
 {
-    public const MIN_SECONDS = 3;
-
-    public const MAX_SECONDS = 2 * 60 * 60;
+    use DetectsBotSubmissions;
 
     public const MAX_LINKS = 3;
 
@@ -47,12 +44,7 @@ class OpenConversationRequest extends FormRequest
             return $this->spam;
         }
 
-        $started = $this->startedAt();
-        $elapsed = $started === null ? null : now()->getTimestamp() - $started;
-
-        return $this->spam = trim((string) $this->input('website', '')) !== ''
-            || $elapsed === null
-            || $elapsed < self::MIN_SECONDS
+        return $this->spam = $this->looksLikeABot()
             || preg_match_all('#https?://|www\.#i', (string) $this->input('message', '')) > self::MAX_LINKS;
     }
 
@@ -108,9 +100,7 @@ class OpenConversationRequest extends FormRequest
         }
 
         return [function (Validator $validator): void {
-            $started = $this->startedAt();
-
-            if ($started !== null && now()->getTimestamp() - $started > self::MAX_SECONDS) {
+            if ($this->startedTooLongAgo()) {
                 $validator->errors()->add('started', trans('store.conversation.expired'));
             }
 
@@ -179,16 +169,5 @@ class OpenConversationRequest extends FormRequest
     public function attachments(): array
     {
         return array_values(array_filter((array) $this->file('files', []), fn (mixed $file): bool => $file instanceof UploadedFile));
-    }
-
-    private function startedAt(): ?int
-    {
-        try {
-            $value = Crypt::decryptString((string) $this->input('started', ''));
-        } catch (DecryptException) {
-            return null;
-        }
-
-        return ctype_digit($value) ? (int) $value : null;
     }
 }

@@ -140,6 +140,49 @@ class NewsletterPreferencesTest extends TestCase
         Mail::assertQueued(NewsletterConfirmationMail::class, fn ($mail): bool => $mail->hasTo('ana@exemplo.pt'));
     }
 
+    public function test_new_topics_inside_the_cooldown_are_saved_without_a_second_email_or_a_new_secret(): void
+    {
+        Mail::fake();
+        $ana = NewsletterSubscription::factory()->unsubscribed()->create(['email' => 'ana@exemplo.pt']);
+
+        $this->post($this->path($ana), ['topics' => ['news', 'promos']])->assertOk();
+        $hash = $ana->fresh()->confirmation_token_hash;
+        $token = '';
+        Mail::assertQueued(NewsletterConfirmationMail::class, function ($mail) use (&$token): bool {
+            $token = basename($mail->confirmUrl);
+
+            return true;
+        });
+
+        $this->travel(5)->minutes();
+        $this->post($this->path($ana), ['topics' => ['news']])
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('outcome', 'confirmation_sent'));
+
+        Mail::assertQueued(NewsletterConfirmationMail::class, 1);
+        $ana->refresh();
+        $this->assertSame(['news'], $ana->topics);
+        $this->assertSame($hash, $ana->confirmation_token_hash);
+
+        // O link do primeiro email confirma, com os temas da segunda escolha.
+        $this->post("/newsletter/confirmar/{$token}")->assertOk();
+        $ana->refresh();
+        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $ana->status);
+        $this->assertSame(['news'], $ana->topics);
+    }
+
+    public function test_a_request_without_topics_inside_the_cooldown_keeps_the_chosen_ones(): void
+    {
+        Mail::fake();
+        $subscriptions = app(Subscriptions::class);
+
+        $subscriptions->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_FOOTER, null, ['news']);
+        $subscriptions->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_FOOTER);
+
+        $this->assertSame(['news'], NewsletterSubscription::query()->sole()->topics);
+        Mail::assertQueued(NewsletterConfirmationMail::class, 1);
+    }
+
     public function test_a_pending_person_who_chooses_nothing_gets_no_email_and_stays_unsubscribed_state(): void
     {
         Mail::fake();

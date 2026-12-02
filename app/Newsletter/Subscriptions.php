@@ -90,7 +90,7 @@ class Subscriptions
      * O email nao esta provado: fica `pending`, com um segredo novo, e sai o
      * email de confirmacao. Quem ja esta confirmado nao recebe nada (e
      * mantem os temas), nem quem esta por confirmar e recebeu o email ha menos
-     * de `RESEND_COOLDOWN_MINUTES`.
+     * de `RESEND_COOLDOWN_MINUTES` (esses so mudam os temas, se vierem).
      *
      * @param  array<array-key, mixed>|null  $topics  null: todos
      */
@@ -137,6 +137,13 @@ class Subscriptions
         if ($subscription->status === NewsletterSubscription::STATUS_PENDING
             && $subscription->confirmation_sent_at !== null
             && $subscription->confirmation_sent_at->isAfter(now()->subMinutes(self::RESEND_COOLDOWN_MINUTES))) {
+            // Temas escolhidos agora (o centro de preferencias): ficam no
+            // pedido, sem mexer no segredo, para o link que ja saiu os
+            // confirmar. Sem temas (o rodape), nada muda.
+            if ($topics !== null) {
+                $subscription->forceFill(['topics' => $this->topicsOrAll($topics)])->save();
+            }
+
             return null;
         }
 

@@ -174,6 +174,19 @@ class PublicConversationTest extends TestCase
         $this->assertCount(2, $conversation->messages);
     }
 
+    public function test_array_values_in_the_antispam_fields_fake_a_success_instead_of_failing(): void
+    {
+        $this->open(['website' => ['x']])
+            ->assertRedirect()
+            ->assertSessionHas('inertia.flash_data.conversation.url');
+
+        $this->open(['started' => ['x']])
+            ->assertRedirect()
+            ->assertSessionHas('inertia.flash_data.conversation.url');
+
+        $this->assertSame(0, Conversation::query()->count());
+    }
+
     public function test_the_honeypot_and_the_minimum_time_fake_a_success(): void
     {
         $this->open(['website' => 'http://spam.example'])
