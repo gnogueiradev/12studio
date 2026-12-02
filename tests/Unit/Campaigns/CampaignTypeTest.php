@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
  */
 class CampaignTypeTest extends TestCase
 {
-    private const ALL_BLOCKS = ['heading', 'text', 'image', 'button', 'products', 'coupon', 'divider'];
+    private const ALL_BLOCKS = ['heading', 'text', 'image', 'button', 'products', 'coupon', 'divider', 'columns'];
 
     /**
      * @return array<string, array{string, string, ?string, string, list<string>, list<string>}>
@@ -29,7 +29,7 @@ class CampaignTypeTest extends TestCase
             'launch' => ['launch', EmailFamily::MARKETING, 'news', 'campaign_launch', $marketing, self::ALL_BLOCKS],
             'promo' => ['promo', EmailFamily::MARKETING, 'promos', 'campaign_promo', $marketing, self::ALL_BLOCKS],
             'customers' => ['customers', EmailFamily::CUSTOMER, null, 'campaign_customers', ['all', 'category', 'inactive_90'], self::ALL_BLOCKS],
-            'service' => ['service', EmailFamily::TRANSACTIONAL, null, 'campaign_service', ['open_orders'], ['heading', 'text', 'image', 'button', 'divider']],
+            'service' => ['service', EmailFamily::TRANSACTIONAL, null, 'campaign_service', ['open_orders'], ['heading', 'text', 'image', 'button', 'divider', 'columns']],
         ];
     }
 

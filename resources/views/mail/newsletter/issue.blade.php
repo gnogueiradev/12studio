@@ -1,4 +1,9 @@
 <x-mail::message>
+@if (! empty($head))
+<x-slot:head>
+{!! $head !!}
+</x-slot:head>
+@endif
 @if ($preheader !== '')
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">{{ $preheader }}</div>
 

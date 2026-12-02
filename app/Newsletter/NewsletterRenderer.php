@@ -48,6 +48,12 @@ class NewsletterRenderer
     /** O do centro de preferencias, trocado como o de sair. */
     public const PREFERENCES_MARKER = '__PREFERENCES_URL__';
 
+    /**
+     * O que empilha as colunas em ecras estreitos. So vai no cabecalho quando o
+     * email tem colunas: os outros ficam como estavam.
+     */
+    private const COLUMNS_CSS = '<style>@media only screen and (max-width: 600px) { .newsletter-column { display: block !important; width: 100% !important; box-sizing: border-box !important; } }</style>';
+
     public function __construct(
         private Markdown $markdown,
         private BrandSettings $brand,
@@ -78,6 +84,7 @@ class NewsletterRenderer
         $blocks = [];
         $lines = [];
         $products = $this->products($newsletter);
+        $hasColumns = false;
 
         foreach ($newsletter->sections as $section) {
             // O que este tipo nao aceita (gravado por outro caminho) fica de
@@ -97,10 +104,12 @@ class NewsletterRenderer
                     'html' => '<hr style="margin:24px 0;border:0;border-top:1px solid #e4e4e7;">',
                     'text' => '---',
                 ],
+                'columns' => $this->columns($section),
                 default => null,
             };
 
             if ($rendered !== null) {
+                $hasColumns = $hasColumns || $section['type'] === 'columns';
                 $blocks[] = $rendered['html'];
                 $lines[] = $rendered['text'];
             }
@@ -122,6 +131,7 @@ class NewsletterRenderer
             'unsubscribeMarker' => self::UNSUBSCRIBE_MARKER,
             'preferencesMarker' => self::PREFERENCES_MARKER,
             'locale' => $locale,
+            'head' => $hasColumns ? self::COLUMNS_CSS : '',
         ]);
 
         $text = implode("\n\n", [
@@ -271,9 +281,97 @@ class NewsletterRenderer
         $url = $this->absolute($url);
 
         return [
-            'html' => '<table role="presentation" align="center" style="margin:20px auto;"><tr><td style="border-radius:6px;background:#18181b;"><a href="'.e($url).'" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none;">'.e($label).'</a></td></tr></table>',
+            'html' => $this->buttonHtml($label, $url, true),
             'text' => "{$label}: {$url}",
         ];
+    }
+
+    /** O botao: centrado no bloco proprio, a esquerda dentro de uma coluna. */
+    private function buttonHtml(string $label, string $absoluteUrl, bool $centered): string
+    {
+        $table = $centered
+            ? '<table role="presentation" align="center" style="margin:20px auto;">'
+            : '<table role="presentation" style="margin:12px 0 0;">';
+
+        return $table.'<tr><td style="border-radius:6px;background:#18181b;"><a href="'.e($absoluteUrl).'" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none;">'.e($label).'</a></td></tr></table>';
+    }
+
+    /**
+     * As colunas lado a lado, numa tabela (o que os clientes de email aceitam);
+     * as celulas empilham no telemovel pelo CSS do cabecalho. Uma coluna sem
+     * nada para mostrar (a imagem foi apagada) sai; sem nenhuma, o bloco sai.
+     *
+     * @param  array<string, mixed>  $section
+     * @return array{html: string, text: string}|null
+     */
+    private function columns(array $section): ?array
+    {
+        $columns = collect((array) ($section['columns'] ?? []))
+            ->filter(fn (mixed $column): bool => is_array($column))
+            ->map(fn (array $column): ?array => $this->column($column))
+            ->filter()
+            ->values();
+
+        if ($columns->isEmpty()) {
+            return null;
+        }
+
+        $width = intdiv(100, $columns->count()).'%';
+        $cells = $columns->map(fn (array $column): string => '<td class="newsletter-column" width="'.$width.'" valign="top" style="padding:8px;">'.$column['html'].'</td>')->implode('');
+
+        return [
+            'html' => '<table role="presentation" class="newsletter-columns" width="100%" style="margin:16px 0;"><tr>'.$cells.'</tr></table>',
+            'text' => $columns->pluck('text')->implode("\n\n"),
+        ];
+    }
+
+    /**
+     * Uma coluna: imagem a toda a largura, titulo, texto (com o **negrito** e
+     * as linhas) e o botao.
+     *
+     * @param  array<string, mixed>  $column
+     * @return array{html: string, text: string}|null
+     */
+    private function column(array $column): ?array
+    {
+        $html = '';
+        $lines = [];
+
+        $media = filled($column['media_id'] ?? null) ? Media::query()->whereKey((int) $column['media_id'])->first() : null;
+
+        if ($media !== null) {
+            $url = $this->absolute($media->url());
+            $alt = (string) ($column['alt'] ?? '');
+            $html .= '<img src="'.e($url).'" alt="'.e($alt).'" width="264" style="display:block;width:100%;height:auto;border:0;border-radius:6px;">';
+            $lines[] = $alt !== '' ? "{$alt}: {$url}" : $url;
+        }
+
+        $title = trim((string) ($column['title'] ?? ''));
+
+        if ($title !== '') {
+            $html .= '<h3 style="margin:12px 0 4px;font-size:18px;line-height:1.3;">'.e($title).'</h3>';
+            $lines[] = mb_strtoupper($title);
+        }
+
+        $text = trim((string) preg_replace('/\r\n?/', "\n", (string) ($column['text'] ?? '')));
+
+        if ($text !== '') {
+            // So o **negrito** e as linhas: o texto da coluna e simples.
+            $bold = (string) preg_replace('/\*\*(.+?)\*\*/su', '<strong>$1</strong>', e($text));
+            $html .= '<p style="margin:8px 0 0;font-size:16px;line-height:1.6;">'.str_replace("\n", '', nl2br($bold, false)).'</p>';
+            $lines[] = (string) preg_replace('/\*\*(.+?)\*\*/su', '$1', $text);
+        }
+
+        $label = trim((string) ($column['button_label'] ?? ''));
+        $link = trim((string) ($column['button_url'] ?? ''));
+
+        if ($label !== '' && NewsletterSections::isAllowedUrl($link)) {
+            $link = $this->absolute($link);
+            $html .= $this->buttonHtml($label, $link, false);
+            $lines[] = "{$label}: {$link}";
+        }
+
+        return $html === '' ? null : ['html' => $html, 'text' => implode("\n", $lines)];
     }
 
     /** @return array{html: string, text: string}|null */

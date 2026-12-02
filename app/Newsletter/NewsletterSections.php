@@ -33,7 +33,17 @@ class NewsletterSections
 
     public const MAX_COUPON_TEXT = 200;
 
-    public const TYPES = ['heading', 'text', 'image', 'button', 'products', 'coupon', 'divider'];
+    public const MIN_COLUMNS = 2;
+
+    public const MAX_COLUMNS = 3;
+
+    public const MAX_COLUMN_TITLE = 80;
+
+    public const MAX_COLUMN_TEXT = 400;
+
+    public const MAX_COLUMN_BUTTON_LABEL = 40;
+
+    public const TYPES = ['heading', 'text', 'image', 'button', 'products', 'coupon', 'divider', 'columns'];
 
     /** Um bloco que existe, mas que este tipo de campanha nao aceita. */
     public const BLOCK_NOT_FOR_TYPE = 'Este bloco não serve neste tipo de campanha.';
@@ -80,6 +90,7 @@ class NewsletterSections
                 'products' => self::products($section, $path, $errors),
                 'coupon' => self::coupon($section, $path, $errors),
                 'divider' => ['type' => 'divider'],
+                'columns' => self::columns($section, $path, $errors),
             };
         }
 
@@ -124,18 +135,121 @@ class NewsletterSections
      */
     private static function image(array $section, string $path, array &$errors): array
     {
-        $mediaId = filter_var($section['media_id'] ?? null, FILTER_VALIDATE_INT);
-        $alt = self::string($section['alt'] ?? null);
+        $mediaId = self::mediaId($section['media_id'] ?? null, true, "{$path}.media_id", $errors);
+        $alt = self::alt($section['alt'] ?? null, $path, $errors);
+
+        return ['type' => 'image', 'media_id' => $mediaId, 'alt' => $alt];
+    }
+
+    /**
+     * A imagem da biblioteca (so as de la servem, nunca um endereco de fora).
+     * Com `$required` falso, vazio e aceite e fica null.
+     *
+     * @param  array<string, string>  $errors
+     */
+    private static function mediaId(mixed $value, bool $required, string $key, array &$errors): ?int
+    {
+        if (! $required && ($value === null || $value === '')) {
+            return null;
+        }
+
+        $mediaId = filter_var($value, FILTER_VALIDATE_INT);
 
         if ($mediaId === false || ! Media::query()->whereKey($mediaId)->exists()) {
-            $errors["{$path}.media_id"] = 'Escolhe uma imagem da biblioteca.';
+            $errors[$key] = 'Escolhe uma imagem da biblioteca.';
+
+            return $mediaId === false ? null : $mediaId;
         }
+
+        return $mediaId;
+    }
+
+    /** @param  array<string, string>  $errors */
+    private static function alt(mixed $value, string $path, array &$errors): string
+    {
+        $alt = self::string($value);
 
         if (mb_strlen($alt) > 150) {
             $errors["{$path}.alt"] = 'O texto alternativo tem no máximo 150 caracteres.';
         }
 
-        return ['type' => 'image', 'media_id' => $mediaId === false ? null : $mediaId, 'alt' => $alt];
+        return $alt;
+    }
+
+    /**
+     * Duas ou tres colunas lado a lado. Cada uma leva imagem, titulo ou texto
+     * (pelo menos um) e, se quiser, um botao (etiqueta e endereco, os dois).
+     *
+     * @param  array<string, mixed>  $section
+     * @param  array<string, string>  $errors
+     * @return array<string, mixed>
+     */
+    private static function columns(array $section, string $path, array &$errors): array
+    {
+        $raw = $section['columns'] ?? null;
+        $raw = is_array($raw) ? array_values($raw) : [];
+
+        if (count($raw) < self::MIN_COLUMNS || count($raw) > self::MAX_COLUMNS) {
+            $errors["{$path}.columns"] = 'Escolhe '.self::MIN_COLUMNS.' ou '.self::MAX_COLUMNS.' colunas.';
+
+            return ['type' => 'columns', 'columns' => []];
+        }
+
+        $columns = [];
+
+        foreach ($raw as $index => $column) {
+            $columns[] = self::column(is_array($column) ? $column : [], "{$path}.columns.{$index}", $errors);
+        }
+
+        return ['type' => 'columns', 'columns' => $columns];
+    }
+
+    /**
+     * @param  array<string, mixed>  $column
+     * @param  array<string, string>  $errors
+     * @return array<string, mixed>
+     */
+    private static function column(array $column, string $path, array &$errors): array
+    {
+        $mediaId = self::mediaId($column['media_id'] ?? null, false, "{$path}.media_id", $errors);
+        $alt = self::alt($column['alt'] ?? null, $path, $errors);
+        $title = self::string($column['title'] ?? null);
+        $text = (string) preg_replace('/\r\n?/', "\n", self::string($column['text'] ?? null));
+        $label = self::string($column['button_label'] ?? null);
+        $url = self::string($column['button_url'] ?? null);
+
+        if (mb_strlen($title) > self::MAX_COLUMN_TITLE) {
+            $errors["{$path}.title"] = 'O título da coluna tem no máximo '.self::MAX_COLUMN_TITLE.' caracteres.';
+        }
+
+        if (mb_strlen($text) > self::MAX_COLUMN_TEXT) {
+            $errors["{$path}.text"] = 'O texto da coluna tem no máximo '.self::MAX_COLUMN_TEXT.' caracteres.';
+        }
+
+        if (mb_strlen($label) > self::MAX_COLUMN_BUTTON_LABEL) {
+            $errors["{$path}.button_label"] = 'O texto do botão tem no máximo '.self::MAX_COLUMN_BUTTON_LABEL.' caracteres.';
+        } elseif ($label === '' && $url !== '') {
+            $errors["{$path}.button_label"] = 'O botão precisa de texto.';
+        }
+
+        if ($url !== '' || $label !== '') {
+            if (! self::isAllowedUrl($url)) {
+                $errors["{$path}.button_url"] = 'O endereço tem de começar por / (uma página da loja) ou por https://.';
+            }
+        }
+
+        if ($mediaId === null && $title === '' && $text === '' && ! isset($errors["{$path}.media_id"])) {
+            $errors[$path] = 'Cada coluna leva uma imagem, um título ou um texto.';
+        }
+
+        return [
+            'media_id' => $mediaId,
+            'alt' => $alt,
+            'title' => $title,
+            'text' => $text,
+            'button_label' => $label,
+            'button_url' => $url,
+        ];
     }
 
     /**
