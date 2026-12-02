@@ -283,6 +283,22 @@ class StockAlertTest extends TestCase
 
         $this->travel(61)->seconds();
         $this->assertSameAnswer($this->ask($soldOut, ['email' => 'setima@exemplo.pt'], '10.9.9.9'));
+
+        // E 20 por dia por IP: 6 ja foram, mais 14 (a 5 por minuto).
+        for ($i = 1; $i <= 14; $i++) {
+            if ($i % 5 === 0) {
+                $this->travel(61)->seconds();
+            }
+
+            $this->assertSameAnswer($this->ask($soldOut, ['email' => "dia{$i}@exemplo.pt"], '10.9.9.9'));
+        }
+
+        $this->travel(61)->seconds();
+        $this->ask($soldOut, ['email' => 'vigesima-primeira@exemplo.pt'], '10.9.9.9')->assertTooManyRequests();
+        $this->assertSameAnswer($this->ask($soldOut, ['email' => 'vigesima-primeira@exemplo.pt'], '10.9.9.10'));
+
+        $this->travel(1)->days();
+        $this->assertSameAnswer($this->ask($soldOut, ['email' => 'outro-dia@exemplo.pt'], '10.9.9.9'));
     }
 
     public function test_privacy_export_and_erase_include_alerts(): void

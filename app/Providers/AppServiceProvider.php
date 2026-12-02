@@ -234,8 +234,11 @@ class AppServiceProvider extends ServiceProvider
 
         // O "Avisa-me quando voltar" da pagina do produto: 5 por minuto por
         // IP chegam para quem pede duas ou tres pecas, nao para encher a
-        // tabela.
-        RateLimiter::for('stock-alert', fn (Request $request): Limit => Limit::perMinute(5)->by('stock-alert:'.ClientIp::key($request)));
+        // tabela; 20 por dia chegam para uma casa inteira atras do mesmo IP.
+        RateLimiter::for('stock-alert', fn (Request $request): array => [
+            Limit::perMinute(5)->by('stock-alert:'.ClientIp::key($request)),
+            Limit::perDay(20)->by('stock-alert:day:'.ClientIp::key($request)),
+        ]);
 
         // O cadeado do login (/acesso/<segredo>): adivinhar o segredo.
         RateLimiter::for('login-gate', fn (Request $request): Limit => Limit::perMinute(10)->by('login-gate:'.ClientIp::key($request)));
