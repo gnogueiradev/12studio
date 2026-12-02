@@ -219,13 +219,10 @@ class Contacts
             ]);
     }
 
-    /** As encomendas que contam: pagas, nem canceladas nem reembolsadas, com email. */
+    /** As encomendas que contam (`Purchases::validOrders`), como query base. */
     private function validOrders(): Builder
     {
-        return DB::table('orders')
-            ->where('payment_status', 'paid')
-            ->whereNotIn('status', ['cancelled', 'refunded'])
-            ->whereNotNull('email');
+        return Purchases::validOrders()->toBase();
     }
 
     private function search(Builder $query, ?string $search): void
