@@ -24,6 +24,7 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Services\OrderService;
 use App\Services\StockService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -227,7 +228,7 @@ class BackInStockTest extends TestCase
         $this->assertSame([GateDecision::REASON_NO_LONGER_APPLIES, GateDecision::REASON_NO_LONGER_APPLIES], $skipped);
     }
 
-    public function test_with_the_automation_off_the_alerts_wait_for_the_next_restock(): void
+    public function test_a_restock_while_off_is_caught_up_when_turned_on(): void
     {
         $this->automations()->disable(BackInStockAutomation::KEY, null);
 
@@ -235,15 +236,72 @@ class BackInStockTest extends TestCase
         $alert = $this->alert($variant, 'ana@exemplo.pt');
         $this->stock()->increment($variant, 1, 'restock');
 
+        // Ainda esgotada, ou fora da montra: nao conta.
+        $this->alert($this->soldOut(), 'rui@exemplo.pt');
+        $hidden = $this->soldOut();
+        $this->alert($hidden, 'bia@exemplo.pt');
+        $hidden->update(['stock' => 2]);
+        $hidden->product->update(['status' => 'archived']);
+
         $this->assertSame([], $this->runs());
         $this->assertNull($alert->refresh()->notified_at);
 
+        // Desligada, o varrimento nao agenda; o "se ligares agora" ja conta.
+        $this->assertSame([], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertSame(1, $this->automations()->dueCount(BackInStockAutomation::KEY, CarbonImmutable::now()));
+
         $this->automations()->enable(BackInStockAutomation::KEY, null);
+
+        $this->assertSame(1, $this->automations()->dueCount(BackInStockAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame([BackInStockAutomation::KEY => 1], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertSame([BackInStockAutomation::KEY => 0], $this->automations()->scan(CarbonImmutable::now()));
+        $this->assertSame(0, $this->automations()->dueCount(BackInStockAutomation::KEY, CarbonImmutable::now()));
+
+        $this->assertSame([$alert->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
+        $this->assertNotNull($alert->refresh()->notified_at);
+
+        $this->deliver();
+
+        Mail::assertSent(BackInStockMail::class, 1);
+        Mail::assertSent(BackInStockMail::class, fn (BackInStockMail $mail): bool => $mail->hasTo('ana@exemplo.pt'));
+
+        // Ligada, o listener continua a ser o caminho normal.
         $this->stock()->decrement($variant->refresh(), 1, 'sale');
+        $new = $this->alert($variant, 'gil@exemplo.pt');
         $this->stock()->increment($variant->refresh(), 1, 'restock');
 
+        $this->assertSame([$alert->id, $new->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
+        $this->assertSame(0, $this->automations()->dueCount(BackInStockAutomation::KEY, CarbonImmutable::now()));
+    }
+
+    public function test_the_listener_and_the_scan_never_send_twice(): void
+    {
+        $this->automations()->disable(BackInStockAutomation::KEY, null);
+
+        $variant = $this->soldOut();
+        $alert = $this->alert($variant, 'ana@exemplo.pt');
+        $this->stock()->increment($variant, 1, 'restock');
+        $this->automations()->enable(BackInStockAutomation::KEY, null);
+
+        // O varrimento leu o aviso; antes de o agendar, a reposicao seguinte
+        // (pelo listener) agenda-o primeiro.
+        $automation = $this->automations()->get(BackInStockAutomation::KEY);
+        $stale = $automation->due(CarbonImmutable::now());
+        $this->assertIsArray($stale);
+        $this->assertCount(1, $stale);
+
+        VariantRestocked::dispatch($variant->refresh());
         $this->assertCount(1, $this->runs());
-        $this->assertNotNull($alert->refresh()->notified_at);
+
+        $this->assertNull($this->automations()->schedule($automation, $stale[0]));
+        $this->assertSame([BackInStockAutomation::KEY => 0], $this->automations()->scan(CarbonImmutable::now()));
+
+        $this->assertSame([$alert->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
+        $this->assertSame(1, OutboundEmail::query()->count());
+
+        $this->deliver();
+
+        Mail::assertSent(BackInStockMail::class, 1);
     }
 
     public function test_a_variant_no_longer_for_sale_keeps_its_alerts(): void

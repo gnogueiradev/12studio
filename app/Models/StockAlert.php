@@ -14,7 +14,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * quando a variante volta ao stock. Um por (variante, email).
  *
  * Por avisar (`notified_at` nulo) espera pela reposicao
- * (App\Listeners\TriggerBackInStock); avisado, ja nao volta a servir. Sai 30
+ * (App\Listeners\TriggerBackInStock, ou o varrimento de
+ * App\Automations\BackInStockAutomation); avisado, ja nao volta a servir. Sai 30
  * dias depois de avisado, ou ao fim de 12 meses por avisar.
  *
  * @property int $id

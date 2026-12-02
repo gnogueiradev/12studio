@@ -2,18 +2,23 @@
 
 namespace App\Automations;
 
+use App\Email\EmailFamily;
 use App\Mail\BackInStockMail;
 use App\Models\AutomationRun;
 use App\Models\StockAlert;
 use App\Models\Variant;
 use App\Shop\Buyable;
+use Carbon\CarbonImmutable;
 use Illuminate\Mail\Mailable;
 
 /**
  * "Avisa-me quando voltar": um email a quem o pediu na pagina do produto
- * (`stock_alerts`), quando a variante volta ao stock. Nao varre: so o evento
- * da reposicao o agenda (App\Listeners\TriggerBackInStock), um por aviso por
- * servir. O `scheduled()` marca o aviso como servido: nunca se repete.
+ * (`stock_alerts`), quando a variante volta ao stock. O evento da reposicao
+ * agenda-o logo (App\Listeners\TriggerBackInStock), um por aviso por servir;
+ * o varrimento (`due()`) apanha o que o evento nao agendou: uma reposicao com
+ * a automacao desligada (ligar apanha-a) ou um evento que falhou. A corrida
+ * unica por aviso e o `scheduled()`, que marca o aviso como servido na mesma
+ * transacao, fazem com que nunca se repita, corram os dois ao mesmo tempo.
  *
  * Familia `request` (foi a pessoa que o pediu, para esta peca): so passa pela
  * supressao, sem a saida de um clique (o aviso gasta-se). Se a variante
@@ -66,6 +71,33 @@ class BackInStockAutomation extends Automation
     public static function eligible(Variant $variant): bool
     {
         return Buyable::check($variant, 1)->reason === Buyable::SOLD_OUT;
+    }
+
+    /**
+     * Os avisos por servir de variantes que ja estao a venda com stock (o
+     * `available()`, o mesmo do listener). Uma lista, nao um cursor: o
+     * agendamento escreve nos avisos enquanto se percorre.
+     *
+     * @return list<AutomationCandidate>
+     */
+    public function due(CarbonImmutable $now): array
+    {
+        $alerts = StockAlert::query()
+            ->pending()
+            ->whereHas('variant', fn ($query) => $query->whereColumn('stock', '>', 'reserved_stock'))
+            ->with('variant.product')
+            ->orderBy('id')
+            ->get();
+
+        $candidates = [];
+
+        foreach ($alerts as $alert) {
+            if (self::available($alert->variant)) {
+                $candidates[] = new AutomationCandidate(self::SUBJECT, $alert->id, self::STEP, $alert->email, EmailFamily::REQUEST, $now);
+            }
+        }
+
+        return $candidates;
     }
 
     public function scheduled(AutomationRun $run): void

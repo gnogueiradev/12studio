@@ -2,6 +2,8 @@
 
 namespace App\Store;
 
+use App\Automations\Automations;
+use App\Automations\BackInStockAutomation;
 use App\Models\Category;
 use App\Models\Color;
 use App\Models\Material;
@@ -62,6 +64,10 @@ final class ProductDetail
             $variants->each(fn (Variant $variant) => $variant->setRelation('product', $product));
         }
 
+        // O "Avisa-me" so com a automacao ligada: desligada, nao se guardam
+        // emails que nunca iam receber nada.
+        $alerts = $shop && app(Automations::class)->enabled(BackInStockAutomation::KEY);
+
         return [
             'id' => $product->id,
             'name' => (string) $product->translated('name', $locale),
@@ -87,7 +93,7 @@ final class ProductDetail
                 ->map(fn (Material $material): array => ['id' => $material->id, 'name' => $material->translatedName($locale)])
                 ->all(),
             'sizes' => $variants->pluck('size_label')->filter()->unique()->values()->all(),
-            'variants' => $variants->map(fn (Variant $variant): array => self::variant($product, $variant, $shop, $forSale[$variant->id] ?? false))->values()->all(),
+            'variants' => $variants->map(fn (Variant $variant): array => self::variant($product, $variant, $shop, $forSale[$variant->id] ?? false, $alerts))->values()->all(),
             'defaultVariantId' => $default?->id,
             'personalization' => self::personalization($product, $locale ?? app()->getLocale()),
         ];
@@ -95,12 +101,13 @@ final class ProductDetail
 
     /**
      * Uma variante. A quem pode comprar, o `buy` e se a variante aceita o
-     * "Avisa-me quando voltar" (`notifyWhenBack`: esgotada, de um produto de
-     * stock sem encomenda, o `SOLD_OUT` do Buyable).
+     * "Avisa-me quando voltar" (`notifyWhenBack`: com a automacao ligada,
+     * esgotada, de um produto de stock sem encomenda, o `SOLD_OUT` do
+     * Buyable).
      *
      * @return array<string, mixed>
      */
-    private static function variant(Product $product, Variant $variant, bool $shop, bool $forSale): array
+    private static function variant(Product $product, Variant $variant, bool $shop, bool $forSale, bool $alerts): array
     {
         $check = $shop ? Buyable::check($variant, 1, $forSale) : null;
 
@@ -119,7 +126,7 @@ final class ProductDetail
                 'weight' => $variant->product_weight_grams,
             ], fn (?int $value): bool => $value !== null && $value > 0),
             'buy' => $check === null ? self::NOT_BUYING : self::buy($variant, $check),
-            'notifyWhenBack' => $check !== null && $check->reason === Buyable::SOLD_OUT,
+            'notifyWhenBack' => $alerts && $check !== null && $check->reason === Buyable::SOLD_OUT,
         ];
     }
 

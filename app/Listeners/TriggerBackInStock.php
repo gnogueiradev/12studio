@@ -15,8 +15,10 @@ use Throwable;
 /**
  * A reposicao de uma variante agenda o "voltou ao stock" de cada aviso por
  * servir dessa variante (`BackInStockAutomation`). Com a automacao desligada,
- * ou com a variante fora da montra, nao faz nada e os avisos ficam por servir
- * ate a reposicao seguinte. A corrida unica por aviso da um email por aviso.
+ * ou com a variante fora da montra, nao faz nada e os avisos ficam por servir:
+ * o varrimento (`BackInStockAutomation::due`) apanha-os quando a automacao
+ * ligar, ou a variante voltar a montra. A corrida unica por aviso da um email
+ * por aviso, venha do listener ou do varrimento.
  *
  * Corre depois do commit e nunca lanca para dentro da escrita do stock: uma
  * falha vai ao relatorio de erros, so com o id do aviso e a classe.

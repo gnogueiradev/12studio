@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Store;
 
+use App\Automations\Automations;
 use App\Automations\BackInStockAutomation;
 use App\Email\EmailFamily;
 use App\Email\Suppressions;
@@ -23,8 +24,10 @@ use Illuminate\Support\Facades\DB;
  * que nao conta (em stock, com encomenda, fora da montra, que nao existe) ou
  * de um robo (o campo escondido `website`): a resposta nao diz quem pediu o
  * que, nem que variantes existem. O mesmo para um endereco na lista de
- * supressao (apagado, bounce, queixa, manual), que nunca se grava, e para
- * quem ja tem `StockAlert::MAX_PENDING_PER_EMAIL` avisos por servir.
+ * supressao (apagado, bounce, queixa, manual), que nunca se grava, para
+ * quem ja tem `StockAlert::MAX_PENDING_PER_EMAIL` avisos por servir, e com a
+ * automacao desligada (o formulario nem aparece; quem ainda tinha a pagina
+ * aberta nao fica gravado para um email que nunca sairia).
  */
 class StockAlertController extends Controller
 {
@@ -34,7 +37,10 @@ class StockAlertController extends Controller
      */
     private const LOCK_SECONDS = 30;
 
-    public function __construct(private readonly Suppressions $suppressions) {}
+    public function __construct(
+        private readonly Suppressions $suppressions,
+        private readonly Automations $automations,
+    ) {}
 
     public function __invoke(Request $request, int $variant): RedirectResponse
     {
@@ -54,6 +60,7 @@ class StockAlertController extends Controller
 
         if ($email !== null
             && $found !== null
+            && $this->automations->enabled(BackInStockAutomation::KEY)
             && BackInStockAutomation::eligible($found)
             && ! $this->suppressions->blocks($email, EmailFamily::REQUEST)) {
             $this->remember($found, $email);

@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Shop;
 
+use App\Automations\Automations;
+use App\Automations\BackInStockAutomation;
 use App\Email\Suppressions;
 use App\Marketing\ContactPrivacy;
 use App\Models\EmailSuppression;
@@ -37,6 +39,7 @@ class StockAlertTest extends TestCase
         config(['access.store_open' => true]);
         $this->fakeStripe();
         app(SettingService::class)->set(StoreSettings::KEY_SHOP, 'on');
+        app(Automations::class)->enable(BackInStockAutomation::KEY, null);
     }
 
     /** O vaso com uma variante em stock e outra esgotada. */
@@ -115,6 +118,30 @@ class StockAlertTest extends TestCase
         $this->get('/produtos/vaso')->assertInertia(fn (Assert $page) => $page
             ->where('product.variants.1.notifyWhenBack', false));
         $this->ask($soldOut)->assertNotFound();
+    }
+
+    public function test_with_the_automation_off_there_is_no_form_and_nothing_is_stored(): void
+    {
+        $soldOut = $this->vaso()->variants()->where('stock', 0)->sole();
+        app(Automations::class)->disable(BackInStockAutomation::KEY, null);
+
+        $this->get('/produtos/vaso')->assertInertia(fn (Assert $page) => $page
+            ->where('product.variants.0.notifyWhenBack', false)
+            ->where('product.variants.1.notifyWhenBack', false));
+
+        // Quem ainda tinha a pagina aberta: a mesma resposta, sem gravar.
+        $this->assertSameAnswer($this->ask($soldOut));
+        $this->assertSame(0, StockAlert::query()->count());
+
+        // Um email invalido continua a dar o erro do campo, como ligada.
+        $this->ask($soldOut, ['email' => 'nao-e-email'])->assertSessionHasErrors('email');
+
+        app(Automations::class)->enable(BackInStockAutomation::KEY, null);
+
+        $this->get('/produtos/vaso')->assertInertia(fn (Assert $page) => $page
+            ->where('product.variants.1.notifyWhenBack', true));
+        $this->assertSameAnswer($this->ask($soldOut));
+        $this->assertSame(['ana@exemplo.pt'], StockAlert::query()->pluck('email')->all());
     }
 
     public function test_same_answer_whether_new_or_repeated(): void
