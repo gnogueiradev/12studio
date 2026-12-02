@@ -219,8 +219,9 @@ class StockAlertTest extends TestCase
         $soldOut = $this->vaso()->variants()->where('stock', 0)->sole();
 
         // Outro pedido do mesmo endereco esta a meio (o cadeado e pelo hash,
-        // do email ja normalizado): este nao grava nada e responde o mesmo.
-        $lock = Cache::lock('stock-alert:'.hash('sha256', 'ana@exemplo.pt'), 5);
+        // do email ja normalizado): este nao espera, nao grava nada e
+        // responde o mesmo.
+        $lock = Cache::lock('stock-alert:'.hash('sha256', 'ana@exemplo.pt'), 30);
         $this->assertTrue($lock->get());
 
         $this->assertSameAnswer($this->ask($soldOut, ['email' => ' Ana@Exemplo.PT ']));
@@ -234,7 +235,7 @@ class StockAlertTest extends TestCase
         $lock->release();
         $this->assertSameAnswer($this->ask($soldOut, ['email' => 'ana@exemplo.pt']));
         $this->assertSame(1, StockAlert::query()->where('email', 'ana@exemplo.pt')->count());
-        $this->assertTrue(Cache::lock('stock-alert:'.hash('sha256', 'ana@exemplo.pt'), 5)->get());
+        $this->assertTrue(Cache::lock('stock-alert:'.hash('sha256', 'ana@exemplo.pt'), 30)->get());
     }
 
     public function test_honeypot_and_throttle(): void

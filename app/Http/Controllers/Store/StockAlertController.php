@@ -9,7 +9,6 @@ use App\Http\Controllers\Controller;
 use App\Models\PromoCode;
 use App\Models\StockAlert;
 use App\Models\Variant;
-use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -29,10 +28,11 @@ use Illuminate\Support\Facades\DB;
  */
 class StockAlertController extends Controller
 {
-    /** O cadeado por endereco: quanto dura e quanto se espera por ele. */
-    private const LOCK_SECONDS = 5;
-
-    private const LOCK_WAIT_SECONDS = 2;
+    /**
+     * Quanto dura o cadeado por endereco: bem acima do pior caso da
+     * transacao, para nunca expirar a meio.
+     */
+    private const LOCK_SECONDS = 30;
 
     public function __construct(private readonly Suppressions $suppressions) {}
 
@@ -73,17 +73,14 @@ class StockAlertController extends Controller
      *
      * A contagem e a escrita correm sob um cadeado por endereco (so o hash
      * do email no nome): a transacao do SQLite e diferida, e dois pedidos ao
-     * mesmo tempo liam a mesma contagem e passavam os dois o limite. Se o
-     * cadeado nao vier a tempo, nao se grava nada; a resposta e a de sempre.
+     * mesmo tempo liam a mesma contagem e passavam os dois o limite. Numa
+     * porta publica nao se espera pelo cadeado: se outro pedido do mesmo
+     * endereco esta a meio, este nao grava nada, e a resposta e a de sempre.
      */
     private function remember(Variant $variant, string $email): void
     {
-        try {
-            Cache::lock('stock-alert:'.hash('sha256', $email), self::LOCK_SECONDS)
-                ->block(self::LOCK_WAIT_SECONDS, fn () => $this->store($variant, $email));
-        } catch (LockTimeoutException) {
-            // Outro pedido do mesmo endereco esta a meio: este nao grava nada.
-        }
+        Cache::lock('stock-alert:'.hash('sha256', $email), self::LOCK_SECONDS)
+            ->get(fn () => $this->store($variant, $email));
     }
 
     private function store(Variant $variant, string $email): void
