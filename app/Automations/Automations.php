@@ -93,15 +93,19 @@ class Automations
         return AutomationState::query()->where('key', $key)->whereNotNull('enabled_at')->exists();
     }
 
-    /** Liga. Numa automacao ja ligada, a data da primeira vez fica. */
-    public function enable(string $key, ?User $by): void
+    /**
+     * Liga. Numa automacao ja ligada nao escreve nada (nem quem nem quando
+     * mudam). Devolve se mudou.
+     */
+    public function enable(string $key, ?User $by): bool
     {
-        $this->toggle($key, true, $by);
+        return $this->toggle($key, true, $by);
     }
 
-    public function disable(string $key, ?User $by): void
+    /** Desliga. Numa automacao ja desligada nao escreve nada. Devolve se mudou. */
+    public function disable(string $key, ?User $by): bool
     {
-        $this->toggle($key, false, $by);
+        return $this->toggle($key, false, $by);
     }
 
     /**
@@ -337,15 +341,19 @@ class Automations
             ->exists();
     }
 
-    private function toggle(string $key, bool $on, ?User $by): void
+    private function toggle(string $key, bool $on, ?User $by): bool
     {
         $automation = $this->get($key);
+
+        if ($this->enabled($key) === $on) {
+            return false;
+        }
 
         if ($automation->externalEnabled() !== null) {
             $automation->setExternalEnabled($on);
         } else {
             $state = AutomationState::query()->firstOrNew(['key' => $key]);
-            $state->enabled_at = $on ? ($state->enabled_at ?? now()) : null;
+            $state->enabled_at = $on ? now() : null;
             $state->enabled_by = $by?->id;
             $state->save();
         }
@@ -354,5 +362,7 @@ class Automations
             'automation' => $key,
             'user_id' => $by?->id,
         ]);
+
+        return true;
     }
 }

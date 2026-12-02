@@ -298,6 +298,51 @@ class AutomationsTest extends TestCase
         (new TestAutomation)->setExternalEnabled(true);
     }
 
+    public function test_toggling_to_the_same_state_changes_nothing(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $other = User::factory()->admin()->create();
+
+        $this->assertTrue($this->automations()->enable(TestAutomation::KEY, $owner));
+        $state = AutomationState::query()->where('key', TestAutomation::KEY)->sole();
+        $updatedAt = $state->updated_at?->format('Y-m-d H:i:s');
+
+        // Ligar o que ja esta ligado: nem quem nem quando mudam.
+        $this->travel(1)->hours();
+        $this->assertFalse($this->automations()->enable(TestAutomation::KEY, $other));
+        $state->refresh();
+        $this->assertSame($owner->id, $state->enabled_by);
+        $this->assertSame('2026-12-02 10:00:00', $state->enabled_at?->format('Y-m-d H:i:s'));
+        $this->assertSame($updatedAt, $state->updated_at?->format('Y-m-d H:i:s'));
+
+        $this->assertTrue($this->automations()->disable(TestAutomation::KEY, $owner));
+        $this->assertFalse($this->automations()->disable(TestAutomation::KEY, $other));
+        $this->assertSame($owner->id, $state->refresh()->enabled_by);
+
+        // Uma desligada que nunca foi ligada: desligar nao cria a linha.
+        AutomationState::query()->delete();
+        $this->assertFalse($this->automations()->disable(TestAutomation::KEY, $other));
+        $this->assertDatabaseCount('automations', 0);
+
+        // O interruptor proprio: ja ligado, nao se volta a gravar.
+        $offers = new class extends TestAutomation
+        {
+            public int $writes = 0;
+
+            public function setExternalEnabled(bool $on): void
+            {
+                $this->writes++;
+                parent::setExternalEnabled($on);
+            }
+        };
+        $offers->external = true;
+        $this->automations()->register($offers);
+        $this->assertFalse($this->automations()->enable(TestAutomation::KEY, $other));
+        $this->assertSame(0, $offers->writes);
+        $this->assertTrue($this->automations()->disable(TestAutomation::KEY, $other));
+        $this->assertSame(1, $offers->writes);
+    }
+
     public function test_settings_are_kept_apart_from_the_toggle(): void
     {
         $this->assertSame([], $this->automations()->settings(TestAutomation::KEY));

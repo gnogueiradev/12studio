@@ -95,11 +95,18 @@ class AutomationController extends Controller
             'expected' => ['required', 'integer', 'min:0'],
         ]);
 
+        // Ja ligada (noutro separador, pelo MCP): nada muda, nem quem nem quando.
+        if ($this->automations->enabled($key)) {
+            return $this->unchanged($automation, 'ligada');
+        }
+
         if ((int) $validated['expected'] !== $this->automations->dueCount($key, CarbonImmutable::now())) {
             throw ValidationException::withMessages(['expected' => 'O número mudou entretanto. Vê outra vez.']);
         }
 
-        $this->automations->enable($key, $request->user());
+        if (! $this->automations->enable($key, $request->user())) {
+            return $this->unchanged($automation, 'ligada');
+        }
 
         $this->toast("{$automation->label()}: ligada.");
 
@@ -110,9 +117,19 @@ class AutomationController extends Controller
     {
         $automation = $this->automation($key);
 
-        $this->automations->disable($key, $request->user());
+        if (! $this->automations->disable($key, $request->user())) {
+            return $this->unchanged($automation, 'desligada');
+        }
 
         $this->toast("{$automation->label()}: desligada.");
+
+        return back();
+    }
+
+    /** A automacao ja estava assim: a mensagem neutra, como no MCP. */
+    private function unchanged(Automation $automation, string $state): RedirectResponse
+    {
+        $this->toast("{$automation->label()}: já está {$state}. Nada mudou.", 'info');
 
         return back();
     }

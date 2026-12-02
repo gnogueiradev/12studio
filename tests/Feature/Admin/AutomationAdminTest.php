@@ -203,6 +203,37 @@ class AutomationAdminTest extends TestCase
         $this->assertSame($admin->id, $state->enabled_by);
     }
 
+    public function test_enable_or_disable_in_the_same_state_changes_nothing(): void
+    {
+        $owner = $this->admin();
+        $other = User::factory()->admin()->create(['name' => 'Ivo Admin']);
+        $this->automations()->enable(TestAutomation::KEY, $owner);
+
+        // Ja ligada (outro separador, o MCP): a mensagem neutra, e nem quem
+        // nem quando mudam, mesmo com uma contagem que ja nao bate certo.
+        $this->travel(1)->hours();
+        $this->actingAs($other)
+            ->from(route('admin.marketing.automations.index'))
+            ->post(route('admin.marketing.automations.enable', TestAutomation::KEY), ['expected' => 7])
+            ->assertRedirect(route('admin.marketing.automations.index'))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(['type' => 'info', 'message' => 'Automação de teste: já está ligada. Nada mudou.'], session('inertia.flash_data.toast'));
+
+        $state = AutomationState::query()->sole();
+        $this->assertSame($owner->id, $state->enabled_by);
+        $this->assertSame('2026-12-02 10:00:00', $state->enabled_at?->format('Y-m-d H:i:s'));
+
+        $this->actingAs($owner)->post(route('admin.marketing.automations.disable', TestAutomation::KEY))->assertSessionHasNoErrors();
+        $this->assertSame(['type' => 'success', 'message' => 'Automação de teste: desligada.'], session('inertia.flash_data.toast'));
+
+        $this->actingAs($other)
+            ->post(route('admin.marketing.automations.disable', TestAutomation::KEY))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(['type' => 'info', 'message' => 'Automação de teste: já está desligada. Nada mudou.'], session('inertia.flash_data.toast'));
+        $this->assertSame($owner->id, $state->refresh()->enabled_by);
+        $this->assertNull($state->enabled_at);
+    }
+
     public function test_review_url_is_validated(): void
     {
         $admin = $this->admin();
