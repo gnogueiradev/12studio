@@ -86,6 +86,14 @@ export type CampaignTypeOption = {
 
 export type CategoryOption = { id: number; name: string };
 
+/** Uma opção do campo "Língua"; `null` é "todas, em português" (`CampaignLanguage::options`). */
+export type CampaignLocaleOption = {
+    value: string | null;
+    label: string;
+    /** A língua gravada que a loja já não tem: aparece, mas não se escolhe. */
+    disabled?: boolean;
+};
+
 /** Quantos recebem e quantos saltam, e a frase (`CampaignAudience::sentence`). */
 export type AudienceEstimate = {
     recipients: number;
@@ -97,6 +105,8 @@ export type NewsletterRow = {
     id: number;
     subject: string;
     type: string;
+    /** A língua da campanha, em português; "Todas, em português" sem língua. */
+    language: string;
     status: string;
     /** Em hora de Lisboa. */
     scheduledAt: string | null;
@@ -117,6 +127,8 @@ export type NewsletterDetail = {
     sections: NewsletterSection[];
     status: string;
     type: string;
+    /** A língua da campanha; null vai a todos, em português. */
+    locale: string | null;
     segment: CampaignSegment | null;
     /** Rascunho ou agendada. */
     editable: boolean;
@@ -148,6 +160,7 @@ export type NewsletterFormData = {
     sections: NewsletterSection[];
     type: string;
     segment: CampaignSegment;
+    locale: string | null;
 };
 
 /** Um modelo de newsletter guardado (EmailTemplate do tipo `blocks`). */

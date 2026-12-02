@@ -10,8 +10,8 @@ use Illuminate\Mail\Markdown;
  * gravados antes de os emails passarem a ler o template. Sem gravacoes, o que
  * sai tem de ser igual, byte a byte.
  *
- * Gravam-se com `RECORD_MAIL_FIXTURES=1` (so antes de mexer nos emails); sem
- * isso, comparam-se. O ano do rodape (`date('Y')`, que o `setTestNow` nao
+ * Gravam-se com `RECORD_MAIL_FIXTURES=1`, e so os que faltam (para regravar
+ * um, apaga-se primeiro, a mao); sem isso, comparam-se. O ano do rodape (`date('Y')`, que o `setTestNow` nao
  * fixa) e a unica coisa que se normaliza.
  */
 trait ComparesMailFixtures
@@ -53,7 +53,9 @@ trait ComparesMailFixtures
         foreach (['html' => 'html', 'text' => 'txt'] as $part => $extension) {
             $path = base_path("tests/Fixtures/mail/{$name}.{$extension}");
 
-            if (getenv('RECORD_MAIL_FIXTURES') === '1') {
+            // So grava o que ainda nao existe: um instantaneo gravado (os
+            // portugueses, sobretudo) nunca se regrava por engano.
+            if (getenv('RECORD_MAIL_FIXTURES') === '1' && ! is_file($path)) {
                 if (! is_dir(dirname($path))) {
                     mkdir(dirname($path), 0777, true);
                 }

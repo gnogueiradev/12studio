@@ -12,8 +12,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * O texto gravado de um email do catalogo (`layered`) ou um modelo de
  * newsletter (`blocks`). Escreve-se so pelo App\Email\Templates\EmailTemplates.
  *
+ * Um texto do catalogo tem uma linha por lingua (`key` + `locale`, unicos
+ * juntos), cada uma com a sua versao e as suas revisoes. Os modelos de
+ * newsletter ficam em `pt`.
+ *
  * @property int $id
  * @property string|null $key
+ * @property string $locale
  * @property string $type
  * @property string|null $name
  * @property string|null $subject
@@ -24,12 +29,22 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['key', 'type', 'name', 'subject', 'preheader', 'content', 'version', 'updated_by'])]
+#[Fillable(['key', 'locale', 'type', 'name', 'subject', 'preheader', 'content', 'version', 'updated_by'])]
 class EmailTemplate extends Model
 {
     public const TYPE_LAYERED = 'layered';
 
     public const TYPE_BLOCKS = 'blocks';
+
+    /**
+     * O mesmo valor por omissao da coluna: um modelo novo, ainda por gravar,
+     * ja diz a lingua.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'locale' => 'pt',
+    ];
 
     /**
      * @return array<string, string>

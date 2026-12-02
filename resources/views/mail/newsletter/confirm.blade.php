@@ -1,15 +1,15 @@
 <x-mail::message>
-# Confirma a tua inscrição
+# {!! __('emails.newsletter.confirm.title') !!}
 
 {{-- A introducao e o fecho vem do template (App\Mail\Concerns\UsesEmailTemplate).
 O botao e o prazo do link ficam fixos aqui. --}}
 {!! $intro !!}
 
 <x-mail::button :url="$confirmLink">
-Confirmar inscrição
+{!! __('emails.newsletter.confirm.button') !!}
 </x-mail::button>
 
-O link vale 7 dias. Se não foste tu, ignora este email: sem a confirmação, não recebes nada.
+{!! __('emails.newsletter.confirm.validity') !!}
 
 {!! $outro !!}
 </x-mail::message>

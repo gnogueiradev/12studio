@@ -1,0 +1,23 @@
+12studio: https://loja.test
+
+# Thank you for your order
+
+Hello, we’ve received your order **2026-0042**.
+
+| Item | Qty | Total |
+|:-------|:---:|------:|
+| Geometric Vase — Grande | 2 | €30.00 |
+| Marcador de livro | 1 | €15.00 |
+
+Discount (VERAO10): −€4.50
+
+Shipping: €3.50
+
+**Total: €44.00**
+
+As soon as the payment is confirmed, we’ll start getting everything ready.
+
+Thank you,
+12studio
+
+© ANO 12studio. All rights reserved.

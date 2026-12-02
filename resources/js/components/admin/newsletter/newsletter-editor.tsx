@@ -43,6 +43,7 @@ import {
 } from '@/types/newsletter';
 import type {
     AudienceEstimate,
+    CampaignLocaleOption,
     CampaignSegment,
     CampaignTypeOption,
     CategoryOption,
@@ -64,6 +65,8 @@ type Props = {
     types: CampaignTypeOption[];
     /** As categorias do segmento "Compraram de uma categoria". */
     categories: CategoryOption[];
+    /** As línguas da campanha: todas (em português) e as que a loja tem ligadas. */
+    locales: CampaignLocaleOption[];
     knownProducts?: KnownProducts;
     knownMedia?: KnownMedia;
     /** Só na edição: quantos recebem com o que está gravado. */
@@ -72,6 +75,9 @@ type Props = {
     /** Só depois de "Enviar": os emails por estado. */
     delivery?: DeliveryCounts | null;
 };
+
+/** O valor do "Todas, em português": o Select não aceita null nem vazio. */
+const ALL_LOCALES = 'all';
 
 const UNSUBSCRIBE_MARKER = '__UNSUBSCRIBE_URL__';
 const PREFERENCES_MARKER = '__PREFERENCES_URL__';
@@ -133,6 +139,7 @@ export function NewsletterEditor({
     initial,
     types,
     categories,
+    locales,
     knownProducts = {},
     knownMedia = {},
     audience = null,
@@ -151,6 +158,7 @@ export function NewsletterEditor({
             types.find((type) => type.value === startType),
             newsletter?.segment,
         ),
+        locale: newsletter?.locale ?? null,
     });
     const typeOption = types.find((type) => type.value === form.data.type);
     const blocks = SECTION_TYPES.filter(
@@ -227,12 +235,33 @@ export function NewsletterEditor({
         setSections(swap(form.data.sections));
     };
 
+    /**
+     * Uma língua gravada que a loja já não tem, e que não se mexeu, não vai
+     * no pedido: o servidor mantém a gravada em vez de a recusar.
+     */
+    const keepOffLocale = (saved: NewsletterDetail) =>
+        form.transform((data) => {
+            const off = locales.some(
+                (option) => option.value === data.locale && option.disabled,
+            );
+
+            if (!off || data.locale !== saved.locale) {
+                return data;
+            }
+
+            const rest: Partial<NewsletterFormData> = { ...data };
+            delete rest.locale;
+
+            return rest as NewsletterFormData;
+        });
+
     const save = (event: React.FormEvent) => {
         event.preventDefault();
 
         if (newsletter === null) {
             form.post(store().url);
         } else {
+            keepOffLocale(newsletter);
             form.put(update(newsletter.id).url, { preserveScroll: true });
         }
     };
@@ -253,6 +282,7 @@ export function NewsletterEditor({
         let saved = false;
 
         setBusy(kind);
+        keepOffLocale(newsletter);
         form.put(update(newsletter.id).url, {
             preserveScroll: true,
             onSuccess: () => {
@@ -402,6 +432,44 @@ export function NewsletterEditor({
                                 </Select>
                                 <InputError message={errors['segment.key']} />
                             </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="campaign-locale">Língua</Label>
+                                <Select
+                                    value={form.data.locale ?? ALL_LOCALES}
+                                    onValueChange={(value) =>
+                                        form.setData(
+                                            'locale',
+                                            value === ALL_LOCALES
+                                                ? null
+                                                : value,
+                                        )
+                                    }
+                                >
+                                    <SelectTrigger id="campaign-locale">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {locales.map((option) => (
+                                            <SelectItem
+                                                key={
+                                                    option.value ?? ALL_LOCALES
+                                                }
+                                                value={
+                                                    option.value ?? ALL_LOCALES
+                                                }
+                                                disabled={option.disabled}
+                                            >
+                                                {option.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <p className="text-xs text-muted-foreground">
+                                    Com uma língua, só vai a quem a tem e sai
+                                    toda nela.
+                                </p>
+                                <InputError message={errors.locale} />
+                            </div>
                             {form.data.segment.key === 'category' && (
                                 <div className="grid gap-1.5 sm:col-span-2">
                                     <Label htmlFor="campaign-category">
@@ -459,6 +527,13 @@ export function NewsletterEditor({
                                     CAMPAIGN_SEGMENTS,
                                     newsletter.segment?.key ?? 'all',
                                 )}
+                                {' · '}
+                                {locales.find(
+                                    (option) =>
+                                        option.value === newsletter.locale,
+                                )?.label ??
+                                    newsletter.locale ??
+                                    'Todas, em português'}
                             </p>
                         </Panel>
                     )
@@ -730,6 +805,7 @@ export function NewsletterEditor({
                         newsletter={newsletter}
                         type={form.data.type}
                         segment={form.data.segment}
+                        locale={form.data.locale}
                         audience={audience}
                         audienceError={audienceError}
                         delivery={delivery}

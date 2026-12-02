@@ -13,6 +13,14 @@ export type TemplateRow = {
     changedAt: string | null;
     /** Null quando a conta saiu, ou quando foi o MCP sem conta. */
     changedBy: string | null;
+    /** Os códigos das línguas com texto gravado (`pt`, `en`...). */
+    languages: string[];
+};
+
+/** Uma língua do seletor do editor: o português e as que a loja tem ligadas. */
+export type TemplateLocale = {
+    value: string;
+    label: string;
 };
 
 /** Um modelo de newsletter (EmailTemplate do tipo `blocks`). */

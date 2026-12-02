@@ -171,6 +171,88 @@ class CampaignToolsTest extends TestCase
         $this->assertNull($campaign->scheduled_at);
     }
 
+    public function test_mcp_campaign_save_draft_rejects_a_language_the_shop_does_not_have(): void
+    {
+        app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'en']);
+
+        foreach (['fr', 'xx'] as $locale) {
+            $this->writer()->tool(CampaignSaveDraftTool::class, [
+                'subject' => 'Hello',
+                'sections' => [],
+                'locale' => $locale,
+            ])->assertHasErrors();
+        }
+
+        $this->assertSame(0, Newsletter::query()->count());
+
+        $this->writer()->tool(CampaignSaveDraftTool::class, ['subject' => 'Hello', 'sections' => [], 'locale' => 'en'])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('locale', 'en')->etc());
+
+        $campaign = Newsletter::query()->sole();
+        $this->assertSame('en', $campaign->locale);
+
+        // Sem `locale` fica a gravada; null volta a "todas, em portugues".
+        $this->writer()->tool(CampaignSaveDraftTool::class, ['id' => $campaign->id, 'subject' => 'Hello again', 'sections' => []])->assertOk();
+        $this->assertSame('en', $campaign->refresh()->locale);
+
+        $this->writer()->tool(CampaignSaveDraftTool::class, ['id' => $campaign->id, 'subject' => 'Hello again', 'sections' => [], 'locale' => null])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('locale', null)->etc());
+        $this->assertNull($campaign->refresh()->locale);
+    }
+
+    public function test_mcp_get_and_list_show_the_language_and_the_sentence_mentions_it(): void
+    {
+        NewsletterSubscription::factory()->create(['locale' => 'en']);
+        NewsletterSubscription::factory()->create(['locale' => null]);
+        $campaign = $this->campaign(CampaignType::NEWSLETTER, ['locale' => 'en']);
+
+        $this->reader()->tool(CampaignGetTool::class, ['id' => $campaign->id])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('locale', 'en')
+                ->where('estimate.recipients', 1)
+                ->where('estimate.sentence', 'Vai para 1 pessoa em inglês agora.')
+                ->etc());
+
+        $this->reader()->tool(CampaignsListTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('campaigns.0.locale', 'en')
+                ->etc());
+    }
+
+    public function test_scheduling_confirmation_breaks_when_the_language_changes(): void
+    {
+        // Ninguem tem lingua: com ou sem `pt` os destinatarios sao os mesmos, e
+        // so a lingua distingue o que se confirmou do que esta gravado.
+        $this->audience();
+        $campaign = $this->campaign();
+
+        $this->writer()->tool(CampaignScheduleTool::class, ['id' => $campaign->id, 'scheduled_at' => '2026-12-12T10:00'])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('locale', null)->etc());
+
+        $token = $this->ask($campaign);
+        $campaign->forceFill(['locale' => 'pt'])->save();
+        $this->confirm($campaign, $token)->assertHasErrors([CampaignScheduleTool::EXPIRED_MESSAGE]);
+        $this->assertStillDraft($campaign);
+
+        // O primeiro passo mostra a lingua e a frase di-la.
+        $this->writer()->tool(CampaignScheduleTool::class, ['id' => $campaign->id, 'scheduled_at' => '2026-12-12T10:00'])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('locale', 'pt')
+                ->where('sentence', 'Vai para 2 pessoas em português, sábado, 12 de dezembro, às 10h00; 1 salta (1 sem base).')
+                ->etc());
+
+        // E com a lingua que se confirmou, agenda.
+        $token = $this->ask($campaign);
+        $this->confirm($campaign, $token)->assertOk();
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $campaign->refresh()->status);
+    }
+
     public function test_read_tools_never_return_email_addresses(): void
     {
         $this->audience();

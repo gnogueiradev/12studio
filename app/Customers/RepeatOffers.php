@@ -2,6 +2,7 @@
 
 namespace App\Customers;
 
+use App\Email\Locale\SignedMailUrl;
 use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\RepeatOffer;
@@ -13,7 +14,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 /**
@@ -190,14 +190,18 @@ class RepeatOffers
      * O link de recusa de um clique, para o rodape e o `List-Unsubscribe`.
      *
      * Sem prazo: a lei quer que cada email deixe recusar, por mais antigo que
-     * seja. Assinado sobre o caminho e nao sobre o endereco inteiro, e sempre
-     * na rota sem idioma: um APP_URL com outro host (www, o proxy) nao parte a
-     * assinatura. O host vem do APP_URL e nunca do pedido.
+     * seja. Assinado sobre o caminho e nao sobre o endereco inteiro: um
+     * APP_URL com outro host (www, o proxy) nao parte a assinatura. O host vem
+     * do APP_URL e nunca do pedido.
+     *
+     * `$locale`: a lingua do email. Sem ela, na de omissao ou numa que a loja
+     * desligou, a rota sem idioma; noutra, a `i18n.*` (`/en/ofertas/sair/...`),
+     * assinada com o prefixo (`SignedMailUrl`). O `List-Unsubscribe` leva-o
+     * sempre sem prefixo.
      */
-    public function unsubscribeUrl(User $user): string
+    public function unsubscribeUrl(User $user, ?string $locale = null): string
     {
-        return rtrim((string) config('app.url'), '/')
-            .URL::signedRoute('store.offers.unsubscribe', ['user' => $user->id], absolute: false);
+        return SignedMailUrl::make('store.offers.unsubscribe', ['user' => $user->id], $locale);
     }
 
     /**

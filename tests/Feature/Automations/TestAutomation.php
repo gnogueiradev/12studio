@@ -83,7 +83,7 @@ class TestAutomation extends Automation
         return $this->applies === null ? true : ($this->applies)($run);
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
         if ($this->makeMail !== null) {
             return ($this->makeMail)($run);

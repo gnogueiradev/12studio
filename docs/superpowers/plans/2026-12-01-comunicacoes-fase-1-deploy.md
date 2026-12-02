@@ -306,3 +306,45 @@ O que muda no deploy:
     - as encomendas canceladas ou reembolsadas saem da receita.
 
     Os números estão nas campanhas, nas automações (últimos 30 dias), no painel (este mês e o anterior) e no MCP (`campaigns_list`, `campaign_get`, `automations_list`, `marketing_overview`).
+
+## Fase 6: línguas
+
+O que muda no deploy:
+
+- **Migração aditiva** `2026_12_06_000010`:
+  - a coluna anulável `locale` em `users`, `orders`, `newsletter_subscriptions`, `stock_alerts`, `notify_subscriptions`, `outbound_emails` e `newsletters`;
+  - `email_templates.locale`, com o valor constante `'pt'`;
+  - o índice único `email_templates_key_unique` é trocado por `email_templates_key_locale_unique` (`key`, `locale`), com `DROP INDEX` e `CREATE UNIQUE INDEX`. Nenhuma tabela é reconstruída.
+
+  Nada é preenchido para trás. Quem já existe fica em português até voltar a comprar, entrar ou inscrever-se.
+- **Fila:** o `queue:restart` do deploy chega. Os emails já na fila saem como até aqui, em português.
+- **PHP 8.4:** continua a valer o aviso da Fase 4.
+
+30. **"Emails na língua do cliente" nasce desligado** (Marketing → Templates, no topo, só o dono, com a password). Desligado:
+    - os emails automáticos, de encomenda e de conta saem em português, como hoje, mesmo para quem tem outra língua guardada;
+    - a língua de cada pessoa continua a ser guardada, para quando ligares.
+
+    Duas coisas não dependem do interruptor:
+    - **as campanhas** saem na língua escolhida em cada uma (ponto 33);
+    - **as respostas às conversas** já saíam na língua da conversa antes desta fase.
+
+    O link de confirmar a newsletter também já seguia a língua da página onde a pessoa se inscreveu, e continua a seguir.
+31. **Antes de ligar, rever os textos em espanhol, inglês e francês.** Fomos nós que os escrevemos, a partir dos textos de origem em português.
+    - Estão em `lang/{es,en,fr}/emails.php`. No editor de cada template, escolhe a língua e manda um teste a ti próprio.
+    - **Os textos em português que já alteraste no backoffice não passam para as outras línguas.** Cada língua começa no texto de origem traduzido. Se mudaste um assunto ou uma introdução em português, faz o mesmo em cada língua.
+    - O francês usa espaços normais antes de `: ; ? !`, não os espaços finos da tipografia francesa.
+    - Quando não há nome, a saudação usa "there" (en) e "à toi" (fr). Confirma que te soa bem.
+    - Os nomes das variantes (tamanho, cor) ficam em português em todas as línguas, porque são os do registo da encomenda. Os nomes dos produtos saem traduzidos quando há tradução.
+32. **Os emails para a equipa ficam sempre em português.** As encomendas manuais, as da Etsy e as escritas no backoffice não têm língua, por isso os emails delas saem em português.
+33. **Campanhas por língua** (Marketing → Campanhas, campo "Língua"):
+    - "Todas, em português" é o que há hoje: vai a toda a gente, em português.
+    - Escolher uma língua manda a campanha só a quem tem essa língua guardada (primeiro a da inscrição, depois a da conta com o mesmo email), já nessa língua. Quem não tem língua guardada conta como português.
+    - Para falar com todos na língua de cada um, faz uma campanha por língua.
+    - **Uma língua que a loja desligou fica sem destinatários.** Uma campanha nessa língua é recusada ao agendar ou ao enviar, por "sem destinatários". Nunca sai em português às escondidas.
+    - O agendamento pelo MCP (`campaign_schedule`) prende o código de confirmação à língua: mudar a língua obriga a pedir outro código.
+34. **Desligar uma língua da loja mais tarde:**
+    - Os links de sair, das preferências e de confirmar a newsletter já mandados continuam a abrir. Mostram a página em português, porque o link de sair nunca expira.
+    - O `List-Unsubscribe` é sempre sem prefixo de língua.
+    - **Os links de produtos e da loja em emails já mandados nessa língua (`/fr/produtos/...`) passam a dar 404.** É o mesmo que acontece na montra.
+35. **Templates por língua no MCP:** `template_get`, `template_preview` e `template_save` aceitam `locale` (por omissão `pt`). Uma língua que a loja não tem é recusada. O código de confirmação do `template_save` fica preso à língua. O `templates_list` mostra que línguas têm texto gravado. Não há ferramenta MCP para o interruptor: fica só no backoffice, só para o dono.
+36. **Voltar atrás com a migração** (`migrate:rollback`): só funciona enquanto não houver templates gravados noutras línguas. Se houver, o `down()` para com uma mensagem a pedir para os apagar primeiro. Apagar um template de outra língua não mexe no português.

@@ -68,9 +68,9 @@ class ReviewRequestAutomation extends Automation
         return $this->orderStillPaid($run);
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
-        return new ReviewRequestMail(Order::query()->findOrFail($run->subject_id), OptOutLink::requiredFor($run));
+        return $this->inLocale(new ReviewRequestMail(Order::query()->findOrFail($run->subject_id), OptOutLink::requiredFor($run, $locale)), $locale);
     }
 
     /**

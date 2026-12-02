@@ -13,7 +13,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Vem do prefixo do URL ('/en/...') e nunca da sessao: cada idioma tem o seu
  * endereco, que e o que os motores de busca indexam e o que se partilha. Sem
- * prefixo e o de omissao. Um idioma que esta loja desligou da 404.
+ * prefixo e o de omissao. Um idioma que esta loja desligou da 404 (salvo nas
+ * rotas dos links dos emails, `FALLS_BACK`).
  *
  * Partilha com o frontend o idioma e os textos da montra. Corre como
  * middleware de rota — depois do HandleInertiaRequests, que vive no grupo
@@ -22,6 +23,16 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class SetStoreLocale
 {
+    /**
+     * A marca (`->defaults(SetStoreLocale::FALLS_BACK, true)`) das rotas dos
+     * links dos emails (sair, preferencias, recusar ofertas, confirmar a
+     * newsletter): com o prefixo de uma lingua conhecida que a loja desligou
+     * depois de o email sair, abrem na lingua de omissao em vez de dar 404.
+     * Uma lingua desconhecida nem chega aqui (o `{locale}` das rotas so
+     * aceita as do config), e as outras rotas continuam a dar 404.
+     */
+    public const FALLS_BACK = 'locale_falls_back';
+
     public function __construct(
         private StoreSettings $store,
     ) {}
@@ -31,17 +42,28 @@ class SetStoreLocale
         $default = (string) config('locales.default');
         $locale = $request->route('locale') ?? $default;
 
+        if (is_string($locale) && ! $this->store->hasLocale($locale) && $this->fallsBack($request, $locale)) {
+            $locale = $default;
+        }
+
         if (! is_string($locale) || ! $this->store->hasLocale($locale)) {
             abort(404);
         }
 
-        // Os controladores nao recebem o idioma como argumento: o mesmo
-        // controlador serve '/produtos/x' e '/en/produtos/x'.
+        // Os controladores nao recebem o idioma (nem a marca) como argumento:
+        // o mesmo controlador serve '/produtos/x' e '/en/produtos/x'.
         $request->route()?->forgetParameter('locale');
+        $request->route()?->forgetParameter(self::FALLS_BACK);
 
         $this->apply($locale);
 
         return $next($request);
+    }
+
+    private function fallsBack(Request $request, string $locale): bool
+    {
+        return ($request->route()?->defaults[self::FALLS_BACK] ?? false) === true
+            && array_key_exists($locale, (array) config('locales.available'));
     }
 
     /**

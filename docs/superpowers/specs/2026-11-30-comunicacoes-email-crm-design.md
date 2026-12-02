@@ -335,8 +335,10 @@ ecrãs de Definições. Passam a ecrã quando o dono os quiser mudar.
   partes obrigatórias. O backoffice edita o assunto, a introdução e o fecho.
 - Pré-visualização em computador e telemóvel, "ver como" uma pessoa real,
   envio de teste e versão em texto simples automática.
-- **Idiomas**: os emails da loja continuam em português. A tradução fica para
-  quando houver clientes que a peçam.
+- **Idiomas**: até à Fase 5, os emails da loja saem em português. A Fase 6
+  (pedida pelo dono a 2026-12-02) manda-os na língua em que a pessoa usou a
+  montra. O desenho está em
+  `docs/superpowers/plans/2026-12-02-comunicacoes-fase-6-linguas.md`.
 
 ### Métricas e privacidade (decisão D3)
 
@@ -487,6 +489,7 @@ seu plano de tarefas em `docs/superpowers/plans/…`, escrito quando começar.
 | **3. Automações** | Eventos do domínio (`OrderPaid`, `OrderShipped`, …) no lugar dos envios em linha: passaram da Fase 1 para aqui, onde têm o primeiro consumidor. `automations`, `automation_runs` e `automations:scan`. Pagamento abandonado (D1), MB a expirar, cuidados, avaliação, saudades, "voltou ao stock". `carts.user_id` e carrinho abandonado com sessão. `offers:send` migra para o motor. Boas-vindas da newsletter (com a D2 decidida). MCP das automações. | Vende sozinho com a lista pequena: é a fase que mais rende cedo |
 | **4. Campanhas** | Tipos e famílias, segmentos prontos, agendamento, centro de preferências e texto de consentimento v2, formulário no rodapé. MCP das campanhas. | Campanhas sazonais planeadas com tempo |
 | **5. Métricas** | Links com token, cliques, `carts.attribution`, receita atribuída, painel. | Sabe-se o que vendeu |
+| **6. Línguas** | A língua de cada pessoa, templates por língua, moldura e links na língua, campanhas por língua. Pedida pelo dono a 2026-12-02. | Quem compra em espanhol, inglês ou francês lê os emails na sua língua |
 
 As automações vêm antes das campanhas porque rendem com 20 contactos, e as
 campanhas segmentadas precisam de centenas. Até à Fase 4, a newsletter da
@@ -497,7 +500,6 @@ Fase 0 cobre as campanhas simples.
 - construtor de segmentos livre;
 - calendário com datas sazonais;
 - bloco de colunas;
-- emails noutras línguas;
 - limites e horas editáveis no backoffice;
 - aniversário da 1.ª compra;
 - testes A/B do assunto;

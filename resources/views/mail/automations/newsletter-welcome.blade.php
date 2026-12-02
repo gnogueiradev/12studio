@@ -1,8 +1,8 @@
 <x-mail::message>
 @if ($showProducts)
-# {{ $bestSellers ? 'Os mais procurados' : 'Peças da loja' }}
+# {!! $bestSellers ? __('emails.automations.newsletter_welcome.best_sellers') : __('emails.automations.newsletter_welcome.products') !!}
 @else
-# A nossa história
+# {!! __('emails.automations.newsletter_welcome.story') !!}
 @endif
 
 {{-- A introducao e o fecho vem do template (App\Mail\Concerns\UsesEmailTemplate),
@@ -17,7 +17,7 @@ botao e a saida da newsletter ficam fixos. --}}
 @endif
 
 <x-mail::button :url="$shopLink">
-Ver a loja
+{!! __('emails.common.view_shop') !!}
 </x-mail::button>
 
 {!! $outro !!}

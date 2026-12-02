@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools\Write\Orders;
 
+use App\Email\Locale\MailLocale;
 use App\Http\Requests\Order\StoreManualOrderRequest;
 use App\Mail\OrderConfirmationMail;
 use App\Mcp\FormRequestRunner;
@@ -93,7 +94,8 @@ class OrderCreateManualTool extends WriteTool
         $sent = false;
 
         if ($request->boolean('send_confirmation') && $order->email !== null) {
-            Mail::to($order->email)->send(new OrderConfirmationMail($order));
+            // Em maos: sem lingua guardada, portugues (nem a da conta com este email conta).
+            Mail::to($order->email)->locale(MailLocale::effective(null))->send(new OrderConfirmationMail($order));
             $sent = true;
         }
 

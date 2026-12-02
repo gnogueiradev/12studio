@@ -73,6 +73,12 @@ export default function NewsletterIndex({
             cell: (newsletter) => label(CAMPAIGN_TYPES, newsletter.type),
         },
         {
+            key: 'language',
+            header: 'Língua',
+            className: 'text-muted-foreground',
+            cell: (newsletter) => newsletter.language,
+        },
+        {
             key: 'status',
             header: 'Estado',
             cell: (newsletter) => (

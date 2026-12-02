@@ -200,6 +200,11 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('marketing.templates.index');
         Route::get('marketing/templates/contactos', [Admin\Marketing\EmailTemplateController::class, 'contacts'])
             ->name('marketing.templates.contacts');
+        // O interruptor "Emails na língua do cliente": só o dono o liga ou
+        // desliga, com a password confirmada há pouco (como a medição de cliques).
+        Route::post('marketing/templates/linguas', [Admin\Marketing\EmailTemplateController::class, 'languages'])
+            ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
+            ->name('marketing.templates.languages');
         Route::get('marketing/templates/{key}', [Admin\Marketing\EmailTemplateController::class, 'edit'])
             ->where('key', '[a-z0-9_]+')
             ->name('marketing.templates.edit');

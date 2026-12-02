@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Email\EmailFamily;
+use App\Email\Locale\ProductNames;
 use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Variant;
@@ -67,15 +68,18 @@ class BackInStockMail extends Mailable
     protected function templateValues(): array
     {
         return [
-            'produto' => self::productName($this->variant),
+            'produto' => self::productName($this->variant, $this->mailLocale()),
             'marca' => app(BrandSettings::class)->name(),
         ];
     }
 
-    /** O nome do produto, com a variante entre parenteses (se a distinguir). */
-    public static function productName(Variant $variant): string
+    /**
+     * O nome do produto na lingua do email (o portugues, sem traducao), com a
+     * variante entre parenteses (se a distinguir), essa em portugues.
+     */
+    public static function productName(Variant $variant, ?string $locale = null): string
     {
-        $name = (string) $variant->product->name;
+        $name = ProductNames::of($variant->product, $locale ?? (string) config('locales.default'));
         $label = CartQuoter::variantLabel($variant);
 
         return $label === null ? $name : "{$name} ({$label})";

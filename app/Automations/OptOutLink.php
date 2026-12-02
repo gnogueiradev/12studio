@@ -4,6 +4,7 @@ namespace App\Automations;
 
 use App\Customers\RepeatOffers;
 use App\Email\EmailFamily;
+use App\Email\Locale\SignedMailUrl;
 use App\Models\AutomationRun;
 use App\Models\NewsletterSubscription;
 use App\Models\PromoCode;
@@ -22,10 +23,14 @@ use RuntimeException;
  *
  * Quem devia ter saida e nao tem (sem conta, sem inscricao) tambem da
  * `null`: esse email nao deve sair (`no_base`).
+ *
+ * `$locale` e a lingua do email: noutra que nao a de omissao, os links do
+ * corpo levam o prefixo (`/en/ofertas/sair/...`), assinados com ele; o
+ * `List-Unsubscribe` nunca.
  */
 final class OptOutLink
 {
-    public static function for(string $family, string $email): ?string
+    public static function for(string $family, string $email, ?string $locale = null): ?string
     {
         $email = PromoCode::normalizeEmail($email);
 
@@ -34,8 +39,8 @@ final class OptOutLink
         }
 
         return match ($family) {
-            EmailFamily::CUSTOMER => self::customer($email),
-            EmailFamily::MARKETING => self::marketing($email),
+            EmailFamily::CUSTOMER => self::customer($email, $locale),
+            EmailFamily::MARKETING => self::marketing($email, $locale),
             default => null,
         };
     }
@@ -44,7 +49,7 @@ final class OptOutLink
      * O centro de preferencias da newsletter, so para o marketing (o
      * `customer` e as ofertas da conta nao tem temas).
      */
-    public static function preferencesFor(string $family, string $email): ?string
+    public static function preferencesFor(string $family, string $email, ?string $locale = null): ?string
     {
         $email = PromoCode::normalizeEmail($email);
 
@@ -57,21 +62,23 @@ final class OptOutLink
             ->where('email', $email)
             ->first();
 
-        return $subscription === null ? null : app(Subscriptions::class)->preferencesUrl($subscription);
+        return $subscription === null ? null : app(Subscriptions::class)->preferencesUrl($subscription, $locale);
     }
 
     /**
      * A saida da corrida, na hora de sair. O gate acabou de confirmar a base;
      * sem saida, o email nao sai (lanca, sem o email na mensagem).
      */
-    public static function requiredFor(AutomationRun $run): string
+    public static function requiredFor(AutomationRun $run, ?string $locale = null): string
     {
-        return self::for((string) $run->family, $run->email)
+        return self::for((string) $run->family, $run->email, $locale)
             ?? throw new RuntimeException("A corrida #{$run->id} ja nao tem para onde sair.");
     }
 
     /**
      * Os cabecalhos da saida de um clique (RFC 8058), ou nenhum sem link.
+     * Sempre o link sem prefixo de lingua (`SignedMailUrl::withoutPrefix`):
+     * o POST de um clique nunca depende de a loja manter a lingua ligada.
      *
      * @return array<string, string>
      */
@@ -82,12 +89,12 @@ final class OptOutLink
         }
 
         return [
-            'List-Unsubscribe' => '<'.$url.'>',
+            'List-Unsubscribe' => '<'.SignedMailUrl::withoutPrefix($url).'>',
             'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
         ];
     }
 
-    private static function customer(string $email): ?string
+    private static function customer(string $email, ?string $locale): ?string
     {
         $user = User::query()
             ->customers()
@@ -95,16 +102,16 @@ final class OptOutLink
             ->orderBy('id')
             ->first();
 
-        return $user === null ? null : app(RepeatOffers::class)->unsubscribeUrl($user);
+        return $user === null ? null : app(RepeatOffers::class)->unsubscribeUrl($user, $locale);
     }
 
-    private static function marketing(string $email): ?string
+    private static function marketing(string $email, ?string $locale): ?string
     {
         $subscription = NewsletterSubscription::query()
             ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
             ->where('email', $email)
             ->first();
 
-        return $subscription === null ? null : app(Subscriptions::class)->unsubscribeUrl($subscription);
+        return $subscription === null ? null : app(Subscriptions::class)->unsubscribeUrl($subscription, $locale);
     }
 }

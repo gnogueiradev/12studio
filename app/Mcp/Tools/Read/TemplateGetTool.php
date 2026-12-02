@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools\Read;
 
+use App\Email\Locale\MailLocale;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\TemplateCatalog;
 use App\Mcp\Tools\StudioTool;
@@ -19,7 +20,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('template_get')]
 #[Title('Ver um template de email')]
-#[Description('Os campos de um template (valor atual, valor por omissão do catálogo e se está gravado), as variáveis que o texto aceita ({{nome}} ou {{nome|recurso}}, com rótulo e exemplo) e a versão, que template_save pede de volta.')]
+#[Description('Os campos de um template (valor atual, valor por omissão do catálogo e se está gravado), as variáveis que o texto aceita ({{nome}} ou {{nome|recurso}}, com rótulo e exemplo) e a versão, que template_save pede de volta. Cada língua tem o seu texto e a sua versão: "locale" (pt por omissão) escolhe a língua.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class TemplateGetTool extends StudioTool
@@ -32,6 +33,7 @@ class TemplateGetTool extends StudioTool
     {
         return [
             'key' => $schema->string()->required()->description('A chave do template (de templates_list).'),
+            'locale' => $schema->string()->description('A língua do texto (pt por omissão; as que a loja tem ligadas, ex. en).'),
         ];
     }
 
@@ -39,22 +41,28 @@ class TemplateGetTool extends StudioTool
     {
         $data = $request->validate([
             'key' => ['required', 'string', Rule::in(array_keys(TemplateCatalog::all()))],
-        ], ['key.in' => 'Template desconhecido. Usa templates_list para ver as chaves.']);
+            'locale' => ['nullable', 'string', Rule::in(MailLocale::offered())],
+        ], [
+            'key.in' => 'Template desconhecido. Usa templates_list para ver as chaves.',
+            'locale.in' => 'Língua desconhecida ou desligada na loja. As disponíveis: '.implode(', ', MailLocale::offered()).'.',
+        ]);
 
+        $locale = $data['locale'] ?? (string) config('locales.default');
         $definition = TemplateCatalog::get($data['key']);
-        $state = $this->templates->state($definition->key);
+        $state = $this->templates->state($definition->key, $locale);
 
         return Response::structured([
             'key' => $definition->key,
             'label' => $definition->label,
             'family' => $definition->family,
+            'locale' => $locale,
             'version' => $state['version'],
             'fields' => array_map(fn (array $field): array => [
                 'name' => $field['name'],
                 'label' => $field['label'],
                 'kind' => $field['kind'],
                 'value' => $state['fields'][$field['name']],
-                'default' => $definition->defaults[$field['name']] ?? '',
+                'default' => TemplateCatalog::defaultText($definition, $field['name'], $locale),
                 'saved' => $state['saved'][$field['name']],
             ], $definition->fields),
             'variables' => array_map(

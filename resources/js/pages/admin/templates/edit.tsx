@@ -15,6 +15,7 @@ import { label as optionLabel } from '@/lib/options';
 import { cn } from '@/lib/utils';
 import {
     contacts,
+    edit,
     index,
     preview,
     reset,
@@ -27,11 +28,16 @@ import { MAX_LINE, MAX_TEXT } from '@/types/templates';
 import type {
     TemplateContactOption,
     TemplateDefinition,
+    TemplateLocale,
     TemplateRevision,
     TemplateVariant,
 } from '@/types/templates';
 
 type Props = {
+    /** A língua que se está a editar. */
+    locale: string;
+    /** O português e as línguas que a loja tem ligadas. */
+    locales: TemplateLocale[];
     template: TemplateDefinition;
     values: Record<string, string>;
     saved: Record<string, boolean>;
@@ -56,7 +62,7 @@ type Pending =
  * variante vivem fora dele e ficam como estavam.
  */
 export default function TemplateEdit(props: Props) {
-    const { template, variants, version } = props;
+    const { template, variants, version, locale, locales } = props;
     const [mode, setMode] = useState<Mode>('desktop');
     const [variant, setVariant] = useState(variants[0]?.value ?? 'default');
     const [contact, setContact] = useState<TemplateContactOption | null>(null);
@@ -74,9 +80,15 @@ export default function TemplateEdit(props: Props) {
                     </Button>
                 </PageHeader>
 
+                <LocaleTabs
+                    templateKey={template.key}
+                    locale={locale}
+                    locales={locales}
+                />
+
                 <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,42rem)]">
                     <TemplateForm
-                        key={version}
+                        key={`${locale}-${version}`}
                         {...props}
                         variant={variant}
                         contact={contact}
@@ -86,6 +98,7 @@ export default function TemplateEdit(props: Props) {
                         <ContactPanel contact={contact} onChange={setContact} />
                         <PreviewPanel
                             templateKey={template.key}
+                            locale={locale}
                             version={version}
                             mode={mode}
                             onMode={setMode}
@@ -101,8 +114,52 @@ export default function TemplateEdit(props: Props) {
     );
 }
 
+/**
+ * A língua do texto: cada uma tem o seu texto, a sua versão e as suas
+ * revisões. Mudar de língua abre o editor dessa língua (`?locale=`).
+ */
+function LocaleTabs({
+    templateKey,
+    locale,
+    locales,
+}: {
+    templateKey: string;
+    locale: string;
+    locales: TemplateLocale[];
+}) {
+    if (locales.length < 2) {
+        return null;
+    }
+
+    return (
+        <nav aria-label="Língua do texto" className="flex flex-wrap gap-2">
+            {locales.map((option) => (
+                <Button
+                    key={option.value}
+                    asChild
+                    size="sm"
+                    variant={option.value === locale ? 'default' : 'outline'}
+                    className="rounded-full"
+                >
+                    <Link
+                        href={edit(templateKey, {
+                            query: { locale: option.value },
+                        })}
+                        aria-current={
+                            option.value === locale ? 'page' : undefined
+                        }
+                    >
+                        {option.label}
+                    </Link>
+                </Button>
+            ))}
+        </nav>
+    );
+}
+
 function TemplateForm({
     template,
+    locale,
     values,
     saved,
     version,
@@ -140,6 +197,7 @@ function TemplateForm({
                     ([name, value]) => saved[name] || value !== values[name],
                 ),
             ),
+            locale,
             version,
         }));
         form.put(update(template.key).url, { preserveScroll: true });
@@ -183,7 +241,7 @@ function TemplateForm({
         setBusy('pending');
         router.post(
             url,
-            { version },
+            { version, locale },
             {
                 preserveScroll: true,
                 onFinish: () => {
@@ -199,6 +257,7 @@ function TemplateForm({
         router.post(
             test(template.key).url,
             {
+                locale,
                 variante: variant,
                 ...(contact === null ? {} : { contacto: contact.key }),
             },
@@ -581,6 +640,7 @@ const MODES: { value: Mode; label: string; icon?: typeof Monitor }[] = [
 /** O email como sai, com o que está gravado, num iframe sem scripts. */
 function PreviewPanel({
     templateKey,
+    locale,
     version,
     mode,
     onMode,
@@ -590,6 +650,7 @@ function PreviewPanel({
     contact,
 }: {
     templateKey: string;
+    locale: string;
     version: number;
     mode: Mode;
     onMode: (mode: Mode) => void;
@@ -611,7 +672,7 @@ function PreviewPanel({
 
     useEffect(() => {
         const controller = new AbortController();
-        const query: Record<string, string> = {};
+        const query: Record<string, string> = { locale };
 
         if (text) {
             query.formato = 'texto';
@@ -653,7 +714,7 @@ function PreviewPanel({
 
         // A versão faz parte das dependências: depois de gravar, volta a pedir.
         return () => controller.abort();
-    }, [templateKey, version, text, variant, contactKey]);
+    }, [templateKey, locale, version, text, variant, contactKey]);
 
     return (
         <Panel

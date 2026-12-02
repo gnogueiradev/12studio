@@ -25,9 +25,10 @@ import type {
 
 type Props = {
     newsletter: NewsletterDetail;
-    /** O tipo e o segmento do editor, ainda por gravar. */
+    /** O tipo, o segmento e a língua do editor, ainda por gravar. */
     type: string;
     segment: CampaignSegment;
+    locale: string | null;
     /** Quantos recebem com o que está gravado. */
     audience: AudienceEstimate | null;
     audienceError: string | null;
@@ -46,12 +47,20 @@ function people(count: number): string {
     return count === 1 ? '1 pessoa' : `${count} pessoas`;
 }
 
-/** O tipo e o segmento como o servidor os lê, para comparar e pedir. */
-function audienceQuery(type: string, segment: CampaignSegment | null): string {
+/**
+ * O tipo, o segmento e a língua como o servidor os lê, para comparar e pedir.
+ * Sem língua vai vazia: em falta, o servidor ficava com a gravada.
+ */
+function audienceQuery(
+    type: string,
+    segment: CampaignSegment | null,
+    locale: string | null,
+): string {
     const key = segment?.key ?? null;
 
     return JSON.stringify({
         type,
+        locale: locale ?? '',
         segment:
             key === null
                 ? null
@@ -71,6 +80,7 @@ export function SendPanel({
     newsletter,
     type,
     segment,
+    locale,
     audience,
     audienceError,
     delivery,
@@ -101,8 +111,12 @@ export function SendPanel({
     // com `key` no estado, por isso o arranque basta.
     usePoll(10_000, { only: ['campaign', 'delivery'] }, { autoStart: sending });
 
-    const savedQuery = audienceQuery(newsletter.type, newsletter.segment);
-    const currentQuery = audienceQuery(type, segment);
+    const savedQuery = audienceQuery(
+        newsletter.type,
+        newsletter.segment,
+        newsletter.locale,
+    );
+    const currentQuery = audienceQuery(type, segment, locale);
 
     // Com o tipo ou o segmento por gravar, a contagem pede-se ao servidor
     // (só números); com os gravados, vale a que veio com a página.

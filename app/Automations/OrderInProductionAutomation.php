@@ -47,8 +47,8 @@ class OrderInProductionAutomation extends Automation
         return $order !== null && ! in_array($order->status, ['cancelled', 'refunded'], true);
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
-        return new OrderInProductionMail(Order::query()->findOrFail($run->subject_id));
+        return $this->inLocale(new OrderInProductionMail(Order::query()->findOrFail($run->subject_id)), $locale);
     }
 }

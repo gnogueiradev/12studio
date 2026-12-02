@@ -1,0 +1,14 @@
+12studio: https://loja.test
+
+# Confirm your subscription
+
+You asked to receive emails from 12studio: the monthly roundup, news, promotions and reminders. In every email you can choose your topics or unsubscribe. Click the button to confirm:
+
+Confirm subscription: https://loja.test/en/newsletter/confirmar/tok123
+
+The link is valid for 7 days. If this wasn’t you, ignore this email: without confirming, you won’t receive anything.
+
+Thank you,
+12studio
+
+© ANO 12studio. All rights reserved.

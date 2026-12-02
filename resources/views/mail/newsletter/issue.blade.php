@@ -8,11 +8,11 @@
 <x-mail::subcopy>
 {{ $footer }}<br>
 @if ($family === \App\Email\EmailFamily::MARKETING)
-Recebes este email porque aceitaste receber novidades. [Escolher os temas]({{ $preferencesMarker }}) ou, se não quiseres receber mais, [sai aqui]({{ $unsubscribeMarker }}).
+{!! __('emails.newsletter.issue.marketing', ['preferences' => e($preferencesMarker), 'unsubscribe' => e($unsubscribeMarker)], $locale) !!}
 @elseif ($family === \App\Email\EmailFamily::CUSTOMER)
-Recebes este email porque és cliente da loja. Se não quiseres receber mais ofertas, [sai aqui]({{ $unsubscribeMarker }}).
+{!! __('emails.newsletter.issue.customer', ['unsubscribe' => e($unsubscribeMarker)], $locale) !!}
 @else
-Recebes este email porque tens uma encomenda em curso na loja.
+{!! __('emails.newsletter.issue.transactional', [], $locale) !!}
 @endif
 </x-mail::subcopy>
 </x-mail::message>

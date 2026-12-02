@@ -5,6 +5,7 @@ import { Panel } from '@/components/admin/panel';
 import { Button } from '@/components/ui/button';
 import { create } from '@/routes/admin/newsletter';
 import type {
+    CampaignLocaleOption,
     CampaignTypeOption,
     CategoryOption,
     KnownMedia,
@@ -19,6 +20,8 @@ type Props = {
     fromTemplate: NewsletterTemplateDetail | null;
     types: CampaignTypeOption[];
     categories: CategoryOption[];
+    /** As línguas que se podem escolher. */
+    locales: CampaignLocaleOption[];
     knownProducts: KnownProducts;
     knownMedia: KnownMedia;
 };
@@ -28,6 +31,7 @@ export default function NewsletterCreate({
     fromTemplate,
     types,
     categories,
+    locales,
     knownProducts,
     knownMedia,
 }: Props) {
@@ -91,6 +95,7 @@ export default function NewsletterCreate({
                     }
                     types={types}
                     categories={categories}
+                    locales={locales}
                     knownProducts={knownProducts}
                     knownMedia={knownMedia}
                 />

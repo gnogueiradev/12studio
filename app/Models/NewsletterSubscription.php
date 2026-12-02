@@ -27,6 +27,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $source
  * @property int $consent_version
  * @property list<string>|null $topics
+ * @property string|null $locale
  * @property string|null $confirmation_token_hash
  * @property CarbonImmutable|null $confirmation_sent_at
  * @property CarbonImmutable|null $confirmed_at
@@ -35,7 +36,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $updated_at
  */
 #[Fillable([
-    'email', 'user_id', 'status', 'source', 'consent_version', 'topics',
+    'email', 'user_id', 'status', 'source', 'consent_version', 'topics', 'locale',
     'confirmation_token_hash', 'confirmation_sent_at', 'confirmed_at', 'unsubscribed_at',
 ])]
 class NewsletterSubscription extends Model

@@ -13,6 +13,8 @@ use App\Models\EmailTemplate;
 use App\Models\EmailTemplateRevision;
 use App\Models\User;
 use App\Services\ApiKeyService;
+use App\Services\SettingService;
+use App\Services\StoreSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Mcp\Server\Testing\PendingTestResponse;
@@ -128,6 +130,82 @@ class TemplateToolsTest extends TestCase
         $token = $this->ask($arguments);
 
         return $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'confirmacao' => $token]);
+    }
+
+    public function test_template_save_confirmation_for_en_cannot_save_pt(): void
+    {
+        $arguments = ['key' => 'order_shipped', 'fields' => ['subject' => 'On its way {{encomenda}}'], 'version' => 0, 'locale' => 'en'];
+
+        $this->writer()->tool(TemplateSaveTool::class, $arguments)
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('locale', 'en')
+                ->where('preview.subject', 'On its way 2026-0042')
+                ->etc());
+        $token = $this->ask($arguments);
+
+        // A mesma confirmacao, para o portugues ou sem lingua: recusada.
+        $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'locale' => 'pt', 'confirmacao' => $token])
+            ->assertHasErrors([TemplateSaveTool::EXPIRED_MESSAGE]);
+        $this->assertSame(0, EmailTemplate::query()->count());
+
+        $token = $this->ask($arguments);
+        $withoutLocale = $arguments;
+        unset($withoutLocale['locale']);
+        $this->writer()->tool(TemplateSaveTool::class, [...$withoutLocale, 'confirmacao' => $token])
+            ->assertHasErrors([TemplateSaveTool::EXPIRED_MESSAGE]);
+        $this->assertSame(0, EmailTemplate::query()->count());
+
+        // E com a lingua certa grava so o ingles.
+        $token = $this->ask($arguments);
+        $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'confirmacao' => $token])
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json->where('locale', 'en')->where('version', 1)->etc());
+
+        $row = EmailTemplate::query()->sole();
+        $this->assertSame('en', $row->locale);
+        $this->assertSame(['subject' => 'On its way {{encomenda}}'], $row->content);
+
+        $this->reader()->tool(TemplateGetTool::class, ['key' => 'order_shipped', 'locale' => 'en'])
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('locale', 'en')
+                ->where('version', 1)
+                ->where('fields.0.value', 'On its way {{encomenda}}')
+                ->where('fields.0.saved', true)
+                ->etc());
+        $this->reader()->tool(TemplateGetTool::class, ['key' => 'order_shipped'])
+            ->assertStructuredContent(fn ($json) => $json->where('locale', 'pt')->where('version', 0)->where('fields.0.saved', false)->etc());
+        $this->reader()->tool(TemplatePreviewTool::class, ['key' => 'order_shipped', 'locale' => 'en'])
+            ->assertStructuredContent(fn ($json) => $json->where('locale', 'en')->where('subject', 'On its way 2026-0042')->etc());
+        $this->reader()->tool(TemplatePreviewTool::class, ['key' => 'order_shipped'])
+            ->assertStructuredContent(fn ($json) => $json->where('subject', 'A tua encomenda 2026-0042 seguiu viagem')->etc());
+
+        // A lista mostra as linguas gravadas; `saved` e `version` sao os do portugues.
+        $this->reader()->tool(TemplatesListTool::class)
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('templates.2.key', 'order_shipped')
+                ->where('templates.2.saved_locales', ['en'])
+                ->where('templates.2.saved', false)
+                ->where('templates.2.version', 0)
+                ->where('templates.0.saved_locales', [])
+                ->etc());
+    }
+
+    public function test_template_tools_reject_a_language_the_shop_does_not_have(): void
+    {
+        app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'en']);
+        $arguments = ['key' => 'order_shipped', 'fields' => ['subject' => 'Bonjour'], 'version' => 0];
+
+        foreach (['fr', 'xx'] as $locale) {
+            $this->reader()->tool(TemplateGetTool::class, ['key' => 'order_shipped', 'locale' => $locale])->assertHasErrors();
+            $this->reader()->tool(TemplatePreviewTool::class, ['key' => 'order_shipped', 'locale' => $locale])->assertHasErrors();
+            $this->writer()->tool(TemplateSaveTool::class, [...$arguments, 'locale' => $locale])->assertHasErrors();
+        }
+
+        $this->assertSame(0, EmailTemplate::query()->count());
+
+        // As que a loja tem continuam a funcionar.
+        $this->reader()->tool(TemplateGetTool::class, ['key' => 'order_shipped', 'locale' => 'en'])->assertOk();
     }
 
     public function test_the_first_call_saves_nothing_and_previews_the_proposed_text(): void

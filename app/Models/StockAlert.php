@@ -21,12 +21,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $variant_id
  * @property string $email
+ * @property string|null $locale
  * @property CarbonImmutable|null $notified_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Variant $variant
  */
-#[Fillable(['variant_id', 'email', 'notified_at'])]
+#[Fillable(['variant_id', 'email', 'locale', 'notified_at'])]
 class StockAlert extends Model
 {
     use Prunable;

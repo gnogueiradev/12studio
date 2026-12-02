@@ -3,6 +3,7 @@
 namespace App\Automations;
 
 use App\Automations\Concerns\FamilyByLegalBase;
+use App\Email\Locale\ProductNames;
 use App\Mail\AbandonedCartMail;
 use App\Models\AutomationRun;
 use App\Models\Cart;
@@ -150,24 +151,27 @@ class AbandonedCartAutomation extends Automation
             && ! $this->refusedReminders($run->email);
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
         $cart = Cart::query()->with('user')->findOrFail($run->subject_id);
 
-        return new AbandonedCartMail(
+        // O link de retomar fica sem lingua, como os de recuperacao: e a
+        // rota que decide para que carrinho (e lingua) segue.
+        return $this->inLocale(new AbandonedCartMail(
             $cart->user ?? throw new RuntimeException("O carrinho da corrida #{$run->id} ja nao tem dono."),
-            self::itemsOf($cart),
+            self::itemsOf($cart, $locale),
             (string) $run->family,
             self::recoveryUrl($cart),
-            OptOutLink::requiredFor($run),
-            OptOutLink::preferencesFor((string) $run->family, $run->email),
-        );
+            OptOutLink::requiredFor($run, $locale),
+            OptOutLink::preferencesFor((string) $run->family, $run->email, $locale),
+        ), $locale);
     }
 
     /**
      * O link para retomar o carrinho: assinado sobre o caminho (so o id do
      * carrinho; nunca o token, que e o segredo do cookie, nem dados
-     * pessoais), na rota sem idioma, com o host do `APP_URL`.
+     * pessoais), na rota sem idioma, com o host do `APP_URL`, em qualquer
+     * lingua do email.
      */
     public static function recoveryUrl(Cart $cart): string
     {
@@ -182,17 +186,19 @@ class AbandonedCartAutomation extends Automation
 
     /**
      * As linhas do carrinho, so o que se ve: nome, variante e quantidade
-     * (sem precos, que podem mudar), com os nomes da lingua da loja.
+     * (sem precos, que podem mudar), com os nomes dos produtos na lingua do
+     * email (sem ela, a de omissao). As variantes ficam em portugues.
      *
      * @return list<array{name: string, label: string|null, qty: int}>
      */
-    public static function itemsOf(Cart $cart): array
+    public static function itemsOf(Cart $cart, ?string $locale = null): array
     {
+        $locale ??= (string) config('locales.default');
         $items = [];
 
         foreach ($cart->items()->with(['variant.product', 'variant.color', 'variant.material'])->get() as $item) {
             $items[] = [
-                'name' => (string) $item->variant->product->name,
+                'name' => ProductNames::of($item->variant->product, $locale),
                 'label' => CartQuoter::variantLabel($item->variant),
                 'qty' => $item->qty,
             ];

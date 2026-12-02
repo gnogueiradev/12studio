@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Campaigns\CampaignAudience;
+use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignTestSend;
 use App\Campaigns\CampaignType;
@@ -67,6 +68,8 @@ class NewsletterController extends Controller
                     'id' => $newsletter->id,
                     'subject' => $newsletter->subject,
                     'type' => $newsletter->campaignType(),
+                    // Como o editor o diz: o nome da lingua, ou "Todas, em português".
+                    'language' => ($language = CampaignLanguage::of($newsletter)) === null ? 'Todas, em português' : CampaignLanguage::name($language),
                     'status' => $newsletter->status,
                     'scheduledAt' => LisbonTime::format($newsletter->scheduled_at),
                     'recipientsCount' => $newsletter->recipients_count,
@@ -163,6 +166,7 @@ class NewsletterController extends Controller
                 'sections' => $newsletter->sections,
                 'status' => $newsletter->status,
                 'type' => $newsletter->campaignType(),
+                'locale' => CampaignLanguage::of($newsletter),
                 // Uma linha de antes dos segmentos vai a todos (o primeiro).
                 'segment' => $newsletter->segment ?? ['key' => CampaignType::segments($newsletter->campaignType())[0]],
                 'editable' => $newsletter->isEditable(),
@@ -171,7 +175,7 @@ class NewsletterController extends Controller
                 'startedAt' => $newsletter->started_at?->format('Y-m-d H:i'),
                 'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
             ],
-            ...$this->campaignOptions(),
+            ...$this->campaignOptions($newsletter->locale),
             'audience' => $estimate,
             'audienceError' => $audienceError,
             'delivery' => $newsletter->isEditable() ? null : [
@@ -298,7 +302,7 @@ class NewsletterController extends Controller
         $html = str_replace(
             [NewsletterRenderer::UNSUBSCRIBE_MARKER, NewsletterRenderer::PREFERENCES_MARKER],
             '#',
-            $renderer->render($newsletter)['html'],
+            $renderer->render($newsletter, CampaignLanguage::renderable($newsletter))['html'],
         );
 
         return response($html, 200, [
@@ -397,6 +401,7 @@ class NewsletterController extends Controller
         $this->toast('Agendada. '.$audience->sentence(
             $audience->estimate($newsletter),
             $newsletter->scheduled_at?->toImmutable(),
+            CampaignLanguage::of($newsletter),
         ));
 
         return back();
@@ -492,16 +497,19 @@ class NewsletterController extends Controller
         $estimate = $audience->estimate($campaign);
         $at = $campaign->status === Newsletter::STATUS_SCHEDULED ? $campaign->scheduled_at?->toImmutable() : null;
 
-        return [...$estimate, 'sentence' => $audience->sentence($estimate, $at)];
+        return [...$estimate, 'sentence' => $audience->sentence($estimate, $at, CampaignLanguage::of($campaign))];
     }
 
     /**
      * Os tipos (com os segmentos e os blocos de cada um) e as categorias que
      * o segmento `category` pode escolher (as arquivadas nao).
      *
-     * @return array{types: list<array{value: string, label: string, segments: list<string>, blocks: list<string>}>, categories: array<int, array{id: int, name: string}>}
+     * E as linguas que se podem escolher (`CampaignLanguage::options`; com a
+     * da campanha gravada, mesmo que a loja a tenha desligado).
+     *
+     * @return array{types: list<array{value: string, label: string, segments: list<string>, blocks: list<string>}>, categories: array<int, array{id: int, name: string}>, locales: list<array{value: string|null, label: string, disabled?: true}>}
      */
-    private function campaignOptions(): array
+    private function campaignOptions(?string $savedLocale = null): array
     {
         return [
             'types' => array_map(fn (string $type): array => [
@@ -517,6 +525,7 @@ class NewsletterController extends Controller
                 ->get(['id', 'name'])
                 ->map(fn (Category $category): array => ['id' => $category->id, 'name' => (string) $category->name])
                 ->all(),
+            'locales' => CampaignLanguage::options($savedLocale),
         ];
     }
 

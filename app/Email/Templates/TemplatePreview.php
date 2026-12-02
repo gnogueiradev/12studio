@@ -4,6 +4,7 @@ namespace App\Email\Templates;
 
 use App\Automations\NewsletterWelcomeAutomation;
 use App\Email\EmailFamily;
+use App\Email\Locale\MailLocale;
 use App\Mail\AbandonedCartMail;
 use App\Mail\AbandonedPaymentMail;
 use App\Mail\BackInStockMail;
@@ -81,12 +82,18 @@ class TemplatePreview
      * so neste Mailable: a pre-visualizacao antes de gravar. Nada muda no
      * container nem na BD.
      *
+     * `$locale` e a lingua em que o email sai (a do texto gravado dessa
+     * lingua). Os dados de exemplo sao feitos nela: os links da loja levam o
+     * prefixo (`link()` do Mailable) e as pecas da montra o nome traduzido; o dinheiro e as datas
+     * saem no formato dela (`MailFormat`, nos proprios emails). Os do
+     * contacto ficam como estao.
+     *
      * @param  array<string, string>  $overrides
      * @return PreviewResult
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
-    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT, array $overrides = []): array
+    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT, array $overrides = [], string $locale = 'pt'): array
     {
         if (! array_key_exists($variant, self::variants($key))) {
             throw new InvalidArgumentException("O template {$key} não tem a variante {$variant}.");
@@ -178,12 +185,13 @@ class TemplatePreview
             // As pecas do passo 2 sao as de hoje (so leitura); sem nenhuma na
             // montra, umas de exemplo. A saida e os temas sao so a loja.
             'newsletter_welcome_1' => [new NewsletterWelcomeMail(NewsletterWelcomeAutomation::STEP_STORY, [], false, $shop, $shop), true],
-            'newsletter_welcome_2' => [$this->newsletterWelcomeProducts($shop), true],
+            'newsletter_welcome_2' => [$this->newsletterWelcomeProducts($shop, $locale), true],
             default => throw new InvalidArgumentException("Template desconhecido: {$key}"),
         };
 
         $mail->inertLinks = true;
         $mail->templateOverrides = $overrides;
+        $mail->locale($locale);
 
         return ['mail' => $mail, 'sample' => $sample];
     }
@@ -284,9 +292,9 @@ class TemplatePreview
     }
 
     /** O passo 2 com as pecas de hoje, ou umas de exemplo (so em memoria) sem nenhuma na montra. */
-    private function newsletterWelcomeProducts(string $shop): NewsletterWelcomeMail
+    private function newsletterWelcomeProducts(string $shop, string $locale): NewsletterWelcomeMail
     {
-        $products = NewsletterWelcomeAutomation::products();
+        $products = NewsletterWelcomeAutomation::products(MailLocale::isDefault($locale) ? null : $locale);
 
         if ($products['products'] === []) {
             $products = ['best_sellers' => true, 'products' => [

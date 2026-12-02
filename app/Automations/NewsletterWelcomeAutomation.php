@@ -3,6 +3,7 @@
 namespace App\Automations;
 
 use App\Email\EmailFamily;
+use App\Email\Locale\ProductNames;
 use App\Mail\NewsletterWelcomeMail;
 use App\Marketing\Purchases;
 use App\Models\Automation as AutomationState;
@@ -12,6 +13,7 @@ use App\Models\OrderItem;
 use App\Models\OutboundEmail;
 use App\Models\Product;
 use App\Newsletter\NewsletterTopics;
+use App\Support\LocalizedUrl;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Mail\Mailable;
@@ -108,30 +110,34 @@ class NewsletterWelcomeAutomation extends Automation
         return $run->step !== self::STEP_BEST_SELLERS || self::products()['products'] !== [];
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
-        $products = $run->step === self::STEP_BEST_SELLERS ? self::products() : ['best_sellers' => false, 'products' => []];
+        $products = $run->step === self::STEP_BEST_SELLERS ? self::products($locale) : ['best_sellers' => false, 'products' => []];
 
-        return new NewsletterWelcomeMail(
+        return $this->inLocale(new NewsletterWelcomeMail(
             $run->step,
             $products['products'],
             $products['best_sellers'],
-            WinBackAutomation::shopUrl(),
-            OptOutLink::requiredFor($run),
-            OptOutLink::preferencesFor((string) $run->family, $run->email),
-        );
+            WinBackAutomation::shopUrl($locale),
+            OptOutLink::requiredFor($run, $locale),
+            OptOutLink::preferencesFor((string) $run->family, $run->email, $locale),
+        ), $locale);
     }
 
     /**
      * As pecas do passo 2: ate 4 da montra, as mais vendidas (em unidades)
      * nos ultimos 90 dias, nas compras que contam (`Purchases`). Sem vendas,
      * as mais recentes (e `best_sellers` fica false, para o titulo nao
-     * mentir). So o nome e o link: sem precos.
+     * mentir). So o nome e o link: sem precos. Na lingua `$locale` (sem ela,
+     * a de omissao): o nome traduzido e o link com o prefixo.
      *
      * @return array{best_sellers: bool, products: list<array{name: string, url: string}>}
      */
-    public static function products(): array
+    public static function products(?string $locale = null): array
     {
+        $locale ??= (string) config('locales.default');
+        $card = fn (Product $product): array => self::card($product, $locale);
+
         $sold = OrderItem::query()
             ->join('variants', 'variants.id', '=', 'order_items.variant_id')
             ->whereIn('order_items.order_id', Purchases::validOrders()->where('created_at', '>=', now()->subDays(self::SALES_DAYS))->select('id'))
@@ -150,7 +156,7 @@ class NewsletterWelcomeAutomation extends Automation
 
             return [
                 'best_sellers' => true,
-                'products' => array_values(array_map(fn (int $id): array => self::card($products[$id]), array_filter($sold, fn (int $id): bool => isset($products[$id])))),
+                'products' => array_values(array_map(fn (int $id): array => $card($products[$id]), array_filter($sold, fn (int $id): bool => isset($products[$id])))),
             ];
         }
 
@@ -161,19 +167,22 @@ class NewsletterWelcomeAutomation extends Automation
             ->limit(self::PRODUCTS)
             ->get();
 
-        return ['best_sellers' => false, 'products' => array_values(array_map(self::card(...), $newest->all()))];
+        return ['best_sellers' => false, 'products' => array_values(array_map($card, $newest->all()))];
     }
 
     /**
-     * A pagina do produto, na rota sem idioma, com o host do `APP_URL`.
+     * O nome na lingua (o portugues, sem traducao) e a pagina do produto, com
+     * o host do `APP_URL`: na lingua de omissao, na rota sem idioma; noutra,
+     * com o prefixo.
      *
      * @return array{name: string, url: string}
      */
-    private static function card(Product $product): array
+    private static function card(Product $product, string $locale): array
     {
         return [
-            'name' => (string) $product->name,
-            'url' => rtrim((string) config('app.url'), '/').route('store.product', ['slug' => $product->slug], absolute: false),
+            'name' => ProductNames::of($product, $locale),
+            'url' => rtrim((string) config('app.url'), '/')
+                .LocalizedUrl::path(route('store.product', ['slug' => $product->slug], absolute: false), $locale),
         ];
     }
 

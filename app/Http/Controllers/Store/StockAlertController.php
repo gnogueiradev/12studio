@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Store;
 use App\Automations\Automations;
 use App\Automations\BackInStockAutomation;
 use App\Email\EmailFamily;
+use App\Email\Locale\MailLocale;
 use App\Email\Suppressions;
 use App\Http\Controllers\Controller;
 use App\Models\PromoCode;
@@ -63,7 +64,7 @@ class StockAlertController extends Controller
             && $this->automations->enabled(BackInStockAutomation::KEY)
             && BackInStockAutomation::eligible($found)
             && ! $this->suppressions->blocks($email, EmailFamily::REQUEST)) {
-            $this->remember($found, $email);
+            $this->remember($found, $email, MailLocale::storable(app()->getLocale()));
         }
 
         return $this->answer();
@@ -84,19 +85,30 @@ class StockAlertController extends Controller
      * porta publica nao se espera pelo cadeado: se outro pedido do mesmo
      * endereco esta a meio, este nao grava nada, e a resposta e a de sempre.
      */
-    private function remember(Variant $variant, string $email): void
+    private function remember(Variant $variant, string $email, ?string $locale): void
     {
         Cache::lock('stock-alert:'.hash('sha256', $email), self::LOCK_SECONDS)
-            ->get(fn () => $this->store($variant, $email));
+            ->get(fn () => $this->store($variant, $email, $locale));
     }
 
-    private function store(Variant $variant, string $email): void
+    /**
+     * `$locale` e a lingua da montra deste pedido; quem volta a pedir o mesmo
+     * aviso noutra lingua fica com a nova.
+     */
+    private function store(Variant $variant, string $email, ?string $locale): void
     {
-        DB::transaction(function () use ($variant, $email): void {
+        DB::transaction(function () use ($variant, $email, $locale): void {
             $pending = StockAlert::query()->pending()->where('email', $email);
 
-            if ((clone $pending)->where('variant_id', $variant->id)->exists()
-                || $pending->count() >= StockAlert::MAX_PENDING_PER_EMAIL) {
+            if ((clone $pending)->where('variant_id', $variant->id)->exists()) {
+                if ($locale !== null) {
+                    (clone $pending)->where('variant_id', $variant->id)->update(['locale' => $locale]);
+                }
+
+                return;
+            }
+
+            if ($pending->count() >= StockAlert::MAX_PENDING_PER_EMAIL) {
                 return;
             }
 
@@ -111,6 +123,7 @@ class StockAlertController extends Controller
             StockAlert::query()->insertOrIgnore([
                 'variant_id' => $variant->id,
                 'email' => $email,
+                'locale' => $locale,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);

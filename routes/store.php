@@ -20,6 +20,7 @@ use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
 use App\Http\Middleware\EnsureAccountUsable;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\SetStoreLocale;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\Middleware\StartSession;
@@ -196,13 +197,19 @@ $conversations = function (): void {
     // o GET (a pagina com o botao) e o POST (a recusa de um clique do RFC
     // 8058, que vai para o endereco do List-Unsubscribe e chega sem token de
     // CSRF). Assinado sobre o caminho (RepeatOffers::unsubscribeUrl).
+    //
+    // Estas rotas e as da newsletter abaixo levam `SetStoreLocale::FALLS_BACK`:
+    // com o prefixo de uma lingua que a loja desligou depois de o email sair,
+    // abrem na de omissao em vez de dar 404.
     Route::get('ofertas/sair/{user}', [UnsubscribeController::class, 'show'])
         ->whereNumber('user')
         ->middleware('signed:relative')
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.offers.unsubscribe');
     Route::post('ofertas/sair/{user}', [UnsubscribeController::class, 'store'])
         ->whereNumber('user')
         ->middleware('signed:relative')
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.offers.unsubscribe.store');
 
     // A inscricao no rodape da montra (`NewsletterSignupController`): tambem
@@ -217,20 +224,24 @@ $conversations = function (): void {
     Route::get('newsletter/confirmar/{token}', [NewsletterSubscriptionController::class, 'confirm'])
         ->where('token', '[A-Za-z0-9]{64}')
         ->middleware('throttle:newsletter-links')
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.confirm');
     Route::post('newsletter/confirmar/{token}', [NewsletterSubscriptionController::class, 'confirmStore'])
         ->where('token', '[A-Za-z0-9]{64}')
         ->middleware('throttle:newsletter-links')
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.confirm.store');
     Route::get('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribe'])
         ->whereNumber('subscription')
         ->middleware(['signed:relative', 'throttle:newsletter-links'])
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.unsubscribe');
     Route::post('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribeStore'])
         ->whereNumber('subscription')
         // Sem limitador: e a recusa de um clique (RFC 8058), que os fornecedores
         // de email fazem de IPs partilhados; perder uma saida e um incumprimento.
         ->middleware('signed:relative')
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.unsubscribe.store');
 
     // O centro de preferencias (os temas da newsletter): assinado como o sair,
@@ -238,10 +249,12 @@ $conversations = function (): void {
     Route::get('email/preferencias/{subscription}', [NewsletterPreferencesController::class, 'show'])
         ->whereNumber('subscription')
         ->middleware(['signed:relative', 'throttle:newsletter-links'])
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.preferences');
     Route::post('email/preferencias/{subscription}', [NewsletterPreferencesController::class, 'store'])
         ->whereNumber('subscription')
         ->middleware(['signed:relative', 'throttle:newsletter-links'])
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.preferences.store');
 };
 

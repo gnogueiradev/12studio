@@ -5,6 +5,7 @@ namespace App\Newsletter;
 use App\Alerts\SystemAlerts;
 use App\Automations\OptOutLink;
 use App\Campaigns\CampaignAudience;
+use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
@@ -66,7 +67,7 @@ class NewsletterSender
     private const ONLY_SCHEDULED_CANCELS = 'Só se cancela uma campanha agendada, antes de começar a sair.';
 
     /** Agendar ou arrancar uma campanha que hoje nao chega a ninguem. */
-    public const NO_RECIPIENTS = 'Esta campanha não chega a ninguém (0 pessoas com o tipo e o segmento escolhidos). Muda o tipo ou o segmento antes de agendar ou enviar.';
+    public const NO_RECIPIENTS = 'Esta campanha não chega a ninguém (0 pessoas com o tipo, o segmento e a língua escolhidos). Muda o tipo, o segmento ou a língua antes de agendar ou enviar.';
 
     /** A janela de agendar, em hora de Lisboa (`email.timezone`): 9h00 a 19h59. */
     private const SCHEDULE_FIRST_HOUR = 9;
@@ -308,7 +309,11 @@ class NewsletterSender
             }
             $type = $campaign->campaignType();
             $campaign->segment = CampaignSegment::clean($type, $campaign->segment);
-            $rendered = $this->renderer->render($campaign);
+            // A lingua da campanha (escolha do dono, sem o interruptor): sem ela,
+            // a de omissao e as linhas sem lingua, como sempre. Uma que a loja
+            // ja nao tem desenha-se sem o prefixo (os links dariam 404).
+            $locale = CampaignLanguage::renderable($campaign);
+            $rendered = $this->renderer->render($campaign, $locale);
 
             $row = [
                 'family' => CampaignType::family($type),
@@ -316,6 +321,7 @@ class NewsletterSender
                 'topic' => CampaignType::topic($type),
                 'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
                 'source_id' => $campaign->id,
+                'locale' => $locale,
                 'status' => OutboundEmail::STATUS_QUEUED,
                 'attempts' => 0,
                 'created_at' => $now,
@@ -401,18 +407,7 @@ class NewsletterSender
             $handled = $this->delivery->deliverAll(
                 $ids,
                 fn (OutboundEmail $row): ?string => $this->skipReason($row),
-                fn (OutboundEmail $row): NewsletterMail => new NewsletterMail(
-                    $newsletter->subject,
-                    (string) $newsletter->preheader,
-                    (string) $newsletter->html,
-                    (string) $newsletter->text,
-                    // Os links so dizem por onde sair; o email vai para o
-                    // endereco congelado na linha, o que o gate verificou.
-                    $this->optOutUrl($row),
-                    $row->family === EmailFamily::MARKETING ? $this->subscriptions->preferencesUrl($this->subscriptionOf($row)) : null,
-                    (string) $row->family,
-                    (string) $row->kind,
-                ),
+                fn (OutboundEmail $row): NewsletterMail => $this->mailFor($newsletter, $row),
                 'Newsletter',
             );
         }
@@ -528,15 +523,43 @@ class NewsletterSender
     }
 
     /**
+     * O email desta linha: o html e o texto congelados, na lingua da campanha
+     * (a da linha; as de antes desta fase nao a tem e herdam a da campanha).
+     * Os links de sair e de preferencias levam o prefixo dessa lingua; o
+     * `List-Unsubscribe` nunca (`OptOutLink::headers`).
+     */
+    private function mailFor(Newsletter $newsletter, OutboundEmail $row): NewsletterMail
+    {
+        // Uma lingua que a loja entretanto desligou fica sem prefixo nos links.
+        $locale = CampaignLanguage::offered(CampaignLanguage::clean($row->locale)) ?? CampaignLanguage::renderable($newsletter);
+
+        $mail = new NewsletterMail(
+            $newsletter->subject,
+            (string) $newsletter->preheader,
+            (string) $newsletter->html,
+            (string) $newsletter->text,
+            // Os links so dizem por onde sair; o email vai para o
+            // endereco congelado na linha, o que o gate verificou.
+            $this->optOutUrl($row, $locale),
+            $row->family === EmailFamily::MARKETING ? $this->subscriptions->preferencesUrl($this->subscriptionOf($row), $locale) : null,
+            (string) $row->family,
+            (string) $row->kind,
+        );
+
+        // A caixa de saida le a lingua do email para a versao do template.
+        return $locale === null ? $mail : $mail->locale($locale);
+    }
+
+    /**
      * O link para sair: o da inscricao da linha (marketing), o das ofertas
      * (cliente), nenhum (transacional). Quem devia ter e nao tem nao sai
      * (lanca, sem o email na mensagem).
      */
-    private function optOutUrl(OutboundEmail $row): ?string
+    private function optOutUrl(OutboundEmail $row, ?string $locale = null): ?string
     {
         return match ($row->family) {
-            EmailFamily::MARKETING => $this->subscriptions->unsubscribeUrl($this->subscriptionOf($row)),
-            EmailFamily::CUSTOMER => OptOutLink::for(EmailFamily::CUSTOMER, $row->email)
+            EmailFamily::MARKETING => $this->subscriptions->unsubscribeUrl($this->subscriptionOf($row), $locale),
+            EmailFamily::CUSTOMER => OptOutLink::for(EmailFamily::CUSTOMER, $row->email, $locale)
                 ?? throw new RuntimeException("A linha #{$row->id} ja nao tem para onde sair."),
             default => null,
         };

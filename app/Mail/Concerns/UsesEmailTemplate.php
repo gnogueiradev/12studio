@@ -2,6 +2,8 @@
 
 namespace App\Mail\Concerns;
 
+use App\Automations\WinBackAutomation;
+use App\Email\Locale\MailLocale;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplateProse;
@@ -18,6 +20,8 @@ use InvalidArgumentException;
  */
 trait UsesEmailTemplate
 {
+    use HasMailLocale;
+
     /** Antes do assunto, fora do template: o "[Teste] " do envio de teste. */
     public string $subjectPrefix = '';
 
@@ -49,21 +53,41 @@ trait UsesEmailTemplate
      */
     abstract protected function templateValues(): array;
 
+    /**
+     * A lingua do template: a do email (`->locale()`), senao a de omissao. O
+     * texto gravado e o por omissao sao os dessa lingua.
+     */
+    protected function templateLocale(): string
+    {
+        return $this->mailLocale();
+    }
+
+    /**
+     * Os recursos das variaveis na lingua do email (o "cliente" de um nome
+     * vazio e portugues).
+     *
+     * @return array<string, string>
+     */
+    protected function templateFallbacks(): array
+    {
+        return TemplateCatalog::fallbacks(TemplateCatalog::get($this->templateKey()), $this->templateLocale());
+    }
+
     protected function templateSubject(string $field = 'subject'): string
     {
         return $this->subjectPrefix.TemplateText::line(
-            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field),
+            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field, $this->templateLocale()),
             $this->templateValues(),
-            TemplateCatalog::get($this->templateKey())->fallbacks(),
+            $this->templateFallbacks(),
         );
     }
 
     protected function templateHtml(string $field): string
     {
         return TemplateText::html(
-            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field),
+            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field, $this->templateLocale()),
             $this->templateValues(),
-            TemplateCatalog::get($this->templateKey())->fallbacks(),
+            $this->templateFallbacks(),
         );
     }
 
@@ -75,9 +99,9 @@ trait UsesEmailTemplate
      */
     protected function templateProse(string ...$fields): array
     {
-        $texts = [...app(EmailTemplates::class)->state($this->templateKey())['fields'], ...$this->templateOverrides];
+        $texts = [...app(EmailTemplates::class)->state($this->templateKey(), $this->templateLocale())['fields'], ...$this->templateOverrides];
         $values = $this->templateValues();
-        $fallbacks = TemplateCatalog::get($this->templateKey())->fallbacks();
+        $fallbacks = $this->templateFallbacks();
         $prose = [];
 
         foreach ($fields as $field) {
@@ -92,10 +116,20 @@ trait UsesEmailTemplate
         return $prose;
     }
 
-    /** O link, ou so o endereco da loja quando o email e uma pre-visualizacao ou um teste. */
+    /**
+     * O link, ou so o endereco da loja quando o email e uma pre-visualizacao
+     * ou um teste: o APP_URL em portugues, a pagina inicial com o prefixo
+     * (`/en`) noutra lingua, como a dos emails verdadeiros.
+     */
     protected function link(string $url): string
     {
-        return $this->inertLinks ? (string) config('app.url') : $url;
+        if (! $this->inertLinks) {
+            return $url;
+        }
+
+        $locale = $this->mailLocale();
+
+        return MailLocale::isDefault($locale) ? (string) config('app.url') : WinBackAutomation::shopUrl($locale);
     }
 
     /**

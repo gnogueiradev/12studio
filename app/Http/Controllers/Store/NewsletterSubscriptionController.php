@@ -35,7 +35,7 @@ class NewsletterSubscriptionController extends Controller
 
     public function confirmStore(Request $request, string $token): Response
     {
-        $state = $this->subscriptions->confirm($token) === null ? 'invalid' : 'done';
+        $state = $this->subscriptions->confirm($token, app()->getLocale()) === null ? 'invalid' : 'done';
 
         return $this->confirmPage($request, $token, $state);
     }

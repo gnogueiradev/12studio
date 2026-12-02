@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools\Write;
 
 use App\Campaigns\CampaignAudience;
+use App\Campaigns\CampaignLanguage;
 use App\Mcp\CurrentToken;
 use App\Mcp\Support\ConfirmationTokens;
 use App\Mcp\Tools\Concerns\HandlesCampaigns;
@@ -44,7 +45,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
  */
 #[Name('campaign_schedule')]
 #[Title('Agendar uma campanha de email')]
-#[Description('Agenda uma campanha (rascunho ou já agendada, que muda de hora) para sair sozinha à hora escolhida. Não há "enviar agora" pelo MCP. Funciona em dois passos. 1) Sem "confirmacao": verifica as regras do backoffice (entre as 9h00 e as 19h59 de Lisboa, pelo menos 10 minutos à frente, até 90 dias, e pelo menos uma pessoa a receber) e devolve o assunto ("subject"), o pré-cabeçalho ("preheader"), o conteúdo em texto ("text"), a frase com quantas pessoas recebem e quando ("sentence"), a hora em Lisboa, o aviso de "1 email por mês" se a última newsletter saiu há pouco ("monthly_warning") e uma "confirmacao" — e NÃO agenda nada. Mostra ao dono o assunto, o conteúdo, a frase, a hora e o aviso, se houver, antes de lhe pedires o sim. 2) Só se o dono disser claramente que sim, repete a chamada com o mesmo id e scheduled_at e essa "confirmacao": aí agenda. A confirmação vale uma vez, durante 10 minutos; se entretanto o conteúdo, o segmento, o número de pessoas ou a hora mudarem, recusa e nada muda: pede de novo o primeiro passo. "scheduled_at" em ISO 8601 ("2026-12-12T10:00"); sem fuso é a hora de Lisboa. Gravar o rascunho depois (campaign_save_draft) tira-lhe a hora.')]
+#[Description('Agenda uma campanha (rascunho ou já agendada, que muda de hora) para sair sozinha à hora escolhida. Não há "enviar agora" pelo MCP. Funciona em dois passos. 1) Sem "confirmacao": verifica as regras do backoffice (entre as 9h00 e as 19h59 de Lisboa, pelo menos 10 minutos à frente, até 90 dias, e pelo menos uma pessoa a receber) e devolve a língua ("locale": null é todas, em português), o assunto ("subject"), o pré-cabeçalho ("preheader"), o conteúdo em texto ("text", na língua da campanha), a frase com quantas pessoas recebem e quando ("sentence"), a hora em Lisboa, o aviso de "1 email por mês" se a última newsletter saiu há pouco ("monthly_warning") e uma "confirmacao" — e NÃO agenda nada. Mostra ao dono o assunto, o conteúdo, a frase, a hora e o aviso, se houver, antes de lhe pedires o sim. 2) Só se o dono disser claramente que sim, repete a chamada com o mesmo id e scheduled_at e essa "confirmacao": aí agenda. A confirmação vale uma vez, durante 10 minutos; se entretanto o conteúdo, o segmento, o número de pessoas ou a hora mudarem, recusa e nada muda: pede de novo o primeiro passo. "scheduled_at" em ISO 8601 ("2026-12-12T10:00"); sem fuso é a hora de Lisboa. Gravar o rascunho depois (campaign_save_draft) tira-lhe a hora.')]
 #[IsDestructive(false)]
 class CampaignScheduleTool extends WriteTool
 {
@@ -96,7 +97,7 @@ class CampaignScheduleTool extends WriteTool
         // servir da erro aqui).
         $this->sender->ensureCanSchedule($campaign, $at);
         $estimate = $this->audience->estimate($campaign);
-        $sentence = $this->audience->sentence($estimate, $at);
+        $sentence = $this->audience->sentence($estimate, $at, CampaignLanguage::of($campaign));
         $warning = $this->sender->monthlyWarning($campaign);
         $content = $this->contentHash($campaign);
         $fingerprint = $this->fingerprint($campaign, $estimate['recipients'], $at, $content, $warning !== null, $user);
@@ -153,6 +154,7 @@ class CampaignScheduleTool extends WriteTool
             'message' => 'Nada mudou. Antes de pedires o sim, mostra ao dono o assunto, o conteúdo ("text"), a frase, a hora e o aviso, se houver; só repete a chamada, com o mesmo id e scheduled_at e esta "confirmacao", se ele disser claramente que sim.',
             'id' => $campaign->id,
             'type' => $campaign->campaignType(),
+            'locale' => CampaignLanguage::of($campaign),
             'subject' => $campaign->subject,
             'preheader' => $campaign->preheader,
             'text' => $this->bodyText($campaign),
@@ -170,13 +172,13 @@ class CampaignScheduleTool extends WriteTool
     }
 
     /**
-     * O corpo do email em texto, como vai sair (o `NewsletterRenderer`), sem
-     * o rodape (a morada e o email da loja e as linhas de sair), que e igual
-     * em todas.
+     * O corpo do email em texto, como vai sair (o `NewsletterRenderer`, na
+     * lingua da campanha), sem o rodape (a morada e o email da loja e as
+     * linhas de sair), que e igual em todas.
      */
     private function bodyText(Newsletter $campaign): string
     {
-        $text = $this->renderer->render($campaign)['text'];
+        $text = $this->renderer->render($campaign, CampaignLanguage::renderable($campaign))['text'];
 
         // O rodape comeca na ultima linha "--" (sem blocos, logo no inicio).
         if ($text === '--' || str_starts_with($text, "--\n")) {
@@ -263,7 +265,8 @@ class CampaignScheduleTool extends WriteTool
 
     /**
      * O que a confirmacao autoriza: a campanha, quantos recebem, a hora, o
-     * conteudo (`contentHash`), se havia o aviso mensal, a conta e o token.
+     * conteudo (`contentHash`, que leva a lingua), se havia o aviso mensal, a
+     * conta e o token.
      */
     private function fingerprint(Newsletter $campaign, int $recipients, CarbonImmutable $at, string $content, bool $monthlyWarning, User $user): string
     {
@@ -278,11 +281,12 @@ class CampaignScheduleTool extends WriteTool
         ], JSON_THROW_ON_ERROR));
     }
 
-    /** O conteudo como esta gravado: tipo, assunto, pre-cabecalho, seccoes e segmento. */
+    /** O conteudo como esta gravado: tipo, lingua, assunto, pre-cabecalho, seccoes e segmento. */
     private function contentHash(Newsletter $campaign): string
     {
         return hash('sha256', json_encode([
             'type' => $campaign->campaignType(),
+            'locale' => CampaignLanguage::of($campaign),
             'subject' => $campaign->subject,
             'preheader' => $campaign->preheader,
             'sections' => $campaign->sections,

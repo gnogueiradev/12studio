@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Email\Templates;
 
+use App\Email\Locale\LocalizedEmails;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
 use App\Marketing\ContactKey;
@@ -10,6 +11,8 @@ use App\Models\EmailTemplateRevision;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
 use App\Models\User;
+use App\Services\SettingService;
+use App\Services\StoreSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\SentMessage;
 use Illuminate\Mail\Transport\ArrayTransport;
@@ -255,6 +258,192 @@ class TemplateAdminTest extends TestCase
 
         $this->assertSame('[Teste] Encomenda 2026-0042: falta o pagamento', $this->sentMessages()->last()?->getOriginalMessage()->getSubject());
         $this->assertSame(0, OutboundEmail::query()->count());
+    }
+
+    public function test_the_editor_saves_and_previews_english_separately(): void
+    {
+        $admin = $this->admin();
+        $edit = route('admin.marketing.templates.edit', ['key' => 'order_shipped', 'locale' => 'en']);
+
+        $this->actingAs($admin)
+            ->get($edit)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('locale', 'en')
+                ->where('locales', [
+                    ['value' => 'pt', 'label' => 'Português'],
+                    ['value' => 'es', 'label' => 'Espanhol'],
+                    ['value' => 'en', 'label' => 'Inglês'],
+                    ['value' => 'fr', 'label' => 'Francês'],
+                ])
+                ->where('values.subject', 'Your order {{encomenda}} is on its way')
+                ->where('version', 0));
+
+        $this->actingAs($admin)->from($edit)
+            ->put(route('admin.marketing.templates.update', 'order_shipped'), ['locale' => 'en', 'version' => 0, 'subject' => 'On its way: {{encomenda}}'])
+            ->assertRedirect($edit)
+            ->assertSessionHasNoErrors();
+
+        // Gravar o ingles nao toca no portugues, e cada lingua tem a sua versao.
+        $english = EmailTemplate::query()->where('locale', 'en')->sole();
+        $this->assertSame(['subject' => 'On its way: {{encomenda}}'], $english->content);
+        $this->assertSame(1, $english->version);
+        $this->assertSame(0, EmailTemplate::query()->where('locale', 'pt')->count());
+
+        $this->actingAs($admin)
+            ->get($edit)
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('values.subject', 'On its way: {{encomenda}}')
+                ->where('saved.subject', true)
+                ->where('version', 1)
+                ->has('revisions', 1));
+
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.templates.edit', 'order_shipped'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('locale', 'pt')
+                ->where('values.subject', 'A tua encomenda {{encomenda}} seguiu viagem')
+                ->where('version', 0)
+                ->has('revisions', 0));
+
+        // A pre-visualizacao e a de cada lingua.
+        $preview = $this->actingAs($admin)->get(route('admin.marketing.templates.preview', ['key' => 'order_shipped', 'locale' => 'en']));
+        $preview->assertOk();
+        $this->assertSame('On its way: 2026-0042', rawurldecode((string) $preview->headers->get('X-Template-Subject')));
+        $this->assertSame(
+            'A tua encomenda 2026-0042 seguiu viagem',
+            rawurldecode((string) $this->actingAs($admin)->get(route('admin.marketing.templates.preview', 'order_shipped'))->headers->get('X-Template-Subject')),
+        );
+
+        // Repor e restaurar tambem sao so desta lingua.
+        $this->actingAs($admin)->from($edit)
+            ->put(route('admin.marketing.templates.update', 'order_shipped'), ['locale' => 'en', 'version' => 1, 'subject' => 'Shipped: {{encomenda}}'])
+            ->assertSessionHasNoErrors();
+        $first = $english->revisions()->where('version', 1)->sole();
+
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.restore', ['key' => 'order_shipped', 'revision' => $first->id]), ['locale' => 'en', 'version' => 2])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(['subject' => 'On its way: {{encomenda}}'], $english->refresh()->content);
+
+        // Uma revisao do ingles nao se restaura no portugues.
+        app(EmailTemplates::class)->saveLayered('order_shipped', ['subject' => 'Portugues'], 0, null);
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.restore', ['key' => 'order_shipped', 'revision' => $first->id]), ['version' => 1])
+            ->assertSessionHasErrors('revision');
+
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.reset', 'order_shipped'), ['locale' => 'en', 'version' => 3])
+            ->assertSessionHasNoErrors();
+        $this->assertSame([], $english->refresh()->content);
+        $this->assertSame(['subject' => 'Portugues'], EmailTemplate::query()->where('locale', 'pt')->sole()->content);
+
+        // A lista diz que linguas tem texto gravado (o ingles foi reposto).
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.templates.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('templates.2.key', 'order_shipped')
+                ->where('templates.2.languages', ['pt'])
+                ->where('templates.2.changed', true));
+    }
+
+    public function test_an_unknown_or_disabled_language_is_refused_in_the_editor(): void
+    {
+        $admin = $this->admin();
+        app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'en']);
+
+        foreach (['xx', 'fr'] as $locale) {
+            $this->actingAs($admin)->get(route('admin.marketing.templates.edit', ['key' => 'order_shipped', 'locale' => $locale]))->assertStatus(422);
+            $this->actingAs($admin)->get(route('admin.marketing.templates.preview', ['key' => 'order_shipped', 'locale' => $locale]))->assertStatus(422);
+            $this->actingAs($admin)->post(route('admin.marketing.templates.test', 'order_shipped'), ['locale' => $locale])->assertSessionHasErrors('locale');
+            $this->actingAs($admin)->put(route('admin.marketing.templates.update', 'order_shipped'), ['locale' => $locale, 'version' => 0, 'subject' => 'X'])->assertSessionHasErrors('locale');
+            $this->actingAs($admin)->post(route('admin.marketing.templates.reset', 'order_shipped'), ['locale' => $locale, 'version' => 0])->assertSessionHasErrors('locale');
+        }
+
+        $this->assertDatabaseCount('email_templates', 0);
+        $this->assertCount(0, $this->sentMessages());
+
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.templates.edit', ['key' => 'order_shipped', 'locale' => 'en']))
+            ->assertInertia(fn (Assert $page) => $page->where('locales', [
+                ['value' => 'pt', 'label' => 'Português'],
+                ['value' => 'en', 'label' => 'Inglês'],
+            ]));
+    }
+
+    public function test_the_test_mail_goes_in_the_selected_language(): void
+    {
+        Queue::fake();
+        $admin = $this->admin();
+        app(EmailTemplates::class)->saveLayered('order_shipped', ['subject' => 'On its way: {{encomenda}}'], 0, null, 'en');
+
+        $this->actingAs($admin)
+            ->post(route('admin.marketing.templates.test', 'order_shipped'), ['locale' => 'en'])
+            ->assertSessionHasNoErrors();
+
+        $email = $this->sentMessages()->last()?->getOriginalMessage();
+        $this->assertInstanceOf(Email::class, $email);
+        $this->assertSame('[Teste] On its way: 2026-0042', $email->getSubject());
+        $this->assertStringContainsString('lang="en"', (string) $email->getHtmlBody());
+
+        // Sem lingua, portugues como sempre.
+        $this->actingAs($admin)->post(route('admin.marketing.templates.test', 'order_shipped'))->assertSessionHasNoErrors();
+        $this->assertSame('[Teste] A tua encomenda 2026-0042 seguiu viagem', $this->sentMessages()->last()?->getOriginalMessage()->getSubject());
+    }
+
+    private function confirmed(User $user): static
+    {
+        return $this->actingAs($user)->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    }
+
+    public function test_only_the_owner_can_switch_localized_emails_and_it_asks_for_the_password(): void
+    {
+        $switch = app(LocalizedEmails::class);
+        $this->assertFalse($switch->enabled());
+
+        // Sem password confirmada ha instantes: vai confirmar primeiro.
+        $this->actingAs(User::factory()->owner()->create())
+            ->post(route('admin.marketing.templates.languages'), ['enabled' => true])
+            ->assertRedirect(route('password.confirm'));
+        $this->assertFalse($switch->enabled());
+
+        // Um admin que nao e o dono, mesmo com a password confirmada.
+        $this->confirmed(User::factory()->admin()->create())
+            ->post(route('admin.marketing.templates.languages'), ['enabled' => true])
+            ->assertForbidden();
+        $this->assertFalse($switch->enabled());
+
+        $this->actingAs(User::factory()->production()->create())
+            ->post(route('admin.marketing.templates.languages'), ['enabled' => true])
+            ->assertForbidden();
+
+        // O dono liga...
+        $owner = User::factory()->owner()->create();
+        $this->confirmed($owner)
+            ->post(route('admin.marketing.templates.languages'), ['enabled' => true])
+            ->assertRedirect(route('admin.marketing.templates.index'));
+        $this->assertTrue($switch->enabled());
+
+        $this->confirmed($owner)
+            ->get(route('admin.marketing.templates.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('localized', true)
+                ->where('canToggle', true));
+
+        // ... e desliga.
+        $this->confirmed($owner)
+            ->post(route('admin.marketing.templates.languages'), ['enabled' => false])
+            ->assertRedirect(route('admin.marketing.templates.index'));
+        $this->assertFalse($switch->enabled());
+
+        $this->confirmed($owner)
+            ->post(route('admin.marketing.templates.languages'), [])
+            ->assertSessionHasErrors('enabled');
+
+        // A equipa ve o estado, sem o poder mudar.
+        $this->actingAs($this->admin())
+            ->get(route('admin.marketing.templates.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('localized', false)->where('canToggle', false));
     }
 
     public function test_reset_and_restore_with_versions(): void

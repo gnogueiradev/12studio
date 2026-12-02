@@ -3,6 +3,7 @@
 namespace App\Shop;
 
 use App\Customers\CustomerDirectory;
+use App\Email\Locale\MailLocale;
 use App\Mail\OrderConfirmationMail;
 use App\Models\Cart;
 use App\Models\Checkout;
@@ -113,6 +114,7 @@ class CheckoutCompletion
             'user_id' => $account?->id,
             'customer_name' => (string) ($customer['name'] ?? ''),
             'email' => (string) ($customer['email'] ?? ''),
+            'locale' => $checkout->locale,
             'phone' => $customer['phone'] ?? null,
             'nif' => $customer['nif'] ?? null,
             'shipping_address' => $checkout->shipping_address,
@@ -157,7 +159,7 @@ class CheckoutCompletion
 
         // Queued e afterCommit: sai so se a encomenda ficar, uma vez.
         if (filled($order->email)) {
-            Mail::to($order->email)->send(new OrderConfirmationMail($order));
+            Mail::to($order->email)->locale(MailLocale::effective(MailLocale::forOrder($order)))->send(new OrderConfirmationMail($order));
         }
 
         return $order;
@@ -196,7 +198,7 @@ class CheckoutCompletion
             return $signedIn;
         }
 
-        $user = $this->customers->forPurchase((string) ($customer['email'] ?? ''), $customer);
+        $user = $this->customers->forPurchase((string) ($customer['email'] ?? ''), $customer, $checkout->locale);
 
         if ($user !== null && $optOut === true && $user->marketing_opt_out_at === null) {
             $user->forceFill(['marketing_opt_out_at' => now()])->save();

@@ -2,6 +2,7 @@
 
 namespace App\Customers;
 
+use App\Email\Locale\MailLocale;
 use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
@@ -104,14 +105,32 @@ class CustomerDirectory
     }
 
     /**
+     * A lingua da montra em que a pessoa esta agora (so a que um pedido da
+     * montra passa): a conta fica com a da ultima vez que comprou, entrou ou
+     * se registou. Sem lingua (null) ou desconhecida, nada muda.
+     */
+    public function rememberLocale(User $user, ?string $locale): void
+    {
+        $locale = MailLocale::storable($locale);
+
+        if ($locale !== null && $user->locale !== $locale) {
+            $user->forceFill(['locale' => $locale])->save();
+        }
+    }
+
+    /**
      * A conta a que uma compra pertence. Um cliente que ja existe volta como
      * esta: comprar sem entrar nunca lhe altera nada. Se nao existe, nasce
      * so com o email (e a parte dele como nome), sem email verificado e com uma password que
      * ninguem conhece.
      *
+     * `$locale` (a do checkout) so entra numa conta que nasce agora ou que
+     * ainda nao tem lingua: o email de quem compra sem entrar nao esta provado
+     * e nunca muda a lingua que uma conta ja tem.
+     *
      * @param  array<string, mixed>  $customer
      */
-    public function forPurchase(string $email, array $customer): ?User
+    public function forPurchase(string $email, array $customer, ?string $locale = null): ?User
     {
         $normalized = PromoCode::normalizeEmail($email);
 
@@ -132,7 +151,20 @@ class CustomerDirectory
         $existing = $matches->first();
 
         if ($existing !== null) {
-            return $existing->isStaff() ? null : $existing;
+            if ($existing->isStaff()) {
+                return null;
+            }
+
+            // Uma conta sem lingua (a de antes desta fase) fica com a da
+            // compra; uma que ja a tem nao muda, porque o email nao esta provado.
+            if ($existing->locale === null && ($storable = MailLocale::storable($locale)) !== null) {
+                // Condicional na BD: nunca sobrepoe uma lingua gravada entretanto.
+                User::query()->whereKey($existing->getKey())->whereNull('locale')->update(['locale' => $storable]);
+                $existing->locale = $storable;
+                $existing->syncOriginal();
+            }
+
+            return $existing;
         }
 
         try {
@@ -148,6 +180,7 @@ class CustomerDirectory
                 'name' => Str::before($normalized, '@'),
                 'email' => $normalized,
                 'password' => Hash::make(Str::password(32)),
+                'locale' => MailLocale::storable($locale),
             ]));
         } catch (UniqueConstraintViolationException) {
             // Outro aviso criou a mesma conta entre a procura e o create:

@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools\Read;
 
 use App\Campaigns\CampaignAudience;
+use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignType;
 use App\Email\Tracking\ClickTracking;
 use App\Marketing\MarketingStats;
@@ -30,7 +31,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('campaign_get')]
 #[Title('Ver uma campanha de email')]
-#[Description('Uma campanha: tipo, estado, assunto, pré-cabeçalho, secções (o conteúdo, tal como campaign_save_draft o recebe), segmento, os segmentos e os blocos que o tipo aceita, as horas (de Lisboa) e, enquanto se pode mexer (rascunho ou agendada), "estimate": quantas pessoas recebem, quantas saltam (sem base, suprimidas) e a frase que o dono vê no backoffice. Se o segmento gravado deixou de servir, "estimate" é null e "audience_error" diz porquê. Depois de sair, "counts" tem os números do envio. "stats": pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos ("click_tracking": se a medição de cliques está ligada). "monthly_warning" (só no tipo newsletter): dias desde a última newsletter, se foram menos de 25. Nunca traz emails de destinatários.')]
+#[Description('Uma campanha: tipo, estado, língua ("locale": null é todas, em português), assunto, pré-cabeçalho, secções (o conteúdo, tal como campaign_save_draft o recebe), segmento, os segmentos e os blocos que o tipo aceita, as horas (de Lisboa) e, enquanto se pode mexer (rascunho ou agendada), "estimate": quantas pessoas recebem, quantas saltam (sem base, suprimidas) e a frase que o dono vê no backoffice. Se o segmento gravado deixou de servir, "estimate" é null e "audience_error" diz porquê. Depois de sair, "counts" tem os números do envio. "stats": pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos ("click_tracking": se a medição de cliques está ligada). "monthly_warning" (só no tipo newsletter): dias desde a última newsletter, se foram menos de 25. Nunca traz emails de destinatários.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class CampaignGetTool extends StudioTool
@@ -79,6 +80,7 @@ class CampaignGetTool extends StudioTool
             'id' => $campaign->id,
             'type' => $type,
             'type_label' => CampaignType::label($type),
+            'locale' => CampaignLanguage::of($campaign),
             'status' => $campaign->status,
             'editable' => $editable,
             'subject' => $campaign->subject,
@@ -113,6 +115,6 @@ class CampaignGetTool extends StudioTool
         $estimate = $this->audience->estimate($campaign);
         $at = $campaign->status === Newsletter::STATUS_SCHEDULED ? $campaign->scheduled_at?->toImmutable() : null;
 
-        return [...$estimate, 'sentence' => $this->audience->sentence($estimate, $at)];
+        return [...$estimate, 'sentence' => $this->audience->sentence($estimate, $at, CampaignLanguage::of($campaign))];
     }
 }

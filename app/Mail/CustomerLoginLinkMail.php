@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Email\EmailFamily;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\HasMailLocale;
 use App\Services\BrandSettings;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -18,7 +19,7 @@ use Illuminate\Mail\Mailables\Envelope;
  */
 class CustomerLoginLinkMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
 {
-    use DeclaresEmailFamily, Queueable;
+    use DeclaresEmailFamily, HasMailLocale, Queueable;
 
     public function __construct(
         public string $url,
@@ -40,7 +41,7 @@ class CustomerLoginLinkMail extends Mailable implements ShouldBeEncrypted, Shoul
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'O teu link para entrar na '.app(BrandSettings::class)->name(),
+            subject: __('emails.login_link.subject', ['brand' => app(BrandSettings::class)->name()], $this->mailLocale()),
         );
     }
 

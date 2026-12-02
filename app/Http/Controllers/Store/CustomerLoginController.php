@@ -59,7 +59,7 @@ class CustomerLoginController extends Controller
 
         // A caixa da newsletter nao viaja aqui: o email so fica provado
         // quando o link se usa, e e nessa pagina que ela se marca.
-        $this->links->send($data['email'], $data['voltar'] ?? null);
+        $this->links->send($data['email'], $data['voltar'] ?? null, app()->getLocale());
         LoginLinkBrowser::remember($data['email']);
         $this->toast(trans('store.account.sent'));
 
@@ -97,7 +97,7 @@ class CustomerLoginController extends Controller
 
         // Antes de `enter`, que gasta o link e com ele o caminho de volta.
         $returnTo = $this->links->pendingReturnPath($token);
-        $user = $this->links->enter($token);
+        $user = $this->links->enter($token, app()->getLocale());
 
         if ($user === null) {
             $this->toast(trans('store.account.link_invalid'), 'error');
@@ -111,7 +111,7 @@ class CustomerLoginController extends Controller
         // O link foi usado, logo o email esta provado, e a caixa (nunca
         // marcada por omissao) e um consentimento explicito.
         if ($request->boolean('newsletter')) {
-            $this->newsletter->subscribeVerified((string) $user->email, NewsletterSubscription::SOURCE_LOGIN_LINK, $user);
+            $this->newsletter->subscribeVerified((string) $user->email, NewsletterSubscription::SOURCE_LOGIN_LINK, $user, locale: app()->getLocale());
         }
 
         // O caminho de volta ja leva o prefixo de idioma de onde a pessoa

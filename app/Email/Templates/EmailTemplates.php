@@ -2,6 +2,7 @@
 
 namespace App\Email\Templates;
 
+use App\Email\Locale\MailLocale;
 use App\Models\EmailTemplate;
 use App\Models\EmailTemplateRevision;
 use App\Models\User;
@@ -24,6 +25,12 @@ use PDOException;
  * ou, na primeira gravacao, um `insert` cuja chave unica apanha a corrida de
  * duas abas; depois a revisao e o corte nas ultimas 20. A BD presa por outra
  * escrita conta tambem como versao antiga.
+ *
+ * Os textos do catalogo guardam-se por lingua: uma linha por `(key, locale)`,
+ * cada uma com a sua versao e as suas revisoes. Gravar o portugues nao muda o
+ * ingles. Sem nada gravado numa lingua, o texto e o dessa lingua no
+ * `lang/{locale}/emails.php` (o portugues fica no catalogo) e, na falta dele,
+ * o portugues. Os modelos de newsletter (`blocks`) ficam em portugues.
  */
 class EmailTemplates
 {
@@ -37,50 +44,55 @@ class EmailTemplates
 
     public const MAX_PREHEADER = 150;
 
-    /** O texto gravado do campo, ou o do catalogo se o campo nunca foi gravado (ou foi reposto). */
-    public function value(string $key, string $field): string
+    /** Os modelos de newsletter nao tem lingua: ficam na de omissao. */
+    private const BLOCKS_LOCALE = 'pt';
+
+    /** O texto gravado do campo nesta lingua, ou o por omissao dela se o campo nunca foi gravado (ou foi reposto). */
+    public function value(string $key, string $field, string $locale = 'pt'): string
     {
         $definition = $this->definition($key, $field);
-        $content = $this->find($key)->content ?? [];
+        $content = $this->find($key, $locale)->content ?? [];
 
         return array_key_exists($field, $content)
             ? (string) $content[$field]
-            : $definition->defaults[$field] ?? '';
+            : TemplateCatalog::defaultText($definition, $field, $locale);
     }
 
     /**
      * @return array{fields: array<string, string>, saved: array<string, bool>, version: int}
      */
-    public function state(string $key): array
+    public function state(string $key, string $locale = 'pt'): array
     {
         $definition = TemplateCatalog::get($key);
-        $template = $this->find($key);
+        $template = $this->find($key, $locale);
         $content = $template->content ?? [];
         $fields = [];
         $saved = [];
 
         foreach ($definition->fieldNames() as $name) {
             $saved[$name] = array_key_exists($name, $content);
-            $fields[$name] = $saved[$name] ? (string) $content[$name] : $definition->defaults[$name] ?? '';
+            $fields[$name] = $saved[$name] ? (string) $content[$name] : TemplateCatalog::defaultText($definition, $name, $locale);
         }
 
         return ['fields' => $fields, 'saved' => $saved, 'version' => $template->version ?? 0];
     }
 
     /**
-     * Grava os campos dados; os outros ficam como estavam (gravados ou do
-     * catalogo). Um campo vazio (ou null) fica gravado vazio. Sem nada a mudar
+     * Grava os campos dados, so nesta lingua; os outros ficam como estavam
+     * (gravados ou por omissao). Um campo vazio (ou null) fica gravado vazio. Sem nada a mudar
      * nao escreve: devolve o que esta gravado (versao 0, por gravar, se nada).
      *
      * @param  array<string, mixed>  $fields
      *
      * @throws ValidationException
      * @throws StaleTemplateException
+     * @throws InvalidArgumentException uma lingua que o config nao conhece
      */
-    public function saveLayered(string $key, array $fields, int $expectedVersion, ?User $by): EmailTemplate
+    public function saveLayered(string $key, array $fields, int $expectedVersion, ?User $by, string $locale = 'pt'): EmailTemplate
     {
+        $this->assertKnownLocale($locale);
         $clean = $this->cleanLayered($key, $fields);
-        $current = $this->find($key);
+        $current = $this->find($key, $locale);
         $content = $current->content ?? [];
 
         // Nada muda (nenhum campo, ou os mesmos textos ja gravados): nem linha
@@ -88,6 +100,7 @@ class EmailTemplates
         if ($clean === [] || ($current !== null && array_merge($content, $clean) === $content)) {
             return $current ?? (new EmailTemplate)->forceFill([
                 'key' => $key,
+                'locale' => $locale,
                 'type' => EmailTemplate::TYPE_LAYERED,
                 'version' => 0,
                 'content' => [],
@@ -97,6 +110,7 @@ class EmailTemplates
         return $this->write(
             null,
             $key,
+            $locale,
             EmailTemplate::TYPE_LAYERED,
             $expectedVersion,
             fn (?EmailTemplate $current): array => ['content' => array_merge($current->content ?? [], $clean)],
@@ -152,19 +166,25 @@ class EmailTemplates
             'content' => ['sections' => $sections],
         ];
 
-        return $this->write($template, null, EmailTemplate::TYPE_BLOCKS, $expectedVersion, fn (): array => $attributes, $by);
+        return $this->write($template, null, self::BLOCKS_LOCALE, EmailTemplate::TYPE_BLOCKS, $expectedVersion, fn (): array => $attributes, $by);
     }
 
     /**
      * Volta a uma revisao, como uma gravacao nova (com a sua propria revisao).
+     * `$locale` e a lingua que quem pede esta a ver: um template de outra
+     * lingua recusa-se, como uma revisao de outro template.
      *
      * @throws ValidationException
      * @throws StaleTemplateException
      */
-    public function restore(EmailTemplate $t, EmailTemplateRevision $r, int $expectedVersion, ?User $by): EmailTemplate
+    public function restore(EmailTemplate $t, EmailTemplateRevision $r, int $expectedVersion, ?User $by, string $locale = 'pt'): EmailTemplate
     {
         if ($r->email_template_id !== $t->id) {
             throw ValidationException::withMessages(['revision' => 'Esta versão não é deste template.']);
+        }
+
+        if ($t->locale !== $locale) {
+            throw ValidationException::withMessages(['revision' => 'Esta versão não é desta língua.']);
         }
 
         if ($t->type === EmailTemplate::TYPE_BLOCKS) {
@@ -183,22 +203,25 @@ class EmailTemplates
             )];
         }
 
-        return $this->write($t, $t->key, $t->type, $expectedVersion, fn (): array => $attributes, $by);
+        return $this->write($t, $t->key, $t->locale, $t->type, $expectedVersion, fn (): array => $attributes, $by);
     }
 
     /**
-     * "Repor o original": os campos saem das gravacoes e o texto volta a ser o
-     * do catalogo (com as correcoes que la entrarem depois).
+     * "Repor o original", so nesta lingua: os campos saem das gravacoes e o
+     * texto volta a ser o por omissao (com as correcoes que la entrarem
+     * depois).
      *
      * @throws StaleTemplateException
+     * @throws InvalidArgumentException uma lingua que o config nao conhece
      */
-    public function reset(string $key, int $expectedVersion, ?User $by): void
+    public function reset(string $key, int $expectedVersion, ?User $by, string $locale = 'pt'): void
     {
+        $this->assertKnownLocale($locale);
         $names = array_flip(TemplateCatalog::get($key)->fieldNames());
 
         if ($expectedVersion === 0) {
             // Nada gravado, nada a repor; se entretanto alguem gravou, avisa.
-            if ($this->find($key) !== null) {
+            if ($this->find($key, $locale) !== null) {
                 throw new StaleTemplateException;
             }
 
@@ -208,6 +231,7 @@ class EmailTemplates
         $this->write(
             null,
             $key,
+            $locale,
             EmailTemplate::TYPE_LAYERED,
             $expectedVersion,
             fn (?EmailTemplate $current): array => ['content' => array_diff_key($current->content ?? [], $names)],
@@ -215,9 +239,18 @@ class EmailTemplates
         );
     }
 
-    private function find(string $key): ?EmailTemplate
+    /** A linha gravada desta lingua (cada lingua tem a sua). */
+    public function find(string $key, string $locale = 'pt'): ?EmailTemplate
     {
-        return EmailTemplate::query()->where('key', $key)->first();
+        return EmailTemplate::query()->where('key', $key)->where('locale', $locale)->first();
+    }
+
+    /** So se grava numa lingua que o config conhece. */
+    private function assertKnownLocale(string $locale): void
+    {
+        if (! MailLocale::isKnown($locale)) {
+            throw new InvalidArgumentException("Língua desconhecida: {$locale}");
+        }
     }
 
     private function definition(string $key, string $field): TemplateDefinition
@@ -303,13 +336,14 @@ class EmailTemplates
      *
      * @throws StaleTemplateException
      */
-    private function write(?EmailTemplate $template, ?string $key, string $type, int $expectedVersion, Closure $changes, ?User $by): EmailTemplate
+    private function write(?EmailTemplate $template, ?string $key, string $locale, string $type, int $expectedVersion, Closure $changes, ?User $by): EmailTemplate
     {
         try {
-            return DB::transaction(function () use ($template, $key, $type, $expectedVersion, $changes, $by): EmailTemplate {
+            return DB::transaction(function () use ($template, $key, $locale, $type, $expectedVersion, $changes, $by): EmailTemplate {
                 if ($expectedVersion === 0) {
                     // Quem leu "nada gravado" so pode criar. Se outra aba criou
-                    // primeiro, a chave unica recusa o insert.
+                    // primeiro (nesta lingua), a chave unica `(key, locale)`
+                    // recusa o insert.
                     if ($template !== null) {
                         throw new StaleTemplateException;
                     }
@@ -317,6 +351,7 @@ class EmailTemplates
                     $current = EmailTemplate::query()->create([
                         ...$changes(null),
                         'key' => $key,
+                        'locale' => $locale,
                         'type' => $type,
                         'version' => 1,
                         'updated_by' => $by?->id,
@@ -324,7 +359,7 @@ class EmailTemplates
                 } else {
                     $current = $template !== null
                         ? EmailTemplate::query()->find($template->id)
-                        : ($key !== null ? $this->find($key) : null);
+                        : ($key !== null ? $this->find($key, $locale) : null);
 
                     if ($current === null || $current->version !== $expectedVersion) {
                         throw new StaleTemplateException;

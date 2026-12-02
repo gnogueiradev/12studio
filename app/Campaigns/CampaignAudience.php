@@ -4,11 +4,13 @@ namespace App\Campaigns;
 
 use App\Customers\CustomerBase;
 use App\Email\EmailFamily;
+use App\Email\Locale\MailLocale;
 use App\Email\Suppressions;
 use App\Marketing\Purchases;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Generator;
 use Illuminate\Database\Eloquent\Builder;
@@ -53,6 +55,12 @@ use Illuminate\Validation\ValidationException;
  * mesma regra do gate (`accepts`), sem o `json_each` do SQLite, e chega para
  * milhares de linhas. As supressoes leem-se uma vez (os hashes da familia).
  *
+ * A lingua da campanha (`CampaignLanguage`) filtra a populacao antes de tudo o
+ * resto: so fica quem tem essa lingua (`MailLocale::pick` da lingua da
+ * inscricao e, a seguir, da conta com o mesmo email; sem nenhuma, a de
+ * omissao). As linguas leem-se em lotes (duas consultas por 500 pessoas), nunca
+ * uma a uma. Sem lingua nao se le nada: vai a todos, como sempre.
+ *
  * Um segmento gravado que deixou de servir (uma categoria apagada, um tipo
  * mudado) da `ValidationException`, nunca cai em silencio para "todos".
  *
@@ -83,11 +91,12 @@ class CampaignAudience
     {
         $type = $newsletter->campaignType();
         $segment = CampaignSegment::clean($type, $newsletter->segment);
+        $language = CampaignLanguage::of($newsletter);
 
-        return LazyCollection::make(function () use ($type, $segment) {
+        return LazyCollection::make(function () use ($type, $segment, $language) {
             $suppressed = $this->suppressions->blockedHashes(CampaignType::family($type));
 
-            foreach ($this->population($type, $segment) as $person) {
+            foreach ($this->population($type, $segment, $language) as $person) {
                 if ($person['in_base'] && ! isset($suppressed[Suppressions::hash($person['email'])])) {
                     yield ['email' => $person['email'], 'subscription_id' => $person['subscription_id']];
                 }
@@ -107,12 +116,13 @@ class CampaignAudience
         $type = $newsletter->campaignType();
         $segment = CampaignSegment::clean($type, $newsletter->segment);
         $suppressed = $this->suppressions->blockedHashes(CampaignType::family($type));
+        $language = CampaignLanguage::of($newsletter);
 
         $recipients = 0;
         $blocked = 0;
         $noBase = 0;
 
-        foreach ($this->population($type, $segment) as $person) {
+        foreach ($this->population($type, $segment, $language) as $person) {
             if (! $person['in_base']) {
                 $noBase++;
             } elseif (isset($suppressed[Suppressions::hash($person['email'])])) {
@@ -128,19 +138,23 @@ class CampaignAudience
     /**
      * A frase do ecra, a partir de um `estimate()`: "Vai para 312 pessoas,
      * sabado, 12 de dezembro, as 10h00; 14 saltam (8 sem base, 6
-     * suprimidas)." Sem hora diz "agora"; sem saltos acaba antes do ponto e
-     * virgula. A hora e o dia sao os de Lisboa (`email.timezone`), em
+     * suprimidas)." Com lingua, "Vai para 312 pessoas em ingles, sabado...".
+     * Sem hora diz "agora"; sem saltos acaba antes do ponto e virgula. A hora e o dia sao os de Lisboa (`email.timezone`), em
      * portugues. Nunca leva um email.
      *
      * @param  array{recipients: int, skipped: array{suppressed: int, no_base: int}}  $estimate
      */
-    public function sentence(array $estimate, ?CarbonImmutable $at): string
+    public function sentence(array $estimate, ?CarbonImmutable $at, ?string $language = null): string
     {
         $recipients = $estimate['recipients'];
         $noBase = $estimate['skipped']['no_base'];
         $suppressed = $estimate['skipped']['suppressed'];
 
         $sentence = 'Vai para '.($recipients === 1 ? '1 pessoa' : "{$recipients} pessoas");
+
+        if ($phrase = CampaignLanguage::phrase($language)) {
+            $sentence .= ' '.$phrase;
+        }
 
         if ($at === null) {
             $sentence .= ' agora';
@@ -183,7 +197,20 @@ class CampaignAudience
      * @param  array{key: string, category_id?: int}  $segment
      * @return Generator<int, Person>
      */
-    private function population(string $type, array $segment): Generator
+    private function population(string $type, array $segment, ?string $language = null): Generator
+    {
+        $people = $this->everyone($type, $segment);
+
+        return $language === null ? $people : $this->inLanguage($people, $language);
+    }
+
+    /**
+     * O segmento aplicado, de qualquer lingua.
+     *
+     * @param  array{key: string, category_id?: int}  $segment
+     * @return Generator<int, Person>
+     */
+    private function everyone(string $type, array $segment): Generator
     {
         $family = CampaignType::family($type);
 
@@ -196,6 +223,82 @@ class CampaignAudience
                 yield self::person($email, null, true);
             }
         }
+    }
+
+    /**
+     * So quem tem esta lingua: a da inscricao e, se faltar ou a loja ja nao a
+     * tiver, a da conta com o mesmo email; sem nenhuma, a de omissao (por isso
+     * `pt` apanha quem nao tem lingua).
+     *
+     * A ordem e de proposito a contraria da `MailLocale::forEmail` (a conta
+     * primeiro): numa campanha olha-se primeiro para a inscricao, porque e
+     * nela que esta o consentimento de marketing e a lingua em que a pessoa
+     * o deu; so sem ela, a conta com o mesmo email.
+     *
+     * @param  Generator<int, Person>  $people
+     * @return Generator<int, Person>
+     */
+    private function inLanguage(Generator $people, string $language): Generator
+    {
+        foreach (LazyCollection::make(fn () => yield from $people)->chunk(self::CHUNK) as $chunk) {
+            $batch = $chunk->values()->all();
+            $stored = $this->storedLocales($batch);
+
+            foreach ($batch as $person) {
+                $subscription = ($person['subscription_id'] !== null ? ($stored['byId'][$person['subscription_id']] ?? null) : null)
+                    ?? ($stored['subscriptions'][$person['email']] ?? null);
+
+                if (MailLocale::pick($subscription, $stored['users'][$person['email']] ?? null) === $language) {
+                    yield $person;
+                }
+            }
+        }
+    }
+
+    /**
+     * As linguas guardadas de um lote, em duas consultas: as inscricoes (por
+     * id e por email normalizado) e as contas (por email normalizado). Em cada
+     * email fica a mais antiga com lingua. A inscricao tem a prioridade sobre
+     * a conta (ver `inLanguage`), ao contrario da `MailLocale::forEmail`.
+     *
+     * @param  array<int, Person>  $batch
+     * @return array{byId: array<int, string>, subscriptions: array<string, string>, users: array<string, string>}
+     */
+    private function storedLocales(array $batch): array
+    {
+        $expression = Purchases::emailExpression();
+        $emails = array_values(array_unique(array_map(fn (array $person): string => $person['email'], $batch)));
+        $byId = [];
+        $subscriptions = [];
+        $users = [];
+
+        $rows = NewsletterSubscription::query()
+            ->whereNotNull('locale')
+            ->whereIn(DB::raw($expression), $emails)
+            ->orderBy('id')
+            ->select(['id', 'locale'])
+            ->selectRaw($expression.' as normalized_email')
+            ->get();
+
+        foreach ($rows as $row) {
+            $locale = (string) $row->getAttribute('locale');
+            $byId[$row->id] = $locale;
+            $subscriptions[(string) $row->getAttribute('normalized_email')] ??= $locale;
+        }
+
+        $accounts = User::query()
+            ->whereNotNull('locale')
+            ->whereIn(DB::raw($expression), $emails)
+            ->orderBy('id')
+            ->select(['id', 'locale'])
+            ->selectRaw($expression.' as normalized_email')
+            ->get();
+
+        foreach ($accounts as $account) {
+            $users[(string) $account->getAttribute('normalized_email')] ??= (string) $account->getAttribute('locale');
+        }
+
+        return ['byId' => $byId, 'subscriptions' => $subscriptions, 'users' => $users];
     }
 
     /**

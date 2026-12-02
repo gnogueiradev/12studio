@@ -3,10 +3,16 @@
 namespace App\Automations;
 
 use App\Email\GateDecision;
+use App\Email\Locale\MailLocale;
 use App\Email\Suppressions;
 use App\Models\Automation as AutomationState;
 use App\Models\AutomationRun;
+use App\Models\Cart;
+use App\Models\Checkout;
+use App\Models\NewsletterSubscription;
+use App\Models\Order;
 use App\Models\OutboundEmail;
+use App\Models\StockAlert;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Container\Attributes\Singleton;
@@ -289,6 +295,7 @@ class Automations
                 'source_type' => OutboundEmail::SOURCE_AUTOMATION,
                 'source_id' => $run->id,
                 'automation_run_id' => $run->id,
+                'locale' => $this->localeOf($candidate),
                 'status' => OutboundEmail::STATUS_QUEUED,
                 'attempts' => 0,
                 'next_attempt_at' => $candidate->runAt,
@@ -296,6 +303,27 @@ class Automations
 
             return $run;
         });
+    }
+
+    /**
+     * A lingua guardada do sujeito (a do `MailLocale`, que pode faltar). Grava-se
+     * tal e qual, mesmo com o interruptor desligado: quem decide se sai nela e o
+     * `AutomationSender`, na hora de sair, com o interruptor e as linguas que a
+     * loja tiver entao.
+     */
+    private function localeOf(AutomationCandidate $candidate): ?string
+    {
+        $id = $candidate->subjectId;
+
+        return match ($candidate->subjectType) {
+            'cart' => ($user = Cart::query()->find($id)?->user) === null ? null : MailLocale::forUser($user),
+            'checkout' => ($checkout = Checkout::query()->find($id)) === null ? null : MailLocale::forCheckout($checkout),
+            'order' => ($order = Order::query()->find($id)) === null ? null : MailLocale::forOrder($order),
+            'user' => ($user = User::query()->find($id)) === null ? null : MailLocale::forUser($user),
+            NewsletterWelcomeAutomation::SUBJECT => ($subscription = NewsletterSubscription::query()->find($id)) === null ? null : MailLocale::forSubscription($subscription),
+            BackInStockAutomation::SUBJECT => MailLocale::storable(StockAlert::query()->whereKey($id)->value('locale')),
+            default => null,
+        };
     }
 
     /**

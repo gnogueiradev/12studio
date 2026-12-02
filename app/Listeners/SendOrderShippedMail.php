@@ -2,6 +2,7 @@
 
 namespace App\Listeners;
 
+use App\Email\Locale\MailLocale;
 use App\Events\OrderStatusChanged;
 use App\Mail\OrderShippedMail;
 use Illuminate\Support\Facades\Mail;
@@ -28,7 +29,7 @@ class SendOrderShippedMail
         }
 
         try {
-            Mail::to($order->email)->send(new OrderShippedMail($order));
+            Mail::to($order->email)->locale(MailLocale::effective(MailLocale::forOrder($order)))->send(new OrderShippedMail($order));
         } catch (Throwable $exception) {
             report(new RuntimeException("O aviso de expedicao da encomenda #{$order->id} nao seguiu: ".class_basename($exception)));
         }

@@ -112,16 +112,16 @@ class RepeatOfferAutomation extends Automation
         return $this->offers->stillApplies($run->subject_id, $run->step === self::STEP_REMINDER);
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
         $order = Order::query()->findOrFail($run->subject_id);
         $offer = RepeatOffer::query()->where('order_id', $order->id)->firstOrFail();
         $promoCode = $offer->promoCode()->firstOrFail();
-        $unsubscribeUrl = $this->offers->unsubscribeUrl($order->user()->firstOrFail());
+        $unsubscribeUrl = $this->offers->unsubscribeUrl($order->user()->firstOrFail(), $locale);
 
-        return $run->step === self::STEP_REMINDER
+        return $this->inLocale($run->step === self::STEP_REMINDER
             ? new RepeatOfferReminderMail($promoCode, $order->order_number, $unsubscribeUrl)
-            : new RepeatOfferMail($promoCode, $order->order_number, $unsubscribeUrl);
+            : new RepeatOfferMail($promoCode, $order->order_number, $unsubscribeUrl), $locale);
     }
 
     public function externalEnabled(): ?bool

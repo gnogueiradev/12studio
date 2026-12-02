@@ -318,9 +318,14 @@ class OutboxDelivery
                 }
             });
 
-            // A versao lida mesmo antes de o email se montar no envio.
+            // A versao lida mesmo antes de o email se montar no envio, na
+            // lingua com que o email sai (a linha gravada dessa lingua). O
+            // `$locale` do Mailable e null ate alguem o pedir.
             $templateVersion = method_exists($mail, 'emailTemplateKey')
-                ? $this->templateVersion((string) $mail->emailTemplateKey())
+                ? $this->templateVersion(
+                    (string) $mail->emailTemplateKey(),
+                    filled($mail->locale) ? $mail->locale : (string) config('locales.default'),
+                )
                 : null;
 
             // Para o endereco congelado na linha, o que o gate verificou.
@@ -353,10 +358,10 @@ class OutboxDelivery
         return true;
     }
 
-    /** A versao gravada do template, ou null se saiu com o texto do catalogo. */
-    private function templateVersion(string $key): ?int
+    /** A versao gravada do template nesta lingua, ou null se saiu com o texto por omissao. */
+    private function templateVersion(string $key, string $locale): ?int
     {
-        $version = $this->templates->state($key)['version'];
+        $version = $this->templates->state($key, $locale)['version'];
 
         return $version > 0 ? $version : null;
     }

@@ -24,7 +24,7 @@ class NewsletterSignupController extends Controller
         $email = $request->isSpam() ? null : $request->email();
 
         if ($email !== null) {
-            $this->subscriptions->request($email, NewsletterSubscription::SOURCE_FOOTER);
+            $this->subscriptions->request($email, NewsletterSubscription::SOURCE_FOOTER, locale: app()->getLocale());
         }
 
         Inertia::flash('newsletter', ['signup_done' => trans('store.newsletter.signup_done')]);

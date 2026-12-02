@@ -33,6 +33,7 @@ import {
     EMAIL_FAMILIES,
     EMAIL_KINDS,
     EMAIL_STATUSES,
+    EMAIL_LOCALES,
     MAX_NOTE_LENGTH,
     NEWSLETTER_TOPICS,
     SKIP_REASONS,
@@ -157,6 +158,14 @@ export default function ContactShow({
                     />
 
                     <Panel title="Conta">
+                        <p className="mb-3 text-sm">
+                            <span className="text-muted-foreground">
+                                Língua guardada:{' '}
+                            </span>
+                            {contact.locale === null
+                                ? '—'
+                                : label(EMAIL_LOCALES, contact.locale)}
+                        </p>
                         {contact.account === null ? (
                             <p className="text-sm text-muted-foreground">
                                 Sem conta de cliente com este email.

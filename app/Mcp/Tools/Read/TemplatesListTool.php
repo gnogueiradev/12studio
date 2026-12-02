@@ -17,23 +17,36 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('templates_list')]
 #[Title('Listar templates de email')]
-#[Description('Os emails que a loja envia e o dono pode editar (chave, nome, família, se já tem texto gravado e a versão), mais os modelos de newsletter (id e nome). Para ver os campos e as variáveis de um, usa template_get.')]
+#[Description('Os emails que a loja envia e o dono pode editar (chave, nome, família, se já tem texto gravado em português e a versão do português, e em que línguas há texto gravado), mais os modelos de newsletter (id e nome). Para ver os campos e as variáveis de um, usa template_get.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class TemplatesListTool extends StudioTool
 {
     protected function run(Request $request, User $user): Response|ResponseFactory
     {
+        // Uma linha por `(key, locale)`: `saved` e `version` sao os do
+        // portugues (como sempre); as outras linguas vao em `saved_locales`.
         $stored = EmailTemplate::query()
             ->where('type', EmailTemplate::TYPE_LAYERED)
+            ->orderBy('id')
             ->get()
-            ->keyBy('key');
+            ->groupBy('key');
+        $order = array_keys((array) config('locales.available'));
+        $default = (string) config('locales.default');
 
         $templates = [];
 
         foreach (TemplateCatalog::all() as $definition) {
-            $row = $stored->get($definition->key);
+            $rows = $stored->get($definition->key, collect());
+            $row = $rows->firstWhere('locale', $default);
             $content = $row->content ?? [];
+            $names = array_flip($definition->fieldNames());
+            $savedLocales = $rows
+                ->filter(fn (EmailTemplate $each): bool => array_intersect_key($each->content ?? [], $names) !== [])
+                ->sortBy(fn (EmailTemplate $each): int => (int) array_search($each->locale, $order, true))
+                ->pluck('locale')
+                ->values()
+                ->all();
 
             $templates[] = [
                 'key' => $definition->key,
@@ -42,6 +55,8 @@ class TemplatesListTool extends StudioTool
                 // Gravado e depois reposto (sem campos gravados) e o original.
                 'saved' => array_intersect_key($content, array_flip($definition->fieldNames())) !== [],
                 'version' => $row->version ?? 0,
+                // As linguas com texto gravado (a lista inclui o portugues).
+                'saved_locales' => $savedLocales,
             ];
         }
 

@@ -106,7 +106,7 @@ class MultibancoExpiringAutomation extends Automation
             && MultibancoReference::current($order) !== null;
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
         $order = Order::query()->findOrFail($run->subject_id);
 
@@ -116,6 +116,6 @@ class MultibancoExpiringAutomation extends Automation
             throw new RuntimeException("A encomenda #{$order->id} ja nao tem a referencia Multibanco por pagar.");
         }
 
-        return new MultibancoExpiringMail($order);
+        return $this->inLocale(new MultibancoExpiringMail($order), $locale);
     }
 }

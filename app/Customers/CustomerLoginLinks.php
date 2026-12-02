@@ -2,6 +2,7 @@
 
 namespace App\Customers;
 
+use App\Email\Locale\MailLocale;
 use App\Mail\CustomerLoginLinkMail;
 use App\Models\CustomerLoginToken;
 use App\Models\PromoCode;
@@ -37,8 +38,10 @@ class CustomerLoginLinks
      * Manda o link, no idioma em que foi pedido. Para a equipa, uma conta
      * desativada ou um email ambiguo nao sai nada. `$returnTo` e a pagina de
      * onde se pediu o link: so se guarda o que passa no SafeReturnPath.
+     * `$locale` e a lingua dessa pagina (a do email, se o interruptor estiver
+     * ligado); sem ela, a da conta.
      */
-    public function send(string $email, ?string $returnTo = null): void
+    public function send(string $email, ?string $returnTo = null, ?string $locale = null): void
     {
         $email = PromoCode::normalizeEmail($email);
 
@@ -59,7 +62,11 @@ class CustomerLoginLinks
         // levava o segredo a outro dominio.
         $url = rtrim((string) config('app.url'), '/').LocalizedUrl::path('/entrar/'.$token);
 
-        Mail::to($email)->queue(new CustomerLoginLinkMail($url));
+        // Na lingua da pagina onde se pediu (a do link); sem pedido da montra,
+        // na que a conta tem guardada. O `MailLocale` decide se sai nela.
+        $mailLocale = MailLocale::effective(MailLocale::storable($locale) ?? MailLocale::forEmail($email));
+
+        Mail::to($email)->locale($mailLocale)->queue(new CustomerLoginLinkMail($url));
     }
 
     /**
@@ -92,10 +99,12 @@ class CustomerLoginLinks
      * A primeira prova do email (o `email_verified_at` passa de vazio a
      * preenchido) traz as encomendas antigas desse email que ainda nao tem
      * conta, e e o registo: dispara o `Registered` (o codigo de boas-vindas).
+     *
+     * `$locale` e a lingua da pagina onde se entrou: a conta fica com ela.
      */
-    public function enter(string $token): ?User
+    public function enter(string $token, ?string $locale = null): ?User
     {
-        [$user, $firstProof] = DB::transaction(function () use ($token): array {
+        [$user, $firstProof] = DB::transaction(function () use ($token, $locale): array {
             // Atomico: de dois pedidos com o mesmo link, so um muda a linha.
             $claimed = $this->valid($token)->update(['used_at' => now()]);
 
@@ -114,7 +123,10 @@ class CustomerLoginLinks
                 'name' => Str::before($email, '@'),
                 'email' => $email,
                 'password' => Hash::make(Str::password(32)),
+                'locale' => MailLocale::storable($locale),
             ]);
+
+            $this->directory->rememberLocale($user, $locale);
 
             return [$user, $this->directory->proveEmail($user)];
         });

@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $user_id
  * @property string $customer_name
  * @property string|null $email
+ * @property string|null $locale A lingua da montra em que se comprou (copiada do checkout)
  * @property string|null $phone
  * @property string|null $nif
  * @property string $status
@@ -74,6 +75,7 @@ use Illuminate\Support\Carbon;
     'guest_access_token', 'invoice_provider', 'invoice_external_id',
     'invoice_number', 'invoice_url', 'invoiced_at',
     'attribution_link_id', 'attribution_source_type', 'attribution_source_id',
+    'locale',
 ])]
 #[Hidden(['guest_access_token'])]
 class Order extends Model

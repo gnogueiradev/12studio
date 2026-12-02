@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Admin\Marketing;
 
+use App\Campaigns\CampaignLanguage;
+use App\Email\Locale\LocalizedEmails;
+use App\Email\Locale\MailLocale;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
 use App\Email\Templates\TemplateCatalog;
@@ -46,31 +49,39 @@ class EmailTemplateController extends Controller
         private readonly TemplatePreview $previews,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request, LocalizedEmails $localized): Response
     {
         $this->authorizeAdmin($request);
 
+        // Uma linha por `(key, locale)`: cada lingua tem o seu texto gravado.
         $saved = EmailTemplate::query()
             ->where('type', EmailTemplate::TYPE_LAYERED)
             ->with('updatedBy:id,name')
+            ->orderBy('id')
             ->get()
-            ->keyBy('key');
+            ->groupBy('key');
+        $order = array_keys((array) config('locales.available'));
 
         $templates = [];
 
         foreach (TemplateCatalog::all() as $definition) {
-            $template = $saved->get($definition->key);
-            // Gravado e depois reposto (sem campos gravados) e o original.
-            $changed = $template !== null
-                && array_intersect_key($template->content ?? [], array_flip($definition->fieldNames())) !== [];
+            $names = array_flip($definition->fieldNames());
+            // So as linguas com campos gravados (gravado e depois reposto e o original).
+            $changed = $saved->get($definition->key, collect())
+                ->filter(fn (EmailTemplate $row): bool => array_intersect_key($row->content ?? [], $names) !== [])
+                ->sortBy(fn (EmailTemplate $row): int => (int) array_search($row->locale, $order, true))
+                ->values();
+            $latest = $changed->sortByDesc(fn (EmailTemplate $row): int => (int) $row->updated_at?->getTimestamp())->first();
 
             $templates[] = [
                 'key' => $definition->key,
                 'label' => $definition->label,
                 'family' => $definition->family,
-                'changedAt' => $changed ? $template->updated_at?->format('Y-m-d H:i') : null,
-                'changedBy' => $changed ? $template->updatedBy?->name : null,
-                'changed' => $changed,
+                'changedAt' => $latest?->updated_at?->format('Y-m-d H:i'),
+                'changedBy' => $latest?->updatedBy?->name,
+                'changed' => $latest !== null,
+                // Que linguas tem texto gravado (os codigos, como no editor).
+                'languages' => $changed->pluck('locale')->all(),
             ];
         }
 
@@ -90,7 +101,30 @@ class EmailTemplateController extends Controller
                     'updatedBy' => $model->updatedBy?->name,
                 ])
                 ->all(),
+            // O interruptor dos emails na lingua do cliente: so o dono o muda.
+            'localized' => $localized->enabled(),
+            'canToggle' => $request->user()?->isOwner() === true,
         ]);
+    }
+
+    /**
+     * Liga ou desliga os emails na lingua do cliente (so o dono, com a
+     * password confirmada ha pouco: ver a rota). Desligado, tudo sai em
+     * portugues; mexer nele nao apaga nada.
+     */
+    public function languages(AdminActionRequest $request, LocalizedEmails $localized): RedirectResponse
+    {
+        $enabled = $request->validate(['enabled' => ['required', 'boolean']])['enabled'];
+
+        if ($enabled) {
+            $localized->enable();
+            $this->toast('Emails na língua do cliente ligados.');
+        } else {
+            $localized->disable();
+            $this->toast('Emails na língua do cliente desligados: tudo sai em português.');
+        }
+
+        return to_route('admin.marketing.templates.index');
     }
 
     /**
@@ -120,10 +154,13 @@ class EmailTemplateController extends Controller
     {
         $this->authorizeAdmin($request);
         $definition = $this->definition($key);
-        $state = $this->templates->state($key);
-        $template = EmailTemplate::query()->where('key', $key)->first();
+        $locale = $this->locale($request);
+        $state = $this->templates->state($key, $locale);
+        $template = $this->templates->find($key, $locale);
 
         return Inertia::render('admin/templates/edit', [
+            'locale' => $locale,
+            'locales' => $this->localeOptions(),
             'template' => [
                 'key' => $definition->key,
                 'label' => $definition->label,
@@ -164,12 +201,14 @@ class EmailTemplateController extends Controller
     public function update(SaveEmailTemplateRequest $request, string $key): RedirectResponse
     {
         $this->definition($key);
+        $locale = $this->locale($request);
 
         $this->guardStale(fn () => $this->templates->saveLayered(
             $key,
             $request->fields($key),
             $request->expectedVersion(),
             $request->user(),
+            $locale,
         ));
 
         $this->toast('Template gravado.');
@@ -181,8 +220,9 @@ class EmailTemplateController extends Controller
     public function reset(SaveEmailTemplateRequest $request, string $key): RedirectResponse
     {
         $this->definition($key);
+        $locale = $this->locale($request);
 
-        $this->guardStale(fn () => $this->templates->reset($key, $request->expectedVersion(), $request->user()));
+        $this->guardStale(fn () => $this->templates->reset($key, $request->expectedVersion(), $request->user(), $locale));
 
         $this->toast('Template reposto no original.');
 
@@ -192,14 +232,15 @@ class EmailTemplateController extends Controller
     public function restore(SaveEmailTemplateRequest $request, string $key, int $revision): RedirectResponse
     {
         $this->definition($key);
+        $locale = $this->locale($request);
 
-        $template = EmailTemplate::query()->where('key', $key)->firstOrFail();
+        $template = $this->templates->find($key, $locale) ?? abort(404);
         // Uma revisao de outro template chega ao `restore`, que a recusa. Uma
         // que ja saiu das 20 (ou nunca existiu) e um erro no editor, nao um 404.
         $chosen = EmailTemplateRevision::query()->find($revision)
             ?? throw ValidationException::withMessages(['revision' => 'Esta versão já não existe.']);
 
-        $this->guardStale(fn () => $this->templates->restore($template, $chosen, $request->expectedVersion(), $request->user()));
+        $this->guardStale(fn () => $this->templates->restore($template, $chosen, $request->expectedVersion(), $request->user(), $locale));
 
         $this->toast('Versão restaurada.');
 
@@ -208,7 +249,8 @@ class EmailTemplateController extends Controller
 
     /**
      * O email como sai, com o que esta gravado: o HTML para o iframe ou, com
-     * `?formato=texto`, a parte de texto. `?variante=multibanco` so no
+     * `?formato=texto`, a parte de texto. `?locale=en` e a lingua (o texto
+     * gravado dessa lingua); `?variante=multibanco` so no
      * `order_confirmation`; `?contacto=<chave>` e o "ver como".
      *
      * O cabecalho `X-Template-Sample` diz se usou os dados de exemplo; o
@@ -265,7 +307,47 @@ class EmailTemplateController extends Controller
         $contact = $request->input('contacto');
         $email = is_string($contact) && $contact !== '' ? ContactKey::decode($contact) : null;
 
-        return $this->previews->build($key, $email, $variant);
+        return $this->previews->build($key, $email, $variant, [], $this->locale($request));
+    }
+
+    /**
+     * A lingua pedida (`locale`, na query ou no corpo): portugues sem ela.
+     * Uma que o config nao conhece, ou que a loja nao tem ligada, e um 422:
+     * nao ha texto para uma lingua que nenhum cliente recebe. Nos pedidos que
+     * gravam ou enviam (tudo menos GET) e um erro de validacao em `locale`, que
+     * o editor mostra; nos GET (editor, pre-visualizacao) e o 422.
+     */
+    private function locale(Request $request): string
+    {
+        $locale = $request->input('locale');
+
+        if ($locale === null || $locale === '') {
+            return (string) config('locales.default');
+        }
+
+        if (! is_string($locale) || ! MailLocale::isOffered($locale)) {
+            if ($request->isMethod('GET')) {
+                abort(422, 'Língua desconhecida ou desligada na loja.');
+            }
+
+            throw ValidationException::withMessages(['locale' => 'Essa língua não está ligada na loja.']);
+        }
+
+        return $locale;
+    }
+
+    /**
+     * As linguas do seletor do editor: o portugues e as que a loja tem
+     * ligadas, com o nome em portugues que o resto do backoffice usa.
+     *
+     * @return array<int, array{value: string, label: string}>
+     */
+    private function localeOptions(): array
+    {
+        return array_map(
+            fn (string $locale): array => ['value' => $locale, 'label' => CampaignLanguage::name($locale)],
+            MailLocale::offered(),
+        );
     }
 
     /** Uma chave fora do catalogo e um 404. */

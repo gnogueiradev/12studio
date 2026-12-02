@@ -50,7 +50,7 @@ class SaveNewsletterRequest extends AdminFormRequest
         $preheader = trim((string) $this->validated('preheader'));
         $target = CampaignTarget::resolve(
             $saved instanceof Newsletter ? $saved : null,
-            $this->only(['type', 'segment']),
+            $this->only(['type', 'segment', 'locale']),
         );
 
         return [
@@ -58,6 +58,7 @@ class SaveNewsletterRequest extends AdminFormRequest
             'preheader' => $preheader === '' ? null : $preheader,
             'type' => $target['type'],
             'segment' => $target['segment'],
+            'locale' => $target['locale'],
             'sections' => NewsletterSections::clean((array) $this->validated('sections'), $target['type']),
         ];
     }
