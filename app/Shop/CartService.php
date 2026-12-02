@@ -23,8 +23,9 @@ use Illuminate\Validation\ValidationException;
  *
  * Cada escrita de um cliente com sessao (a guarda `customer`, nunca a
  * equipa) grava-o no carrinho (`user_id`); outro cliente passa a ser o dono,
- * e uma escrita sem sessao deixa-o como esta. E o que o carrinho abandonado
- * procura (App\Automations\AbandonedCartAutomation).
+ * e uma escrita sem sessao de cliente (um visitante, ou a equipa) larga o
+ * dono (`user_id` a null). E o que o carrinho abandonado procura
+ * (App\Automations\AbandonedCartAutomation).
  */
 class CartService
 {
