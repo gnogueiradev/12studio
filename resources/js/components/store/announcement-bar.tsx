@@ -3,8 +3,8 @@ import type { Announcement } from '@/types/store';
 
 /**
  * A faixa de aviso por cima do header ("Portes grátis acima de 25 €"), em
- * todas as páginas da montra. O texto e o link vêm de Definições → Montra, já
- * no idioma da página; com link, o texto todo é o link.
+ * todas as páginas da montra. O texto e o link vêm de Definições → Promoções,
+ * já no idioma da página; com link, o texto todo é o link.
  *
  * As cores são as do botão principal do tema: são as que já se garantem
  * legíveis uma sobre a outra.

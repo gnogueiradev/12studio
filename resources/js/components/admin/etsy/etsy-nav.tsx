@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import { Settings } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { index as connection } from '@/routes/admin/etsy';
 import { index as listings } from '@/routes/admin/etsy/anuncios';
@@ -19,7 +20,7 @@ const SECTIONS: { key: Section; label: string; href: () => { url: string } }[] =
 /**
  * As quatro divisões da Etsy no backoffice, lado a lado. A ligação em si (chaves
  * e OAuth) fica em Definições, com a password pedida outra vez — aqui só há
- * uma porta para lá.
+ * uma porta para lá, discreta, no fim da linha.
  */
 export function EtsyNav({ current }: { current: Section }) {
     return (
@@ -66,9 +67,10 @@ function EtsyNavLinks({ current }: { current: Section }) {
             ))}
             <Link
                 href={connection().url}
-                className="ml-auto text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                className="ml-auto flex items-center gap-1.5 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
-                Ligação à loja
+                <Settings aria-hidden className="size-4" />
+                Definições
             </Link>
         </nav>
     );

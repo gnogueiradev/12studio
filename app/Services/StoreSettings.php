@@ -10,8 +10,11 @@ use App\Support\LocalizedUrl;
  *
  * O mesmo esquema do BrandSettings: config por omissao, tabela `settings` por
  * cima assim que o dono grava. O `STORE_OPEN` do .env passa a ser so o valor de
- * arranque — depois de gravado em Definicoes -> Montra, manda a BD, porque a
- * mesma instalacao vai servir mais do que uma loja.
+ * arranque — depois de gravado em Definicoes -> Estado da loja, manda a BD,
+ * porque a mesma instalacao vai servir mais do que uma loja.
+ *
+ * As Definicoes editam-no em tres paginas: Estado (aberta, compras), Montra
+ * (contactos, idiomas, redes) e Promocoes (faixa de aviso, ofertas).
  */
 class StoreSettings
 {
@@ -122,8 +125,10 @@ class StoreSettings
     }
 
     /**
-     * Os valores tal como o formulario de Definicoes -> Montra os edita: todas
-     * as redes presentes, vazias quando nao ha link.
+     * Os valores tal como as paginas das Definicoes (Estado, Montra, Promocoes)
+     * os editam: todas as redes presentes, vazias quando nao ha link. E tambem
+     * o que o UpdateStoreSettingsRequest usa para completar o que uma pagina
+     * nao manda.
      *
      * @return array{open: bool, shop: string, contact_email: string, phone: string, address: string, opening_hours: string, response_hours: int|null, social: array<string, string>, locales: array<int, string>, announcement: array{enabled: bool, text: array<string, string>, link: string}, offers: array{enabled: bool, percent: int, days_after_shipping: int, valid_days: int, reminder_days: int}}
      */

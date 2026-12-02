@@ -23,15 +23,15 @@ export default function Security(props: Props) {
 
     return (
         <>
-            <Head title="Security settings" />
+            <Head title="Segurança" />
 
-            <h1 className="sr-only">Security settings</h1>
+            <h1 className="sr-only">Segurança</h1>
 
             <div className="space-y-6">
                 <Heading
                     variant="small"
-                    title="Update password"
-                    description="Ensure your account is using a long, random password to stay secure"
+                    title="Alterar palavra-passe"
+                    description="Usa uma palavra-passe longa e aleatória para manter a conta segura"
                 />
 
                 <Form
@@ -60,7 +60,7 @@ export default function Security(props: Props) {
                         <>
                             <div className="grid gap-2">
                                 <Label htmlFor="current_password">
-                                    Current password
+                                    Palavra-passe atual
                                 </Label>
 
                                 <PasswordInput
@@ -69,14 +69,16 @@ export default function Security(props: Props) {
                                     name="current_password"
                                     className="mt-1 block w-full"
                                     autoComplete="current-password"
-                                    placeholder="Current password"
+                                    placeholder="Palavra-passe atual"
                                 />
 
                                 <InputError message={errors.current_password} />
                             </div>
 
                             <div className="grid gap-2">
-                                <Label htmlFor="password">New password</Label>
+                                <Label htmlFor="password">
+                                    Nova palavra-passe
+                                </Label>
 
                                 <PasswordInput
                                     id="password"
@@ -84,7 +86,7 @@ export default function Security(props: Props) {
                                     name="password"
                                     className="mt-1 block w-full"
                                     autoComplete="new-password"
-                                    placeholder="New password"
+                                    placeholder="Nova palavra-passe"
                                     passwordrules={props.passwordRules}
                                 />
 
@@ -93,7 +95,7 @@ export default function Security(props: Props) {
 
                             <div className="grid gap-2">
                                 <Label htmlFor="password_confirmation">
-                                    Confirm password
+                                    Confirmar palavra-passe
                                 </Label>
 
                                 <PasswordInput
@@ -101,7 +103,7 @@ export default function Security(props: Props) {
                                     name="password_confirmation"
                                     className="mt-1 block w-full"
                                     autoComplete="new-password"
-                                    placeholder="Confirm password"
+                                    placeholder="Confirmar palavra-passe"
                                     passwordrules={props.passwordRules}
                                 />
 
@@ -115,7 +117,7 @@ export default function Security(props: Props) {
                                     disabled={processing}
                                     data-test="update-password-button"
                                 >
-                                    Save
+                                    Guardar
                                 </Button>
                             </div>
                         </>
@@ -138,9 +140,10 @@ export default function Security(props: Props) {
 }
 
 Security.layout = {
+    underSettings: true,
     breadcrumbs: [
         {
-            title: 'Security settings',
+            title: 'Segurança',
             href: edit(),
         },
     ],

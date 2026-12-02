@@ -23,14 +23,14 @@ export default function DeleteUser() {
         <div className="space-y-6">
             <Heading
                 variant="small"
-                title="Delete account"
-                description="Delete your account and all of its resources"
+                title="Apagar conta"
+                description="Apaga a tua conta e tudo o que lhe pertence"
             />
             <div className="space-y-4 rounded-lg border border-destructive/30 bg-destructive-soft p-4">
                 <div className="relative space-y-0.5 text-destructive-soft-foreground">
-                    <p className="font-medium">Warning</p>
+                    <p className="font-medium">Atenção</p>
                     <p className="text-sm">
-                        Please proceed with caution, this cannot be undone.
+                        Avança com cuidado: isto não se pode desfazer.
                     </p>
                 </div>
 
@@ -40,18 +40,18 @@ export default function DeleteUser() {
                             variant="destructive"
                             data-test="delete-user-button"
                         >
-                            Delete account
+                            Apagar conta
                         </Button>
                     </DialogTrigger>
                     <DialogContent>
                         <DialogTitle>
-                            Are you sure you want to delete your account?
+                            Tens a certeza de que queres apagar a conta?
                         </DialogTitle>
                         <DialogDescription>
-                            Once your account is deleted, all of its resources
-                            and data will also be permanently deleted. Please
-                            enter your password to confirm you would like to
-                            permanently delete your account.
+                            Depois de a conta ser apagada, tudo o que lhe
+                            pertence e todos os dados são apagados de vez.
+                            Escreve a tua palavra-passe para confirmares que
+                            queres apagar a conta de vez.
                         </DialogDescription>
 
                         <Form
@@ -70,14 +70,14 @@ export default function DeleteUser() {
                                             htmlFor="password"
                                             className="sr-only"
                                         >
-                                            Password
+                                            Palavra-passe
                                         </Label>
 
                                         <PasswordInput
                                             id="password"
                                             name="password"
                                             ref={passwordInput}
-                                            placeholder="Password"
+                                            placeholder="Palavra-passe"
                                             autoComplete="current-password"
                                         />
 
@@ -92,7 +92,7 @@ export default function DeleteUser() {
                                                     resetAndClearErrors()
                                                 }
                                             >
-                                                Cancel
+                                                Cancelar
                                             </Button>
                                         </DialogClose>
 
@@ -105,7 +105,7 @@ export default function DeleteUser() {
                                                 type="submit"
                                                 data-test="confirm-delete-user-button"
                                             >
-                                                Delete account
+                                                Apagar conta
                                             </button>
                                         </Button>
                                     </DialogFooter>

@@ -54,7 +54,7 @@ export default function AlertSettings({ channels, jenkinsCredential }: Props) {
     return (
         <>
             <Head title="Alertas" />
-            <div className="flex h-full flex-1 flex-col gap-4 p-4">
+            <div className="flex flex-col gap-4">
                 <PageHeader
                     title="Alertas"
                     description="A loja avisa no Discord de tudo o que acontece — e do que devia acontecer e não aconteceu. Um canal por tipo de alerta."

@@ -12,12 +12,12 @@ import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
 import { cn } from '@/lib/utils';
 import { dashboard, producao } from '@/routes/admin';
+import { estado as storeSettings } from '@/routes/admin/definicoes';
 import {
     create as createOrder,
     index as ordersIndex,
     show as showOrder,
 } from '@/routes/admin/encomendas';
-import { index as storeSettings } from '@/routes/admin/montra';
 import { create as novoProduto } from '@/routes/admin/produtos';
 import type {
     DashboardAlert,

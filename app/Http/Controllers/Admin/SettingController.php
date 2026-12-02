@@ -32,9 +32,25 @@ class SettingController extends Controller
         private BrandSettings $brand,
     ) {}
 
+    /** Definicoes -> Geral: a identidade da loja e a moeda. */
     public function index(): Response
     {
-        return Inertia::render('admin/definicoes/index', [
+        return $this->page('admin/definicoes/index');
+    }
+
+    /** Definicoes -> Precos e producao: os parametros da calculadora. */
+    public function production(): Response
+    {
+        return $this->page('admin/definicoes/producao');
+    }
+
+    /**
+     * As duas paginas recebem os mesmos dados: sao poucos, e assim nenhuma
+     * fica a depender de qual delas os pediu.
+     */
+    private function page(string $component): Response
+    {
+        return Inertia::render($component, [
             'settings' => [
                 'currency' => $this->settings->currency(),
             ],
@@ -87,7 +103,7 @@ class SettingController extends Controller
 
         $this->toast('Preços atualizados.');
 
-        return to_route('admin.definicoes.index');
+        return to_route('admin.definicoes.producao');
     }
 
     /**

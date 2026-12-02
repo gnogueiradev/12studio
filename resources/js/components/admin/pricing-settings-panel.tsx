@@ -1,12 +1,11 @@
-import { useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import { Panel } from '@/components/admin/panel';
+import { SaveBar } from '@/components/admin/save-bar';
 import InputError from '@/components/input-error';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
-import { cn } from '@/lib/utils';
+import { useUnsavedChanges } from '@/hooks/use-unsaved-changes';
 import { precos } from '@/routes/admin/definicoes';
 import type { PricingSettingsForm } from '@/types/pricing';
 
@@ -50,16 +49,47 @@ const TIERS = [
  *      63,40 € — e mexer-lhes partia a lista de preços em vez de a afinar.
  */
 export function PricingSettingsPanel({ pricing }: Props) {
-    const { data, setData, patch, processing, errors } =
-        useForm<PricingSettingsForm>({ ...pricing });
+    const {
+        data,
+        setData,
+        setDefaults,
+        patch,
+        processing,
+        errors,
+        clearErrors,
+    } = useForm<PricingSettingsForm>({ ...pricing });
 
     const [saved, setSaved] = useState(false);
 
+    // Contra as props. Depois de gravar, o servidor pode devolver o mesmo
+    // número noutra forma ("0,142" → "0.1420"): o onSuccess realinha o
+    // formulário com o que veio, e essa diferença não fica "por guardar".
     const dirty = JSON.stringify(data) !== JSON.stringify(pricing);
+
+    useUnsavedChanges(dirty);
 
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
-        patch(precos().url, { onSuccess: () => setSaved(true) });
+        patch(precos().url, {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const fresh = {
+                    ...(page.props as unknown as Props).pricing,
+                };
+
+                setData(fresh);
+                setDefaults(fresh);
+                setSaved(true);
+                // O prefetch da barra lateral guardou as páginas com as props
+                // de antes de gravar.
+                router.flushAll();
+            },
+        });
+    };
+
+    const discard = () => {
+        setData({ ...pricing });
+        clearErrors();
     };
 
     /*
@@ -73,18 +103,6 @@ export function PricingSettingsPanel({ pricing }: Props) {
         setSaved(false);
         setData((current) => ({ ...current, [key]: value }));
     };
-
-    const status = saved
-        ? {
-              text: 'Guardado. Os preços novos valem já.',
-              className: 'text-success',
-          }
-        : dirty
-          ? { text: 'Alterações por guardar.', className: 'text-warning' }
-          : {
-                text: 'Sem alterações por guardar.',
-                className: 'text-muted-foreground',
-            };
 
     return (
         <form onSubmit={submit} className="flex max-w-2xl flex-col gap-4">
@@ -112,7 +130,8 @@ export function PricingSettingsPanel({ pricing }: Props) {
                             <Field
                                 id="labor_rate"
                                 label="Valor do meu trabalho (€/h)"
-                                hint="Só conta o tempo em que estás mesmo a mexer na peça. As horas em que a máquina trabalha sozinha pagam-se noutras parcelas."
+                                hint="Só conta o tempo em que estás mesmo a mexer na peça."
+                                more="As horas em que a máquina trabalha sozinha pagam-se noutras parcelas."
                                 value={data.labor_rate}
                                 error={errors.labor_rate}
                                 onChange={(value) =>
@@ -123,7 +142,8 @@ export function PricingSettingsPanel({ pricing }: Props) {
                                 id="active_labor_minutes"
                                 label="Trabalho ativo por peça (min)"
                                 step="1"
-                                hint="Preparar, trocar filamento, tirar da mesa, rebarbar, limpar, montar, embalar. Cada variante pode dizer outro número."
+                                hint="Preparar, trocar filamento, tirar da mesa, rebarbar, limpar, montar, embalar."
+                                more="Cada variante pode dizer outro número."
                                 value={String(data.active_labor_minutes)}
                                 error={errors.active_labor_minutes}
                                 onChange={(value) =>
@@ -137,7 +157,8 @@ export function PricingSettingsPanel({ pricing }: Props) {
                                 id="setup_labor_minutes"
                                 label="Preparação por impressão (min)"
                                 step="1"
-                                hint="Só em lote, e só uma vez por mesa: montar, lançar, tirar a placa. É isto que dilui quando se imprimem doze de uma vez."
+                                hint="Só em lote, e só uma vez por mesa: montar, lançar, tirar a placa."
+                                more="É isto que dilui quando se imprimem doze de uma vez."
                                 value={String(data.setup_labor_minutes)}
                                 error={errors.setup_labor_minutes}
                                 onChange={(value) =>
@@ -163,7 +184,8 @@ export function PricingSettingsPanel({ pricing }: Props) {
                             <Field
                                 id="cost_vat_percent"
                                 label="IVA incluído nos custos (%)"
-                                hint="O que vem dentro dos preços que escreves: filamento, impressoras, manutenção, embalagem, componentes e luz. A calculadora tira-o antes de fazer a conta; o teu trabalho fica de fora. Põe 0 se já escreves os custos sem IVA."
+                                hint="O que vem dentro dos preços que escreves: filamento, impressoras, manutenção, embalagem, componentes e luz."
+                                more="A calculadora tira-o antes de fazer a conta; o teu trabalho fica de fora. Põe 0 se já escreves os custos sem IVA."
                                 value={data.cost_vat_percent}
                                 error={errors.cost_vat_percent}
                                 onChange={(value) =>
@@ -179,7 +201,8 @@ export function PricingSettingsPanel({ pricing }: Props) {
                             <Field
                                 id="failure_rate_percent"
                                 label="Taxa de falhas (%)"
-                                hint="Aplica-se ao custo TODO, e divide em vez de somar: o custo passa a custo ÷ (1 − taxa). Somar 5% recuperava menos do que se perdeu, porque a peça falhada também gastou filamento, luz e horas de máquina."
+                                hint="Aplica-se ao custo TODO, e divide em vez de somar: o custo passa a custo ÷ (1 − taxa)."
+                                more="Somar 5% recuperava menos do que se perdeu, porque a peça falhada também gastou filamento, luz e horas de máquina."
                                 value={data.failure_rate_percent}
                                 error={errors.failure_rate_percent}
                                 onChange={(value) =>
@@ -212,7 +235,8 @@ export function PricingSettingsPanel({ pricing }: Props) {
                             <Field
                                 id="reseller_margin_percent"
                                 label="Margem do revendedor (%)"
-                                hint="A que queres DEIXAR a quem te compra. O preço ao cliente sai do preço de revenda, e não do teu custo — é o que garante que uma loja consegue viver do que compra aqui."
+                                hint="A que queres DEIXAR a quem te compra."
+                                more="O preço ao cliente sai do preço de revenda, e não do teu custo — é o que garante que uma loja consegue viver do que compra aqui."
                                 value={data.reseller_margin_percent}
                                 error={errors.reseller_margin_percent}
                                 onChange={(value) =>
@@ -280,7 +304,8 @@ export function PricingSettingsPanel({ pricing }: Props) {
                                 id="quote_min_labor_minutes"
                                 label="Trabalho mínimo (min)"
                                 step="1"
-                                hint="Por impressão: falar com o cliente, preparar o ficheiro, lançar. Substitui o trabalho ativo quando este é menor."
+                                hint="Por impressão: falar com o cliente, preparar o ficheiro, lançar."
+                                more="Substitui o trabalho ativo quando este é menor."
                                 value={String(data.quote_min_labor_minutes)}
                                 error={errors.quote_min_labor_minutes}
                                 onChange={(value) =>
@@ -413,15 +438,12 @@ export function PricingSettingsPanel({ pricing }: Props) {
                 </div>
             </Panel>
 
-            <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" disabled={!dirty || processing}>
-                    {processing && <Spinner />}
-                    Guardar preços
-                </Button>
-                <p role="status" className={cn('text-sm', status.className)}>
-                    {status.text}
-                </p>
-            </div>
+            <SaveBar
+                dirty={dirty}
+                processing={processing}
+                saved={saved ? 'Guardado. Os preços novos valem já.' : null}
+                onDiscard={discard}
+            />
         </form>
     );
 }
@@ -430,6 +452,7 @@ function Field({
     id,
     label,
     hint,
+    more,
     value,
     error,
     step = '0.01',
@@ -437,7 +460,10 @@ function Field({
 }: {
     id: string;
     label: string;
+    /** Uma frase, sempre à vista. */
     hint?: string;
+    /** O resto da explicação, fechado num "Saber mais". */
+    more?: string;
     value: string;
     error?: string;
     /** "1" para os campos de minutos, "0.0001" para a tarifa da luz. */
@@ -458,6 +484,19 @@ function Field({
                 className="max-w-40"
             />
             {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+            {/*
+             * <details> e não um botão com estado: abre com o teclado e o
+             * leitor de ecrã anuncia-o como expansível sem ARIA nenhum.
+             */}
+            {more && (
+                <details className="text-xs text-muted-foreground">
+                    <summary className="w-fit cursor-pointer underline-offset-4 hover:text-foreground hover:underline">
+                        Saber mais
+                        <span className="sr-only"> sobre {label}</span>
+                    </summary>
+                    <p className="mt-1">{more}</p>
+                </details>
+            )}
             <InputError message={error} />
         </div>
     );

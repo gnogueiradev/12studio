@@ -246,7 +246,7 @@ export default function CustomersIndex({
             <div className="flex h-full w-full max-w-[1400px] flex-1 flex-col gap-4 p-6 pb-10">
                 <PageHeader
                     title="Clientes"
-                    description="Quem compra na loja e nos outros canais."
+                    description="A ficha de quem compra, na loja e nos outros canais. Para chegar a toda a gente com email (inscritos, quem comprou), usa os Contactos."
                 >
                     <Button
                         className="rounded-full"

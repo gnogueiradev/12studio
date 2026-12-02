@@ -189,7 +189,7 @@ export default function ContactsIndex({ contacts, filters }: Props) {
             <div className="flex h-full w-full max-w-[1400px] flex-1 flex-col gap-4 p-6 pb-10">
                 <PageHeader
                     title="Contactos"
-                    description="Clientes com conta, inscritos na newsletter e quem comprou, um por email. Encomendas e total contam só as pagas."
+                    description="Toda a gente com email, uma pessoa por email: clientes com conta, inscritos na newsletter e quem comprou. Serve o marketing; as fichas de compra estão nos Clientes. Encomendas e total contam só as pagas."
                 />
 
                 <div className="flex flex-wrap items-center gap-2">

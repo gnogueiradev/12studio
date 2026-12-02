@@ -72,7 +72,7 @@ class PricingSettingsTest extends TestCase
                 ...$this->validPayload(),
                 'failure_rate_percent' => '12,5',
             ])
-            ->assertRedirect(route('admin.definicoes.index'));
+            ->assertRedirect(route('admin.definicoes.producao'));
 
         $this->assertSame(1_250, app(PricingSettings::class)->failureRateBp());
     }
@@ -142,7 +142,7 @@ class PricingSettingsTest extends TestCase
                 'labor_rate' => '12,50',
                 'minimum_wholesale_price' => '2,00',
             ])
-            ->assertRedirect(route('admin.definicoes.index'));
+            ->assertRedirect(route('admin.definicoes.producao'));
 
         $pricing = app(PricingSettings::class);
 
@@ -167,7 +167,7 @@ class PricingSettingsTest extends TestCase
                 'wholesale_floor_percent' => '140',
                 'filament_reference_tolerance_percent' => '10',
             ])
-            ->assertRedirect(route('admin.definicoes.index'));
+            ->assertRedirect(route('admin.definicoes.producao'));
 
         $pricing = app(PricingSettings::class);
 
@@ -237,7 +237,7 @@ class PricingSettingsTest extends TestCase
                 'channel_fixed_fee' => '0,35',
                 'channel_percentage_fee' => '10',
             ])
-            ->assertRedirect(route('admin.definicoes.index'));
+            ->assertRedirect(route('admin.definicoes.producao'));
 
         $pricing = app(PricingSettings::class);
 
@@ -260,10 +260,25 @@ class PricingSettingsTest extends TestCase
         $this->assertSame(500, app(PricingSettings::class)->failureRateBp());
     }
 
+    public function test_the_production_page_shows_the_pricing_parameters(): void
+    {
+        $this->actingAs($this->admin)
+            ->get(route('admin.definicoes.producao'))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('admin/definicoes/producao')
+                ->where('pricing.electricity_price', '0.1420')
+            );
+    }
+
     public function test_non_admins_cannot_change_the_pricing(): void
     {
         $this->actingAs(User::factory()->production()->create())
             ->patch(route('admin.definicoes.precos'), $this->validPayload())
+            ->assertForbidden();
+
+        $this->actingAs(User::factory()->production()->create())
+            ->get(route('admin.definicoes.producao'))
             ->assertForbidden();
     }
 }

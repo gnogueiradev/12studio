@@ -130,12 +130,38 @@ class SettingsTest extends TestCase
         $this->assertSame(2490, $variant->refresh()->price_cents);
     }
 
+    public function test_the_general_and_production_pages_open_for_the_admin(): void
+    {
+        $this->actingAs($this->admin)
+            ->get(route('admin.definicoes.index'))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('admin/definicoes/index')
+                ->has('brand.name')
+                ->has('settings.currency'));
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.definicoes.producao'))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('admin/definicoes/producao')
+                ->has('pricing'));
+    }
+
     public function test_non_admins_cannot_change_settings(): void
     {
         $user = User::factory()->production()->create();
 
         $this->actingAs($user)
             ->patch(route('admin.definicoes.update'), ['currency' => 'GBP'])
+            ->assertForbidden();
+
+        $this->actingAs($user)
+            ->get(route('admin.definicoes.index'))
+            ->assertForbidden();
+
+        $this->actingAs($user)
+            ->get(route('admin.definicoes.producao'))
             ->assertForbidden();
 
         $this->assertDatabaseCount('settings', 0);
