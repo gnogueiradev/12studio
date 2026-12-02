@@ -55,7 +55,8 @@ class AutomationsListTool extends StudioTool
                 $automation->templateKeys(),
                 fn (string $template): bool => isset($catalog[$template]),
             ));
-            $external = $automation->externalEnabled() !== null;
+            $switch = $automation->externalEnabled();
+            $external = $switch !== null;
 
             $rows[] = [
                 'key' => $key,
@@ -65,7 +66,8 @@ class AutomationsListTool extends StudioTool
                 // saem como cliente ou, a quem nao e cliente, como marketing.
                 'families' => $automation->families(),
                 'external' => $external,
-                'enabled' => $this->automations->enabled($key),
+                // O mesmo que `Automations::enabled`, com as linhas ja lidas.
+                'enabled' => $switch ?? ($state?->enabled_at !== null),
                 // O interruptor proprio nao guarda quem nem quando.
                 'enabled_at' => $external ? null : $state?->enabled_at?->format('Y-m-d H:i'),
                 'enabled_by' => $external ? null : $state?->enabledBy?->name,

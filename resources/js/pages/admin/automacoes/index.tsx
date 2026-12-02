@@ -330,7 +330,19 @@ function ReviewUrlForm({
 
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
-        form.put(settings(automationKey).url, { preserveScroll: true });
+        form.put(settings(automationKey).url, {
+            preserveScroll: true,
+            // O que ficou gravado (sem os espaços das pontas), não o escrito.
+            onSuccess: (page) => {
+                const rows = page.props.automations as AutomationRow[];
+                const saved =
+                    rows.find((row) => row.key === automationKey)?.settings
+                        ?.url ?? '';
+
+                form.setData('url', saved);
+                form.setDefaults('url', saved);
+            },
+        });
     };
 
     return (
@@ -341,7 +353,7 @@ function ReviewUrlForm({
             <div className="flex flex-wrap gap-2">
                 <Input
                     id={`${automationKey}-url`}
-                    type="url"
+                    type="text"
                     inputMode="url"
                     placeholder="https://"
                     value={form.data.url}

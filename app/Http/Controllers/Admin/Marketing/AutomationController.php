@@ -51,7 +51,8 @@ class AutomationController extends Controller
                 $automation->templateKeys(),
                 fn (string $template): bool => isset($catalog[$template]),
             ));
-            $external = $automation->externalEnabled() !== null;
+            $switch = $automation->externalEnabled();
+            $external = $switch !== null;
 
             $rows[] = [
                 'key' => $key,
@@ -61,7 +62,8 @@ class AutomationController extends Controller
                 // saem como cliente ou, a quem nao e cliente, como marketing.
                 'families' => $automation->families(),
                 'external' => $external,
-                'enabled' => $this->automations->enabled($key),
+                // O mesmo que `Automations::enabled`, com as linhas ja lidas.
+                'enabled' => $switch ?? ($state?->enabled_at !== null),
                 // O interruptor proprio nao guarda quem nem quando.
                 'enabledAt' => $external ? null : $state?->enabled_at?->format('Y-m-d H:i'),
                 'changedBy' => $external ? null : $state?->enabledBy?->name,
