@@ -368,3 +368,19 @@ O que muda no deploy:
     - **uma campanha já agendada fora da janela nova continua agendada.** Quando arranca, os emails esperam pela hora de início seguinte. Se não for isso que queres, muda-lhe a hora.
 39. **MCP:** o `marketing_overview` mostra as regras (`sending_rules`). Não há ferramenta para as mudar.
 40. **Subir o limite para 2 ou 3** faz chegar mais emails às mesmas pessoas no mesmo dia. Com um domínio novo, mantém 1 nas primeiras semanas (ver Riscos no desenho: entregabilidade).
+
+## Fase 8: aniversário da 1.ª compra
+
+No deploy não muda nada: não há migração e o agendador fica igual. A automação nova entra no varrimento das automações, que já corre a cada 10 minutos.
+
+41. **"Aniversário da primeira compra"** (Marketing → Automações) **nasce desligada.**
+    - Quando a ligares, manda um email no dia (de Lisboa) em que faz um, dois, três... anos da primeira compra paga na montra.
+    - Não leva desconto.
+    - Família cliente: só sai a quem está na base de clientes. Respeita as horas e o limite de envio.
+42. **O que conta como primeira compra:** a encomenda da montra paga mais antiga da pessoa, pela conta ou pelo email.
+    - Não contam as encomendas canceladas ou reembolsadas.
+    - Não contam as da Etsy, as manuais nem as registadas no backoffice.
+    - Quem fez uma compra paga nos últimos 30 dias, por qualquer canal, não recebe o email desse ano.
+    - Quem comprou a 29 de fevereiro recebe-o a 28 de fevereiro nos anos que não são bissextos.
+43. **Um dia sem agendador perde os aniversários desse dia.** Não há recuperação.
+44. **Antes de ligar, revê o texto** (Marketing → Templates, "Aniversário da primeira compra") e as traduções em espanhol, inglês e francês.
