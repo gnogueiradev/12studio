@@ -15,7 +15,15 @@ import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { label } from '@/lib/options';
 import {
     destroy,
     index,
@@ -26,11 +34,18 @@ import {
     update,
 } from '@/routes/admin/newsletter';
 import {
+    CAMPAIGN_SEGMENTS,
+    CAMPAIGN_TYPES,
+    CUSTOMERS_NOTICE,
     MAX_SECTIONS,
     MAX_TEMPLATE_NAME,
     SECTION_TYPES,
 } from '@/types/newsletter';
 import type {
+    AudienceEstimate,
+    CampaignSegment,
+    CampaignTypeOption,
+    CategoryOption,
     DeliveryCounts,
     KnownMedia,
     KnownProducts,
@@ -44,11 +59,16 @@ import type { MediaItem, ProductOption } from '@/types/page-builder';
 type Props = {
     newsletter: NewsletterDetail | null;
     /** Só numa nova: o que um modelo já preencheu. */
-    initial?: NewsletterFormData;
+    initial?: Pick<NewsletterFormData, 'subject' | 'preheader' | 'sections'>;
+    /** Os tipos de campanha, com os segmentos e os blocos de cada um. */
+    types: CampaignTypeOption[];
+    /** As categorias do segmento "Compraram de uma categoria". */
+    categories: CategoryOption[];
     knownProducts?: KnownProducts;
     knownMedia?: KnownMedia;
-    /** Só na edição: quantos recebem se sair agora. */
-    confirmedCount?: number;
+    /** Só na edição: quantos recebem com o que está gravado. */
+    audience?: AudienceEstimate | null;
+    audienceError?: string | null;
     /** Só depois de "Enviar": os emails por estado. */
     delivery?: DeliveryCounts | null;
 };
@@ -78,26 +98,64 @@ function blank(type: SectionType): NewsletterSection {
 let counter = 0;
 const nextKey = () => `section-${(counter += 1)}`;
 
+/** O segmento que serve a este tipo: o que estava, se o tipo o aceita; senão o primeiro. */
+function segmentFor(
+    option: CampaignTypeOption | undefined,
+    segment: CampaignSegment | null | undefined,
+): CampaignSegment {
+    const allowed = option?.segments ?? ['all'];
+
+    return segment && allowed.includes(segment.key)
+        ? segment
+        : { key: allowed[0] };
+}
+
+/** Porque é que uma campanha já não se pode alterar. */
+function lockedMessage(status: string | undefined): string {
+    switch (status) {
+        case 'cancelled':
+            return 'Esta campanha foi cancelada e já não se pode alterar.';
+        case 'sending':
+            return 'Esta campanha está a sair e já não se pode alterar.';
+        default:
+            return 'Esta campanha já saiu e não se pode alterar.';
+    }
+}
+
 /**
- * Escrever a newsletter: assunto, pré-cabeçalho e uma lista de secções (título,
- * texto, imagem, botão, produtos, cupão, divisor). A pré-visualização, o teste
- * e "Guardar como modelo" gravam primeiro e usam o que está gravado.
+ * Escrever uma campanha: o tipo e o segmento, o assunto, o pré-cabeçalho e uma
+ * lista de secções (título, texto, imagem, botão, produtos, cupão, divisor; só
+ * as que o tipo aceita). A pré-visualização, o teste, o envio e "Guardar como
+ * modelo" gravam primeiro e usam o que está gravado.
  */
 export function NewsletterEditor({
     newsletter,
     initial,
+    types,
+    categories,
     knownProducts = {},
     knownMedia = {},
-    confirmedCount = 0,
+    audience = null,
+    audienceError = null,
     delivery = null,
 }: Props) {
     const editable = newsletter?.editable ?? true;
     const start = newsletter ?? initial;
+    const startType = newsletter?.type ?? 'newsletter';
     const form = useForm<NewsletterFormData>({
         subject: start?.subject ?? '',
         preheader: start?.preheader ?? '',
         sections: start?.sections ?? [],
+        type: startType,
+        segment: segmentFor(
+            types.find((type) => type.value === startType),
+            newsletter?.segment,
+        ),
     });
+    const typeOption = types.find((type) => type.value === form.data.type);
+    const blocks = SECTION_TYPES.filter(
+        (type) => typeOption?.blocks.includes(type.value) ?? true,
+    );
     const [keys, setKeys] = useState<string[]>(() =>
         (start?.sections ?? []).map(nextKey),
     );
@@ -112,6 +170,24 @@ export function NewsletterEditor({
     const [savingTemplate, setSavingTemplate] = useState(false);
 
     const errors = form.errors as Record<string, string | undefined>;
+
+    const changeType = (type: string) =>
+        form.setData((data) => ({
+            ...data,
+            type,
+            segment: segmentFor(
+                types.find((option) => option.value === type),
+                data.segment,
+            ),
+        }));
+
+    const changeSegment = (key: string) =>
+        form.setData(
+            'segment',
+            key === 'category'
+                ? { key, category_id: form.data.segment.category_id ?? null }
+                : { key },
+        );
 
     const setSections = (sections: NewsletterSection[]) =>
         form.setData('sections', sections);
@@ -269,6 +345,125 @@ export function NewsletterEditor({
             className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]"
         >
             <fieldset disabled={!editable} className="grid min-w-0 gap-4">
+                {editable ? (
+                    <Panel
+                        title="Campanha"
+                        description="O tipo decide a quem pode ir, com que regras e que blocos leva."
+                    >
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="campaign-type">Tipo</Label>
+                                <Select
+                                    value={form.data.type}
+                                    onValueChange={changeType}
+                                >
+                                    <SelectTrigger id="campaign-type">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {types.map((type) => (
+                                            <SelectItem
+                                                key={type.value}
+                                                value={type.value}
+                                            >
+                                                {type.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <InputError message={errors.type} />
+                            </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="campaign-segment">
+                                    Segmento
+                                </Label>
+                                <Select
+                                    value={form.data.segment.key}
+                                    onValueChange={changeSegment}
+                                >
+                                    <SelectTrigger id="campaign-segment">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {(typeOption?.segments ?? []).map(
+                                            (segment) => (
+                                                <SelectItem
+                                                    key={segment}
+                                                    value={segment}
+                                                >
+                                                    {label(
+                                                        CAMPAIGN_SEGMENTS,
+                                                        segment,
+                                                    )}
+                                                </SelectItem>
+                                            ),
+                                        )}
+                                    </SelectContent>
+                                </Select>
+                                <InputError message={errors['segment.key']} />
+                            </div>
+                            {form.data.segment.key === 'category' && (
+                                <div className="grid gap-1.5 sm:col-span-2">
+                                    <Label htmlFor="campaign-category">
+                                        Categoria
+                                    </Label>
+                                    <Select
+                                        value={
+                                            form.data.segment.category_id
+                                                ? String(
+                                                      form.data.segment
+                                                          .category_id,
+                                                  )
+                                                : undefined
+                                        }
+                                        onValueChange={(value) =>
+                                            form.setData('segment', {
+                                                key: 'category',
+                                                category_id: Number(value),
+                                            })
+                                        }
+                                    >
+                                        <SelectTrigger id="campaign-category">
+                                            <SelectValue placeholder="Escolhe a categoria" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {categories.map((category) => (
+                                                <SelectItem
+                                                    key={category.id}
+                                                    value={String(category.id)}
+                                                >
+                                                    {category.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <InputError
+                                        message={errors['segment.category_id']}
+                                    />
+                                </div>
+                            )}
+                        </div>
+                        {form.data.type === 'customers' && (
+                            <p className="mt-3 rounded-md border border-border/60 bg-muted/40 p-3 text-sm text-muted-foreground">
+                                {CUSTOMERS_NOTICE}
+                            </p>
+                        )}
+                    </Panel>
+                ) : (
+                    newsletter !== null && (
+                        <Panel title="Campanha">
+                            <p className="text-sm text-muted-foreground">
+                                {label(CAMPAIGN_TYPES, newsletter.type)}
+                                {' · '}
+                                {label(
+                                    CAMPAIGN_SEGMENTS,
+                                    newsletter.segment?.key ?? 'all',
+                                )}
+                            </p>
+                        </Panel>
+                    )
+                )}
+
                 <Panel title="Assunto">
                     <div className="grid gap-4">
                         <div className="grid gap-1.5">
@@ -359,6 +554,10 @@ export function NewsletterEditor({
                                 )
                             }
                         >
+                            <InputError
+                                message={errors[`sections.${position}.type`]}
+                                className="mb-2"
+                            />
                             <SectionEditor
                                 id={id}
                                 path={`sections.${position}`}
@@ -390,7 +589,7 @@ export function NewsletterEditor({
                         description={`${form.data.sections.length} de ${MAX_SECTIONS}.`}
                     >
                         <div className="flex flex-wrap gap-2">
-                            {SECTION_TYPES.map((type) => (
+                            {blocks.map((type) => (
                                 <Button
                                     key={type.value}
                                     type="button"
@@ -426,7 +625,7 @@ export function NewsletterEditor({
                             </Button>
                         ) : (
                             <p className="text-sm text-muted-foreground">
-                                Esta newsletter já saiu e não se pode alterar.
+                                {lockedMessage(newsletter?.status)}
                             </p>
                         )}
                         {newsletter !== null && editable && (
@@ -523,7 +722,10 @@ export function NewsletterEditor({
                     <SendPanel
                         key={newsletter.status}
                         newsletter={newsletter}
-                        confirmedCount={confirmedCount}
+                        type={form.data.type}
+                        segment={form.data.segment}
+                        audience={audience}
+                        audienceError={audienceError}
                         delivery={delivery}
                         saveThen={(after) => saveThen('send', after)}
                         disabled={form.processing}

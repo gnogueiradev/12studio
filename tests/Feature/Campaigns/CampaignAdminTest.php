@@ -1,0 +1,461 @@
+<?php
+
+namespace Tests\Feature\Campaigns;
+
+use App\Campaigns\CampaignAudience;
+use App\Campaigns\CampaignSegment;
+use App\Campaigns\CampaignType;
+use App\Email\EmailFamily;
+use App\Email\Suppressions;
+use App\Http\Requests\Newsletter\SaveNewsletterRequest;
+use App\Mail\NewsletterMail;
+use App\Models\Category;
+use App\Models\EmailSuppression;
+use App\Models\Newsletter;
+use App\Models\NewsletterSubscription;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Mail;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+/**
+ * O backoffice das campanhas: o tipo e o segmento gravam-se com o rascunho,
+ * agendar e cancelar tem rotas proprias, e a frase "Vai para N pessoas..."
+ * monta-se no servidor, sem nunca mostrar um email.
+ */
+class CampaignAdminTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Uma quarta as 10:00 (Lisboa = UTC em dezembro).
+        CarbonImmutable::setTestNow('2026-12-02 10:00:00');
+    }
+
+    private function admin(): User
+    {
+        return User::factory()->admin()->create();
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function form(array $overrides = []): array
+    {
+        return [
+            'subject' => 'Coisas novas',
+            'preheader' => '',
+            'sections' => [['type' => 'heading', 'text' => 'Olá']],
+            ...$overrides,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function campaign(string $type, array $attributes = []): Newsletter
+    {
+        return Newsletter::factory()->create(['type' => $type, ...$attributes]);
+    }
+
+    private function audience(): CampaignAudience
+    {
+        return app(CampaignAudience::class);
+    }
+
+    public function test_create_and_update_store_type_and_segment(): void
+    {
+        $category = Category::factory()->create();
+        $this->actingAs($this->admin());
+
+        $this->post(route('admin.newsletter.store'), $this->form([
+            'type' => CampaignType::PROMO,
+            'segment' => ['key' => CampaignSegment::CATEGORY, 'category_id' => (string) $category->id],
+        ]))->assertRedirect();
+
+        $campaign = Newsletter::query()->sole();
+        $this->assertSame(CampaignType::PROMO, $campaign->type);
+        $this->assertSame(['key' => CampaignSegment::CATEGORY, 'category_id' => $category->id], $campaign->segment);
+
+        $this->put(route('admin.newsletter.update', $campaign), $this->form([
+            'type' => CampaignType::CUSTOMERS,
+            'segment' => ['key' => CampaignSegment::INACTIVE_90, 'category_id' => $category->id],
+        ]))->assertRedirect();
+
+        $campaign->refresh();
+        $this->assertSame(CampaignType::CUSTOMERS, $campaign->type);
+        // So fica o que a chave usa.
+        $this->assertSame(['key' => CampaignSegment::INACTIVE_90], $campaign->segment);
+
+        // Sem tipo nem segmento (o editor de antes): a newsletter, a todos.
+        $this->post(route('admin.newsletter.store'), $this->form(['subject' => 'Sem tipo']))->assertRedirect();
+        $plain = Newsletter::query()->where('subject', 'Sem tipo')->sole();
+        $this->assertSame(CampaignType::NEWSLETTER, $plain->type);
+        $this->assertSame(['key' => CampaignSegment::ALL], $plain->segment);
+
+        // Gravar sem segmento mantem o gravado, se o tipo nao mudou.
+        $this->put(route('admin.newsletter.update', $campaign), $this->form(['type' => CampaignType::CUSTOMERS]))->assertRedirect();
+        $this->assertSame(['key' => CampaignSegment::INACTIVE_90], $campaign->fresh()->segment);
+
+        // O que nao serve e recusado, com o caminho do campo, e nada muda.
+        $this->put(route('admin.newsletter.update', $campaign), $this->form(['subject' => 'Mudado', 'type' => 'sms']))
+            ->assertSessionHasErrors('type');
+        $this->put(route('admin.newsletter.update', $campaign), $this->form([
+            'subject' => 'Mudado',
+            'type' => CampaignType::CUSTOMERS,
+            'segment' => ['key' => CampaignSegment::NEVER_BOUGHT],
+        ]))->assertSessionHasErrors('segment.key');
+        $this->put(route('admin.newsletter.update', $campaign), $this->form([
+            'subject' => 'Mudado',
+            'type' => CampaignType::PROMO,
+            'segment' => ['key' => CampaignSegment::CATEGORY, 'category_id' => 9999],
+        ]))->assertSessionHasErrors('segment.category_id');
+        // O aviso de servico nao leva produtos nem cupao.
+        $this->put(route('admin.newsletter.update', $campaign), $this->form([
+            'subject' => 'Mudado',
+            'type' => CampaignType::SERVICE,
+            'segment' => ['key' => CampaignSegment::OPEN_ORDERS],
+            'sections' => [['type' => 'coupon', 'code' => 'X', 'text' => '']],
+        ]))->assertSessionHasErrors('sections.0.type');
+
+        $this->assertSame('Coisas novas', $campaign->fresh()->subject);
+        $this->assertSame(CampaignType::CUSTOMERS, $campaign->fresh()->type);
+    }
+
+    public function test_schedule_route_schedules_and_shows_the_sentence(): void
+    {
+        NewsletterSubscription::factory()->count(2)->create();
+        NewsletterSubscription::factory()->legacy()->create();
+        $campaign = $this->campaign(CampaignType::PROMO);
+        $this->actingAs($this->admin());
+        // Os segundos de agora nao entram na hora agendada.
+        CarbonImmutable::setTestNow('2026-12-02 10:00:37');
+
+        $this->post(route('admin.newsletter.schedule', $campaign), ['scheduled_at' => '2026-12-12T10:00'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('inertia.flash_data.toast.message', 'Agendada. Vai para 2 pessoas, sábado, 12 de dezembro, às 10h00; 1 salta (1 sem base).');
+
+        $campaign->refresh();
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $campaign->status);
+        $this->assertSame('2026-12-12 10:00:00', $campaign->scheduled_at?->format('Y-m-d H:i:s'));
+
+        // A pagina mostra a hora de Lisboa e a mesma frase.
+        $this->get(route('admin.newsletter.edit', $campaign))->assertInertia(fn (Assert $page) => $page
+            ->where('campaign.status', Newsletter::STATUS_SCHEDULED)
+            ->where('campaign.scheduledAt', '2026-12-12 10:00')
+            ->where('audience.sentence', 'Vai para 2 pessoas, sábado, 12 de dezembro, às 10h00; 1 salta (1 sem base).'));
+
+        // Fora das horas, mal escrito ou em falta: recusado, e fica como estava.
+        foreach (['2026-12-12T20:00', '2026-12-12 10:00', '12/12/2026 10:00', ''] as $at) {
+            $this->post(route('admin.newsletter.schedule', $campaign), ['scheduled_at' => $at])
+                ->assertSessionHasErrors('scheduled_at');
+        }
+        $this->assertSame('2026-12-12 10:00:00', $campaign->fresh()->scheduled_at?->format('Y-m-d H:i:s'));
+
+        // A hora escrita e a de Lisboa, tambem na hora de verao (UTC+1).
+        CarbonImmutable::setTestNow('2026-06-01 10:00:00');
+        $summer = $this->campaign(CampaignType::PROMO);
+        $this->post(route('admin.newsletter.schedule', $summer), ['scheduled_at' => '2026-06-10T09:30'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('2026-06-10 08:30:00', $summer->fresh()->scheduled_at?->format('Y-m-d H:i:s'));
+        $this->post(route('admin.newsletter.schedule', $summer), ['scheduled_at' => '2026-06-10T08:30'])
+            ->assertSessionHasErrors('scheduled_at');
+    }
+
+    public function test_schedule_asks_for_confirm_recent_only_for_the_newsletter_type(): void
+    {
+        $this->campaign(CampaignType::NEWSLETTER, [
+            'status' => Newsletter::STATUS_SENT,
+            'started_at' => '2026-11-27 10:00:00',
+            'finished_at' => '2026-11-27 11:00:00',
+        ]);
+        $newsletter = $this->campaign(CampaignType::NEWSLETTER);
+        $promo = $this->campaign(CampaignType::PROMO);
+        $this->actingAs($this->admin());
+
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T10:00'])
+            ->assertSessionHasErrors(['confirm_recent' => 'A caixa promete 1 email por mês; a última saiu há 5 dias.']);
+        $this->assertSame(Newsletter::STATUS_DRAFT, $newsletter->fresh()->status);
+
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T10:00', 'confirm_recent' => true])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $newsletter->fresh()->status);
+
+        $this->post(route('admin.newsletter.schedule', $promo), ['scheduled_at' => '2026-12-12T10:00'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $promo->fresh()->status);
+    }
+
+    public function test_cancel_route_cancels_a_scheduled_campaign(): void
+    {
+        $scheduled = $this->campaign(CampaignType::LAUNCH, [
+            'status' => Newsletter::STATUS_SCHEDULED,
+            'scheduled_at' => '2026-12-12 10:00:00',
+        ]);
+        $draft = $this->campaign(CampaignType::LAUNCH);
+        $this->actingAs($this->admin());
+
+        $this->post(route('admin.newsletter.cancel', $scheduled))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('inertia.flash_data.toast.type', 'success');
+
+        $scheduled->refresh();
+        $this->assertSame(Newsletter::STATUS_CANCELLED, $scheduled->status);
+        $this->assertNotNull($scheduled->cancelled_at);
+
+        $this->post(route('admin.newsletter.cancel', $draft))->assertSessionHasErrors('newsletter');
+        $this->assertSame(Newsletter::STATUS_DRAFT, $draft->fresh()->status);
+
+        // So um admin.
+        $this->actingAs(User::factory()->production()->create())
+            ->post(route('admin.newsletter.cancel', $draft))
+            ->assertForbidden();
+    }
+
+    public function test_saving_a_scheduled_campaign_returns_it_to_draft(): void
+    {
+        $campaign = $this->campaign(CampaignType::PROMO, [
+            'status' => Newsletter::STATUS_SCHEDULED,
+            'scheduled_at' => '2026-12-12 10:00:00',
+        ]);
+        $this->actingAs($this->admin());
+
+        $this->put(route('admin.newsletter.update', $campaign), $this->form(['subject' => 'Mudei', 'type' => CampaignType::PROMO]))
+            ->assertRedirect()
+            ->assertSessionHas('inertia.flash_data.toast.message', 'Rascunho guardado. Deixou de estar agendada: agenda outra vez quando estiver pronta.');
+
+        $campaign->refresh();
+        $this->assertSame('Mudei', $campaign->subject);
+        $this->assertSame(Newsletter::STATUS_DRAFT, $campaign->status);
+        $this->assertNull($campaign->scheduled_at);
+    }
+
+    public function test_saving_a_scheduled_campaign_unchanged_keeps_it_scheduled(): void
+    {
+        // A pre-visualizacao e o teste gravam antes: sem nada mudado, o que se
+        // agendou continua a ser o que la esta.
+        $campaign = $this->campaign(CampaignType::PROMO, [
+            'subject' => 'Igual',
+            'sections' => [['type' => 'heading', 'text' => 'Olá']],
+            'segment' => ['key' => CampaignSegment::ALL],
+            'status' => Newsletter::STATUS_SCHEDULED,
+            'scheduled_at' => '2026-12-12 10:00:00',
+        ]);
+
+        $this->actingAs($this->admin())
+            ->put(route('admin.newsletter.update', $campaign), $this->form([
+                'subject' => 'Igual',
+                'type' => CampaignType::PROMO,
+                'segment' => ['key' => CampaignSegment::ALL, 'category_id' => null],
+            ]))
+            ->assertRedirect()
+            ->assertSessionHas('inertia.flash_data.toast.message', 'Rascunho guardado.');
+
+        $campaign->refresh();
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $campaign->status);
+        $this->assertSame('2026-12-12 10:00:00', $campaign->scheduled_at?->format('Y-m-d H:i:s'));
+    }
+
+    public function test_a_campaign_claimed_between_page_load_and_save_is_not_written(): void
+    {
+        $campaign = $this->campaign(CampaignType::PROMO, [
+            'subject' => 'Original',
+            'status' => Newsletter::STATUS_SCHEDULED,
+            'scheduled_at' => '2026-12-02 10:00:00',
+        ]);
+
+        // O pedido passa o `authorize` com a campanha ainda agendada; o
+        // agendador arranca-a logo a seguir, antes de o controlador gravar.
+        $this->app->afterResolving(SaveNewsletterRequest::class, function () use ($campaign): void {
+            Newsletter::query()->whereKey($campaign->id)->update(['status' => Newsletter::STATUS_SENDING]);
+        });
+
+        $this->actingAs($this->admin())
+            ->put(route('admin.newsletter.update', $campaign), $this->form(['subject' => 'Mudei', 'type' => CampaignType::PROMO]))
+            ->assertForbidden();
+
+        $campaign->refresh();
+        $this->assertSame('Original', $campaign->subject);
+        $this->assertSame(Newsletter::STATUS_SENDING, $campaign->status);
+        $this->assertSame('2026-12-02 10:00:00', $campaign->scheduled_at?->format('Y-m-d H:i:s'));
+    }
+
+    public function test_audience_endpoint_returns_counts_without_emails(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+        NewsletterSubscription::factory()->legacy()->create(['email' => 'rui@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'queixou@exemplo.pt']);
+        app(Suppressions::class)->suppress('queixou@exemplo.pt', EmailSuppression::REASON_COMPLAINT);
+        $category = Category::factory()->create();
+        $campaign = $this->campaign(CampaignType::NEWSLETTER);
+        $this->actingAs($this->admin());
+
+        // O que esta gravado: a newsletter chega aos tres temas.
+        $response = $this->getJson(route('admin.newsletter.audience', $campaign))
+            ->assertOk()
+            ->assertExactJson([
+                'recipients' => 2,
+                'skipped' => ['suppressed' => 1, 'no_base' => 0],
+                'sentence' => 'Vai para 2 pessoas agora; 1 salta (1 suprimida).',
+            ]);
+        $this->assertStringNotContainsString('@', (string) $response->getContent());
+
+        // O tipo e o segmento do pedido, antes de gravar: a promocao nao chega a
+        // quem so aceitou o mensal.
+        $this->getJson(route('admin.newsletter.audience', [$campaign, 'type' => CampaignType::PROMO]))
+            ->assertOk()
+            ->assertJson([
+                'recipients' => 1,
+                'skipped' => ['suppressed' => 1, 'no_base' => 1],
+                'sentence' => 'Vai para 1 pessoa agora; 2 saltam (1 sem base, 1 suprimida).',
+            ]);
+        $this->getJson(route('admin.newsletter.audience', [
+            $campaign,
+            'type' => CampaignType::PROMO,
+            'segment' => ['key' => CampaignSegment::CATEGORY, 'category_id' => $category->id],
+        ]))->assertOk()->assertJson(['recipients' => 0, 'sentence' => 'Vai para 0 pessoas agora.']);
+
+        // O que nao serve da 422, com o campo.
+        $this->getJson(route('admin.newsletter.audience', [$campaign, 'type' => 'sms']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('type');
+        $this->getJson(route('admin.newsletter.audience', [
+            $campaign,
+            'type' => CampaignType::PROMO,
+            'segment' => ['key' => CampaignSegment::OPEN_ORDERS],
+        ]))->assertUnprocessable()->assertJsonValidationErrors('segment.key');
+
+        // Gravada como agendada: a frase diz quando.
+        $campaign->update(['status' => Newsletter::STATUS_SCHEDULED, 'scheduled_at' => '2026-12-12 10:00:00']);
+        $this->getJson(route('admin.newsletter.audience', $campaign))
+            ->assertJson(['sentence' => 'Vai para 2 pessoas, sábado, 12 de dezembro, às 10h00; 1 salta (1 suprimida).']);
+
+        // So um admin.
+        $this->actingAs(User::factory()->production()->create())
+            ->getJson(route('admin.newsletter.audience', $campaign))
+            ->assertForbidden();
+    }
+
+    public function test_sentence_wording(): void
+    {
+        $saturday = CarbonImmutable::parse('2026-12-12 10:00:00');
+        $estimate = fn (int $recipients, int $noBase = 0, int $suppressed = 0): array => [
+            'recipients' => $recipients,
+            'skipped' => ['suppressed' => $suppressed, 'no_base' => $noBase],
+        ];
+
+        $this->assertSame(
+            'Vai para 312 pessoas, sábado, 12 de dezembro, às 10h00; 14 saltam (8 sem base, 6 suprimidas).',
+            $this->audience()->sentence($estimate(312, 8, 6), $saturday),
+        );
+        $this->assertSame(
+            'Vai para 312 pessoas agora; 14 saltam (8 sem base, 6 suprimidas).',
+            $this->audience()->sentence($estimate(312, 8, 6), null),
+        );
+        $this->assertSame('Vai para 312 pessoas agora.', $this->audience()->sentence($estimate(312), null));
+        $this->assertSame(
+            'Vai para 1 pessoa agora; 1 salta (1 suprimida).',
+            $this->audience()->sentence($estimate(1, 0, 1), null),
+        );
+        $this->assertSame(
+            'Vai para 1 pessoa agora; 2 saltam (1 sem base, 1 suprimida).',
+            $this->audience()->sentence($estimate(1, 1, 1), null),
+        );
+        $this->assertSame('Vai para 0 pessoas agora; 3 saltam (3 sem base).', $this->audience()->sentence($estimate(0, 3), null));
+
+        // A hora e o dia sao os de Lisboa (UTC+1 no verao), em portugues.
+        $this->assertSame(
+            'Vai para 2 pessoas, segunda-feira, 1 de junho, às 09h05.',
+            $this->audience()->sentence($estimate(2), CarbonImmutable::parse('2026-06-01 08:05:00', 'UTC')),
+        );
+    }
+
+    public function test_admin_test_send_respects_the_type(): void
+    {
+        Mail::fake();
+        $admin = $this->admin();
+        $shop = rtrim((string) config('app.url'), '/').'/';
+        $service = $this->campaign(CampaignType::SERVICE, [
+            'subject' => 'Atraso',
+            'segment' => ['key' => CampaignSegment::OPEN_ORDERS],
+        ]);
+        $customers = $this->campaign(CampaignType::CUSTOMERS, ['subject' => 'Clientes']);
+
+        $this->actingAs($admin)->post(route('admin.newsletter.test', $service))->assertRedirect();
+        $this->actingAs($admin)->post(route('admin.newsletter.test', $customers))->assertRedirect();
+
+        Mail::assertSent(NewsletterMail::class, 2);
+        Mail::assertSent(NewsletterMail::class, fn (NewsletterMail $mail): bool => $mail->subject === '[Teste] Atraso'
+            && $mail->hasTo($admin->email)
+            && $mail->family === EmailFamily::TRANSACTIONAL
+            && $mail->kind === 'campaign_service'
+            && $mail->unsubscribeUrl === null
+            && $mail->preferencesUrl === null
+            && ! isset($mail->headers()->text['List-Unsubscribe']));
+        Mail::assertSent(NewsletterMail::class, fn (NewsletterMail $mail): bool => $mail->subject === '[Teste] Clientes'
+            && $mail->family === EmailFamily::CUSTOMER
+            && $mail->kind === 'campaign_customers'
+            && $mail->unsubscribeUrl === $shop
+            && $mail->preferencesUrl === null);
+    }
+
+    public function test_the_edit_page_carries_types_categories_and_the_audience(): void
+    {
+        NewsletterSubscription::factory()->count(3)->create();
+        $visible = Category::factory()->create(['name' => 'Vasos']);
+        $hidden = Category::factory()->hidden()->create(['name' => 'Escondida']);
+        Category::factory()->archived()->create(['name' => 'Arquivada']);
+        $campaign = $this->campaign(CampaignType::PROMO, ['segment' => ['key' => CampaignSegment::ALL]]);
+
+        $this->actingAs($this->admin())
+            ->get(route('admin.newsletter.edit', $campaign))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/newsletter/edit', false)
+                ->where('campaign.id', $campaign->id)
+                ->where('campaign.type', CampaignType::PROMO)
+                ->where('campaign.segment', ['key' => CampaignSegment::ALL])
+                ->where('campaign.scheduledAt', null)
+                ->where('campaign.cancelledAt', null)
+                ->has('types', count(CampaignType::ALL))
+                ->where('types.4', [
+                    'value' => CampaignType::SERVICE,
+                    'label' => 'Aviso de serviço',
+                    'segments' => [CampaignSegment::OPEN_ORDERS],
+                    'blocks' => CampaignType::blocks(CampaignType::SERVICE),
+                ])
+                // As arquivadas nao se escolhem.
+                ->has('categories', 2)
+                ->where('categories', fn (Collection $categories): bool => $categories->pluck('id')->sort()->values()->all() === [$visible->id, $hidden->id])
+                ->where('audience.recipients', 3)
+                ->where('audience.sentence', 'Vai para 3 pessoas agora.'));
+
+        // Um segmento que deixou de servir nao parte a pagina: diz porque.
+        $campaign->update(['segment' => ['key' => CampaignSegment::CATEGORY, 'category_id' => 9999]]);
+        $this->get(route('admin.newsletter.edit', $campaign))->assertInertia(fn (Assert $page) => $page
+            ->where('audience', null)
+            ->where('audienceError', CampaignSegment::UNKNOWN_CATEGORY));
+    }
+
+    public function test_the_list_shows_the_type_and_the_scheduled_date(): void
+    {
+        $this->campaign(CampaignType::PROMO, ['status' => Newsletter::STATUS_SCHEDULED, 'scheduled_at' => '2026-12-12 10:00:00']);
+        Newsletter::factory()->create();
+
+        $this->actingAs($this->admin())
+            ->get(route('admin.newsletter.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('newsletters.0.type', CampaignType::NEWSLETTER)
+                ->where('newsletters.0.scheduledAt', null)
+                ->where('newsletters.1.type', CampaignType::PROMO)
+                ->where('newsletters.1.scheduledAt', '2026-12-12 10:00'));
+    }
+}

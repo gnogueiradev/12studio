@@ -113,7 +113,8 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->parameters(['codigos' => 'promoCode'])
             ->except(['show', 'destroy']);
 
-        // A newsletter mensal. `update` e `destroy` so em rascunho (o Form
+        // As campanhas (a newsletter mensal e os outros tipos). `update` e
+        // `destroy` so em rascunho ou agendada (o Form
         // Request e o controller recusam o resto); o teste vai so para o
         // proprio admin e tem travao.
         Route::get('newsletter/{newsletter}/previsualizar', [Admin\NewsletterController::class, 'preview'])
@@ -126,6 +127,14 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('newsletter.send');
         Route::post('newsletter/{newsletter}/falhados', [Admin\NewsletterController::class, 'retry'])
             ->name('newsletter.retry');
+        // As campanhas: agendar (hora de Lisboa), cancelar o agendamento, e
+        // quantos recebem (so numeros) para o painel de envio.
+        Route::post('newsletter/{newsletter}/agendar', [Admin\NewsletterController::class, 'schedule'])
+            ->name('newsletter.schedule');
+        Route::post('newsletter/{newsletter}/cancelar', [Admin\NewsletterController::class, 'cancel'])
+            ->name('newsletter.cancel');
+        Route::get('newsletter/{newsletter}/destinatarios', [Admin\NewsletterController::class, 'audience'])
+            ->name('newsletter.audience');
         // "Guardar como modelo": um EmailTemplate `blocks` para comecar outras.
         Route::post('newsletter/{newsletter}/modelo', [Admin\NewsletterController::class, 'saveAsTemplate'])
             ->name('newsletter.save-template');

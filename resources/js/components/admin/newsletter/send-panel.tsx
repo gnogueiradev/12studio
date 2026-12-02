@@ -1,58 +1,187 @@
 import { router, usePoll } from '@inertiajs/react';
-import { RotateCcw, Send } from 'lucide-react';
-import { useState } from 'react';
+import { CalendarClock, RotateCcw, Send, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import { Panel } from '@/components/admin/panel';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { retry, send } from '@/routes/admin/newsletter';
-import type { DeliveryCounts, NewsletterDetail } from '@/types/newsletter';
+import { HttpError, requestJson } from '@/lib/http';
+import {
+    audience as audienceRoute,
+    cancel,
+    retry,
+    schedule,
+    send,
+} from '@/routes/admin/newsletter';
+import type {
+    AudienceEstimate,
+    CampaignSegment,
+    DeliveryCounts,
+    NewsletterDetail,
+} from '@/types/newsletter';
 
 type Props = {
     newsletter: NewsletterDetail;
-    confirmedCount: number;
+    /** O tipo e o segmento do editor, ainda por gravar. */
+    type: string;
+    segment: CampaignSegment;
+    /** Quantos recebem com o que está gravado. */
+    audience: AudienceEstimate | null;
+    audienceError: string | null;
     delivery: DeliveryCounts | null;
     /** Grava o rascunho e depois corre `then`: sai o que está gravado. */
     saveThen: (then: () => void) => void;
     disabled: boolean;
 };
 
+type Action = 'send' | 'schedule';
+
+/** Quanto esperar depois de mudar o tipo ou o segmento antes de contar. */
+const AUDIENCE_DEBOUNCE_MS = 300;
+
 function people(count: number): string {
     return count === 1 ? '1 pessoa' : `${count} pessoas`;
 }
 
+/** O tipo e o segmento como o servidor os lê, para comparar e pedir. */
+function audienceQuery(type: string, segment: CampaignSegment | null): string {
+    const key = segment?.key ?? null;
+
+    return JSON.stringify({
+        type,
+        segment:
+            key === null
+                ? null
+                : key === 'category'
+                  ? { key, category_id: segment?.category_id ?? null }
+                  : { key },
+    });
+}
+
 /**
- * "Enviar" e o que vem depois. Enviar só congela o email e a lista; os emails
- * saem a cada minuto, ao ritmo do servidor de email, e os números vão-se
- * atualizando enquanto isso.
+ * "Enviar agora", "Agendar" e o que vem depois. Enquanto se pode mexer, mostra
+ * a quem vai (a frase do servidor), atualizada quando o tipo ou o segmento
+ * mudam. Enviar só congela o email e a lista; os emails saem a cada minuto, ao
+ * ritmo do servidor de email, e os números vão-se atualizando enquanto isso.
  */
 export function SendPanel({
     newsletter,
-    confirmedCount,
+    type,
+    segment,
+    audience,
+    audienceError,
     delivery,
     saveThen,
     disabled,
 }: Props) {
     const [confirming, setConfirming] = useState(false);
-    const [recentWarning, setRecentWarning] = useState<string | null>(null);
+    const [cancelling, setCancelling] = useState(false);
+    const [recentWarning, setRecentWarning] = useState<{
+        message: string;
+        action: Action;
+    } | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [scheduleError, setScheduleError] = useState<string | null>(null);
     const [processing, setProcessing] = useState(false);
+    const [scheduledAt, setScheduledAt] = useState(
+        newsletter.scheduledAt?.replace(' ', 'T') ?? '',
+    );
+    const [fetched, setFetched] = useState<{
+        query: string;
+        audience: AudienceEstimate | null;
+        error: string | null;
+    } | null>(null);
     const sending = newsletter.status === 'sending';
+    const scheduled = newsletter.status === 'scheduled';
 
     // Enquanto sai, os números refrescam-se sozinhos. O editor monta isto
     // com `key` no estado, por isso o arranque basta.
-    usePoll(
-        10_000,
-        { only: ['newsletter', 'delivery'] },
-        { autoStart: sending },
-    );
+    usePoll(10_000, { only: ['campaign', 'delivery'] }, { autoStart: sending });
 
-    const post = (confirmRecent: boolean) => {
+    const savedQuery = audienceQuery(newsletter.type, newsletter.segment);
+    const currentQuery = audienceQuery(type, segment);
+
+    // Com o tipo ou o segmento por gravar, a contagem pede-se ao servidor
+    // (só números); com os gravados, vale a que veio com a página.
+    useEffect(() => {
+        if (!newsletter.editable || currentQuery === savedQuery) {
+            return;
+        }
+
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => {
+            requestJson<AudienceEstimate>(
+                audienceRoute(newsletter.id, {
+                    query: JSON.parse(currentQuery),
+                }).url,
+                'GET',
+                undefined,
+                controller.signal,
+            )
+                .then((result) =>
+                    setFetched({
+                        query: currentQuery,
+                        audience: result,
+                        error: null,
+                    }),
+                )
+                .catch((failed: unknown) => {
+                    if (controller.signal.aborted) {
+                        return;
+                    }
+
+                    setFetched({
+                        query: currentQuery,
+                        audience: null,
+                        error:
+                            failed instanceof HttpError && failed.body.errors
+                                ? (Object.values(failed.body.errors)[0]?.[0] ??
+                                  failed.message)
+                                : 'Não foi possível contar os destinatários.',
+                    });
+                });
+        }, AUDIENCE_DEBOUNCE_MS);
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [currentQuery, savedQuery, newsletter.editable, newsletter.id]);
+
+    const shown =
+        currentQuery === savedQuery
+            ? { audience, error: audienceError }
+            : fetched?.query === currentQuery
+              ? fetched
+              : null;
+    const recipients = shown?.audience?.recipients ?? 0;
+
+    const failedWith = (errors: Record<string, string>) => {
+        setError(errors.newsletter ?? errors.send ?? null);
+        setScheduleError(errors.scheduled_at ?? null);
+
+        if (
+            !errors.newsletter &&
+            !errors.send &&
+            !errors.scheduled_at &&
+            !errors.confirm_recent
+        ) {
+            setError(Object.values(errors)[0] ?? null);
+        }
+    };
+
+    const post = (action: Action, confirmRecent: boolean) => {
         setProcessing(true);
         router.post(
-            send(newsletter.id).url,
-            { confirm_recent: confirmRecent },
+            action === 'send'
+                ? send(newsletter.id).url
+                : schedule(newsletter.id).url,
+            action === 'send'
+                ? { confirm_recent: confirmRecent }
+                : { confirm_recent: confirmRecent, scheduled_at: scheduledAt },
             {
                 preserveScroll: true,
                 onSuccess: () => {
@@ -61,27 +190,42 @@ export function SendPanel({
                 },
                 onError: (errors) => {
                     setConfirming(false);
-
-                    if (errors.confirm_recent) {
-                        setRecentWarning(errors.confirm_recent);
-                    } else {
-                        setRecentWarning(null);
-                        setError(
-                            errors.newsletter ??
-                                Object.values(errors)[0] ??
-                                null,
-                        );
-                    }
+                    setRecentWarning(
+                        errors.confirm_recent
+                            ? { message: errors.confirm_recent, action }
+                            : null,
+                    );
+                    failedWith(errors);
                 },
                 onFinish: () => setProcessing(false),
             },
         );
     };
 
-    const confirmSend = () => {
+    const run = (action: Action) => {
         setError(null);
+        setScheduleError(null);
         setConfirming(false);
-        saveThen(() => post(false));
+        saveThen(() => post(action, false));
+    };
+
+    const cancelSchedule = () => {
+        setError(null);
+        setProcessing(true);
+        // Sem gravar antes: gravar uma agendada devolvia-a a rascunho.
+        router.post(
+            cancel(newsletter.id).url,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => setCancelling(false),
+                onError: (errors) => {
+                    setCancelling(false);
+                    failedWith(errors);
+                },
+                onFinish: () => setProcessing(false),
+            },
+        );
     };
 
     const retryFailed = () => {
@@ -103,27 +247,99 @@ export function SendPanel({
         return (
             <Panel
                 title="Enviar"
-                description={`Há ${people(confirmedCount)} com a inscrição confirmada.`}
+                description={
+                    scheduled
+                        ? `Agendada para ${newsletter.scheduledAt ?? '—'} (hora de Lisboa). Mexer no conteúdo, no tipo ou no segmento tira-a da agenda.`
+                        : 'Sai agora ou à hora marcada.'
+                }
             >
-                <Button
-                    type="button"
-                    className="rounded-full"
-                    disabled={disabled || processing || confirmedCount === 0}
-                    onClick={() => setConfirming(true)}
-                >
-                    {processing ? <Spinner /> : <Send />}
-                    Enviar
-                </Button>
-                <InputError message={error ?? undefined} className="mt-2" />
+                <div className="grid gap-4">
+                    <div aria-live="polite" className="text-sm">
+                        {shown === null ? (
+                            <span className="inline-flex items-center gap-2 text-muted-foreground">
+                                <Spinner />A contar os destinatários…
+                            </span>
+                        ) : shown.audience !== null ? (
+                            <p className="font-medium">
+                                {shown.audience.sentence}
+                            </p>
+                        ) : (
+                            <InputError message={shown.error ?? undefined} />
+                        )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            type="button"
+                            className="rounded-full"
+                            disabled={
+                                disabled ||
+                                processing ||
+                                !shown?.audience ||
+                                recipients === 0
+                            }
+                            onClick={() => setConfirming(true)}
+                        >
+                            {processing ? <Spinner /> : <Send />}
+                            Enviar agora
+                        </Button>
+                        {scheduled && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={processing}
+                                onClick={() => setCancelling(true)}
+                            >
+                                <X />
+                                Cancelar agendamento
+                            </Button>
+                        )}
+                    </div>
+
+                    <div className="grid gap-1.5">
+                        <Label htmlFor="scheduled-at">
+                            Agendar (hora de Lisboa, entre as 9h00 e as 19h59)
+                        </Label>
+                        <div className="flex flex-wrap gap-2">
+                            <Input
+                                id="scheduled-at"
+                                type="datetime-local"
+                                value={scheduledAt}
+                                className="min-w-0 flex-1"
+                                onChange={(event) =>
+                                    setScheduledAt(event.target.value)
+                                }
+                            />
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={
+                                    disabled ||
+                                    processing ||
+                                    scheduledAt === '' ||
+                                    !shown?.audience ||
+                                    recipients === 0
+                                }
+                                onClick={() => run('schedule')}
+                            >
+                                <CalendarClock />
+                                {scheduled ? 'Mudar a hora' : 'Agendar'}
+                            </Button>
+                        </div>
+                        <InputError message={scheduleError ?? undefined} />
+                    </div>
+
+                    <InputError message={error ?? undefined} />
+                </div>
 
                 <ConfirmDialog
                     open={confirming}
                     onOpenChange={setConfirming}
-                    title="Enviar a newsletter?"
+                    title="Enviar a campanha agora?"
                     description={
                         <>
                             <p>
-                                Vai sair para {people(confirmedCount)}, aos
+                                Vai sair agora para {people(recipients)}, aos
                                 poucos, ao ritmo do servidor de email.
                             </p>
                             <p className="mt-2">
@@ -132,9 +348,26 @@ export function SendPanel({
                             </p>
                         </>
                     }
-                    confirmLabel={`Enviar para ${people(confirmedCount)}`}
+                    confirmLabel={`Enviar para ${people(recipients)}`}
                     processing={processing}
-                    onConfirm={confirmSend}
+                    onConfirm={() => run('send')}
+                />
+
+                <ConfirmDialog
+                    open={cancelling}
+                    onOpenChange={setCancelling}
+                    title="Cancelar o agendamento?"
+                    description={
+                        <p>
+                            A campanha deixa de sair e fica cancelada: já não se
+                            pode alterar nem voltar a agendar. O que estiver por
+                            gravar perde-se.
+                        </p>
+                    }
+                    confirmLabel="Cancelar agendamento"
+                    destructive
+                    processing={processing}
+                    onConfirm={cancelSchedule}
                 />
 
                 <ConfirmDialog
@@ -144,20 +377,43 @@ export function SendPanel({
                             setRecentWarning(null);
                         }
                     }}
-                    title="Enviar outra vez tão cedo?"
+                    title="Outra newsletter tão cedo?"
                     description={
                         <>
-                            <p>{recentWarning}</p>
+                            <p>{recentWarning?.message}</p>
                             <p className="mt-2">
-                                Podes enviar na mesma: vai sair para{' '}
-                                {people(confirmedCount)}.
+                                Podes{' '}
+                                {recentWarning?.action === 'schedule'
+                                    ? 'agendar'
+                                    : 'enviar'}{' '}
+                                na mesma.
                             </p>
                         </>
                     }
-                    confirmLabel="Enviar mesmo assim"
+                    confirmLabel={
+                        recentWarning?.action === 'schedule'
+                            ? 'Agendar mesmo assim'
+                            : 'Enviar mesmo assim'
+                    }
                     processing={processing}
-                    onConfirm={() => post(true)}
+                    onConfirm={() =>
+                        recentWarning && post(recentWarning.action, true)
+                    }
                 />
+            </Panel>
+        );
+    }
+
+    if (newsletter.status === 'cancelled') {
+        return (
+            <Panel
+                title="Cancelada"
+                description={`O agendamento foi cancelado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Não saiu nenhum email.`}
+            >
+                <p className="text-sm text-muted-foreground">
+                    Para a enviar, guarda-a como modelo e começa uma nova a
+                    partir dele.
+                </p>
             </Panel>
         );
     }

@@ -79,7 +79,7 @@ class NewsletterAdminTest extends TestCase
         $this->get(route('admin.newsletter.create'))->assertOk();
         $this->get(route('admin.newsletter.edit', $newsletter))->assertInertia(fn (Assert $page) => $page
             ->component('admin/newsletter/edit', false)
-            ->where('newsletter.id', $newsletter->id));
+            ->where('campaign.id', $newsletter->id));
     }
 
     public function test_a_draft_is_saved_with_clean_sections(): void

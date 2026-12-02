@@ -9,6 +9,7 @@ use App\Marketing\Purchases;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
+use Carbon\CarbonImmutable;
 use Generator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -122,6 +123,44 @@ class CampaignAudience
         }
 
         return ['recipients' => $recipients, 'skipped' => ['suppressed' => $blocked, 'no_base' => $noBase]];
+    }
+
+    /**
+     * A frase do ecra, a partir de um `estimate()`: "Vai para 312 pessoas,
+     * sabado, 12 de dezembro, as 10h00; 14 saltam (8 sem base, 6
+     * suprimidas)." Sem hora diz "agora"; sem saltos acaba antes do ponto e
+     * virgula. A hora e o dia sao os de Lisboa (`email.timezone`), em
+     * portugues. Nunca leva um email.
+     *
+     * @param  array{recipients: int, skipped: array{suppressed: int, no_base: int}}  $estimate
+     */
+    public function sentence(array $estimate, ?CarbonImmutable $at): string
+    {
+        $recipients = $estimate['recipients'];
+        $noBase = $estimate['skipped']['no_base'];
+        $suppressed = $estimate['skipped']['suppressed'];
+
+        $sentence = 'Vai para '.($recipients === 1 ? '1 pessoa' : "{$recipients} pessoas");
+
+        if ($at === null) {
+            $sentence .= ' agora';
+        } else {
+            $local = $at->setTimezone((string) config('email.timezone'))->settings(['locale' => 'pt']);
+            $sentence .= ', '.$local->translatedFormat('l, j \d\e F').', às '.$local->format('H\hi');
+        }
+
+        $skipped = $noBase + $suppressed;
+
+        if ($skipped > 0) {
+            $parts = array_filter([
+                $noBase > 0 ? "{$noBase} sem base" : null,
+                $suppressed > 0 ? ($suppressed === 1 ? '1 suprimida' : "{$suppressed} suprimidas") : null,
+            ]);
+
+            $sentence .= '; '.($skipped === 1 ? '1 salta' : "{$skipped} saltam").' ('.implode(', ', $parts).')';
+        }
+
+        return $sentence.'.';
     }
 
     /**

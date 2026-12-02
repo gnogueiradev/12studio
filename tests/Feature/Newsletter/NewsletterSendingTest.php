@@ -909,7 +909,7 @@ class NewsletterSendingTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())
             ->get(route('admin.newsletter.edit', $newsletter))
             ->assertInertia(fn ($page) => $page
-                ->where('newsletter.status', Newsletter::STATUS_SENDING)
+                ->where('campaign.status', Newsletter::STATUS_SENDING)
                 ->where('delivery.pending', 2)
                 ->where('delivery.waiting', 2));
 
