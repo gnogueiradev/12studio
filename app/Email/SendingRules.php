@@ -13,6 +13,10 @@ use App\Services\SettingService;
  *
  * O dono pode alterá-las no painel de marketing. Sem valor guardado, ou com um
  * valor fora do intervalo permitido, vale o que está em `config/email.php`.
+ *
+ * Guarda o `SettingService` com que foi construída: um processo de longa
+ * duração tem de a resolver outra vez para ver as mudanças (o `emails:send`
+ * corre como processo novo todos os minutos).
  */
 final class SendingRules
 {

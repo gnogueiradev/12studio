@@ -414,9 +414,9 @@ function SendingRulesPanel({
                         </Button>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                        Os emails que já estão à espera voltam a ser vistos com
-                        as regras novas. As campanhas agendadas só se agendam
-                        dentro destas horas.
+                        Os emails que já estão à espera saem à hora que tinham
+                        marcada e passam então pelas regras novas. As campanhas
+                        novas só se agendam dentro destas horas.
                     </p>
                 </div>
             ) : (

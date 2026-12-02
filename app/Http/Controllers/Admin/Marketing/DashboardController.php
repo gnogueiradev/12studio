@@ -81,7 +81,7 @@ class DashboardController extends Controller
         ]);
     }
 
-    /** Grava as horas e o limite de envio. Os emails a espera voltam a ser vistos com as regras novas. */
+    /** Grava as horas e o limite de envio. Os emails ja a espera saem a hora que tinham e passam entao pelas regras novas. */
     public function rules(AdminActionRequest $request, SendingRules $rules): RedirectResponse
     {
         $data = $request->validate([

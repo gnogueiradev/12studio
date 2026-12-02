@@ -22,8 +22,8 @@ use Carbon\CarbonImmutable;
  *    por omissao 09:00-20:00) e no fuso `email.timezone`: espera pela hora de
  *    inicio seguinte;
  * 4. a newsletter cede a vez: uma linha da newsletter cujo endereco tem hoje
- *    um email de automacao `marketing` ou `customer` por sair espera pelas
- *    09:00 do dia seguinte;
+ *    um email de automacao `marketing` ou `customer` por sair espera pela
+ *    hora de inicio do dia seguinte;
  * 5. limite diario (`SendingRules::dailyCap`, editavel no painel de marketing;
  *    por omissao 1), um so para `marketing` e `customer` juntos, por endereco
  *    e por dia de Lisboa (contam os `sent`, `sending` e `unknown`): espera pela

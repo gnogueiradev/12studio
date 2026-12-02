@@ -274,8 +274,15 @@ class CampaignAdminTest extends TestCase
             ->assertSessionHasErrors(['scheduled_at' => $message]);
         $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T18:00'])
             ->assertSessionHasErrors(['scheduled_at' => $message]);
-        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T17:30'])
-            ->assertSessionDoesntHaveErrors('scheduled_at');
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T09:59'])
+            ->assertSessionHasErrors(['scheduled_at' => $message]);
+
+        // Dentro da janela: passa a hora e so falha mais adiante (0 pessoas).
+        foreach (['10:00', '17:30', '17:59'] as $time) {
+            $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => "2026-12-12T{$time}"])
+                ->assertSessionDoesntHaveErrors('scheduled_at')
+                ->assertSessionHasErrors(['newsletter' => NewsletterSender::NO_RECIPIENTS]);
+        }
     }
 
     public function test_a_cancelled_campaign_can_be_deleted_but_a_scheduled_one_cannot(): void
