@@ -1,0 +1,321 @@
+<?php
+
+namespace Tests\Feature\Mcp;
+
+use App\Automations\AutomationCandidate;
+use App\Automations\Automations;
+use App\Automations\RepeatOfferAutomation;
+use App\Email\EmailFamily;
+use App\Email\Templates\EmailTemplates;
+use App\Mcp\Servers\StudioServer;
+use App\Mcp\Tools\Read\AutomationsListTool;
+use App\Mcp\Tools\Write\AutomationDisableTool;
+use App\Mcp\Tools\Write\AutomationEnableTool;
+use App\Models\Automation as AutomationState;
+use App\Models\OutboundEmail;
+use App\Models\User;
+use App\Services\ApiKeyService;
+use App\Services\StoreSettings;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\Fluent\AssertableJson;
+use Laravel\Mcp\Server\Testing\PendingTestResponse;
+use Laravel\Passport\ClientRepository;
+use Laravel\Passport\Passport;
+use Tests\Feature\Automations\TestAutomation;
+use Tests\TestCase;
+
+/**
+ * As automacoes pelo MCP: listar (sem emails), ligar em dois passos (a
+ * confirmacao presa a contagem, aos templates, a conta e ao token) e
+ * desligar num so passo.
+ */
+class AutomationToolsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    private TestAutomation $automation;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        CarbonImmutable::setTestNow('2026-12-02 10:00:00');
+
+        $this->admin = User::factory()->admin()->create(['name' => 'Rita Admin']);
+
+        // A de teste, com um template do catalogo (para a versao contar).
+        $this->automation = new class extends TestAutomation
+        {
+            public function templateKeys(): array
+            {
+                return ['win_back'];
+            }
+        };
+        $this->automations()->register($this->automation);
+    }
+
+    private function automations(): Automations
+    {
+        return app(Automations::class);
+    }
+
+    private function writer(?User $as = null): PendingTestResponse
+    {
+        $as ??= $this->admin;
+        Passport::actingAs($as, ['mcp:read', 'mcp:write']);
+
+        return StudioServer::actingAs($as);
+    }
+
+    private function reader(): PendingTestResponse
+    {
+        Passport::actingAs($this->admin, ['mcp:read']);
+
+        return StudioServer::actingAs($this->admin);
+    }
+
+    private function candidate(int $subjectId, string $email): AutomationCandidate
+    {
+        return new AutomationCandidate('order', $subjectId, 1, $email, EmailFamily::CUSTOMER, CarbonImmutable::now());
+    }
+
+    /** O primeiro passo do `automation_enable`: devolve a confirmacao. */
+    private function ask(string $key, ?User $as = null): string
+    {
+        $token = null;
+
+        $this->writer($as)->tool(AutomationEnableTool::class, ['key' => $key])
+            ->assertOk()
+            ->assertSee('Nada mudou')
+            ->assertStructuredContent(function (AssertableJson $json) use (&$token): void {
+                $token = $json->toArray()['confirmacao'] ?? null;
+                $json->whereType('confirmacao', 'string')->has('expira_em')->etc();
+            });
+
+        $this->assertIsString($token);
+        $this->assertSame(40, strlen($token));
+
+        return $token;
+    }
+
+    public function test_list_has_no_emails(): void
+    {
+        $this->automations()->enable(TestAutomation::KEY, $this->admin);
+        $this->automations()->schedule($this->automation, $this->candidate(1, 'ana@exemplo.pt'));
+        OutboundEmail::query()->sole()->forceFill(['status' => OutboundEmail::STATUS_SENT, 'sent_at' => now()])->save();
+        $this->automation->candidates = [
+            $this->candidate(1, 'ana@exemplo.pt'),
+            $this->candidate(2, 'rui@exemplo.pt'),
+            $this->candidate(3, 'eva@exemplo.pt'),
+        ];
+
+        $this->reader()->tool(AutomationsListTool::class)
+            ->assertOk()
+            ->assertDontSee('@exemplo.pt')
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('stats_days', 30)
+                ->has('automations', count(Automations::AUTOMATIONS) + 1)
+                ->where('automations.0.key', RepeatOfferAutomation::KEY)
+                ->where('automations.0.enabled', false)
+                ->where('automations.0.external', true)
+                ->where('automations.0.templates.0', ['key' => 'repeat_offer', 'label' => 'Oferta para voltar a comprar', 'version' => 0])
+                ->where('automations.11.key', TestAutomation::KEY)
+                ->where('automations.11.label', 'Automação de teste')
+                ->where('automations.11.description', 'Só existe nos testes.')
+                ->where('automations.11.family', EmailFamily::CUSTOMER)
+                ->where('automations.11.enabled', true)
+                ->where('automations.11.external', false)
+                ->where('automations.11.enabled_at', '2026-12-02 10:00')
+                ->where('automations.11.enabled_by', 'Rita Admin')
+                ->where('automations.11.templates.0.key', 'win_back')
+                ->where('automations.11.templates.0.version', 0)
+                ->where('automations.11.due_count', 2)
+                ->where('automations.11.stats', ['scheduled' => 1, 'sent' => 1, 'waiting' => 0, 'skipped' => []])
+                ->etc());
+    }
+
+    public function test_enable_needs_the_second_call_with_the_token(): void
+    {
+        $this->automation->candidates = [$this->candidate(1, 'ana@exemplo.pt'), $this->candidate(2, 'rui@exemplo.pt')];
+
+        $token = null;
+
+        // O primeiro passo mostra o que esta em jogo e nao liga nada.
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY])
+            ->assertOk()
+            ->assertDontSee('@exemplo.pt')
+            ->assertStructuredContent(function (AssertableJson $json) use (&$token): void {
+                $token = $json->toArray()['confirmacao'] ?? null;
+                $json->where('key', TestAutomation::KEY)
+                    ->where('label', 'Automação de teste')
+                    ->where('due_count', 2)
+                    ->where('templates.0.key', 'win_back')
+                    ->where('templates.0.version', 0)
+                    ->whereType('templates.0.subject', 'string')
+                    ->whereType('confirmacao', 'string')
+                    ->has('expira_em')
+                    ->etc();
+            });
+
+        $this->assertIsString($token);
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+        $this->assertDatabaseCount('automations', 0);
+
+        // Uma confirmacao inventada nao liga.
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY, 'confirmacao' => str_repeat('x', 40)])
+            ->assertHasErrors([AutomationEnableTool::EXPIRED_MESSAGE]);
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY, 'confirmacao' => $token])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('key', TestAutomation::KEY)
+                ->where('enabled', true)
+                ->etc());
+
+        $this->assertTrue($this->automations()->enabled(TestAutomation::KEY));
+        $state = AutomationState::query()->sole();
+        $this->assertSame($this->admin->id, $state->enabled_by);
+        $this->assertSame('2026-12-02 10:00:00', $state->enabled_at?->format('Y-m-d H:i:s'));
+        // Ligar nao agenda nada: isso e do varrimento.
+        $this->assertDatabaseCount('automation_runs', 0);
+
+        // Ja ligada: nada a confirmar, nada muda.
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY])
+            ->assertOk()
+            ->assertSee('já está ligada')
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->missing('confirmacao')->etc());
+
+        // A de interruptor proprio liga-se nas definicoes da montra.
+        $offers = $this->ask(RepeatOfferAutomation::KEY);
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => RepeatOfferAutomation::KEY, 'confirmacao' => $offers])->assertOk();
+        $this->assertTrue(app(StoreSettings::class)->offers()['enabled']);
+
+        // Uma chave fora da lista e um erro.
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => 'nao_existe'])->assertHasErrors();
+    }
+
+    public function test_token_is_single_use_and_bound_to_count_and_templates(): void
+    {
+        $this->automation->candidates = [$this->candidate(1, 'ana@exemplo.pt')];
+
+        // A contagem mudou entre os dois passos: recusa, nada muda.
+        $token = $this->ask(TestAutomation::KEY);
+        $this->automation->candidates[] = $this->candidate(2, 'rui@exemplo.pt');
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY, 'confirmacao' => $token])
+            ->assertHasErrors([AutomationEnableTool::EXPIRED_MESSAGE]);
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+
+        // E o token gastou-se: nem com a contagem de volta serve.
+        array_pop($this->automation->candidates);
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY, 'confirmacao' => $token])
+            ->assertHasErrors([AutomationEnableTool::EXPIRED_MESSAGE]);
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+
+        // Um template gravado entre os dois passos: recusa.
+        $token = $this->ask(TestAutomation::KEY);
+        app(EmailTemplates::class)->saveLayered('win_back', ['subject' => 'Outro assunto'], 0, $this->admin);
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY, 'confirmacao' => $token])
+            ->assertHasErrors([AutomationEnableTool::EXPIRED_MESSAGE]);
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+
+        // Outra conta: recusa.
+        $token = $this->ask(TestAutomation::KEY);
+        $other = User::factory()->admin()->create();
+        $this->writer($other)->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY, 'confirmacao' => $token])
+            ->assertHasErrors([AutomationEnableTool::EXPIRED_MESSAGE]);
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+
+        // Para outra automacao: recusa.
+        $token = $this->ask(TestAutomation::KEY);
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => RepeatOfferAutomation::KEY, 'confirmacao' => $token])
+            ->assertHasErrors([AutomationEnableTool::EXPIRED_MESSAGE]);
+        $this->assertFalse(app(StoreSettings::class)->offers()['enabled']);
+
+        // Passados 10 minutos: recusa.
+        $token = $this->ask(TestAutomation::KEY);
+        $this->travel(11)->minutes();
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY, 'confirmacao' => $token])
+            ->assertHasErrors([AutomationEnableTool::EXPIRED_MESSAGE]);
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+
+        // Com tudo igual, liga; e o mesmo token nao volta a servir.
+        $token = $this->ask(TestAutomation::KEY);
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY, 'confirmacao' => $token])->assertOk();
+        $this->assertTrue($this->automations()->enabled(TestAutomation::KEY));
+
+        $this->automations()->disable(TestAutomation::KEY, null);
+        $this->writer()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY, 'confirmacao' => $token])
+            ->assertHasErrors([AutomationEnableTool::EXPIRED_MESSAGE]);
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+    }
+
+    public function test_disable_in_one_call(): void
+    {
+        $this->automations()->enable(TestAutomation::KEY, null);
+
+        $this->writer()->tool(AutomationDisableTool::class, ['key' => TestAutomation::KEY])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('key', TestAutomation::KEY)
+                ->where('enabled', false)
+                ->etc());
+
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+        $state = AutomationState::query()->sole();
+        $this->assertNull($state->enabled_at);
+        $this->assertSame($this->admin->id, $state->enabled_by);
+
+        // Outra vez: nada muda, sem erro.
+        $this->writer()->tool(AutomationDisableTool::class, ['key' => TestAutomation::KEY])
+            ->assertOk()
+            ->assertSee('já está desligada')
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('enabled', false)->etc());
+
+        // A de interruptor proprio desliga-se nas definicoes da montra.
+        $this->automations()->enable(RepeatOfferAutomation::KEY, null);
+        $this->writer()->tool(AutomationDisableTool::class, ['key' => RepeatOfferAutomation::KEY])->assertOk();
+        $this->assertFalse(app(StoreSettings::class)->offers()['enabled']);
+
+        $this->writer()->tool(AutomationDisableTool::class, ['key' => 'nao_existe'])->assertHasErrors();
+    }
+
+    public function test_write_scope_is_required(): void
+    {
+        config(['mcp.enabled' => true]);
+        app(ClientRepository::class)->createPersonalAccessGrantClient('Chaves de API do 12studio', 'users');
+        $listing = ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => (object) []];
+
+        $names = function (string $access) use ($listing): array {
+            // Uma conta por pedido: o guard guarda o utilizador (e o scope) do pedido anterior.
+            $token = app(ApiKeyService::class)->create(User::factory()->admin()->create(), 'Teste', $access, 30)['token'];
+            $this->app['auth']->forgetGuards();
+
+            return collect($this->postJson('/mcp', $listing, [
+                'Accept' => 'application/json, text/event-stream',
+                'Authorization' => "Bearer {$token}",
+            ])->assertOk()->json('result.tools'))->pluck('name')->all();
+        };
+
+        $read = $names(ApiKeyService::ACCESS_READ);
+        $this->assertContains('automations_list', $read);
+        $this->assertNotContains('automation_enable', $read);
+        $this->assertNotContains('automation_disable', $read);
+
+        $write = $names(ApiKeyService::ACCESS_WRITE);
+        $this->assertContains('automation_enable', $write);
+        $this->assertContains('automation_disable', $write);
+
+        // E mesmo chamadas a mao, recusam e nada muda.
+        $this->automation->candidates = [];
+        $this->reader()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY])->assertHasErrors();
+        $this->assertDatabaseCount('automations', 0);
+
+        $this->automations()->enable(TestAutomation::KEY, null);
+        $this->reader()->tool(AutomationDisableTool::class, ['key' => TestAutomation::KEY])->assertHasErrors();
+        $this->assertTrue($this->automations()->enabled(TestAutomation::KEY));
+    }
+}
