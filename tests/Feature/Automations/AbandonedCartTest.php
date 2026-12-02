@@ -442,6 +442,10 @@ class AbandonedCartTest extends TestCase
             $this->assertStringContainsString('/carrinho/retomar/'.$cart->id, $part);
             $this->assertStringNotContainsString($cart->token, $part);
             $this->assertStringContainsString('/ofertas/sair/', $part);
+            // A saida e neutra: este email nao e uma oferta.
+            $this->assertStringContainsString('Se não quiseres receber mais emails destes,', $part);
+            $this->assertStringContainsString('sai aqui', $part);
+            $this->assertStringNotContainsString('ofertas,', $part);
             // Sem precos (podem ter mudado).
             $this->assertStringNotContainsString('€', $part);
             $this->assertStringNotContainsString('15,00', $part);
