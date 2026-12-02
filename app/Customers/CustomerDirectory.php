@@ -124,8 +124,9 @@ class CustomerDirectory
      * so com o email (e a parte dele como nome), sem email verificado e com uma password que
      * ninguem conhece.
      *
-     * `$locale` (a do checkout) so entra numa conta que nasce agora: o email de
-     * quem compra sem entrar nao esta provado e nao muda uma conta que ja existe.
+     * `$locale` (a do checkout) so entra numa conta que nasce agora ou que
+     * ainda nao tem lingua: o email de quem compra sem entrar nao esta provado
+     * e nunca muda a lingua que uma conta ja tem.
      *
      * @param  array<string, mixed>  $customer
      */
@@ -150,7 +151,17 @@ class CustomerDirectory
         $existing = $matches->first();
 
         if ($existing !== null) {
-            return $existing->isStaff() ? null : $existing;
+            if ($existing->isStaff()) {
+                return null;
+            }
+
+            // Uma conta sem lingua (a de antes desta fase) fica com a da
+            // compra; uma que ja a tem nao muda, porque o email nao esta provado.
+            if ($existing->locale === null) {
+                $this->rememberLocale($existing, $locale);
+            }
+
+            return $existing;
         }
 
         try {

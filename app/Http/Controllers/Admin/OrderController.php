@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Email\Locale\MailLocale;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
 use App\Http\Requests\Order\PreviewOrderTotalsRequest;
@@ -148,7 +149,8 @@ class OrderController extends Controller
         // A checkbox so aparece quando ha email, mas o pedido vem de fora e a
         // guarda tem de estar aqui: uma venda em maos nao tem para onde enviar.
         if ($request->boolean('send_confirmation') && $order->email !== null) {
-            Mail::to($order->email)->send(new OrderConfirmationMail($order));
+            // Em maos: sem lingua guardada, portugues (nem a da conta com este email conta).
+            Mail::to($order->email)->locale(MailLocale::effective(null))->send(new OrderConfirmationMail($order));
         }
 
         $this->toast("Encomenda {$order->order_number} criada.");

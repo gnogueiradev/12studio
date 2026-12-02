@@ -59,7 +59,7 @@ class CustomerLoginController extends Controller
 
         // A caixa da newsletter nao viaja aqui: o email so fica provado
         // quando o link se usa, e e nessa pagina que ela se marca.
-        $this->links->send($data['email'], $data['voltar'] ?? null);
+        $this->links->send($data['email'], $data['voltar'] ?? null, app()->getLocale());
         LoginLinkBrowser::remember($data['email']);
         $this->toast(trans('store.account.sent'));
 

@@ -3,10 +3,12 @@
 namespace App\Jobs;
 
 use App\Email\EmailFamily;
+use App\Email\Locale\MailLocale;
 use App\Email\Suppressions;
 use App\Mail\WelcomePromoCodeMail;
 use App\Mcp\McpFormat;
 use App\Models\PromoCode;
+use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
@@ -74,7 +76,7 @@ class IssueWelcomePromoCode implements ShouldQueue
         }
 
         try {
-            $sent = Mail::to($email)->send(new WelcomePromoCodeMail($promoCode));
+            $sent = Mail::to($email)->locale($this->mailLocale($email))->send(new WelcomePromoCodeMail($promoCode));
         } catch (Throwable $exception) {
             // As recusas de SMTP trazem o destinatario, e o que falha num job
             // acaba no log. Sem `previous` de proposito: levava o email com ela.
@@ -92,6 +94,17 @@ class IssueWelcomePromoCode implements ShouldQueue
         $promoCode->forceFill(['notified_at' => now()])->save();
 
         $this->log('info', 'Boas-vindas: codigo enviado.', $promoCode->getKey());
+    }
+
+    /**
+     * A lingua da conta que se registou (o job corre sem pedido), senao a que
+     * o email tem guardada; o `MailLocale` decide se sai nela.
+     */
+    private function mailLocale(string $email): string
+    {
+        $user = User::query()->find($this->userId);
+
+        return MailLocale::effective(($user === null ? null : MailLocale::forUser($user)) ?? MailLocale::forEmail($email));
     }
 
     public function failed(?Throwable $exception): void

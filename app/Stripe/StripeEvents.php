@@ -2,6 +2,7 @@
 
 namespace App\Stripe;
 
+use App\Email\Locale\MailLocale;
 use App\Mail\OrderPaymentReceivedMail;
 use App\Models\Checkout;
 use App\Models\Order;
@@ -180,7 +181,7 @@ class StripeEvents
         // Nem numa encomenda ja fechada: o dono tem de reembolsar, e "ja
         // estamos a preparar tudo" era mentira.
         if ($late && ! $order->wasRecentlyCreated && ! $closed && $this->checkoutId($session) !== null && filled($order->email)) {
-            Mail::to($order->email)->send(new OrderPaymentReceivedMail($order));
+            Mail::to($order->email)->locale(MailLocale::effective(MailLocale::forOrder($order)))->send(new OrderPaymentReceivedMail($order));
         }
     }
 

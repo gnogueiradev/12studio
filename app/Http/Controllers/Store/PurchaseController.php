@@ -91,7 +91,7 @@ class PurchaseController extends Controller
         abort_if($checkout?->order === null, 404);
 
         if ($this->canSaveAccount($checkout)) {
-            $this->links->send($checkout->order->email);
+            $this->links->send($checkout->order->email, locale: app()->getLocale());
             LoginLinkBrowser::remember($checkout->order->email);
         }
 

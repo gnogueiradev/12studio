@@ -129,7 +129,9 @@ class Subscriptions
         $url = rtrim((string) config('app.url'), '/')
             .LocalizedUrl::path('/newsletter/confirmar/'.$token, MailLocale::pick($subscription->locale));
 
-        Mail::to($subscription->email)->queue(
+        // O email sai na lingua da inscricao (a do pedido, quando o houve, ou
+        // a que ja la estava, ou a da conta), se o interruptor estiver ligado.
+        Mail::to($subscription->email)->locale(MailLocale::effective(MailLocale::forSubscription($subscription)))->queue(
             $source === NewsletterSubscription::SOURCE_WAITLIST
                 ? new NewsletterInviteMail($url)
                 : new NewsletterConfirmationMail($url)

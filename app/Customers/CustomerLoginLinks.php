@@ -38,8 +38,10 @@ class CustomerLoginLinks
      * Manda o link, no idioma em que foi pedido. Para a equipa, uma conta
      * desativada ou um email ambiguo nao sai nada. `$returnTo` e a pagina de
      * onde se pediu o link: so se guarda o que passa no SafeReturnPath.
+     * `$locale` e a lingua dessa pagina (a do email, se o interruptor estiver
+     * ligado); sem ela, a da conta.
      */
-    public function send(string $email, ?string $returnTo = null): void
+    public function send(string $email, ?string $returnTo = null, ?string $locale = null): void
     {
         $email = PromoCode::normalizeEmail($email);
 
@@ -60,7 +62,11 @@ class CustomerLoginLinks
         // levava o segredo a outro dominio.
         $url = rtrim((string) config('app.url'), '/').LocalizedUrl::path('/entrar/'.$token);
 
-        Mail::to($email)->queue(new CustomerLoginLinkMail($url));
+        // Na lingua da pagina onde se pediu (a do link); sem pedido da montra,
+        // na que a conta tem guardada. O `MailLocale` decide se sai nela.
+        $mailLocale = MailLocale::effective(MailLocale::storable($locale) ?? MailLocale::forEmail($email));
+
+        Mail::to($email)->locale($mailLocale)->queue(new CustomerLoginLinkMail($url));
     }
 
     /**

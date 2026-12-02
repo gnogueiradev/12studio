@@ -3,6 +3,7 @@
 namespace App\Shop;
 
 use App\Customers\CustomerDirectory;
+use App\Email\Locale\MailLocale;
 use App\Mail\OrderConfirmationMail;
 use App\Models\Cart;
 use App\Models\Checkout;
@@ -158,7 +159,7 @@ class CheckoutCompletion
 
         // Queued e afterCommit: sai so se a encomenda ficar, uma vez.
         if (filled($order->email)) {
-            Mail::to($order->email)->send(new OrderConfirmationMail($order));
+            Mail::to($order->email)->locale(MailLocale::effective(MailLocale::forOrder($order)))->send(new OrderConfirmationMail($order));
         }
 
         return $order;
