@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Automations\OptOutLink;
 use App\Email\EmailFamily;
+use App\Email\Locale\ProductNames;
 use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Checkout;
@@ -115,8 +116,11 @@ class AbandonedPaymentMail extends Mailable
         foreach ($this->checkout->items_snapshot as $line) {
             $label = $line['variant_label'] ?? null;
 
+            $variantId = $line['variant_id'] ?? null;
+
             $items[] = [
-                'name' => (string) ($line['product_name'] ?? ''),
+                // O nome registado no checkout, traduzido se o produto ainda existir.
+                'name' => ProductNames::recorded((string) ($line['product_name'] ?? ''), is_numeric($variantId) ? (int) $variantId : null, $this->mailLocale()),
                 'label' => is_string($label) && $label !== '' ? $label : null,
                 'qty' => (int) ($line['qty'] ?? 1),
             ];

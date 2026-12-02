@@ -130,18 +130,23 @@ class AbandonedPaymentAutomation extends Automation
             && ! $this->refusedReminders($run->email);
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
         $checkout = Checkout::query()->findOrFail($run->subject_id);
         $family = (string) $run->family;
-        $optOut = OptOutLink::for($family, $run->email);
+        $optOut = OptOutLink::for($family, $run->email, $locale);
 
         // O gate acabou de confirmar a base; sem saida, o email nao sai.
         if ($optOut === null) {
             throw new RuntimeException("A corrida #{$run->id} ja nao tem para onde sair.");
         }
 
-        return new AbandonedPaymentMail($checkout, $family, self::recoveryUrl($checkout), $optOut, OptOutLink::preferencesFor($family, $run->email));
+        // O link de voltar ao carrinho fica sem lingua: a rota segue para o
+        // carrinho na lingua do checkout.
+        return $this->inLocale(
+            new AbandonedPaymentMail($checkout, $family, self::recoveryUrl($checkout), $optOut, OptOutLink::preferencesFor($family, $run->email, $locale)),
+            $locale,
+        );
     }
 
     /**

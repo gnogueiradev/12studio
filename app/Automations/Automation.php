@@ -105,8 +105,20 @@ abstract class Automation
      */
     abstract public function stillApplies(AutomationRun $run): bool;
 
-    /** O email, para o endereco da corrida (com `UsesEmailTemplate`). */
-    abstract public function mail(AutomationRun $run): Mailable;
+    /**
+     * O email, para o endereco da corrida (com `UsesEmailTemplate`), na
+     * lingua `$locale`: os links (com o prefixo `/en`, os assinados tambem) e
+     * os nomes dos produtos montam-se nela, e o email leva-a (`->locale()`).
+     * Sem lingua, a de omissao, como sempre. Quem manda (`AutomationSender`)
+     * passa a que o `MailLocale` decidiu.
+     */
+    abstract public function mail(AutomationRun $run, ?string $locale = null): Mailable;
+
+    /** O email com a lingua em que foi montado (ou sem ela, na de omissao). */
+    protected function inLocale(Mailable $mail, ?string $locale): Mailable
+    {
+        return $locale === null ? $mail : $mail->locale($locale);
+    }
 
     /**
      * Uma automacao com interruptor proprio (fora da tabela `automations`)

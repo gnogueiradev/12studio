@@ -10,9 +10,164 @@
 | (never translated) and the same `**bold**`. A missing key falls back to
 | the Portuguese text.
 |
+| The rest (`common`, `orders`, `automations`, `opt_out`, ...) is the fixed
+| frame of the customer emails: titles, tables, buttons, opt-out footers.
+| No HTML here: the views escape what comes from outside.
+|
 */
 
 return [
+    'variables' => [
+        'nome' => ['fallback' => 'there'],
+    ],
+
+    'common' => [
+        'thanks' => 'Thank you,',
+        'view_shop' => 'View the shop',
+        'back_to_cart' => 'Back to your cart',
+        'cart_prices_note' => 'Prices and stock are today’s: you’ll confirm everything before you pay.',
+        'order_number' => 'Order: **:number**',
+        'view_reference' => 'View the reference',
+    ],
+
+    'orders' => [
+        'confirmation' => [
+            'title' => 'Thank you for your order',
+            'item' => 'Item',
+            'qty' => 'Qty',
+            'line_total' => 'Total',
+            'discount' => 'Discount (:code): −:amount',
+            'shipping' => 'Shipping: :amount',
+            'total' => '**Total: :amount**',
+            'multibanco_title' => 'Multibanco payment pending',
+            'multibanco_how' => 'Pay at a Multibanco ATM or through your online banking, under “Pagamento de serviços” (payment of services), with these details:',
+            'ship_to' => 'Shipping to: **:postal_code :city**',
+            'not_yours' => 'If you didn’t place this order, ignore this email and don’t pay anything.',
+            'multibanco_next' => 'As soon as the payment comes through, we’ll let you know and start getting everything ready.',
+            'pending_next' => 'As soon as the payment is confirmed, we’ll start getting everything ready.',
+        ],
+        'multibanco' => [
+            'entity' => 'Entity: **:value**',
+            'reference' => 'Reference: **:value**',
+            'amount' => 'Amount: **:value**',
+            'until' => 'Pay by: **:value**',
+        ],
+        'payment_received' => [
+            'title' => 'We’ve received your payment',
+        ],
+        'in_production' => [
+            'title' => 'Your order is being made',
+        ],
+        'cancelled' => [
+            'title' => 'Your order has been cancelled',
+        ],
+        'refunded' => [
+            'title' => 'We’ve refunded your order',
+        ],
+        'shipped' => [
+            'title' => 'Your order is on its way',
+            'method' => 'Shipping: :method',
+            'tracking_number' => 'Tracking number: **:number**',
+            'track' => 'Track your order',
+        ],
+        'multibanco_expiring' => [
+            'title' => 'Your Multibanco reference is about to expire',
+            'warning' => 'If the reference expires without payment, the order is cancelled. If you’ve already paid, ignore this email.',
+        ],
+    ],
+
+    'automations' => [
+        'abandoned_cart' => [
+            'title' => 'Your cart has been saved',
+        ],
+        'abandoned_payment' => [
+            'title' => 'A purchase was left unfinished',
+        ],
+        'back_in_stock' => [
+            'title' => 'Back in stock',
+            'button' => 'View the piece',
+            'why' => 'You’re receiving this email because you asked to be notified. We won’t write to you about this piece again.',
+        ],
+        'care_tips' => [
+            'title' => 'Making your piece last',
+        ],
+        'newsletter_welcome' => [
+            'best_sellers' => 'Our most popular pieces',
+            'products' => 'Pieces from the shop',
+            'story' => 'Our story',
+        ],
+        'review_request' => [
+            'title' => 'Tell us what you thought',
+            'button' => 'Leave my review',
+            'reply' => 'Just reply to this email.',
+        ],
+        'win_back' => [
+            'title' => 'What’s new in the shop',
+        ],
+    ],
+
+    'opt_out' => [
+        'marketing_why' => 'You’re receiving this email because you agreed to receive news from us.',
+        'marketing_with_preferences' => '[Choose your topics](:preferences) or, if you’d rather not receive emails like this, [unsubscribe here](:opt_out).',
+        'marketing' => 'If you’d rather not receive emails like this, [unsubscribe here](:opt_out).',
+        'customer' => 'You’re receiving this email because you bought from the shop. If you’d rather not receive emails like this, [unsubscribe here](:opt_out).',
+        'offers' => 'You’re receiving this email because you bought from the shop. If you’d rather not receive any more offers, [stop receiving them here](:opt_out).',
+    ],
+
+    'login_link' => [
+        'subject' => 'Your link to sign in to :brand',
+        'title' => 'Sign in to your account',
+        'intro' => 'You asked to sign in to your :brand account. Click the button and, on the page that opens, click “Sign in”.',
+        'button' => 'Sign in to my account',
+        'validity' => 'The link is valid for 20 minutes and only works once. Don’t share it: anyone who has it can get into your account.',
+        'not_you' => 'If you didn’t ask for this, ignore this email. No one can sign in without the link.',
+    ],
+
+    'newsletter' => [
+        'confirm' => [
+            'title' => 'Confirm your subscription',
+            'button' => 'Confirm subscription',
+            'validity' => 'The link is valid for 7 days. If this wasn’t you, ignore this email: without confirming, you won’t receive anything.',
+        ],
+        'invite' => [
+            'title' => 'The shop is open',
+            'button' => 'Yes, send me the newsletter',
+            'validity' => 'Without this click, we won’t send you anything else. The link is valid for 7 days.',
+        ],
+        'issue' => [
+            'marketing' => 'You’re receiving this email because you agreed to receive news from us. [Choose your topics](:preferences) or, if you’d rather not receive any more, [unsubscribe here](:unsubscribe).',
+            'customer' => 'You’re receiving this email because you’re a customer of the shop. If you’d rather not receive any more offers, [unsubscribe here](:unsubscribe).',
+            'transactional' => 'You’re receiving this email because you have an order in progress at the shop.',
+            'text_preferences' => 'Choose your topics: :url',
+            'text_unsubscribe' => 'Don’t want to receive any more? Unsubscribe here: :url',
+            'text_offers' => 'Don’t want to receive any more offers? Unsubscribe here: :url',
+            'coupon_until' => 'Valid until :date',
+            'coupon_no_expiry' => 'No expiry date',
+            'coupon_line' => 'Code: :code (:validity)',
+            'coupon_line_until' => 'valid until :date',
+            'coupon_line_no_expiry' => 'no expiry date',
+            'from' => 'from :amount',
+        ],
+    ],
+
+    'promo' => [
+        'worth' => 'You get **:value** off, on these conditions:',
+        'min_subtotal' => 'on purchases of :amount or more;',
+        'valid_until' => 'valid until :date;',
+        'single_use' => 'only works with this email, and only once;',
+        'no_stacking' => 'can’t be combined with other codes.',
+        'repeat' => [
+            'title' => 'Thank you for your purchase',
+        ],
+        'repeat_reminder' => [
+            'title' => 'Your code is about to expire',
+            'worth' => 'You get **:value** off until :date. It only works with this email, and only once.',
+        ],
+        'welcome' => [
+            'title' => 'Welcome to 12studio',
+        ],
+    ],
+
     'templates' => [
         'order_confirmation' => [
             'subject' => 'Order {{encomenda}} confirmed',

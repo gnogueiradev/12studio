@@ -3,6 +3,7 @@
 namespace App\Automations;
 
 use App\Email\GateDecision;
+use App\Email\Locale\MailLocale;
 use App\Email\OutboxDelivery;
 use App\Models\AutomationRun;
 use App\Models\OutboundEmail;
@@ -91,10 +92,15 @@ class AutomationSender
         }
     }
 
+    /**
+     * Montado na lingua guardada na linha, pelo `MailLocale` (com o
+     * interruptor desligado, ou numa lingua que a loja desligou, portugues):
+     * o texto, os links e os nomes saem todos nela.
+     */
     private function build(OutboundEmail $row): Mailable
     {
         $run = AutomationRun::query()->findOrFail($row->automation_run_id);
 
-        return $this->automations->get($run->automation)->mail($run);
+        return $this->automations->get($run->automation)->mail($run, MailLocale::effective($row->locale));
     }
 }

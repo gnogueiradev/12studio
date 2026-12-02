@@ -8,6 +8,7 @@ use App\Mail\WinBackMail;
 use App\Models\AutomationRun;
 use App\Models\PromoCode;
 use App\Models\User;
+use App\Support\LocalizedUrl;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Mail\Mailable;
@@ -108,15 +109,22 @@ class WinBackAutomation extends Automation
             ->exists();
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
-        return new WinBackMail(User::query()->findOrFail($run->subject_id), self::shopUrl(), OptOutLink::requiredFor($run));
+        return $this->inLocale(
+            new WinBackMail(User::query()->findOrFail($run->subject_id), self::shopUrl($locale), OptOutLink::requiredFor($run, $locale)),
+            $locale,
+        );
     }
 
-    /** A pagina inicial da montra, na rota sem idioma, com o host do `APP_URL`. */
-    public static function shopUrl(): string
+    /**
+     * A pagina inicial da montra, com o host do `APP_URL`: sem lingua (ou na
+     * de omissao), na rota sem idioma; noutra, com o prefixo (`/en`).
+     */
+    public static function shopUrl(?string $locale = null): string
     {
-        return rtrim((string) config('app.url'), '/').route('home', absolute: false);
+        return rtrim((string) config('app.url'), '/')
+            .LocalizedUrl::path(route('home', absolute: false), $locale ?? (string) config('locales.default'));
     }
 
     /** As encomendas pagas, nem canceladas nem reembolsadas, do utilizador da consulta de fora. */

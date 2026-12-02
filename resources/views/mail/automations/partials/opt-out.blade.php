@@ -1,16 +1,17 @@
 {{-- A saida de um clique da familia do email (App\Automations\OptOutLink):
 as ofertas para um cliente da base, a newsletter para um inscrito (com o
 centro de preferencias, se o email o trouxer). O texto e neutro: nem todas as
-automacoes sao ofertas (um carrinho, um pedido de opiniao). --}}
+automacoes sao ofertas (um carrinho, um pedido de opiniao). Os links ja vem na
+lingua do email (com o prefixo `/en`, ...). --}}
 <x-mail::subcopy>
 @if ($optOutFamily === \App\Email\EmailFamily::MARKETING)
-Recebes este email porque aceitaste receber novidades.
+{!! __('emails.opt_out.marketing_why') !!}
 @if (! empty($preferencesLink))
-[Escolher os temas]({{ $preferencesLink }}) ou, se não quiseres receber mais emails destes, [sai aqui]({{ $optOutLink }}).
+{!! __('emails.opt_out.marketing_with_preferences', ['preferences' => e($preferencesLink), 'opt_out' => e($optOutLink)]) !!}
 @else
-Se não quiseres receber mais emails destes, [sai aqui]({{ $optOutLink }}).
+{!! __('emails.opt_out.marketing', ['opt_out' => e($optOutLink)]) !!}
 @endif
 @else
-Recebes este email porque compraste na loja. Se não quiseres receber mais emails destes, [sai aqui]({{ $optOutLink }}).
+{!! __('emails.opt_out.customer', ['opt_out' => e($optOutLink)]) !!}
 @endif
 </x-mail::subcopy>

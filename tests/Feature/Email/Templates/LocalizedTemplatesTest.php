@@ -114,11 +114,11 @@ class LocalizedTemplatesTest extends TestCase
 
     public function test_a_missing_translation_falls_back_to_portuguese_not_to_the_key(): void
     {
-        // Tirados em runtime: o assunto ingles e a introducao francesa (o
-        // `fallback_locale` da app e `en`: o frances nao pode cair no ingles).
+        // Tirados em runtime, so em frances: o assunto e a introducao. O
+        // `fallback_locale` da app e `en`, e o ingles continua a ter o
+        // assunto: o frances cai no portugues, nunca no ingles.
         $english = require lang_path('en/emails.php');
         $french = require lang_path('fr/emails.php');
-        unset($english['templates']['order_shipped']['subject']);
         $french['templates']['order_shipped']['intro'] = '';
         unset($french['templates']['order_shipped']['subject']);
 
@@ -128,20 +128,22 @@ class LocalizedTemplatesTest extends TestCase
 
         $templates = $this->templates();
         $portuguese = TemplateCatalog::get('order_shipped')->defaults;
+        $englishSubject = $english['templates']['order_shipped']['subject'];
 
-        $this->assertSame(self::PT_SUBJECT, $templates->value('order_shipped', 'subject', 'en'));
+        $this->assertSame($englishSubject, $templates->value('order_shipped', 'subject', 'en'));
         $this->assertSame(self::PT_SUBJECT, $templates->value('order_shipped', 'subject', 'fr'));
         $this->assertSame($portuguese['intro'], $templates->value('order_shipped', 'intro', 'fr'));
         $this->assertSame([
             'subject' => self::PT_SUBJECT,
-            'intro' => $english['templates']['order_shipped']['intro'],
-            'outro' => "Thank you,\n{{marca}}",
-        ], $templates->state('order_shipped', 'en')['fields']);
+            'intro' => $portuguese['intro'],
+            'outro' => $french['templates']['order_shipped']['outro'],
+        ], $templates->state('order_shipped', 'fr')['fields']);
 
-        // E no email: nunca um assunto vazio nem a propria chave.
+        // E no email: nunca um assunto vazio, nem a propria chave, nem o ingles.
         $order = Order::factory()->create(['order_number' => '2026-0042', 'status' => 'shipped']);
-        $subject = (new OrderShippedMail($order))->locale('en')->envelope()->subject;
+        $subject = (new OrderShippedMail($order))->locale('fr')->envelope()->subject;
         $this->assertSame('A tua encomenda 2026-0042 seguiu viagem', $subject);
+        $this->assertSame('Your order 2026-0042 is on its way', (new OrderShippedMail($order))->locale('en')->envelope()->subject);
     }
 
     public function test_two_tabs_saving_english_at_once_still_conflict(): void

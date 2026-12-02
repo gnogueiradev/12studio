@@ -43,8 +43,8 @@ class OrderCancelledAutomation extends Automation
         return Order::query()->whereKey($run->subject_id)->where('status', 'cancelled')->exists();
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
-        return new OrderCancelledMail(Order::query()->findOrFail($run->subject_id));
+        return $this->inLocale(new OrderCancelledMail(Order::query()->findOrFail($run->subject_id)), $locale);
     }
 }

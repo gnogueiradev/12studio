@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\StockAlert;
 use App\Models\Variant;
 use App\Shop\Buyable;
+use App\Support\LocalizedUrl;
 use Carbon\CarbonImmutable;
 use Illuminate\Mail\Mailable;
 
@@ -132,22 +133,26 @@ class BackInStockAutomation extends Automation
         return $alert !== null && self::available($alert->variant);
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
         $alert = StockAlert::query()
             ->with(['variant.product', 'variant.color', 'variant.material'])
             ->findOrFail($run->subject_id);
 
-        return new BackInStockMail($alert->variant, self::productUrl($alert->variant));
+        return $this->inLocale(new BackInStockMail($alert->variant, self::productUrl($alert->variant, $locale)), $locale);
     }
 
     /**
-     * A pagina do produto, na rota sem idioma, com o host do `APP_URL`. Sem
-     * assinatura nem dados pessoais: e a pagina publica.
+     * A pagina do produto, com o host do `APP_URL`: sem lingua (ou na de
+     * omissao), na rota sem idioma; noutra, com o prefixo (`/en/produtos/...`).
+     * Sem assinatura nem dados pessoais: e a pagina publica.
      */
-    public static function productUrl(Variant $variant): string
+    public static function productUrl(Variant $variant, ?string $locale = null): string
     {
         return rtrim((string) config('app.url'), '/')
-            .route('store.product', ['slug' => $variant->product->slug], absolute: false);
+            .LocalizedUrl::path(
+                route('store.product', ['slug' => $variant->product->slug], absolute: false),
+                $locale ?? (string) config('locales.default'),
+            );
     }
 }

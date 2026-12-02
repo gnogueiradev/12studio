@@ -1,0 +1,38 @@
+12studio: https://loja.test
+
+# Thank you for your order
+
+Hello, we’ve received your order **2026-0042**.
+
+| Item | Qty | Total |
+|:-------|:---:|------:|
+| Geometric Vase — Grande | 2 | €30.00 |
+| Marcador de livro | 1 | €15.00 |
+
+Discount (VERAO10): −€4.50
+
+Shipping: €3.50
+
+**Total: €44.00**
+
+## Multibanco payment pending
+
+Pay at a Multibanco ATM or through your online banking, under “Pagamento de serviços” (payment of services), with these details:
+
+Entity: **12345**
+Reference: **123 456 789**
+Amount: **€44.00**
+Pay by: **2 December 2026, 10:49**
+
+Shipping to: **4000-123 Porto**
+
+If you didn’t place this order, ignore this email and don’t pay anything.
+
+View the reference: https://payments.stripe.com/multibanco/voucher/test_abc
+
+As soon as the payment comes through, we’ll let you know and start getting everything ready.
+
+Thank you,
+12studio
+
+© ANO 12studio. All rights reserved.

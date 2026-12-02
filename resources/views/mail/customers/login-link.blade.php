@@ -1,16 +1,16 @@
 <x-mail::message>
-# Entrar na tua conta
+# {!! __('emails.login_link.title') !!}
 
-Pediste para entrar na tua conta da {{ $brand }}. Carrega no botão e, na página que abrir, em "Entrar".
+{!! __('emails.login_link.intro', ['brand' => e($brand)]) !!}
 
 <x-mail::button :url="$url">
-Entrar na conta
+{!! __('emails.login_link.button') !!}
 </x-mail::button>
 
-O link vale 20 minutos e só funciona uma vez. Não o partilhes: quem o tiver entra na tua conta.
+{!! __('emails.login_link.validity') !!}
 
-Se não foste tu a pedir, ignora este email. Ninguém entra sem o link.
+{!! __('emails.login_link.not_you') !!}
 
-Obrigado,<br>
+{!! __('emails.common.thanks') !!}<br>
 {{ $brand }}
 </x-mail::message>

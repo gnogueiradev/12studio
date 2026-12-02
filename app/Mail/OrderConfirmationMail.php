@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Email\EmailFamily;
+use App\Email\Locale\MailFormat;
 use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Order;
@@ -66,6 +67,8 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
         return new Content(
             markdown: 'mail.orders.confirmation',
             with: [
+                // O dinheiro e os nomes dos produtos (ProductNames) na lingua do email.
+                'mailLocale' => $this->mailLocale(),
                 'order' => $this->order->loadMissing('items'),
                 'intro' => $prose['intro'],
                 'outro' => $prose['outro'],
@@ -90,7 +93,7 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
     {
         return [
             'encomenda' => $this->order->order_number,
-            'total' => number_format($this->order->total_cents / 100, 2, ',', ' ').' €',
+            'total' => MailFormat::money($this->order->total_cents, $this->mailLocale()),
             'marca' => app(BrandSettings::class)->name(),
         ];
     }
@@ -110,7 +113,7 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
                 : null;
 
             if ($reference !== null) {
-                $this->multibanco = MultibancoReference::display($this->order, $reference);
+                $this->multibanco = MultibancoReference::display($this->order, $reference, $this->mailLocale());
             }
         }
 

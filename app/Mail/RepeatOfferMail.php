@@ -2,7 +2,10 @@
 
 namespace App\Mail;
 
+use App\Automations\WinBackAutomation;
 use App\Email\EmailFamily;
+use App\Email\Locale\MailFormat;
+use App\Email\Locale\MailLocale;
 use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\PromoCode;
@@ -72,7 +75,8 @@ class RepeatOfferMail extends Mailable implements ShouldQueue
                 'promoCode' => $this->promoCode,
                 'intro' => $prose['intro'],
                 'outro' => $prose['outro'],
-                'shopUrl' => $this->link((string) config('app.url')),
+                'shopUrl' => $this->link($this->shopUrl()),
+                'mailLocale' => $this->mailLocale(),
                 // Outro nome: as propriedades publicas do Mailable passam a vista por cima do `with`.
                 'unsubscribeLink' => $this->link($this->unsubscribeUrl),
             ],
@@ -94,9 +98,20 @@ class RepeatOfferMail extends Mailable implements ShouldQueue
         return [
             'encomenda' => $this->orderNumber,
             'codigo' => $this->promoCode->code,
-            'valor' => "{$this->promoCode->value} %",
-            'validade' => (string) $this->promoCode->expires_at?->format('d/m/Y'),
+            'valor' => MailFormat::percent($this->promoCode->value, $this->mailLocale()),
+            'validade' => $this->promoCode->expires_at === null ? '' : MailFormat::date($this->promoCode->expires_at, $this->mailLocale()),
             'marca' => app(BrandSettings::class)->name(),
         ];
+    }
+
+    /**
+     * A pagina inicial: em portugues, o APP_URL tal como esta (o de sempre);
+     * noutra lingua, a do prefixo (`/en`).
+     */
+    private function shopUrl(): string
+    {
+        $locale = $this->mailLocale();
+
+        return MailLocale::isDefault($locale) ? (string) config('app.url') : WinBackAutomation::shopUrl($locale);
     }
 }

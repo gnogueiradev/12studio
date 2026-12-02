@@ -368,6 +368,41 @@ final class TemplateCatalog
     }
 
     /**
+     * Os recursos das variaveis numa lingua (`{{nome}}` vazio): em portugues,
+     * os deste catalogo; nas outras, o `emails.variables.<nome>.fallback`
+     * dessa lingua, quando existe (sem cair no `fallback_locale` da app). Um
+     * recurso que nao se traduz (o nome da loja) fica como esta.
+     *
+     * @return array<string, string>
+     */
+    public static function fallbacks(TemplateDefinition $definition, string $locale): array
+    {
+        $fallbacks = $definition->fallbacks();
+
+        if (MailLocale::isDefault($locale)) {
+            return $fallbacks;
+        }
+
+        $translator = app('translator');
+
+        foreach (array_keys($fallbacks) as $name) {
+            $key = "emails.variables.{$name}.fallback";
+
+            if (! $translator->has($key, $locale, false)) {
+                continue;
+            }
+
+            $text = $translator->get($key, [], $locale, false);
+
+            if (is_string($text) && trim($text) !== '') {
+                $fallbacks[$name] = $text;
+            }
+        }
+
+        return $fallbacks;
+    }
+
+    /**
      * O assunto, a introducao e o fecho dos transacionais por camadas.
      *
      * @return list<array{name: string, label: string, kind: 'line'|'text'}>

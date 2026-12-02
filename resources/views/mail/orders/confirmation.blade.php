@@ -1,56 +1,58 @@
 <x-mail::message>
-# Obrigado pela tua encomenda
+# {!! __('emails.orders.confirmation.title') !!}
 
 {{-- Sem o nome: numa compra sem conta e o que quem comprou escreveu, e o
 email pode nao ser o dele (reverificacao de 2026-11-28). A introducao e o
 fecho vem do template (App\Mail\Concerns\UsesEmailTemplate), sozinhos na sua
-linha e na coluna 0. --}}
+linha e na coluna 0. O texto fixo vem de lang/*/emails.php (`{!! !!}`: e
+nosso, sem HTML) e o que vem da encomenda passa por `e()`; o dinheiro e os
+nomes na lingua do email (`$mailLocale`). --}}
 {!! $intro !!}
 
 @if ($showOrderNumber)
-Encomenda: **{{ $order->order_number }}**
+{!! __('emails.common.order_number', ['number' => e($order->order_number)]) !!}
 
 @endif
 <x-mail::table>
-| Artigo | Qt. | Total |
+| {!! __('emails.orders.confirmation.item') !!} | {!! __('emails.orders.confirmation.qty') !!} | {!! __('emails.orders.confirmation.line_total') !!} |
 |:-------|:---:|------:|
 @foreach ($order->items as $item)
-| {{ $item->product_name }}{{ $item->variant_label ? ' — '.$item->variant_label : '' }} | {{ $item->qty }} | {{ number_format($item->line_total_cents / 100, 2, ',', ' ') }} € |
+| {{ \App\Email\Locale\ProductNames::forOrderItem($item, $mailLocale) }}{{ $item->variant_label ? ' — '.$item->variant_label : '' }} | {{ $item->qty }} | {{ \App\Email\Locale\MailFormat::money($item->line_total_cents, $mailLocale) }} |
 @endforeach
 </x-mail::table>
 
 @if ($order->discount_cents > 0)
-Desconto ({{ $order->promo_code }}): −{{ number_format($order->discount_cents / 100, 2, ',', ' ') }} €
+{!! __('emails.orders.confirmation.discount', ['code' => e($order->promo_code), 'amount' => e(\App\Email\Locale\MailFormat::money($order->discount_cents, $mailLocale))]) !!}
 @endif
 
 @if ($order->shipping_cents > 0)
-Portes: {{ number_format($order->shipping_cents / 100, 2, ',', ' ') }} €
+{!! __('emails.orders.confirmation.shipping', ['amount' => e(\App\Email\Locale\MailFormat::money($order->shipping_cents, $mailLocale))]) !!}
 @endif
 
-**Total: {{ number_format($order->total_cents / 100, 2, ',', ' ') }} €**
+{!! __('emails.orders.confirmation.total', ['amount' => e(\App\Email\Locale\MailFormat::money($order->total_cents, $mailLocale))]) !!}
 
 @if ($multibanco)
-## Falta o pagamento por Multibanco
+## {!! __('emails.orders.confirmation.multibanco_title') !!}
 
-Paga num multibanco ou no homebanking, em "Pagamento de serviços", com estes dados:
+{!! __('emails.orders.confirmation.multibanco_how') !!}
 
 @include('mail.orders.partials.multibanco')
 
 @if (filled($order->shipping_address['postalCode'] ?? null))
-Envio para: **{{ $order->shipping_address['postalCode'] }} {{ $order->shipping_address['city'] ?? '' }}**
+{!! __('emails.orders.confirmation.ship_to', ['postal_code' => e($order->shipping_address['postalCode']), 'city' => e($order->shipping_address['city'] ?? '')]) !!}
 @endif
 
-Se não fizeste esta encomenda, ignora este email e não pagues nada.
+{!! __('emails.orders.confirmation.not_yours') !!}
 
 @if ($multibanco['url'])
 <x-mail::button :url="$multibanco['url']">
-Ver a referência
+{!! __('emails.common.view_reference') !!}
 </x-mail::button>
 @endif
 
-Assim que o pagamento chegar, avisamos-te e começamos a preparar tudo.
+{!! __('emails.orders.confirmation.multibanco_next') !!}
 @elseif ($order->payment_status !== 'paid')
-Assim que o pagamento estiver confirmado, começamos a preparar tudo.
+{!! __('emails.orders.confirmation.pending_next') !!}
 @endif
 
 {!! $outro !!}

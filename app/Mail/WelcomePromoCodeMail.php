@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Email\EmailFamily;
+use App\Email\Locale\MailFormat;
 use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\PromoCode;
@@ -50,6 +51,7 @@ class WelcomePromoCodeMail extends Mailable
             markdown: 'mail.promo.welcome',
             with: [
                 'promoCode' => $this->promoCode,
+                'mailLocale' => $this->mailLocale(),
                 'intro' => $prose['intro'],
                 'outro' => $prose['outro'],
             ],
@@ -68,8 +70,8 @@ class WelcomePromoCodeMail extends Mailable
     {
         return [
             'codigo' => $this->promoCode->code,
-            'valor' => number_format($this->promoCode->value / 100, 2, ',', ' ').' €',
-            'validade' => (string) $this->promoCode->expires_at?->format('d/m/Y'),
+            'valor' => MailFormat::money($this->promoCode->value, $this->mailLocale()),
+            'validade' => $this->promoCode->expires_at === null ? '' : MailFormat::date($this->promoCode->expires_at, $this->mailLocale()),
         ];
     }
 }

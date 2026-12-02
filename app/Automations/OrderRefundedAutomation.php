@@ -43,8 +43,8 @@ class OrderRefundedAutomation extends Automation
         return Order::query()->whereKey($run->subject_id)->where('status', 'refunded')->exists();
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
-        return new OrderRefundedMail(Order::query()->findOrFail($run->subject_id));
+        return $this->inLocale(new OrderRefundedMail(Order::query()->findOrFail($run->subject_id)), $locale);
     }
 }

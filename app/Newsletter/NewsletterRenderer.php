@@ -4,15 +4,19 @@ namespace App\Newsletter;
 
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
+use App\Email\Locale\MailFormat;
+use App\Email\Locale\ProductNames;
 use App\Models\Media;
 use App\Models\Newsletter;
 use App\Models\Product;
 use App\Services\BrandSettings;
 use App\Services\PromoCodeValidator;
 use App\Services\StoreSettings;
+use App\Support\LocalizedUrl;
 use App\Support\PriceRange;
 use Illuminate\Mail\Markdown;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Traits\Localizable;
 
 /**
  * O email da newsletter, em html e em texto, a partir das seccoes. E o que se
@@ -30,9 +34,15 @@ use Illuminate\Support\Collection;
  * O cupao confere o codigo outra vez, aqui: o NewsletterSender::start
  * renderiza uma vez, e um codigo que deixou de servir entre gravar e enviar
  * sai como bloco vazio.
+ *
+ * A lingua (`$locale`, sem ela a de omissao) decide o texto fixo (rodape,
+ * cupao, "desde"), os precos e as datas, os nomes dos produtos e o prefixo
+ * dos links deles. O que o dono escreveu nas seccoes sai como esta.
  */
 class NewsletterRenderer
 {
+    use Localizable;
+
     public const UNSUBSCRIBE_MARKER = '__UNSUBSCRIBE_URL__';
 
     /** O do centro de preferencias, trocado como o de sair. */
@@ -48,7 +58,19 @@ class NewsletterRenderer
     /**
      * @return array{html: string, text: string}
      */
-    public function render(Newsletter $newsletter): array
+    public function render(Newsletter $newsletter, ?string $locale = null): array
+    {
+        $locale = filled($locale) ? $locale : (string) config('locales.default');
+
+        // O `<html lang>` e o rodape da moldura seguem a lingua do email,
+        // nunca a do pedido que o pediu.
+        return $this->withLocale($locale, fn (): array => $this->renderIn($newsletter, $locale));
+    }
+
+    /**
+     * @return array{html: string, text: string}
+     */
+    private function renderIn(Newsletter $newsletter, string $locale): array
     {
         $type = $newsletter->campaignType();
         $family = CampaignType::family($type);
@@ -69,8 +91,8 @@ class NewsletterRenderer
                 'text' => $this->text((string) ($section['html'] ?? '')),
                 'image' => $this->image($section),
                 'button' => $this->button((string) ($section['label'] ?? ''), (string) ($section['url'] ?? '')),
-                'products' => $this->productGrid($this->productsOf($section, $products)),
-                'coupon' => $this->coupon((string) ($section['code'] ?? ''), (string) ($section['text'] ?? '')),
+                'products' => $this->productGrid($this->productsOf($section, $products), $locale),
+                'coupon' => $this->coupon((string) ($section['code'] ?? ''), (string) ($section['text'] ?? ''), $locale),
                 'divider' => [
                     'html' => '<hr style="margin:24px 0;border:0;border-top:1px solid #e4e4e7;">',
                     'text' => '---',
@@ -99,13 +121,14 @@ class NewsletterRenderer
             'family' => $family,
             'unsubscribeMarker' => self::UNSUBSCRIBE_MARKER,
             'preferencesMarker' => self::PREFERENCES_MARKER,
+            'locale' => $locale,
         ]);
 
         $text = implode("\n\n", [
             ...$lines,
             '--',
             implode("\n", $footerParts),
-            ...$this->textFooter($family),
+            ...$this->textFooter($family, $locale),
         ]);
 
         return [
@@ -121,14 +144,14 @@ class NewsletterRenderer
      *
      * @return list<string>
      */
-    private function textFooter(string $family): array
+    private function textFooter(string $family, string $locale): array
     {
         return match ($family) {
             EmailFamily::MARKETING => [
-                'Escolher os temas: '.self::PREFERENCES_MARKER,
-                'Não queres receber mais? Sai aqui: '.self::UNSUBSCRIBE_MARKER,
+                __('emails.newsletter.issue.text_preferences', ['url' => self::PREFERENCES_MARKER], $locale),
+                __('emails.newsletter.issue.text_unsubscribe', ['url' => self::UNSUBSCRIBE_MARKER], $locale),
             ],
-            EmailFamily::CUSTOMER => ['Não queres receber mais ofertas? Sai aqui: '.self::UNSUBSCRIBE_MARKER],
+            EmailFamily::CUSTOMER => [__('emails.newsletter.issue.text_offers', ['url' => self::UNSUBSCRIBE_MARKER], $locale)],
             default => [],
         };
     }
@@ -254,7 +277,7 @@ class NewsletterRenderer
     }
 
     /** @return array{html: string, text: string}|null */
-    private function coupon(string $code, string $text): ?array
+    private function coupon(string $code, string $text, string $locale): ?array
     {
         if (trim($code) === '') {
             return null;
@@ -267,7 +290,7 @@ class NewsletterRenderer
         }
 
         $promoCode = $check->promoCode;
-        $until = $promoCode->expires_at?->format('d/m/Y');
+        $until = $promoCode->expires_at === null ? null : MailFormat::date($promoCode->expires_at, $locale);
         $text = trim((string) preg_replace('/\r\n?/', "\n", $text));
         // As linhas viram <br>, sem nenhuma quebra no HTML: uma linha em
         // branco acabava o bloco de HTML do CommonMark a meio da tabela.
@@ -276,10 +299,17 @@ class NewsletterRenderer
         $html = '<table role="presentation" width="100%" style="margin:20px 0;border-collapse:separate;"><tr><td style="padding:20px;border:2px dashed #18181b;border-radius:8px;text-align:center;">'
             .($text !== '' ? '<p style="margin:0 0 8px;font-size:16px;line-height:1.5;">'.$textHtml.'</p>' : '')
             .'<p style="margin:0;font-size:24px;font-weight:700;letter-spacing:2px;color:#18181b;">'.e($promoCode->code).'</p>'
-            .'<p style="margin:8px 0 0;font-size:14px;color:#52525b;">'.($until !== null ? 'Válido até '.$until : 'Sem validade').'</p>'
+            .'<p style="margin:8px 0 0;font-size:14px;color:#52525b;">'.($until !== null
+                ? __('emails.newsletter.issue.coupon_until', ['date' => $until], $locale)
+                : __('emails.newsletter.issue.coupon_no_expiry', [], $locale)).'</p>'
             .'</td></tr></table>';
 
-        $line = 'Código: '.$promoCode->code.' ('.($until !== null ? 'válido até '.$until : 'sem validade').')';
+        $line = __('emails.newsletter.issue.coupon_line', [
+            'code' => $promoCode->code,
+            'validity' => $until !== null
+                ? __('emails.newsletter.issue.coupon_line_until', ['date' => $until], $locale)
+                : __('emails.newsletter.issue.coupon_line_no_expiry', [], $locale),
+        ], $locale);
 
         return [
             'html' => $html,
@@ -291,14 +321,14 @@ class NewsletterRenderer
      * @param  Collection<int, Product>  $products
      * @return array{html: string, text: string}|null
      */
-    private function productGrid(Collection $products): ?array
+    private function productGrid(Collection $products, string $locale): ?array
     {
         if ($products->isEmpty()) {
             return null;
         }
 
-        $rows = $products->chunk(2)->map(function (Collection $row): string {
-            $cells = $row->map(fn (Product $product): string => '<td width="50%" valign="top" style="padding:8px;">'.$this->productCard($product).'</td>');
+        $rows = $products->chunk(2)->map(function (Collection $row) use ($locale): string {
+            $cells = $row->map(fn (Product $product): string => '<td width="50%" valign="top" style="padding:8px;">'.$this->productCard($product, $locale).'</td>');
 
             if ($row->count() === 1) {
                 $cells->push('<td width="50%"></td>');
@@ -307,7 +337,7 @@ class NewsletterRenderer
             return '<tr>'.$cells->implode('').'</tr>';
         })->implode('');
 
-        $text = $products->map(fn (Product $product): string => $product->name.' - '.$this->price($product).': '.$this->productUrl($product))->implode("\n");
+        $text = $products->map(fn (Product $product): string => ProductNames::of($product, $locale).' - '.$this->price($product, $locale).': '.$this->productUrl($product, $locale))->implode("\n");
 
         return [
             'html' => '<table role="presentation" class="newsletter-products" width="100%" style="margin:16px 0;">'.$rows.'</table>',
@@ -315,18 +345,19 @@ class NewsletterRenderer
         ];
     }
 
-    private function productCard(Product $product): string
+    private function productCard(Product $product, string $locale): string
     {
-        $url = e($this->productUrl($product));
+        $url = e($this->productUrl($product, $locale));
+        $name = ProductNames::of($product, $locale);
         $image = $product->images->firstWhere('is_primary', true) ?? $product->images->first();
-        $picture = $image === null ? '' : '<a href="'.$url.'"><img src="'.e($this->absolute($image->url)).'" alt="'.e($product->name).'" width="260" style="display:block;width:100%;height:auto;border:0;border-radius:6px;"></a>';
+        $picture = $image === null ? '' : '<a href="'.$url.'"><img src="'.e($this->absolute($image->url)).'" alt="'.e($name).'" width="260" style="display:block;width:100%;height:auto;border:0;border-radius:6px;"></a>';
 
         return $picture
-            .'<p style="margin:8px 0 0;font-weight:600;"><a href="'.$url.'" style="color:#18181b;text-decoration:none;">'.e($product->name).'</a></p>'
-            .'<p style="margin:2px 0 0;color:#52525b;">'.e($this->price($product)).'</p>';
+            .'<p style="margin:8px 0 0;font-weight:600;"><a href="'.$url.'" style="color:#18181b;text-decoration:none;">'.e($name).'</a></p>'
+            .'<p style="margin:2px 0 0;color:#52525b;">'.e($this->price($product, $locale)).'</p>';
     }
 
-    private function price(Product $product): string
+    private function price(Product $product, string $locale): string
     {
         $range = PriceRange::of($product->variants);
 
@@ -334,14 +365,15 @@ class NewsletterRenderer
             return '';
         }
 
-        $amount = number_format($range->fromCents / 100, 2, ',', ' ').' €';
+        $amount = MailFormat::money($range->fromCents, $locale);
 
-        return $range->varies() ? "desde {$amount}" : $amount;
+        return $range->varies() ? __('emails.newsletter.issue.from', ['amount' => $amount], $locale) : $amount;
     }
 
-    private function productUrl(Product $product): string
+    /** A pagina do produto: na lingua de omissao sem prefixo, noutra com ele. */
+    private function productUrl(Product $product, string $locale): string
     {
-        return $this->absolute('/produtos/'.$product->slug);
+        return $this->absolute(LocalizedUrl::path('/produtos/'.$product->slug, $locale));
     }
 
     private function absolute(string $url): string

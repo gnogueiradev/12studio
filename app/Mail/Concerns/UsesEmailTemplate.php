@@ -18,6 +18,8 @@ use InvalidArgumentException;
  */
 trait UsesEmailTemplate
 {
+    use HasMailLocale;
+
     /** Antes do assunto, fora do template: o "[Teste] " do envio de teste. */
     public string $subjectPrefix = '';
 
@@ -51,12 +53,22 @@ trait UsesEmailTemplate
 
     /**
      * A lingua do template: a do email (`->locale()`), senao a de omissao. O
-     * texto gravado e o por omissao sao os dessa lingua. O `$locale` do
-     * Mailable diz-se `string`, mas e null ate alguem o pedir.
+     * texto gravado e o por omissao sao os dessa lingua.
      */
     protected function templateLocale(): string
     {
-        return filled($this->locale) ? $this->locale : (string) config('locales.default');
+        return $this->mailLocale();
+    }
+
+    /**
+     * Os recursos das variaveis na lingua do email (o "cliente" de um nome
+     * vazio e portugues).
+     *
+     * @return array<string, string>
+     */
+    protected function templateFallbacks(): array
+    {
+        return TemplateCatalog::fallbacks(TemplateCatalog::get($this->templateKey()), $this->templateLocale());
     }
 
     protected function templateSubject(string $field = 'subject'): string
@@ -64,7 +76,7 @@ trait UsesEmailTemplate
         return $this->subjectPrefix.TemplateText::line(
             $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field, $this->templateLocale()),
             $this->templateValues(),
-            TemplateCatalog::get($this->templateKey())->fallbacks(),
+            $this->templateFallbacks(),
         );
     }
 
@@ -73,7 +85,7 @@ trait UsesEmailTemplate
         return TemplateText::html(
             $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field, $this->templateLocale()),
             $this->templateValues(),
-            TemplateCatalog::get($this->templateKey())->fallbacks(),
+            $this->templateFallbacks(),
         );
     }
 
@@ -87,7 +99,7 @@ trait UsesEmailTemplate
     {
         $texts = [...app(EmailTemplates::class)->state($this->templateKey(), $this->templateLocale())['fields'], ...$this->templateOverrides];
         $values = $this->templateValues();
-        $fallbacks = TemplateCatalog::get($this->templateKey())->fallbacks();
+        $fallbacks = $this->templateFallbacks();
         $prose = [];
 
         foreach ($fields as $field) {

@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Email\EmailFamily;
+use App\Email\Locale\MailFormat;
 use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Order;
@@ -88,7 +89,7 @@ class MultibancoExpiringMail extends Mailable
     {
         return [
             'encomenda' => $this->order->order_number,
-            'total' => number_format($this->order->total_cents / 100, 2, ',', ' ').' €',
+            'total' => MailFormat::money($this->order->total_cents, $this->mailLocale()),
             'validade' => $this->multibanco()['until'] ?? '',
             'marca' => app(BrandSettings::class)->name(),
         ];
@@ -100,7 +101,7 @@ class MultibancoExpiringMail extends Mailable
         if (! $this->resolved) {
             $this->resolved = true;
             $reference = MultibancoReference::current($this->order);
-            $this->multibanco = $reference === null ? null : MultibancoReference::display($this->order, $reference);
+            $this->multibanco = $reference === null ? null : MultibancoReference::display($this->order, $reference, $this->mailLocale());
         }
 
         return $this->multibanco;

@@ -1,20 +1,21 @@
 <x-mail::message>
-# Bem-vindo à 12studio
+# {!! __('emails.promo.welcome.title') !!}
 
 {{-- A introducao e o fecho vem do template (App\Mail\Concerns\UsesEmailTemplate).
-O codigo e as condicoes (com a validade) ficam fixos aqui. --}}
+O codigo e as condicoes (com a validade) ficam fixos aqui, na lingua do email
+(`$mailLocale`). --}}
 {!! $intro !!}
 
 <x-mail::panel>
 **{{ $promoCode->code }}**
 </x-mail::panel>
 
-Vale **{{ number_format($promoCode->value / 100, 2, ',', ' ') }} €** de desconto, nestas condições:
+{!! __('emails.promo.worth', ['value' => e(\App\Email\Locale\MailFormat::money($promoCode->value, $mailLocale))]) !!}
 
-- compras a partir de {{ number_format($promoCode->min_subtotal_cents / 100, 2, ',', ' ') }} €;
-- válido até {{ $promoCode->expires_at?->format('d/m/Y') }};
-- só funciona com este email e só uma vez;
-- não acumula com outros códigos.
+- {!! __('emails.promo.min_subtotal', ['amount' => e(\App\Email\Locale\MailFormat::money($promoCode->min_subtotal_cents, $mailLocale))]) !!}
+- {!! __('emails.promo.valid_until', ['date' => e($promoCode->expires_at ? \App\Email\Locale\MailFormat::date($promoCode->expires_at, $mailLocale) : '')]) !!}
+- {!! __('emails.promo.single_use') !!}
+- {!! __('emails.promo.no_stacking') !!}
 
 {!! $outro !!}
 </x-mail::message>

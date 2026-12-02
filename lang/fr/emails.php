@@ -10,9 +10,164 @@
 | (jamais traduites) et le même `**gras**`. Une clé qui manque retombe sur
 | le texte portugais.
 |
+| Le reste (`common`, `orders`, `automations`, `opt_out`, ...) est le cadre
+| fixe des e-mails aux clients : titres, tableaux, boutons, pieds de
+| désinscription. Pas de HTML : les vues échappent ce qui vient de dehors.
+|
 */
 
 return [
+    'variables' => [
+        'nome' => ['fallback' => 'à toi'],
+    ],
+
+    'common' => [
+        'thanks' => 'Merci,',
+        'view_shop' => 'Voir la boutique',
+        'back_to_cart' => 'Retour au panier',
+        'cart_prices_note' => 'Les prix et le stock sont ceux d’aujourd’hui : tu confirmes tout avant de payer.',
+        'order_number' => 'Commande : **:number**',
+        'view_reference' => 'Voir la référence',
+    ],
+
+    'orders' => [
+        'confirmation' => [
+            'title' => 'Merci pour ta commande',
+            'item' => 'Article',
+            'qty' => 'Qté',
+            'line_total' => 'Total',
+            'discount' => 'Réduction (:code) : −:amount',
+            'shipping' => 'Livraison : :amount',
+            'total' => '**Total : :amount**',
+            'multibanco_title' => 'Paiement Multibanco en attente',
+            'multibanco_how' => 'Paie dans un distributeur Multibanco ou sur ta banque en ligne, dans « Pagamento de serviços » (paiement de services), avec ces données :',
+            'ship_to' => 'Livraison à : **:postal_code :city**',
+            'not_yours' => 'Si tu n’as pas passé cette commande, ignore cet e-mail et ne paie rien.',
+            'multibanco_next' => 'Dès que le paiement arrive, nous te prévenons et nous commençons à tout préparer.',
+            'pending_next' => 'Dès que le paiement est confirmé, nous commençons à tout préparer.',
+        ],
+        'multibanco' => [
+            'entity' => 'Entité : **:value**',
+            'reference' => 'Référence : **:value**',
+            'amount' => 'Montant : **:value**',
+            'until' => 'À payer avant le : **:value**',
+        ],
+        'payment_received' => [
+            'title' => 'Nous avons reçu ton paiement',
+        ],
+        'in_production' => [
+            'title' => 'Ta commande est en cours de fabrication',
+        ],
+        'cancelled' => [
+            'title' => 'Ta commande a été annulée',
+        ],
+        'refunded' => [
+            'title' => 'Nous avons remboursé ta commande',
+        ],
+        'shipped' => [
+            'title' => 'Ta commande est en route',
+            'method' => 'Livraison : :method',
+            'tracking_number' => 'Numéro de suivi : **:number**',
+            'track' => 'Suivre la commande',
+        ],
+        'multibanco_expiring' => [
+            'title' => 'La référence Multibanco expire bientôt',
+            'warning' => 'Si la référence expire sans paiement, la commande est annulée. Si tu as déjà payé, ignore cet e-mail.',
+        ],
+    ],
+
+    'automations' => [
+        'abandoned_cart' => [
+            'title' => 'Ton panier a été gardé',
+        ],
+        'abandoned_payment' => [
+            'title' => 'Un achat est resté en suspens',
+        ],
+        'back_in_stock' => [
+            'title' => 'De retour en stock',
+            'button' => 'Voir la pièce',
+            'why' => 'Tu reçois cet e-mail parce que tu as demandé cette alerte. Nous ne t’écrirons plus au sujet de cette pièce.',
+        ],
+        'care_tips' => [
+            'title' => 'Pour que ta pièce dure',
+        ],
+        'newsletter_welcome' => [
+            'best_sellers' => 'Les plus demandées',
+            'products' => 'Des pièces de la boutique',
+            'story' => 'Notre histoire',
+        ],
+        'review_request' => [
+            'title' => 'Dis-nous ce que tu en as pensé',
+            'button' => 'Donner mon avis',
+            'reply' => 'Il suffit de répondre à cet e-mail.',
+        ],
+        'win_back' => [
+            'title' => 'Du nouveau dans la boutique',
+        ],
+    ],
+
+    'opt_out' => [
+        'marketing_why' => 'Tu reçois cet e-mail parce que tu as accepté de recevoir nos nouveautés.',
+        'marketing_with_preferences' => '[Choisir les thèmes](:preferences) ou, si tu ne veux plus recevoir ce type d’e-mails, [désinscris-toi ici](:opt_out).',
+        'marketing' => 'Si tu ne veux plus recevoir ce type d’e-mails, [désinscris-toi ici](:opt_out).',
+        'customer' => 'Tu reçois cet e-mail parce que tu as acheté dans la boutique. Si tu ne veux plus recevoir ce type d’e-mails, [désinscris-toi ici](:opt_out).',
+        'offers' => 'Tu reçois cet e-mail parce que tu as acheté dans la boutique. Si tu ne veux plus recevoir d’offres, [arrête de les recevoir ici](:opt_out).',
+    ],
+
+    'login_link' => [
+        'subject' => 'Ton lien pour te connecter à :brand',
+        'title' => 'Te connecter à ton compte',
+        'intro' => 'Tu as demandé à te connecter à ton compte :brand. Clique sur le bouton puis, sur la page qui s’ouvre, sur « Se connecter ».',
+        'button' => 'Me connecter',
+        'validity' => 'Le lien est valable 20 minutes et ne fonctionne qu’une fois. Ne le partage pas : la personne qui l’a peut entrer dans ton compte.',
+        'not_you' => 'Si ce n’est pas toi qui l’as demandé, ignore cet e-mail. Personne ne peut entrer sans le lien.',
+    ],
+
+    'newsletter' => [
+        'confirm' => [
+            'title' => 'Confirme ton inscription',
+            'button' => 'Confirmer l’inscription',
+            'validity' => 'Le lien est valable 7 jours. Si ce n’est pas toi, ignore cet e-mail : sans confirmation, tu ne recevras rien.',
+        ],
+        'invite' => [
+            'title' => 'La boutique est ouverte',
+            'button' => 'Je veux recevoir la newsletter',
+            'validity' => 'Sans ce clic, nous ne t’enverrons plus rien. Le lien est valable 7 jours.',
+        ],
+        'issue' => [
+            'marketing' => 'Tu reçois cet e-mail parce que tu as accepté de recevoir nos nouveautés. [Choisir les thèmes](:preferences) ou, si tu ne veux plus en recevoir, [désinscris-toi ici](:unsubscribe).',
+            'customer' => 'Tu reçois cet e-mail parce que tu es client de la boutique. Si tu ne veux plus recevoir d’offres, [désinscris-toi ici](:unsubscribe).',
+            'transactional' => 'Tu reçois cet e-mail parce que tu as une commande en cours dans la boutique.',
+            'text_preferences' => 'Choisir les thèmes : :url',
+            'text_unsubscribe' => 'Tu ne veux plus en recevoir ? Désinscris-toi ici : :url',
+            'text_offers' => 'Tu ne veux plus recevoir d’offres ? Désinscris-toi ici : :url',
+            'coupon_until' => 'Valable jusqu’au :date',
+            'coupon_no_expiry' => 'Sans date d’expiration',
+            'coupon_line' => 'Code : :code (:validity)',
+            'coupon_line_until' => 'valable jusqu’au :date',
+            'coupon_line_no_expiry' => 'sans date d’expiration',
+            'from' => 'à partir de :amount',
+        ],
+    ],
+
+    'promo' => [
+        'worth' => 'Tu as **:value** de réduction, à ces conditions :',
+        'min_subtotal' => 'pour un achat à partir de :amount ;',
+        'valid_until' => 'valable jusqu’au :date ;',
+        'single_use' => 'ne fonctionne qu’avec cet e-mail et qu’une seule fois ;',
+        'no_stacking' => 'non cumulable avec d’autres codes.',
+        'repeat' => [
+            'title' => 'Merci pour ton achat',
+        ],
+        'repeat_reminder' => [
+            'title' => 'Ton code expire bientôt',
+            'worth' => 'Tu as **:value** de réduction jusqu’au :date. Il ne fonctionne qu’avec cet e-mail et qu’une seule fois.',
+        ],
+        'welcome' => [
+            'title' => 'Bienvenue chez 12studio',
+        ],
+    ],
+
     'templates' => [
         'order_confirmation' => [
             'subject' => 'Commande {{encomenda}} confirmée',
@@ -72,7 +227,7 @@ return [
         ],
         'win_back' => [
             'subject' => 'Du nouveau chez {{marca}}',
-            'intro' => 'Bonjour {{nome}}, ta dernière visite chez {{marca}} remonte à un moment. Entre-temps, de nouvelles pièces sont arrivées dans la boutique.',
+            'intro' => 'Bonjour {{nome}}, ta dernière visite chez {{marca}} remonte à quelque temps. Entre-temps, de nouvelles pièces sont arrivées dans la boutique.',
             'outro' => "Merci,\n{{marca}}",
         ],
         'back_in_stock' => [
@@ -81,7 +236,7 @@ return [
             'outro' => "Merci,\n{{marca}}",
         ],
         'repeat_offer' => [
-            'subject' => 'Merci pour ton achat : {{valor}} sur le prochain',
+            'subject' => 'Merci pour ton achat : {{valor}} de réduction sur le prochain',
             'intro' => 'Nous espérons que la commande **{{encomenda}}** te plaît. Pour la prochaine fois, voici un code pour toi :',
             'outro' => "Merci,\n{{marca}}",
         ],

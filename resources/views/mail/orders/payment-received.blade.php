@@ -1,11 +1,11 @@
 <x-mail::message>
-# Recebemos o teu pagamento
+# {!! __('emails.orders.payment_received.title') !!}
 
 {{-- A introducao e o fecho vem do template (App\Mail\Concerns\UsesEmailTemplate). --}}
 {!! $intro !!}
 
 @if ($showOrderNumber)
-Encomenda: **{{ $order->order_number }}**
+{!! __('emails.common.order_number', ['number' => e($order->order_number)]) !!}
 
 @endif
 {!! $outro !!}

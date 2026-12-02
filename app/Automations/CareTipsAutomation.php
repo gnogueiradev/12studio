@@ -59,8 +59,8 @@ class CareTipsAutomation extends Automation
         return $this->orderStillPaid($run);
     }
 
-    public function mail(AutomationRun $run): Mailable
+    public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
-        return new CareTipsMail(Order::query()->findOrFail($run->subject_id), OptOutLink::requiredFor($run));
+        return $this->inLocale(new CareTipsMail(Order::query()->findOrFail($run->subject_id), OptOutLink::requiredFor($run, $locale)), $locale);
     }
 }

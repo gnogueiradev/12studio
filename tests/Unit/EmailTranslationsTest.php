@@ -50,6 +50,36 @@ class EmailTranslationsTest extends TestCase
         $this->assertSame([], $this->lines('pt')['templates'] ?? null);
     }
 
+    /**
+     * Os recursos das variaveis (`variables.<nome>.fallback`): em portugues, os
+     * do catalogo, que e de onde o portugues os le; noutras linguas, um texto
+     * que nao esta vazio.
+     */
+    public function test_variable_fallbacks_match_the_catalog_in_portuguese(): void
+    {
+        $variables = $this->lines('pt')['variables'] ?? null;
+        $this->assertIsArray($variables);
+        $this->assertNotSame([], $variables);
+
+        $catalog = [];
+        foreach (TemplateCatalog::all() as $definition) {
+            foreach ($definition->variables as $name => $variable) {
+                $catalog[$name] = $variable['fallback'];
+            }
+        }
+
+        foreach ($variables as $name => $variable) {
+            $this->assertArrayHasKey($name, $catalog, "A variavel {$name} nao existe no catalogo.");
+            $this->assertSame($catalog[$name], $variable['fallback'], "O recurso de {$name} difere do catalogo.");
+
+            foreach (['es', 'en', 'fr'] as $locale) {
+                $translated = $this->lines($locale)['variables'][$name]['fallback'] ?? null;
+                $this->assertIsString($translated);
+                $this->assertNotSame('', trim($translated), "variables.{$name}.fallback vazio em {$locale}");
+            }
+        }
+    }
+
     #[DataProvider('translated')]
     public function test_every_catalog_default_is_translated(string $locale): void
     {
