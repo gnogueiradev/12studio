@@ -232,6 +232,15 @@ Route::get('carrinho/recuperar/{checkout}', CartRecoveryController::class)
     ->middleware([...$middleware, 'shop.open', 'signed:relative', 'throttle:cart'])
     ->name('store.cart.recover-checkout');
 
+// O link do email do carrinho abandonado: copia as linhas de um carrinho
+// guardado para o do cookie (o token do guardado nunca vai para o browser).
+// Como o de cima: sem idioma, sem sessao, assinado sobre o caminho, com
+// prazo (AbandonedCartAutomation::recoveryUrl).
+Route::get('carrinho/retomar/{cart}', [CartRecoveryController::class, 'cart'])
+    ->whereNumber('cart')
+    ->middleware([...$middleware, 'shop.open', 'signed:relative', 'throttle:cart'])
+    ->name('store.cart.recover-cart');
+
 // Onde o Google devolve quem entrou: um so endereco, sem prefixo de idioma,
 // para registar na consola do Google. O idioma vem da sessao (o POST de
 // `store.login.google` guardou-o). Antes das landing pages.

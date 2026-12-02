@@ -116,7 +116,7 @@ class TemplateAdminTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('admin/templates/index')
-                ->has('templates', 16)
+                ->has('templates', 17)
                 ->where('templates.2.key', 'order_shipped')
                 ->where('templates.2.label', 'Encomenda enviada')
                 ->where('templates.2.changed', false)

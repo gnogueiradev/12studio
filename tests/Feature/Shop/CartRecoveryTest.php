@@ -2,11 +2,14 @@
 
 namespace Tests\Feature\Shop;
 
+use App\Automations\AbandonedCartAutomation;
 use App\Automations\AbandonedPaymentAutomation;
 use App\Models\Cart;
+use App\Models\CartItem;
 use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\User;
 use App\Models\Variant;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
@@ -214,5 +217,101 @@ class CartRecoveryTest extends TestCase
 
         $this->assertSame(0, Cart::query()->count());
         $this->get('/carrinho')->assertOk();
+    }
+
+    /** Um carrinho guardado (de um cliente com sessao) com estas linhas. */
+    private function savedCart(Variant ...$variants): Cart
+    {
+        $cart = Cart::factory()->create(['user_id' => User::factory()->create()->id]);
+
+        foreach ($variants as $variant) {
+            CartItem::factory()->for($cart)->for($variant)->create(['qty' => 2]);
+        }
+
+        return $cart;
+    }
+
+    public function test_the_recovery_link_copies_lines_without_exposing_the_token(): void
+    {
+        $product = Product::factory()->create([
+            'personalization_fields' => [['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'required' => true, 'maxLength' => 10]],
+            'personalization_surcharge_cents' => 300,
+        ]);
+        $personalised = Variant::factory()->for($product)->create(['price_cents' => 1500]);
+        $plain = Variant::factory()->create(['price_cents' => 900]);
+        $archived = Variant::factory()->for(Product::factory()->archived()->create(['name' => 'Vaso arquivado']))->create();
+        $saved = $this->savedCart($plain, $archived);
+        CartItem::factory()->for($saved)->for($personalised)->personalised(['nome' => 'Rita'])->create();
+        $url = AbandonedCartAutomation::recoveryUrl($saved);
+
+        // Assinado sobre o caminho, so com o id do carrinho.
+        $this->assertStringStartsWith("http://localhost/carrinho/retomar/{$saved->id}?expires=", $url);
+        $this->assertStringNotContainsString($saved->token, $url);
+        $this->get("/carrinho/retomar/{$saved->id}")->assertForbidden();
+        $this->get(str_replace('signature=', 'signature=0', $url))->assertForbidden();
+        $other = $this->savedCart($plain);
+        $this->get(str_replace("/retomar/{$saved->id}?", "/retomar/{$other->id}?", $url))->assertForbidden();
+
+        $response = $this->get($url);
+
+        // Um carrinho novo, com outro token: o do original nunca vai para o browser.
+        $response->assertRedirect('/carrinho');
+        $this->assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
+        $token = (string) $this->cartToken($response);
+        $this->assertNotSame('', $token);
+        $this->assertNotSame($saved->token, $token);
+        $this->assertStringNotContainsString($saved->token, (string) $response->getContent());
+        $this->assertSame(['type' => 'warning', 'message' => 'Já não se podem comprar e ficaram de fora: Vaso arquivado.'], $this->toast());
+
+        $page = fn (Assert $page) => $page
+            ->has('cart.lines', 2)
+            ->where('cart.lines.0.variantId', $plain->id)
+            ->where('cart.lines.0.qty', 2)
+            ->where('cart.lines.1.variantId', $personalised->id)
+            ->where('cart.lines.1.personalization.0.value', 'Rita');
+        $this->withCookie((string) config('shop.cart.cookie'), $token)->get('/carrinho')->assertInertia($page);
+
+        // O original fica como estava (3 linhas, o mesmo dono).
+        $this->assertSame(3, $saved->items()->count());
+
+        // Outra vez no mesmo browser: nao duplica.
+        $this->withCookie((string) config('shop.cart.cookie'), $token)->get($url)->assertRedirect('/carrinho');
+        $this->withCookie((string) config('shop.cart.cookie'), $token)->get('/carrinho')->assertInertia($page);
+
+        // Valido 14 dias.
+        $this->travel(15)->days();
+        $this->get($url)->assertForbidden();
+    }
+
+    public function test_the_recovery_link_of_the_cart_in_the_cookie_just_shows_it(): void
+    {
+        $variant = Variant::factory()->create(['price_cents' => 900]);
+        $saved = $this->savedCart($variant);
+
+        $response = $this->withCookie((string) config('shop.cart.cookie'), $saved->token)
+            ->get(AbandonedCartAutomation::recoveryUrl($saved));
+
+        $response->assertRedirect('/carrinho');
+        $this->assertSame([], $this->toast());
+        $this->assertSame(1, Cart::query()->count());
+        $this->assertSame([$variant->id => 2], $saved->items()->pluck('qty', 'variant_id')->all());
+    }
+
+    public function test_a_pruned_or_empty_saved_cart_shows_the_cart_without_error(): void
+    {
+        $empty = $this->savedCart();
+        $pruned = $this->savedCart(Variant::factory()->create());
+        $prunedUrl = AbandonedCartAutomation::recoveryUrl($pruned);
+        $pruned->delete();
+
+        foreach ([AbandonedCartAutomation::recoveryUrl($empty), $prunedUrl] as $url) {
+            $response = $this->get($url);
+
+            $response->assertRedirect('/carrinho');
+            $this->assertNull($this->cartToken($response));
+            $this->assertSame(['type' => 'info', 'message' => 'Esta compra já foi concluída ou já não está guardada.'], $this->toast());
+        }
+
+        $this->assertSame(1, Cart::query()->count());
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Email\Templates;
 
 use App\Email\EmailFamily;
+use App\Mail\AbandonedCartMail;
 use App\Mail\AbandonedPaymentMail;
 use App\Mail\CareTipsMail;
 use App\Mail\MultibancoExpiringMail;
@@ -68,7 +69,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
+     * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
@@ -128,6 +129,18 @@ class TemplatePreview
             // So dados de exemplo: o checkout de uma compra a meio nao fica
             // ligado a um contacto. O link e a saida sao so a loja.
             'abandoned_payment' => [new AbandonedPaymentMail($this->sampleCheckout(), EmailFamily::CUSTOMER, $shop, $shop), true],
+            // So dados de exemplo (um cliente e um carrinho em memoria). O
+            // link e a saida sao so a loja.
+            'abandoned_cart' => [new AbandonedCartMail(
+                (new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']),
+                [
+                    ['name' => 'Vaso Geométrico', 'label' => 'Grande', 'qty' => 2],
+                    ['name' => 'Marcador de livro', 'label' => null, 'qty' => 1],
+                ],
+                EmailFamily::CUSTOMER,
+                $shop,
+                $shop,
+            ), true],
             // A ultima encomenda paga do contacto, ou a de exemplo (enviada).
             // A saida e so a loja; o link das opinioes e o gravado, inerte.
             'care_tips' => $this->orderMail(

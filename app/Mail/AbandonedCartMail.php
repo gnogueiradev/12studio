@@ -1,0 +1,104 @@
+<?php
+
+namespace App\Mail;
+
+use App\Automations\OptOutLink;
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\UsesEmailTemplate;
+use App\Models\User;
+use App\Services\BrandSettings;
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Content;
+use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\Mailables\Headers;
+
+/**
+ * O carrinho abandonado (App\Automations\AbandonedCartAutomation): o que
+ * ficou no carrinho (nome, variante e quantidade, sem precos, que podem
+ * mudar), o botao que o volta a encher e a saida da familia.
+ *
+ * A familia e a da corrida (`customer` ou `marketing`, regra D1(a)), e a
+ * saida e a dela, no rodape e no `List-Unsubscribe`. O nome e o da conta.
+ */
+class AbandonedCartMail extends Mailable
+{
+    use DeclaresEmailFamily, UsesEmailTemplate;
+
+    /**
+     * `customer` ou `marketing`, a da corrida. Com valor por omissao: ha quem
+     * leia a familia sem passar pelo construtor (o DirectMailTest).
+     */
+    public string $family = EmailFamily::CUSTOMER;
+
+    /**
+     * @param  list<array{name: string, label: string|null, qty: int}>  $items  AbandonedCartAutomation::itemsOf
+     */
+    public function __construct(
+        public User $user,
+        public array $items,
+        string $family,
+        public string $recoverUrl,
+        public string $optOutUrl,
+    ) {
+        $this->family = $family;
+    }
+
+    protected function emailFamily(): string
+    {
+        return $this->family;
+    }
+
+    protected function emailKind(): string
+    {
+        return 'abandoned_cart';
+    }
+
+    public function envelope(): Envelope
+    {
+        return new Envelope(
+            subject: $this->templateSubject(),
+        );
+    }
+
+    public function headers(): Headers
+    {
+        return new Headers(text: [
+            ...$this->familyHeaders(),
+            ...OptOutLink::headers($this->link($this->optOutUrl)),
+        ]);
+    }
+
+    public function content(): Content
+    {
+        $prose = $this->templateProse('intro', 'outro');
+
+        return new Content(
+            markdown: 'mail.automations.abandoned-cart',
+            with: [
+                'intro' => $prose['intro'],
+                'outro' => $prose['outro'],
+                // As linhas (`$items`, a do partial) vao pela propriedade publica.
+                'recoverLink' => $this->link($this->recoverUrl),
+                // Outro nome: as propriedades publicas do Mailable passam a vista por cima do `with`.
+                'optOutFamily' => $this->family,
+                'optOutLink' => $this->link($this->optOutUrl),
+            ],
+        );
+    }
+
+    protected function templateKey(): string
+    {
+        return 'abandoned_cart';
+    }
+
+    /** @return array<string, string> */
+    protected function templateValues(): array
+    {
+        return [
+            // O nome da conta (sem o que vem antes do @, que nao e um nome).
+            'nome' => $this->user->givenName(),
+            'marca' => app(BrandSettings::class)->name(),
+        ];
+    }
+}

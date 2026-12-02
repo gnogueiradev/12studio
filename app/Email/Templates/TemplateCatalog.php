@@ -152,6 +152,21 @@ final class TemplateCatalog
                     'outro' => "Se tiveres alguma dúvida, responde a este email.\n\nObrigado,\n{{marca}}",
                 ],
             ),
+            // O nome e o da conta (o carrinho e de um cliente com sessao). A
+            // lista dos itens, o botao para retomar o carrinho e a saida da
+            // familia (a da corrida) ficam fixos no Blade.
+            new TemplateDefinition(
+                key: 'abandoned_cart',
+                family: EmailFamily::CUSTOMER,
+                label: 'Carrinho abandonado',
+                fields: self::layeredFields(),
+                variables: $customer + ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Deixaste peças no carrinho da {{marca}}',
+                    'intro' => 'Olá {{nome}}, guardámos o teu carrinho. Quando quiseres, é só voltar:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
             // Depois do envio. O nome e o da conta (o cliente da base). A
             // saida das ofertas fica fixa no Blade; na opiniao, tambem o botao
             // (so com o link gravado na automacao) ou a linha de recurso.

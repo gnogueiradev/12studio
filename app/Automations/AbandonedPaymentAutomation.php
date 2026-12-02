@@ -2,12 +2,10 @@
 
 namespace App\Automations;
 
-use App\Customers\CustomerBase;
-use App\Email\EmailFamily;
+use App\Automations\Concerns\FamilyByLegalBase;
 use App\Mail\AbandonedPaymentMail;
 use App\Models\AutomationRun;
 use App\Models\Checkout;
-use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\PromoCode;
 use Carbon\CarbonImmutable;
@@ -35,6 +33,8 @@ use RuntimeException;
  */
 class AbandonedPaymentAutomation extends Automation
 {
+    use FamilyByLegalBase;
+
     public const KEY = 'abandoned_payment';
 
     public const STEP = 1;
@@ -158,21 +158,6 @@ class AbandonedPaymentAutomation extends Automation
         $email = $checkout->customer['email'] ?? null;
 
         return is_string($email) ? PromoCode::normalizeEmail($email) : null;
-    }
-
-    /** A regra D1(a): cliente da base, senao inscrito na newsletter, senao nenhuma. */
-    private function familyFor(string $email): ?string
-    {
-        if (CustomerBase::includes($email)) {
-            return EmailFamily::CUSTOMER;
-        }
-
-        $subscribed = NewsletterSubscription::query()
-            ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
-            ->where('email', $email)
-            ->exists();
-
-        return $subscribed ? EmailFamily::MARKETING : null;
     }
 
     /**
