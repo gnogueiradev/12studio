@@ -185,9 +185,10 @@ class AbandonedCartTest extends TestCase
             ->delete("/carrinho/itens/{$item->id}/remover");
         $this->assertSame($bruno->id, $cart->refresh()->user_id);
 
-        // Apagar o utilizador larga o carrinho, sem o apagar.
+        // Apagar o utilizador nao toca no carrinho: sem chave estrangeira, o
+        // id fica la, pendurado (o carrinho abandonado ignora-o).
         $bruno->delete();
-        $this->assertNull($cart->refresh()->user_id);
+        $this->assertSame($bruno->id, $cart->refresh()->user_id);
         $this->assertSame(1, $cart->items()->count());
 
         // Um carrinho novo (sem cookie) de um cliente com sessao ja nasce dele.
@@ -269,6 +270,21 @@ class AbandonedCartTest extends TestCase
 
         $this->travel(1)->hours();
         $this->assertSame(0, $this->automations()->dueCount(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+    }
+
+    public function test_a_deleted_user_leaves_a_dangling_cart_that_never_applies(): void
+    {
+        $user = $this->customer('cliente@exemplo.pt');
+        $cart = $this->cart($user);
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->sole();
+
+        // Sem chave estrangeira: o id fica no carrinho, sem utilizador.
+        $user->delete();
+        $this->assertSame($user->id, $cart->refresh()->user_id);
+
+        $this->assertNotContains($cart->id, $this->dueIds());
+        $this->assertFalse($this->automation()->stillApplies($run));
     }
 
     public function test_family_follows_d1a_and_without_base_no_email(): void

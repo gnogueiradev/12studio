@@ -18,7 +18,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * `user_id` e o cliente com sessao que lhe escreveu pela ultima vez (o
  * CartService grava-o; nunca a equipa): e o carrinho abandonado que o
- * procura (App\Automations\AbandonedCartAutomation).
+ * procura (App\Automations\AbandonedCartAutomation). Sem chave estrangeira
+ * (no SQLite reconstruiria a tabela): apagar o utilizador deixa o id, e a
+ * relacao `user` devolve null.
  *
  * @property int $id
  * @property string $token
