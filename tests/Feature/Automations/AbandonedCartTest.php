@@ -322,6 +322,8 @@ class AbandonedCartTest extends TestCase
             'the cart was emptied' => [fn (Cart $cart) => $cart->items()->delete(), GateDecision::REASON_NO_LONGER_APPLIES],
             'the cart was pruned' => [fn (Cart $cart) => $cart->delete(), GateDecision::REASON_NO_LONGER_APPLIES],
             'the cart changed owner' => [fn (Cart $cart) => $cart->forceFill(['user_id' => User::factory()->create()->id])->save(), GateDecision::REASON_NO_LONGER_APPLIES],
+            'the user was disabled' => [fn (Cart $cart) => User::query()->whereKey($cart->user_id)->update(['disabled_at' => now()]), GateDecision::REASON_NO_LONGER_APPLIES],
+            'a newer cart with items elsewhere' => [fn (Cart $cart) => CartItem::factory()->for(Cart::factory()->create(['user_id' => $cart->user_id]))->create(), GateDecision::REASON_NO_LONGER_APPLIES],
             'the automation was turned off' => [fn (Cart $cart) => app(Automations::class)->disable(AbandonedCartAutomation::KEY, null), GateDecision::REASON_AUTOMATION_OFF],
         ];
     }
@@ -343,6 +345,50 @@ class AbandonedCartTest extends TestCase
         $row = OutboundEmail::query()->sole();
         $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
         $this->assertSame($reason, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_a_newer_active_cart_of_the_same_user_blocks_the_old_one(): void
+    {
+        // A Ana deixou um carrinho ha 30 h, mas tem outro com pecas, mexido
+        // ha 2 h (noutro dispositivo): o antigo nao e um abandono.
+        $ana = $this->customer('ana@exemplo.pt');
+        $old = $this->cart($ana, 30);
+        $this->cart($ana, 2);
+
+        // Um carrinho mais recente mas vazio nao conta.
+        $bruno = User::factory()->create(['email' => 'bruno@exemplo.pt']);
+        $kept = $this->cart($bruno, 30);
+        $this->cart($bruno, 2, withItems: false);
+
+        // Um carrinho mais antigo, fora da janela, tambem nao.
+        $carla = User::factory()->create(['email' => 'carla@exemplo.pt']);
+        $alsoKept = $this->cart($carla, 30);
+        $this->cart($carla, 100);
+
+        // Nem o carrinho recente de outra pessoa.
+        $this->cart(User::factory()->create(['email' => 'dora@exemplo.pt']), 2);
+
+        $this->assertSame([$kept->id, $alsoKept->id], $this->dueIds());
+        $this->assertNotContains($old->id, $this->dueIds());
+    }
+
+    public function test_a_cart_touched_after_scheduling_skips(): void
+    {
+        $cart = $this->cart($this->customer('cliente@exemplo.pt'));
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->sole();
+        $this->assertTrue($this->automation()->stillApplies($run));
+
+        // O cliente voltou ao carrinho: ja nao esta abandonado.
+        $this->travel(5)->minutes();
+        $cart->touch();
+        $this->assertFalse($this->automation()->stillApplies($run));
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
         Mail::assertNothingOutgoing();
     }
 

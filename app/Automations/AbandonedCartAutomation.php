@@ -24,7 +24,9 @@ use RuntimeException;
  * ninguem escreve ha entre 24 e 72 horas. A janela impede que ligar a
  * automacao avise carrinhos antigos.
  *
- * - so o carrinho mais recente de cada email;
+ * - so o carrinho mais recente de cada email, e nada se o cliente tem outro
+ *   carrinho com linhas mexido depois deste (um carrinho ativo noutro
+ *   sitio, por exemplo noutro dispositivo);
  * - nada se houve um checkout desse carrinho nas ultimas 72 horas (esse e o
  *   pagamento abandonado) ou se o cliente comprou (ou ficou a pagar no
  *   Multibanco) depois da ultima escrita;
@@ -108,7 +110,8 @@ class AbandonedCartAutomation extends Automation
             $seen[$email] = true;
             $since = $cart->updated_at ?? $now;
 
-            if ($this->checkedOutSince($cart, $now->subHours(self::UNTIL_HOURS))
+            if ($this->hasNewerCart($cart)
+                || $this->checkedOutSince($cart, $now->subHours(self::UNTIL_HOURS))
                 || $this->boughtSince($user, $email, $since)
                 || $this->remindedRecently($email, $now)) {
                 continue;
@@ -121,8 +124,10 @@ class AbandonedCartAutomation extends Automation
     }
 
     /**
-     * O carrinho ainda existe, com linhas e do mesmo dono (o email da conta e
-     * o da corrida), e desde a corrida nao houve checkout dele nem compra.
+     * O carrinho ainda existe, com linhas, do mesmo dono (o email da conta e
+     * o da corrida, conta ativa) e intocado desde a corrida; o cliente nao
+     * tem outro carrinho com linhas mais recente; e desde a corrida nao houve
+     * checkout dele nem compra.
      */
     public function stillApplies(AutomationRun $run): bool
     {
@@ -133,8 +138,12 @@ class AbandonedCartAutomation extends Automation
         return $cart !== null
             && $user !== null
             && ! $user->isStaff()
+            && ! $user->isDisabled()
             && PromoCode::normalizeEmail($user->email) === $run->email
+            && $cart->updated_at !== null
+            && $cart->updated_at->lte($since)
             && $cart->items()->exists()
+            && ! $this->hasNewerCart($cart)
             && ! $this->checkedOutSince($cart, $since)
             && ! $this->boughtSince($user, $run->email, $since);
     }
@@ -187,6 +196,20 @@ class AbandonedCartAutomation extends Automation
         }
 
         return $items;
+    }
+
+    /**
+     * Outro carrinho do mesmo cliente, com linhas, mexido depois deste: o
+     * cliente continua a comprar noutro sitio, este nao esta abandonado.
+     */
+    private function hasNewerCart(Cart $cart): bool
+    {
+        return Cart::query()
+            ->where('user_id', $cart->user_id)
+            ->whereKeyNot($cart->id)
+            ->where('updated_at', '>', $cart->updated_at)
+            ->whereHas('items')
+            ->exists();
     }
 
     /** Um checkout deste carrinho criado desde entao: esse e o pagamento abandonado. */
