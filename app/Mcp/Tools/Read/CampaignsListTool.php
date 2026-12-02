@@ -29,7 +29,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('campaigns_list')]
 #[Title('Listar campanhas de email')]
-#[Description('As campanhas de email (a newsletter e os outros tipos: launch, promo, customers, service), da mais recente para a mais antiga: id, tipo, estado (draft, scheduled, sending, sent, cancelled), assunto, hora agendada (hora de Lisboa) contagens do envio (destinatários, enviados, falhados, incertos) e "stats" (pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos; "click_tracking" diz se a medição de cliques está ligada). Filtra por status e type. Para o conteúdo, o segmento e quantas pessoas recebem, usa campaign_get.')]
+#[Description('As campanhas de email (a newsletter e os outros tipos: launch, promo, customers, service), da mais recente para a mais antiga: id, tipo, estado (draft, scheduled, sending, sent, cancelled), assunto, hora agendada (hora de Lisboa) e contagens do envio (destinatários, enviados, falhados, incertos) e "stats" (pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos; "click_tracking" diz se a medição de cliques está ligada). Filtra por status e type. Para o conteúdo, o segmento e quantas pessoas recebem, usa campaign_get.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class CampaignsListTool extends StudioTool

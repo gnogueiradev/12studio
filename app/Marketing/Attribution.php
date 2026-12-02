@@ -80,7 +80,8 @@ final class Attribution
 
     private static function attribute(Order $order): void
     {
-        $paidAt = CarbonImmutable::instance($order->paid_at ?? now());
+        // O `eligible()` ja garantiu o `paid_at`.
+        $paidAt = CarbonImmutable::instance($order->paid_at);
         $since = $paidAt->subDays(self::WINDOW_DAYS);
 
         $byCart = self::cartClick($order, $since, $paidAt);

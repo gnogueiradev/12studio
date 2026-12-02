@@ -159,7 +159,7 @@ class MarketingStatsTest extends TestCase
         );
     }
 
-    public function test_the_list_runs_one_query_for_all_campaigns(): void
+    public function test_the_list_runs_a_fixed_number_of_queries_for_all_campaigns(): void
     {
         $newsletters = Newsletter::factory()->count(6)->create();
 

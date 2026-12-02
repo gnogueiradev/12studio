@@ -30,7 +30,9 @@ return new class extends Migration
             $table->char('url_hash', 64);
             $table->unsignedInteger('clicks')->default(0);
             $table->timestamp('first_clicked_at')->nullable();
-            $table->timestamp('last_clicked_at')->nullable();
+            // Indexado: o caminho do email da atribuicao procura por ela,
+            // dentro da transacao do pagamento.
+            $table->timestamp('last_clicked_at')->nullable()->index();
             $table->timestamps();
 
             $table->unique(['outbound_email_id', 'url_hash']);

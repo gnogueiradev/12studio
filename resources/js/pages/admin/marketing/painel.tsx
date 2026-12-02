@@ -240,7 +240,7 @@ function TrackingSwitch({
                 <p className="text-sm text-muted-foreground">
                     {enabled
                         ? 'Os links dos emails de marketing e de cliente contam os cliques.'
-                        : 'Desligada, os emails saem como sempre e nada se conta. Os links já enviados continuam a abrir.'}
+                        : 'Desligada, os emails saem como sempre e não se contam cliques novos. Os links já enviados continuam a abrir. As compras até 7 dias depois de cliques já registados continuam a ser atribuídas.'}
                 </p>
                 {canToggle ? (
                     <Button

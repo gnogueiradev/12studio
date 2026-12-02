@@ -174,6 +174,11 @@ final class TrackedLinks
         // Os pedacos alternam: texto, URL, texto, URL, ... (os impares sao os URLs).
         $parts = preg_split($pattern, $body, -1, PREG_SPLIT_DELIM_CAPTURE);
 
+        // O padrao cresce com o numero de links diferentes do email (uma
+        // alternativa por forma de cada URL). Umas centenas de links compridos
+        // podem passar o limite do PCRE; ai o preg_split falha e o envio para,
+        // de proposito (R2: com a medicao ligada, nunca sai um email sem os
+        // links trocados). A linha volta a fila e o erro chega ao alerta.
         if ($parts === false) {
             throw new RuntimeException('Os links do email nao se trocaram.');
         }

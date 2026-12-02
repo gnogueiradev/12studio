@@ -140,11 +140,13 @@ class AttributionTest extends TestCase
     }
 
     /**
-     * O aviso do Stripe de que a sessao deste checkout foi paga.
+     * O aviso do Stripe de que a sessao deste checkout foi paga. Com o
+     * Multibanco: primeiro `completed` por pagar (a referencia), depois
+     * `async_payment_succeeded`.
      *
      * @return array<string, mixed>
      */
-    private function paidEvent(Checkout $checkout): array
+    private function paidEvent(Checkout $checkout, string $type = 'checkout.session.completed', string $paymentStatus = 'paid'): array
     {
         $session = $this->stripe['sessions'][(string) $checkout->stripe_session_id];
         unset($session['request'], $session['url']);
@@ -152,9 +154,33 @@ class AttributionTest extends TestCase
         return [
             'id' => 'evt_'.Str::random(16),
             'object' => 'event',
-            'type' => 'checkout.session.completed',
-            'data' => ['object' => [...$session, 'status' => 'complete', 'payment_status' => 'paid', 'payment_intent' => 'pi_123']],
+            'type' => $type,
+            'data' => ['object' => [...$session, 'status' => 'complete', 'payment_status' => $paymentStatus, 'payment_intent' => 'pi_123']],
         ];
+    }
+
+    /**
+     * Multibanco: o "Pagar" 6 dias depois do clique, a referencia logo, e o
+     * pagamento `$laterHours` horas depois. A janela conta ate ao pagamento.
+     */
+    private function payByMultibanco(Cart $cart, EmailLink $link, int $laterHours): Order
+    {
+        $this->click($link, $cart);
+        $this->travel(6)->days();
+
+        $checkout = $this->pay($cart);
+        $this->assertSame($link->id, $checkout->attribution['link_id'] ?? null);
+
+        $this->send($this->paidEvent($checkout, paymentStatus: 'unpaid'))->assertNoContent();
+        $this->assertNotSame('paid', $this->onlyOrder()->payment_status);
+
+        $this->travel($laterHours)->hours();
+        $this->send($this->paidEvent($checkout, 'checkout.session.async_payment_succeeded'))->assertNoContent();
+
+        $order = $this->onlyOrder();
+        $this->assertSame('paid', $order->payment_status);
+
+        return $order;
     }
 
     /**
@@ -285,6 +311,23 @@ class AttributionTest extends TestCase
         $this->assertSame('paid', $order->payment_status);
         $this->assertNotAttributed($order);
         $this->assertNull(Attribution::label($order));
+    }
+
+    public function test_a_multibanco_payment_after_the_window_is_not_attributed(): void
+    {
+        // O "Pagar" ao dia 6 cai na janela, mas o pagamento chega ao dia 8.
+        $order = $this->payByMultibanco($this->cartWith(), $this->newsletterLink(self::BUYER), laterHours: 48);
+
+        $this->assertNotAttributed($order);
+    }
+
+    public function test_a_multibanco_payment_inside_the_window_is_attributed(): void
+    {
+        // O mesmo, com o pagamento ainda ao dia 6.
+        $link = $this->newsletterLink(self::BUYER);
+        $order = $this->payByMultibanco($this->cartWith(), $link, laterHours: 2);
+
+        $this->assertAttributedTo($link, $order);
     }
 
     public function test_paying_twice_does_not_change_the_attribution(): void
