@@ -6,6 +6,7 @@ use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
 use App\Mail\NewsletterMail;
+use App\Mcp\CurrentToken;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\CampaignGetTool;
 use App\Mcp\Tools\Read\CampaignsListTool;
@@ -21,11 +22,16 @@ use App\Models\User;
 use App\Newsletter\NewsletterSections;
 use App\Services\ApiKeyService;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\Events\CacheHit;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Mcp\Server\Testing\PendingTestResponse;
 use Laravel\Mcp\Server\Testing\TestResponse;
+use Laravel\Passport\AccessToken;
 use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
@@ -58,6 +64,43 @@ class CampaignToolsTest extends TestCase
         Passport::actingAs($as, ['mcp:read', 'mcp:write']);
 
         return StudioServer::actingAs($as);
+    }
+
+    /**
+     * Um escritor com um token de verdade (com id): o `Passport::actingAs`
+     * cria um sem `oauth_access_token_id`, e o `CurrentToken::id` dava null.
+     */
+    private function writerWithToken(string $tokenId, ?User $as = null): PendingTestResponse
+    {
+        $as ??= $this->admin;
+        $scopes = ['mcp:read', 'mcp:write'];
+        Passport::actingAs($as, $scopes);
+        $as->withAccessToken(new AccessToken([
+            'oauth_access_token_id' => $tokenId,
+            'oauth_user_id' => $as->getKey(),
+            'oauth_scopes' => $scopes,
+        ]));
+
+        $this->assertSame($tokenId, CurrentToken::id($as));
+
+        return StudioServer::actingAs($as);
+    }
+
+    /** O primeiro passo do `campaign_schedule` com um token de verdade. */
+    private function askWithToken(Newsletter $campaign, string $tokenId): string
+    {
+        $token = null;
+
+        $this->writerWithToken($tokenId)->tool(CampaignScheduleTool::class, ['id' => $campaign->id, 'scheduled_at' => '2026-12-12T10:00'])
+            ->assertOk()
+            ->assertStructuredContent(function (AssertableJson $json) use (&$token): void {
+                $token = $json->toArray()['confirmacao'] ?? null;
+                $json->etc();
+            });
+
+        $this->assertIsString($token);
+
+        return $token;
     }
 
     private function reader(): PendingTestResponse
@@ -461,6 +504,102 @@ class CampaignToolsTest extends TestCase
         $this->assertSame(Newsletter::STATUS_SCHEDULED, $campaign->fresh()->status);
 
         $this->confirm($campaign, $token)->assertHasErrors([CampaignScheduleTool::EXPIRED_MESSAGE]);
+    }
+
+    public function test_schedule_refuses_content_saved_after_the_confirmation_is_spent(): void
+    {
+        $this->audience();
+        $campaign = $this->campaign();
+        $token = $this->ask($campaign);
+
+        // Uma gravacao (o editor ou o campaign_save_draft) que entra depois
+        // de a confirmacao se gastar e antes de se agendar: o conteudo B nao
+        // pode sair com o sim dado ao A.
+        Event::listen(CacheHit::class, function (CacheHit $event) use ($campaign): void {
+            if (str_starts_with($event->key, 'mcp:campaign-schedule:')) {
+                DB::table('newsletters')->where('id', $campaign->id)->update(['subject' => 'Conteúdo B']);
+            }
+        });
+
+        $this->confirm($campaign, $token)->assertHasErrors([CampaignScheduleTool::EXPIRED_MESSAGE]);
+
+        $this->assertStillDraft($campaign);
+        $this->assertSame('Conteúdo B', $campaign->subject);
+    }
+
+    public function test_schedule_token_fails_if_a_monthly_warning_appears(): void
+    {
+        $this->audience();
+        $monthly = $this->campaign(CampaignType::NEWSLETTER);
+
+        // Sem newsletter recente, o primeiro passo nao avisa.
+        $token = $this->ask($monthly);
+
+        // Entretanto sai outra newsletter: o que o dono viu ja nao e verdade.
+        $this->campaign(CampaignType::NEWSLETTER, ['status' => Newsletter::STATUS_SENT, 'started_at' => '2026-12-02 09:00:00']);
+
+        $this->confirm($monthly, $token)->assertHasErrors([CampaignScheduleTool::EXPIRED_MESSAGE]);
+        $this->assertStillDraft($monthly);
+    }
+
+    public function test_schedule_confirmation_is_bound_to_the_token(): void
+    {
+        $this->audience();
+        $campaign = $this->campaign();
+
+        // Emitida com o token A, recusada com o token B da mesma conta.
+        $confirmation = $this->askWithToken($campaign, 'token-a');
+        $this->writerWithToken('token-b')->tool(CampaignScheduleTool::class, [
+            'id' => $campaign->id,
+            'scheduled_at' => '2026-12-12T10:00',
+            'confirmacao' => $confirmation,
+        ])->assertHasErrors([CampaignScheduleTool::EXPIRED_MESSAGE]);
+        $this->assertStillDraft($campaign);
+
+        // Com o mesmo token, agenda.
+        $confirmation = $this->askWithToken($campaign, 'token-a');
+        $this->writerWithToken('token-a')->tool(CampaignScheduleTool::class, [
+            'id' => $campaign->id,
+            'scheduled_at' => '2026-12-12T10:00',
+            'confirmacao' => $confirmation,
+        ])->assertOk();
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $campaign->fresh()->status);
+    }
+
+    public function test_send_test_limit_is_per_token(): void
+    {
+        Mail::fake();
+        $campaign = $this->campaign();
+
+        for ($i = 0; $i < CampaignSendTestTool::PER_HOUR; $i++) {
+            $this->writerWithToken('token-a')->tool(CampaignSendTestTool::class, ['id' => $campaign->id])->assertOk();
+        }
+
+        $this->writerWithToken('token-a')->tool(CampaignSendTestTool::class, ['id' => $campaign->id])->assertHasErrors(['testes']);
+
+        // Outra chave da mesma conta tem o seu limite.
+        $this->writerWithToken('token-b')->tool(CampaignSendTestTool::class, ['id' => $campaign->id])->assertOk();
+
+        Mail::assertSent(NewsletterMail::class, CampaignSendTestTool::PER_HOUR + 1);
+    }
+
+    public function test_schedule_refuses_an_impossible_offset(): void
+    {
+        Exceptions::fake();
+        $campaign = $this->campaign();
+
+        foreach (['2026-12-12T10:00+99:99', '2026-12-12T10:00-15:00', '2026-12-12T10:00+01:60', '2026-12-12T10:00+9999'] as $bad) {
+            $this->writer()->tool(CampaignScheduleTool::class, ['id' => $campaign->id, 'scheduled_at' => $bad])
+                ->assertHasErrors([CampaignScheduleTool::BAD_DATE]);
+        }
+
+        // Um fuso que existe continua a servir.
+        $this->writer()->tool(CampaignScheduleTool::class, ['id' => $campaign->id, 'scheduled_at' => '2026-12-12T10:00-01:00'])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('scheduled_at', '2026-12-12 11:00')->etc());
+
+        Exceptions::assertNothingReported();
+        $this->assertStillDraft($campaign);
     }
 
     public function test_send_test_goes_only_to_the_token_owner(): void

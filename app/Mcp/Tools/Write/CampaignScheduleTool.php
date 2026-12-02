@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Newsletter\NewsletterSender;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -92,20 +93,28 @@ class CampaignScheduleTool extends WriteTool
         $this->sender->ensureCanSchedule($campaign, $at);
         $estimate = $this->audience->estimate($campaign);
         $sentence = $this->audience->sentence($estimate, $at);
-        $fingerprint = $this->fingerprint($campaign, $estimate['recipients'], $at, $user);
+        $warning = $this->sender->monthlyWarning($campaign);
+        $content = $this->contentHash($campaign);
+        $fingerprint = $this->fingerprint($campaign, $estimate['recipients'], $at, $content, $warning !== null, $user);
         $confirmation = $data['confirmacao'] ?? null;
 
         if (! is_string($confirmation) || $confirmation === '') {
-            return $this->ask($campaign, $at, $estimate, $sentence, $fingerprint);
+            return $this->ask($campaign, $at, $estimate, $sentence, $warning, $fingerprint);
         }
 
+        // Fora da transacao: a confirmacao gasta-se mesmo quando nao bate.
         if (! $this->confirmations->consume(self::CONFIRMATION_PURPOSE, $confirmation, $fingerprint)) {
             return Response::error(self::EXPIRED_MESSAGE);
         }
 
         $before = ['status' => $campaign->status, 'scheduled_at' => $campaign->scheduled_at?->format('Y-m-d H:i')];
+        $scheduled = $this->scheduleIfUnchanged($campaign, $at, $content);
 
-        $this->sender->schedule($campaign, $at);
+        if ($scheduled === null) {
+            return Response::error(self::EXPIRED_MESSAGE);
+        }
+
+        $campaign = $scheduled;
 
         $this->changes = [
             'id' => $campaign->id,
@@ -131,11 +140,10 @@ class CampaignScheduleTool extends WriteTool
      *
      * @param  array{recipients: int, skipped: array{suppressed: int, no_base: int}}  $estimate
      */
-    private function ask(Newsletter $campaign, CarbonImmutable $at, array $estimate, string $sentence, string $fingerprint): ResponseFactory
+    private function ask(Newsletter $campaign, CarbonImmutable $at, array $estimate, string $sentence, ?int $days, string $fingerprint): ResponseFactory
     {
         $expires = $this->confirmations->expiresAt();
         $token = $this->confirmations->issue(self::CONFIRMATION_PURPOSE, $fingerprint);
-        $days = $this->sender->monthlyWarning($campaign);
 
         return Response::structured([
             'message' => 'Nada mudou. Mostra isto ao dono (a frase, a hora e o aviso, se houver) e só repete a chamada, com o mesmo id e scheduled_at e esta "confirmacao", se ele disser claramente que sim.',
@@ -153,6 +161,34 @@ class CampaignScheduleTool extends WriteTool
             'confirmacao' => $token,
             'expira_em' => $this->lisbon($expires),
         ]);
+    }
+
+    /**
+     * Agenda so se o conteudo gravado ainda e o que a confirmacao autorizou.
+     * Entre ler a campanha e agendar, uma gravacao (o editor ou o
+     * `campaign_save_draft`) podia por la outro conteudo, e o UPDATE do
+     * `schedule` so olha para o estado.
+     *
+     * Por isso: numa transacao, a campanha volta a ler-se (com o cadeado de
+     * escrita: no SQLite a transacao e IMMEDIATE e fica com ele logo no
+     * inicio, como no `NewsletterSender::begin`; noutras bases o
+     * `lockForUpdate`), compara-se o conteudo e so entao se agenda. Quem
+     * grava tambem o faz numa transacao, por isso espera. Se o conteudo
+     * mudou, nada se escreve e devolve null.
+     */
+    private function scheduleIfUnchanged(Newsletter $campaign, CarbonImmutable $at, string $content): ?Newsletter
+    {
+        return DB::transaction(function () use ($campaign, $at, $content): ?Newsletter {
+            $fresh = Newsletter::query()->whereKey($campaign->id)->lockForUpdate()->first();
+
+            if ($fresh === null || ! hash_equals($content, $this->contentHash($fresh))) {
+                return null;
+            }
+
+            $this->sender->schedule($fresh, $at);
+
+            return $fresh;
+        });
     }
 
     /**
@@ -176,6 +212,15 @@ class CampaignScheduleTool extends WriteTool
             throw ValidationException::withMessages(['scheduled_at' => self::BAD_DATE]);
         }
 
+        // Um fuso que existe: ate 14 horas, ate 59 minutos (+99:99 nao).
+        if ($offset !== '' && $offset !== 'Z') {
+            $digits = str_replace(':', '', substr($offset, 1));
+
+            if ((int) substr($digits, 0, 2) > 14 || (int) substr($digits, 2, 2) > 59) {
+                throw ValidationException::withMessages(['scheduled_at' => self::BAD_DATE]);
+            }
+        }
+
         $timezone = match (true) {
             $offset === '' => (string) config('email.timezone'),
             $offset === 'Z' => 'UTC',
@@ -193,26 +238,30 @@ class CampaignScheduleTool extends WriteTool
 
     /**
      * O que a confirmacao autoriza: a campanha, quantos recebem, a hora, o
-     * conteudo (tipo, assunto, pre-cabecalho, seccoes e segmento, como estao
-     * gravados), a conta e o token.
+     * conteudo (`contentHash`), se havia o aviso mensal, a conta e o token.
      */
-    private function fingerprint(Newsletter $campaign, int $recipients, CarbonImmutable $at, User $user): string
+    private function fingerprint(Newsletter $campaign, int $recipients, CarbonImmutable $at, string $content, bool $monthlyWarning, User $user): string
     {
-        $content = hash('sha256', json_encode([
-            'type' => $campaign->campaignType(),
-            'subject' => $campaign->subject,
-            'preheader' => $campaign->preheader,
-            'sections' => $campaign->sections,
-            'segment' => $campaign->segment,
-        ], JSON_THROW_ON_ERROR));
-
         return hash('sha256', json_encode([
             'id' => $campaign->id,
             'recipients' => $recipients,
             'scheduled_at' => $at->getTimestamp(),
             'content' => $content,
+            'monthly_warning' => $monthlyWarning,
             'user' => $user->getKey(),
             'token' => CurrentToken::id($user),
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    /** O conteudo como esta gravado: tipo, assunto, pre-cabecalho, seccoes e segmento. */
+    private function contentHash(Newsletter $campaign): string
+    {
+        return hash('sha256', json_encode([
+            'type' => $campaign->campaignType(),
+            'subject' => $campaign->subject,
+            'preheader' => $campaign->preheader,
+            'sections' => $campaign->sections,
+            'segment' => $campaign->segment,
         ], JSON_THROW_ON_ERROR));
     }
 }
