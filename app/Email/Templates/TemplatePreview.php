@@ -8,8 +8,11 @@ use App\Mail\CareTipsMail;
 use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
+use App\Mail\OrderCancelledMail;
 use App\Mail\OrderConfirmationMail;
+use App\Mail\OrderInProductionMail;
 use App\Mail\OrderPaymentReceivedMail;
+use App\Mail\OrderRefundedMail;
 use App\Mail\OrderShippedMail;
 use App\Mail\RepeatOfferMail;
 use App\Mail\RepeatOfferReminderMail;
@@ -65,7 +68,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
+     * @return array{mail: AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
@@ -102,6 +105,24 @@ class TemplatePreview
                     'tracking_url' => $shop,
                 ]),
             ),
+            'order_in_production' => $this->orderMail(
+                $email,
+                fn (Order $order): OrderInProductionMail => new OrderInProductionMail($order),
+                $this->sampleOrder(['status' => 'in_production']),
+            ),
+            // A ultima encomenda do contacto nesse estado, ou a de exemplo.
+            'order_cancelled' => $this->endedOrderMail(
+                $email,
+                'cancelled',
+                fn (Order $order): OrderCancelledMail => new OrderCancelledMail($order),
+                $this->sampleOrder(['status' => 'cancelled', 'cancelled_at' => now()]),
+            ),
+            'order_refunded' => $this->endedOrderMail(
+                $email,
+                'refunded',
+                fn (Order $order): OrderRefundedMail => new OrderRefundedMail($order),
+                $this->sampleOrder(['status' => 'refunded', 'payment_status' => 'refunded']),
+            ),
             // Como a variante Multibanco da confirmacao: so dados de exemplo.
             'multibanco_expiring' => [new MultibancoExpiringMail($this->multibancoOrder(1)), true],
             // So dados de exemplo: o checkout de uma compra a meio nao fica
@@ -134,7 +155,7 @@ class TemplatePreview
     }
 
     /**
-     * @template TMail of OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|CareTipsMail|ReviewRequestMail
+     * @template TMail of OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|CareTipsMail|ReviewRequestMail
      *
      * @param  callable(Order): TMail  $make
      * @return array{0: TMail, 1: bool}
@@ -146,6 +167,27 @@ class TemplatePreview
             ->where('payment_status', 'paid')
             ->whereNotIn('status', ['cancelled', 'refunded'])
             ->with('items')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        return $order === null ? [$make($sample), true] : [$make($order), false];
+    }
+
+    /**
+     * Uma encomenda cancelada ou reembolsada: a ultima do contacto nesse
+     * estado, ou a de exemplo.
+     *
+     * @template TMail of OrderCancelledMail|OrderRefundedMail
+     *
+     * @param  callable(Order): TMail  $make
+     * @return array{0: TMail, 1: bool}
+     */
+    private function endedOrderMail(?string $email, string $status, callable $make, Order $sample): array
+    {
+        $order = $email === null ? null : Order::query()
+            ->whereRaw('lower(trim(email)) = ?', [$email])
+            ->where('status', $status)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->first();

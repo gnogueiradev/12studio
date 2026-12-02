@@ -80,6 +80,44 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // Os avisos das automacoes dos eventos da encomenda, com o nome
+            // como no pagamento recebido. Sem promocao nenhuma.
+            new TemplateDefinition(
+                key: 'order_in_production',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Encomenda em produção',
+                fields: self::layeredFields(),
+                variables: $customer + $order,
+                defaults: [
+                    'subject' => 'A encomenda {{encomenda}} já está a ser feita',
+                    'intro' => 'Olá {{nome}}, começámos a fazer a encomenda **{{encomenda}}**. Avisamos-te quando seguir.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'order_cancelled',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Encomenda cancelada',
+                fields: self::layeredFields(),
+                variables: $customer + $order,
+                defaults: [
+                    'subject' => 'A encomenda {{encomenda}} foi cancelada',
+                    'intro' => "Olá {{nome}}, a encomenda **{{encomenda}}** foi cancelada.\n\nSe não pediste o cancelamento ou tens alguma dúvida, responde a este email.",
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'order_refunded',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Encomenda reembolsada',
+                fields: self::layeredFields(),
+                variables: $customer + $order,
+                defaults: [
+                    'subject' => 'Reembolso da encomenda {{encomenda}}',
+                    'intro' => 'Olá {{nome}}, fizemos o reembolso da encomenda **{{encomenda}}** ({{total}}). Conforme o meio de pagamento, pode demorar uns dias a aparecer na tua conta.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
             // Sem nome, como a confirmacao. O painel Multibanco, o botao do
             // talao e o aviso do cancelamento ficam fixos no Blade.
             new TemplateDefinition(

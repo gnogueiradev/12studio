@@ -38,6 +38,9 @@ class Automations
         CareTipsAutomation::class,
         ReviewRequestAutomation::class,
         WinBackAutomation::class,
+        OrderInProductionAutomation::class,
+        OrderCancelledAutomation::class,
+        OrderRefundedAutomation::class,
     ];
 
     /** @var array<string, Automation>|null */

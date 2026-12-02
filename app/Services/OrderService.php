@@ -5,7 +5,8 @@ namespace App\Services;
 use App\Alerts\Labels;
 use App\Alerts\OrderAlerts;
 use App\Etsy\EtsyHooks;
-use App\Mail\OrderShippedMail;
+use App\Events\OrderItemProductionChanged;
+use App\Events\OrderStatusChanged;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemStatusHistory;
@@ -19,7 +20,6 @@ use App\Support\Money;
 use App\Support\PromoCodeValidation;
 use Closure;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -518,7 +518,13 @@ class OrderService
 
             $this->recordOrderHistory($order, $from, $to, $by, $note);
 
-            return $order->refresh();
+            $order->refresh();
+
+            // Sai depois do commit (o de fora, se quem chama abriu uma
+            // transacao): uma transicao desfeita nao manda email nenhum.
+            OrderStatusChanged::dispatch($order, $from, $to);
+
+            return $order;
         });
 
         $this->alerts->transitioned(
@@ -534,15 +540,8 @@ class OrderService
             $this->stripe->sessionOutdated($order);
         }
 
-        // Fora da transacao: nada de I/O externo dentro de uma escrita ao
-        // SQLite (o Mailable e queued e ja usa afterCommit).
-        //
-        // Sem email nao ha aviso de expedicao — e o caso da venda em maos, que
-        // nem morada tem. A encomenda avanca na mesma: e o estado dela que
-        // manda no pipeline, nao a existencia de um destinatario.
-        if ($to === 'shipped' && $order->email !== null) {
-            Mail::to($order->email)->send(new OrderShippedMail($order));
-        }
+        // O aviso de expedicao sai pelo listener do `OrderStatusChanged`
+        // (App\Listeners\SendOrderShippedMail), depois do commit.
 
         // Uma encomenda da Etsy: quem avisa o comprador e a Etsy, e e preciso
         // dizer-lhe que saiu. Numa tarefa, depois do commit.
@@ -765,6 +764,9 @@ class OrderService
                 'changed_by_user_id' => $by?->getKey(),
                 'note' => $note,
             ]);
+
+            // Depois do commit, como o `OrderStatusChanged`.
+            OrderItemProductionChanged::dispatch($item, $from, $to);
         });
 
         $order = $item->order->refresh();
