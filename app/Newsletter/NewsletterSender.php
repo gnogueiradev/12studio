@@ -466,6 +466,12 @@ class NewsletterSender
         return $days < (int) config('newsletter.warn_days') ? $days : null;
     }
 
+    /** O aviso do `monthlyWarning`, em palavras (o backoffice e o MCP). */
+    public static function monthlyWarningMessage(int $days): string
+    {
+        return 'A caixa promete 1 email por mês; a última saiu há '.($days === 1 ? '1 dia' : "{$days} dias").'.';
+    }
+
     /**
      * O que so quem manda sabe, depois do gate, pela familia da linha:
      * - marketing: a inscricao da linha (sem ela nao ha link para sair);

@@ -1,0 +1,180 @@
+<?php
+
+namespace App\Mcp\Tools\Write;
+
+use App\Campaigns\CampaignSegment;
+use App\Campaigns\CampaignType;
+use App\Http\Requests\Newsletter\SaveNewsletterRequest;
+use App\Mcp\FormRequestRunner;
+use App\Mcp\Tools\Concerns\HandlesCampaigns;
+use App\Mcp\Tools\WriteTool;
+use App\Models\Newsletter;
+use App\Models\User;
+use App\Newsletter\NewsletterSections;
+use App\Newsletter\NewsletterSender;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\DB;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\ResponseFactory;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Attributes\Name;
+use Laravel\Mcp\Server\Attributes\Title;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+
+/**
+ * Cria ou grava o rascunho de uma campanha, com o mesmo pedido do editor do
+ * backoffice (`SaveNewsletterRequest`, pelo `FormRequestRunner`): o assunto,
+ * o pre-cabecalho, o tipo e o segmento (`CampaignTarget`) e as seccoes
+ * (`NewsletterSections`, pelos blocos do tipo). Nada se envia daqui.
+ *
+ * Como no editor, gravar uma agendada volta-a a rascunho (o que se agendou ja
+ * nao e o que la esta): a gravacao e o regresso vao numa so transacao, com o
+ * estado relido dentro dela (o padrao do `NewsletterController::update`).
+ */
+#[Name('campaign_save_draft')]
+#[Title('Gravar o rascunho de uma campanha')]
+#[Description('Cria (sem "id") ou grava (com "id") o rascunho de uma campanha de email, com as mesmas regras do editor do backoffice. Não envia nada. Manda sempre o conteúdo completo: "subject" (obrigatório, até 150 caracteres), "preheader" (opcional, até 150) e "sections" (a lista toda; [] para vazia). "type" (newsletter, launch, promo, customers, service) e "segment" ({"key": ..., "category_id": ...}): sem eles ficam os gravados (numa nova, a newsletter, a todos). Segmentos: newsletter/launch/promo aceitam all, never_bought, category (com category_id de categories_list) e inactive_90; customers aceita all, category e inactive_90; service só open_orders. Secções: {"type":"heading","text"}, {"type":"text","html"}, {"type":"image","media_id","alt"}, {"type":"button","label","url"} (url a começar por / ou https://), {"type":"products","product_ids":[1 a 6]}, {"type":"coupon","code","text"} (um código público válido), {"type":"divider"}; o tipo service não aceita coupon nem products. Uma campanha agendada que mude volta a rascunho e perde a hora: a resposta diz isso ("reverted_to_draft"), e é preciso agendá-la outra vez com campaign_schedule. Uma que já saiu ou foi cancelada não se muda.')]
+#[IsDestructive(false)]
+class CampaignSaveDraftTool extends WriteTool
+{
+    use HandlesCampaigns;
+
+    public const NOT_EDITABLE = 'Esta campanha já saiu (ou foi cancelada): já não se muda. Nada mudou.';
+
+    /** Os argumentos que vao para o pedido do editor, e so esses. */
+    private const FORM_FIELDS = ['type', 'subject', 'preheader', 'sections', 'segment'];
+
+    public function __construct(
+        private FormRequestRunner $forms,
+        private NewsletterSender $sender,
+    ) {}
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'id' => $schema->integer()->min(1)->description('A campanha a gravar (de campaigns_list). Sem id, cria um rascunho novo.'),
+            'type' => $schema->string()->enum(CampaignType::ALL)->description('O tipo da campanha. Sem ele fica o gravado (numa nova, newsletter).'),
+            'subject' => $schema->string()->required()->description('O assunto (até 150 caracteres).'),
+            'preheader' => $schema->string()->description('O pré-cabeçalho, o texto que aparece a seguir ao assunto na caixa de entrada (até 150 caracteres).'),
+            'sections' => $schema->array()->items($schema->object())->required()->description('As secções do email, pela ordem (até '.NewsletterSections::MAX_SECTIONS.'). Ver a descrição da ferramenta.'),
+            'segment' => $schema->object([
+                'key' => $schema->string()->enum([
+                    CampaignSegment::ALL,
+                    CampaignSegment::NEVER_BOUGHT,
+                    CampaignSegment::CATEGORY,
+                    CampaignSegment::INACTIVE_90,
+                    CampaignSegment::OPEN_ORDERS,
+                ]),
+                'category_id' => $schema->integer()->min(1),
+            ])->description('A quem vai. Sem ele fica o gravado, se o tipo não mudou; senão o primeiro do tipo.'),
+        ];
+    }
+
+    protected function run(Request $request, User $user): Response|ResponseFactory
+    {
+        $request->validate(['id' => ['nullable', 'integer', 'min:1']]);
+
+        $campaign = null;
+
+        if ($request->get('id') !== null) {
+            $campaign = $this->findCampaign($request->get('id'));
+
+            if ($campaign === null) {
+                return $this->unknownCampaign();
+            }
+
+            if (! $campaign->isEditable()) {
+                return Response::error(self::NOT_EDITABLE);
+            }
+        }
+
+        // O pedido do editor, inteiro: as regras, o `CampaignTarget` e as
+        // seccoes pelos blocos do tipo. Sem `type` ou `segment` nos
+        // argumentos ficam os gravados, como no editor.
+        $attributes = $this->forms->resolve(
+            SaveNewsletterRequest::class,
+            array_intersect_key($request->all(), array_flip(self::FORM_FIELDS)),
+            $user,
+            $campaign === null ? [] : ['newsletter' => $campaign],
+        )->attributesForModel();
+
+        if ($campaign === null) {
+            $created = Newsletter::query()->create([
+                ...$attributes,
+                'status' => Newsletter::STATUS_DRAFT,
+                'created_by' => $user->id,
+            ]);
+
+            $this->changes = ['id' => $created->id, 'before' => null, 'after' => $this->summary($created)];
+
+            return $this->saved($created, 'Rascunho criado. Nada foi enviado.', false);
+        }
+
+        $before = $this->summary($campaign);
+
+        /** @var array{saved: Newsletter|null, changed: bool, reverted: bool} $result */
+        $result = DB::transaction(function () use ($campaign, $attributes): array {
+            $fresh = $campaign->fresh();
+
+            // O agendador pode te-la arrancado entretanto: nao se escreve nada.
+            if ($fresh === null || ! $fresh->isEditable()) {
+                return ['saved' => null, 'changed' => false, 'reverted' => false];
+            }
+
+            $fresh->fill($attributes);
+
+            if (! $fresh->isDirty()) {
+                return ['saved' => $fresh, 'changed' => false, 'reverted' => false];
+            }
+
+            $fresh->save();
+
+            return ['saved' => $fresh, 'changed' => true, 'reverted' => $this->sender->touchedWhileScheduled($fresh)];
+        });
+
+        $saved = $result['saved'];
+
+        if ($saved === null) {
+            return Response::error(self::NOT_EDITABLE);
+        }
+
+        if (! $result['changed']) {
+            return $this->saved($saved, 'Igual ao que estava gravado. Nada mudou.', false);
+        }
+
+        $this->changes = ['id' => $saved->id, 'before' => $before, 'after' => $this->summary($saved)];
+
+        return $this->saved($saved, $result['reverted']
+            ? 'Rascunho guardado. Deixou de estar agendada: agenda outra vez com campaign_schedule quando estiver pronta.'
+            : 'Rascunho guardado. Nada foi enviado.', $result['reverted']);
+    }
+
+    private function saved(Newsletter $campaign, string $message, bool $reverted): ResponseFactory
+    {
+        return Response::structured([
+            'message' => $message,
+            'id' => $campaign->id,
+            'status' => $campaign->status,
+            'type' => $campaign->campaignType(),
+            'segment' => $campaign->segment,
+            'reverted_to_draft' => $reverted,
+        ]);
+    }
+
+    /**
+     * O que fica no rasto (o conteudo vai nos argumentos).
+     *
+     * @return array<string, mixed>
+     */
+    private function summary(Newsletter $campaign): array
+    {
+        return [
+            'status' => $campaign->status,
+            'type' => $campaign->campaignType(),
+            'segment' => $campaign->segment,
+            'subject' => $campaign->subject,
+            'scheduled_at' => $campaign->scheduled_at?->format('Y-m-d H:i'),
+        ];
+    }
+}

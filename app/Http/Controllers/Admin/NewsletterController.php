@@ -4,13 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignTarget;
+use App\Campaigns\CampaignTestSend;
 use App\Campaigns\CampaignType;
-use App\Email\EmailFamily;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Newsletter\SaveNewsletterRequest;
-use App\Mail\NewsletterMail;
 use App\Models\Category;
 use App\Models\EmailTemplate;
 use App\Models\Media;
@@ -27,7 +26,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -293,31 +291,15 @@ class NewsletterController extends Controller
     }
 
     /**
-     * Um teste, so para o admin que o pede, e na hora. Nao toca em
-     * destinatarios nem em inscricoes. Sai com a familia e o `kind` do tipo,
-     * e com os links que essa familia tem (o aviso de servico, nenhum); como
-     * o admin nao tem inscricao, apontam para a loja.
+     * Um teste, so para o admin que o pede, e na hora (`CampaignTestSend`, o
+     * mesmo do MCP). Nao toca em destinatarios nem em inscricoes.
      */
-    public function test(Request $request, Newsletter $newsletter, NewsletterRenderer $renderer): RedirectResponse
+    public function test(Request $request, Newsletter $newsletter, CampaignTestSend $testSend): RedirectResponse
     {
         $admin = $request->user();
         abort_unless($admin?->isAdmin() === true, 403);
 
-        $rendered = $renderer->render($newsletter);
-        $type = $newsletter->campaignType();
-        $family = CampaignType::family($type);
-        $shop = rtrim((string) config('app.url'), '/').'/';
-
-        Mail::to($admin->email)->send(new NewsletterMail(
-            '[Teste] '.$newsletter->subject,
-            (string) $newsletter->preheader,
-            $rendered['html'],
-            $rendered['text'],
-            $family === EmailFamily::TRANSACTIONAL ? null : $shop,
-            $family === EmailFamily::MARKETING ? $shop : null,
-            $family,
-            CampaignType::kind($type),
-        ));
+        $testSend->send($newsletter, $admin);
 
         $this->toast("Teste enviado para {$admin->email}.");
 
@@ -532,7 +514,7 @@ class NewsletterController extends Controller
 
         if ($days !== null && ! $request->boolean('confirm_recent')) {
             throw ValidationException::withMessages([
-                'confirm_recent' => 'A caixa promete 1 email por mês; a última saiu há '.($days === 1 ? '1 dia' : "{$days} dias").'.',
+                'confirm_recent' => NewsletterSender::monthlyWarningMessage($days),
             ]);
         }
     }
