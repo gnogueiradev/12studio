@@ -39,6 +39,9 @@ class Subscriptions
 
     private const VALID_DAYS = 7;
 
+    /** Um pedido por confirmar nao volta a enviar o email antes disto. */
+    public const RESEND_COOLDOWN_MINUTES = 10;
+
     public function __construct(private readonly Suppressions $suppressions) {}
 
     /**
@@ -86,7 +89,8 @@ class Subscriptions
     /**
      * O email nao esta provado: fica `pending`, com um segredo novo, e sai o
      * email de confirmacao. Quem ja esta confirmado nao recebe nada (e
-     * mantem os temas).
+     * mantem os temas), nem quem esta por confirmar e recebeu o email ha menos
+     * de `RESEND_COOLDOWN_MINUTES`.
      *
      * @param  array<array-key, mixed>|null  $topics  null: todos
      */
@@ -113,7 +117,8 @@ class Subscriptions
     }
 
     /**
-     * Null quando ja esta confirmada: nao sai nada.
+     * Null quando ja esta confirmada, ou por confirmar com o email ainda
+     * dentro do prazo de espera: nao sai nada.
      *
      * @param  array<array-key, mixed>|null  $topics
      * @return array{0: NewsletterSubscription, 1: string}|null a inscricao e o segredo em claro
@@ -123,6 +128,15 @@ class Subscriptions
         $subscription = $this->find($email) ?? new NewsletterSubscription(['email' => $this->normalize($email)]);
 
         if ($subscription->status === NewsletterSubscription::STATUS_CONFIRMED) {
+            return null;
+        }
+
+        // Ja saiu um email ha pouco: nao muda nada nem manda outro. Sem isto,
+        // o formulario publico servia para bombardear a caixa de alguem (e
+        // invalidava o link que a pessoa acabou de receber).
+        if ($subscription->status === NewsletterSubscription::STATUS_PENDING
+            && $subscription->confirmation_sent_at !== null
+            && $subscription->confirmation_sent_at->isAfter(now()->subMinutes(self::RESEND_COOLDOWN_MINUTES))) {
             return null;
         }
 

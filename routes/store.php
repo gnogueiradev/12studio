@@ -10,6 +10,7 @@ use App\Http\Controllers\Store\CustomerLoginController;
 use App\Http\Controllers\Store\GoogleLoginController;
 use App\Http\Controllers\Store\LandingPageController;
 use App\Http\Controllers\Store\NewsletterPreferencesController;
+use App\Http\Controllers\Store\NewsletterSignupController;
 use App\Http\Controllers\Store\NewsletterSubscriptionController;
 use App\Http\Controllers\Store\PageController;
 use App\Http\Controllers\Store\ProductController;
@@ -196,6 +197,12 @@ $conversations = function (): void {
         ->whereNumber('user')
         ->middleware('signed:relative')
         ->name('store.offers.unsubscribe.store');
+
+    // A inscricao no rodape da montra (`NewsletterSignupController`): tambem
+    // fora do `shop.open`; o limite esta no AppServiceProvider.
+    Route::post('newsletter', NewsletterSignupController::class)
+        ->middleware('throttle:newsletter-signup')
+        ->name('store.newsletter.signup');
 
     // A newsletter: confirmar a inscricao (o segredo no endereco; o GET so
     // mostra o botao) e sair (assinado, o POST e a recusa de um clique).

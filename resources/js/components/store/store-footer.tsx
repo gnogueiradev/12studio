@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import AppLogoIcon from '@/components/app-logo-icon';
 import { LanguageLinks } from '@/components/store/language-switcher';
 import { MenuLink } from '@/components/store/menu-link';
+import { NewsletterSignupForm } from '@/components/store/newsletter-signup-form';
 import { SocialIcon } from '@/components/store/social-icon';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { home } from '@/routes';
@@ -11,9 +12,9 @@ const LINK_CLASS =
     'text-muted-foreground transition-colors hover:text-foreground';
 
 /**
- * Rodapé da montra em quatro colunas: a loja (frase e redes), o catálogo (as
- * categorias visíveis) e as colunas do menu de rodapé (ajuda e legal, por
- * omissão). Em baixo, os idiomas e os direitos.
+ * Rodapé da montra: a loja (frase e redes), o catálogo (as categorias
+ * visíveis), as colunas do menu de rodapé (ajuda e legal, por omissão) e a
+ * inscrição na newsletter. Em baixo, os idiomas e os direitos.
  */
 export function StoreFooter({ storefront }: { storefront: Storefront }) {
     const { brand } = usePage().props;
@@ -23,7 +24,7 @@ export function StoreFooter({ storefront }: { storefront: Storefront }) {
 
     return (
         <footer className="border-t border-border/60 bg-secondary/40">
-            <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-14 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-14 sm:grid-cols-2 lg:grid-cols-5">
                 <div className="flex flex-col gap-4">
                     <Link
                         href={localized(home().url)}
@@ -111,6 +112,19 @@ export function StoreFooter({ storefront }: { storefront: Storefront }) {
                         </ul>
                     </nav>
                 ))}
+
+                <section
+                    aria-labelledby="footer-newsletter"
+                    className="sm:col-span-2 lg:col-span-1"
+                >
+                    <h2
+                        id="footer-newsletter"
+                        className="mb-4 text-sm font-semibold"
+                    >
+                        {t('newsletter.signup_title')}
+                    </h2>
+                    <NewsletterSignupForm />
+                </section>
             </div>
 
             <div className="border-t border-border/60">

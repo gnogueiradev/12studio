@@ -245,6 +245,14 @@ class AppServiceProvider extends ServiceProvider
             Limit::perDay(20)->by('stock-alert:day:'.ClientIp::key($request)),
         ]);
 
+        // A inscricao na newsletter, no rodape: cada uma manda um email a um
+        // endereco que o visitante escolhe. Cinco por minuto por IP chegam para
+        // quem se engana; 20 por dia, para uma casa inteira atras do mesmo IP.
+        RateLimiter::for('newsletter-signup', fn (Request $request): array => [
+            Limit::perMinute(5)->by('newsletter-signup:'.ClientIp::key($request)),
+            Limit::perDay(20)->by('newsletter-signup:day:'.ClientIp::key($request)),
+        ]);
+
         // O cadeado do login (/acesso/<segredo>): adivinhar o segredo.
         RateLimiter::for('login-gate', fn (Request $request): Limit => Limit::perMinute(10)->by('login-gate:'.ClientIp::key($request)));
 
