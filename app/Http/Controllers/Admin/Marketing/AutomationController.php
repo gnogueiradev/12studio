@@ -57,9 +57,9 @@ class AutomationController extends Controller
                 'key' => $key,
                 'label' => $automation->label(),
                 'description' => $automation->description(),
-                // A do primeiro template (o carrinho e o pagamento abandonados
-                // podem sair como marketing, a quem nao e cliente).
-                'family' => $templates === [] ? null : $catalog[$templates[0]]->family,
+                // Todas as que pode usar: o carrinho e o pagamento abandonados
+                // saem como cliente ou, a quem nao e cliente, como marketing.
+                'families' => $automation->families(),
                 'external' => $external,
                 'enabled' => $this->automations->enabled($key),
                 // O interruptor proprio nao guarda quem nem quando.

@@ -2,8 +2,12 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Automations\AbandonedCartAutomation;
+use App\Automations\AbandonedPaymentAutomation;
 use App\Automations\AutomationCandidate;
 use App\Automations\Automations;
+use App\Automations\BackInStockAutomation;
+use App\Automations\MultibancoExpiringAutomation;
 use App\Automations\RepeatOfferAutomation;
 use App\Automations\ReviewRequestAutomation;
 use App\Email\EmailFamily;
@@ -82,7 +86,7 @@ class AutomationAdminTest extends TestCase
             ->where('automations.0.enabled', false)
             ->where('automations.0.templates.0', ['key' => 'repeat_offer', 'label' => 'Oferta para voltar a comprar'])
             ->where('automations.0.templates.1.key', 'repeat_offer_reminder')
-            ->where('automations.0.family', EmailFamily::CUSTOMER)
+            ->where('automations.0.families', [EmailFamily::CUSTOMER])
             ->where('automations.5.key', ReviewRequestAutomation::KEY)
             ->where('automations.5.settings', ['url' => null])
             ->where('automations.11.key', TestAutomation::KEY)
@@ -94,7 +98,7 @@ class AutomationAdminTest extends TestCase
             ->where('automations.11.changedBy', 'Rita Admin')
             // Um template fora do catalogo nao da link nem familia.
             ->where('automations.11.templates', [])
-            ->where('automations.11.family', null)
+            ->where('automations.11.families', [])
             ->where('automations.11.settings', null)
             ->where('automations.11.dueCount', 3)
             ->where('automations.11.stats', [
@@ -107,6 +111,38 @@ class AutomationAdminTest extends TestCase
 
         // Nenhum email na pagina.
         $this->assertStringNotContainsString('@exemplo.pt', (string) $response->getContent());
+    }
+
+    /**
+     * As linhas da pagina, pela chave.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function rowsByKey(User $admin): array
+    {
+        $rows = $this->actingAs($admin)
+            ->get(route('admin.marketing.automations.index'))
+            ->assertOk()
+            ->viewData('page')['props']['automations'];
+
+        return collect($rows)->keyBy('key')->all();
+    }
+
+    public function test_families_are_every_family_an_automation_can_send_as(): void
+    {
+        $rows = $this->rowsByKey($this->admin());
+
+        // O pagamento e o carrinho abandonados saem como cliente ou, a quem
+        // ainda nao e cliente, como marketing.
+        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING], $rows[AbandonedPaymentAutomation::KEY]['families']);
+        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING], $rows[AbandonedCartAutomation::KEY]['families']);
+        // As outras, as dos templates, sem repetir.
+        $this->assertSame([EmailFamily::CUSTOMER], $rows[RepeatOfferAutomation::KEY]['families']);
+        $this->assertSame([EmailFamily::TRANSACTIONAL], $rows[MultibancoExpiringAutomation::KEY]['families']);
+        $this->assertSame([EmailFamily::REQUEST], $rows[BackInStockAutomation::KEY]['families']);
+        // Um template fora do catalogo nao da familia.
+        $this->assertSame([], $rows[TestAutomation::KEY]['families']);
+        $this->assertArrayNotHasKey('family', $rows[TestAutomation::KEY]);
     }
 
     public function test_enable_with_the_same_count_and_refuse_when_it_changed(): void

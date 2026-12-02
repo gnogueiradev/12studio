@@ -13,6 +13,16 @@ use App\Models\NewsletterSubscription;
  */
 trait FamilyByLegalBase
 {
+    /**
+     * As duas com que pode sair, seja qual for o template.
+     *
+     * @return list<string>
+     */
+    public function families(): array
+    {
+        return [EmailFamily::CUSTOMER, EmailFamily::MARKETING];
+    }
+
     /** O email ja vem normalizado. */
     private function familyFor(string $email): ?string
     {

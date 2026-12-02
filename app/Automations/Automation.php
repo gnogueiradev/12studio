@@ -2,6 +2,7 @@
 
 namespace App\Automations;
 
+use App\Email\Templates\TemplateCatalog;
 use App\Models\AutomationRun;
 use Carbon\CarbonImmutable;
 use Illuminate\Mail\Mailable;
@@ -41,6 +42,27 @@ abstract class Automation
      * @return list<string>
      */
     abstract public function templateKeys(): array;
+
+    /**
+     * As familias com que os emails desta automacao podem sair. Por omissao,
+     * as dos templates do catalogo, sem repetir; quem escolhe a familia por
+     * pessoa (`FamilyByLegalBase`) devolve todas as possiveis.
+     *
+     * @return list<string>
+     */
+    public function families(): array
+    {
+        $catalog = TemplateCatalog::all();
+        $families = [];
+
+        foreach ($this->templateKeys() as $template) {
+            if (isset($catalog[$template]) && ! in_array($catalog[$template]->family, $families, true)) {
+                $families[] = $catalog[$template]->family;
+            }
+        }
+
+        return $families;
+    }
 
     /** O template (e o `kind` da caixa de saida) de um passo. Por omissao, o primeiro. */
     public function templateKey(int $step): string

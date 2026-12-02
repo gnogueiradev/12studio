@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Mcp;
 
+use App\Automations\AbandonedCartAutomation;
+use App\Automations\AbandonedPaymentAutomation;
 use App\Automations\AutomationCandidate;
 use App\Automations\Automations;
 use App\Automations\RepeatOfferAutomation;
@@ -125,7 +127,7 @@ class AutomationToolsTest extends TestCase
                 ->where('automations.11.key', TestAutomation::KEY)
                 ->where('automations.11.label', 'Automação de teste')
                 ->where('automations.11.description', 'Só existe nos testes.')
-                ->where('automations.11.family', EmailFamily::CUSTOMER)
+                ->where('automations.11.families', [EmailFamily::CUSTOMER])
                 ->where('automations.11.enabled', true)
                 ->where('automations.11.external', false)
                 ->where('automations.11.enabled_at', '2026-12-02 10:00')
@@ -135,6 +137,25 @@ class AutomationToolsTest extends TestCase
                 ->where('automations.11.due_count', 2)
                 ->where('automations.11.stats', ['scheduled' => 1, 'sent' => 1, 'waiting' => 0, 'skipped' => []])
                 ->etc());
+    }
+
+    public function test_list_gives_every_family_an_automation_can_send_as(): void
+    {
+        $rows = [];
+
+        $this->reader()->tool(AutomationsListTool::class)
+            ->assertOk()
+            ->assertStructuredContent(function (AssertableJson $json) use (&$rows): void {
+                $rows = collect($json->toArray()['automations'])->keyBy('key')->all();
+                $json->etc();
+            });
+
+        // O pagamento e o carrinho abandonados saem como cliente ou, a quem
+        // ainda nao e cliente, como marketing.
+        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING], $rows[AbandonedPaymentAutomation::KEY]['families']);
+        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING], $rows[AbandonedCartAutomation::KEY]['families']);
+        $this->assertSame([EmailFamily::CUSTOMER], $rows[RepeatOfferAutomation::KEY]['families']);
+        $this->assertArrayNotHasKey('family', $rows[RepeatOfferAutomation::KEY]);
     }
 
     public function test_enable_needs_the_second_call_with_the_token(): void

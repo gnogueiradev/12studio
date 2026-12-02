@@ -44,6 +44,26 @@ function stateText(automation: AutomationRow): string {
 }
 
 /**
+ * As famílias, por extenso. Cliente e marketing juntas são a regra do
+ * carrinho e do pagamento abandonados: marketing só a quem não é cliente.
+ */
+function familiesText(families: string[]): string | null {
+    if (families.length === 0) {
+        return null;
+    }
+
+    if (
+        families.length === 2 &&
+        families.includes('customer') &&
+        families.includes('marketing')
+    ) {
+        return `${label(EMAIL_FAMILIES, 'customer')}, ou ${label(EMAIL_FAMILIES, 'marketing')} a quem ainda não é cliente`;
+    }
+
+    return families.map((family) => label(EMAIL_FAMILIES, family)).join(', ');
+}
+
+/**
  * As automações: os emails que a loja manda sozinha. Todas nascem
  * desligadas; ligar mostra antes quantos emails saem já. Nenhum endereço
  * aparece nesta página.
@@ -149,6 +169,8 @@ function AutomationPanel({
     onEnable: () => void;
     onDisable: () => void;
 }) {
+    const families = familiesText(automation.families);
+
     return (
         <Panel
             title={automation.label}
@@ -165,8 +187,8 @@ function AutomationPanel({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-sm text-muted-foreground">
                         {stateText(automation)}
-                        {automation.family !== null &&
-                            ` Família: ${label(EMAIL_FAMILIES, automation.family)}.`}
+                        {families !== null &&
+                            ` ${automation.families.length === 1 ? 'Família' : 'Famílias'}: ${families}.`}
                     </p>
                     {automation.enabled ? (
                         <Button

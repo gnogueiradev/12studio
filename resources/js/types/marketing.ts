@@ -179,8 +179,12 @@ export type AutomationRow = {
     key: string;
     label: string;
     description: string;
-    /** A família do primeiro template (`EMAIL_FAMILIES`), ou null. */
-    family: string | null;
+    /**
+     * As famílias com que os emails podem sair (`EMAIL_FAMILIES`). O carrinho
+     * e o pagamento abandonados têm duas: cliente ou, a quem ainda não é
+     * cliente, marketing. Vazia sem templates no catálogo.
+     */
+    families: string[];
     /** Com interruptor próprio (as ofertas, nas definições da montra). */
     external: boolean;
     enabled: boolean;
