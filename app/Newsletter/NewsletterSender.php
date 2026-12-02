@@ -11,6 +11,7 @@ use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
 use App\Email\OutboxDelivery;
+use App\Email\SendingRules;
 use App\Mail\NewsletterMail;
 use App\Marketing\Purchases;
 use App\Models\Newsletter;
@@ -69,16 +70,9 @@ class NewsletterSender
     /** Agendar ou arrancar uma campanha que hoje nao chega a ninguem. */
     public const NO_RECIPIENTS = 'Esta campanha não chega a ninguém (0 pessoas com o tipo, o segmento e a língua escolhidos). Muda o tipo, o segmento ou a língua antes de agendar ou enviar.';
 
-    /** A janela de agendar, em hora de Lisboa (`email.timezone`): 9h00 a 19h59. */
-    private const SCHEDULE_FIRST_HOUR = 9;
-
-    private const SCHEDULE_LAST_HOUR = 19;
-
     private const SCHEDULE_MIN_MINUTES = 10;
 
     private const SCHEDULE_MAX_DAYS = 90;
-
-    private const SCHEDULE_HOURS = 'Escolhe uma hora entre as 9h00 e as 19h59 (hora de Lisboa).';
 
     private const SCHEDULE_TOO_SOON = 'Agenda com pelo menos 10 minutos de antecedência.';
 
@@ -90,7 +84,14 @@ class NewsletterSender
         private SystemAlerts $alerts,
         private OutboxDelivery $delivery,
         private CampaignAudience $audience,
+        private SendingRules $rules,
     ) {}
+
+    /** A mensagem da janela de agendar, com as horas em vigor. */
+    public static function hoursMessage(int $first, int $last): string
+    {
+        return "Escolhe uma hora entre as {$first}h00 e as {$last}h59 (hora de Lisboa).";
+    }
 
     /**
      * Antes de perguntar seja o que for a quem carrega em "Enviar". O `start`
@@ -110,8 +111,8 @@ class NewsletterSender
 
     /**
      * Antes de perguntar seja o que for a quem carrega em "Agendar" (e de
-     * novo no `schedule`): o servico de email, o estado, e a hora entre as
-     * 9h00 e as 19h59 de Lisboa, entre `SCHEDULE_MIN_MINUTES` minutos e
+     * novo no `schedule`): o servico de email, o estado, e a hora dentro das
+     * horas de envio (`SendingRules`, por omissao 9h00 a 19h59 de Lisboa), entre `SCHEDULE_MIN_MINUTES` minutos e
      * `SCHEDULE_MAX_DAYS` dias a partir de agora, e pelo menos uma pessoa a
      * receber (`NO_RECIPIENTS`). Sem o "outra a sair": quando chegar a hora,
      * espera.
@@ -124,10 +125,12 @@ class NewsletterSender
         $this->ensureEditable($newsletter);
 
         $now = CarbonImmutable::now();
-        $local = $at->setTimezone((string) config('email.timezone'));
+        $local = $at->setTimezone($this->rules->timezone());
+        $first = $this->rules->opens();
+        $last = $this->rules->closes() - 1;
 
-        if ($local->hour < self::SCHEDULE_FIRST_HOUR || $local->hour > self::SCHEDULE_LAST_HOUR) {
-            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_HOURS]);
+        if ($local->hour < $first || $local->hour > $last) {
+            throw ValidationException::withMessages(['scheduled_at' => self::hoursMessage($first, $last)]);
         }
 
         if ($at->lessThan($now->addMinutes(self::SCHEDULE_MIN_MINUTES))) {

@@ -8,6 +8,7 @@ use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
+use App\Email\SendingRules;
 use App\Email\Suppressions;
 use App\Email\Tracking\ClickTracking;
 use App\Http\Requests\Newsletter\SaveNewsletterRequest;
@@ -260,6 +261,21 @@ class CampaignAdminTest extends TestCase
         $sent = $this->campaign(CampaignType::PROMO, ['status' => Newsletter::STATUS_SENT]);
         $this->post(route('admin.newsletter.schedule', $sent), ['scheduled_at' => '2026-12-12T10:00'])
             ->assertSessionHasErrors(['newsletter' => 'Esta campanha já saiu.']);
+    }
+
+    public function test_the_schedule_window_follows_the_sending_rules(): void
+    {
+        $newsletter = $this->campaign(CampaignType::PROMO);
+        $this->actingAs($this->admin());
+        app(SendingRules::class)->update(10, 18, 1);
+        $message = 'Escolhe uma hora entre as 10h00 e as 17h59 (hora de Lisboa).';
+
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T09:30'])
+            ->assertSessionHasErrors(['scheduled_at' => $message]);
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T18:00'])
+            ->assertSessionHasErrors(['scheduled_at' => $message]);
+        $this->post(route('admin.newsletter.schedule', $newsletter), ['scheduled_at' => '2026-12-12T17:30'])
+            ->assertSessionDoesntHaveErrors('scheduled_at');
     }
 
     public function test_a_cancelled_campaign_can_be_deleted_but_a_scheduled_one_cannot(): void
