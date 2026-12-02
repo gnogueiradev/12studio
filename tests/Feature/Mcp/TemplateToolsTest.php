@@ -327,7 +327,7 @@ class TemplateToolsTest extends TestCase
             'key' => 'order_shipped',
             'fields' => ['subject' => 'x'],
             'version' => 0,
-        ])->assertHasErrors();
+        ])->assertNotRegistered();
 
         $this->assertSame(0, EmailTemplate::query()->count());
     }

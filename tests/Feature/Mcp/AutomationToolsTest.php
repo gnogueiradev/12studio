@@ -9,8 +9,10 @@ use App\Automations\Automations;
 use App\Automations\RepeatOfferAutomation;
 use App\Email\EmailFamily;
 use App\Email\Templates\EmailTemplates;
+use App\Mcp\McpAuditor;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\AutomationsListTool;
+use App\Mcp\Tools\StudioTool;
 use App\Mcp\Tools\Write\AutomationDisableTool;
 use App\Mcp\Tools\Write\AutomationEnableTool;
 use App\Models\Automation as AutomationState;
@@ -22,6 +24,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Testing\Fluent\AssertableJson;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Testing\PendingTestResponse;
 use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
@@ -309,6 +313,7 @@ class AutomationToolsTest extends TestCase
             ->assertStructuredContent(fn (AssertableJson $json) => $json
                 ->where('key', TestAutomation::KEY)
                 ->where('enabled', false)
+                ->missing('note')
                 ->etc());
 
         $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
@@ -323,8 +328,14 @@ class AutomationToolsTest extends TestCase
             ->assertStructuredContent(fn (AssertableJson $json) => $json->where('enabled', false)->etc());
 
         // A de interruptor proprio desliga-se nas definicoes da montra.
+        // A resposta diz que tambem o desligou la.
         $this->automations()->enable(RepeatOfferAutomation::KEY, null);
-        $this->writer()->tool(AutomationDisableTool::class, ['key' => RepeatOfferAutomation::KEY])->assertOk();
+        $this->writer()->tool(AutomationDisableTool::class, ['key' => RepeatOfferAutomation::KEY])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('enabled', false)
+                ->where('note', AutomationDisableTool::EXTERNAL_NOTE)
+                ->etc());
         $this->assertFalse(app(StoreSettings::class)->offers()['enabled']);
 
         $this->writer()->tool(AutomationDisableTool::class, ['key' => 'nao_existe'])->assertHasErrors();
@@ -356,13 +367,35 @@ class AutomationToolsTest extends TestCase
         $this->assertContains('automation_enable', $write);
         $this->assertContains('automation_disable', $write);
 
-        // E mesmo chamadas a mao, recusam e nada muda.
+        // Com uma chave de leitura, nem existem (`shouldRegister`)...
         $this->automation->candidates = [];
-        $this->reader()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY])->assertHasErrors();
+        $this->reader()->tool(AutomationEnableTool::class, ['key' => TestAutomation::KEY])->assertNotRegistered();
+        $this->reader()->tool(AutomationDisableTool::class, ['key' => TestAutomation::KEY])->assertNotRegistered();
+
+        // ...e chamadas a mao, por cima do registo, o `deny()` recusa e nada muda.
+        $this->assertReadOnlyRefused(AutomationEnableTool::class);
         $this->assertDatabaseCount('automations', 0);
 
         $this->automations()->enable(TestAutomation::KEY, null);
-        $this->reader()->tool(AutomationDisableTool::class, ['key' => TestAutomation::KEY])->assertHasErrors();
+        $this->assertReadOnlyRefused(AutomationDisableTool::class);
         $this->assertTrue($this->automations()->enabled(TestAutomation::KEY));
+    }
+
+    /**
+     * Chama a ferramenta sem passar pelo servidor (que nem a mostra a uma
+     * chave de leitura): so o `deny()` da `WriteTool` fica entre a chamada e
+     * a escrita.
+     *
+     * @param  class-string<StudioTool>  $tool
+     */
+    private function assertReadOnlyRefused(string $tool): void
+    {
+        Passport::actingAs($this->admin, ['mcp:read']);
+
+        $response = app($tool)->handle(new Request(['key' => TestAutomation::KEY]), app(McpAuditor::class));
+
+        $this->assertInstanceOf(Response::class, $response);
+        $this->assertTrue($response->isError());
+        $this->assertSame('Esta chave é só de leitura.', (string) $response->content());
     }
 }

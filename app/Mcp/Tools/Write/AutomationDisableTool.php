@@ -28,6 +28,9 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 #[IsIdempotent]
 class AutomationDisableTool extends WriteTool
 {
+    /** A nota de uma automacao com interruptor proprio (as ofertas). */
+    public const EXTERNAL_NOTE = 'Esta automação usa o interruptor das ofertas nas definições da montra: desligá-la aqui desligou-o lá também.';
+
     public function __construct(private Automations $automations) {}
 
     public function schema(JsonSchema $schema): array
@@ -54,6 +57,8 @@ class AutomationDisableTool extends WriteTool
             ]);
         }
 
+        $external = $automation->externalEnabled() !== null;
+
         $this->automations->disable($key, $user);
 
         $this->changes = [
@@ -66,6 +71,7 @@ class AutomationDisableTool extends WriteTool
             'message' => "{$automation->label()}: desligada. Os emails que estavam à espera já não saem.",
             'key' => $key,
             'enabled' => false,
+            ...($external ? ['note' => self::EXTERNAL_NOTE] : []),
         ]);
     }
 }
