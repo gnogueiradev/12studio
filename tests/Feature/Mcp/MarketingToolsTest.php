@@ -308,7 +308,8 @@ class MarketingToolsTest extends TestCase
         OutboundEmail::factory()->create(['family' => EmailFamily::MARKETING, 'status' => OutboundEmail::STATUS_SENT, 'sent_at' => now()->subDays(45)]);
         OutboundEmail::factory()->create(['family' => EmailFamily::MARKETING, 'status' => OutboundEmail::STATUS_QUEUED]);
 
-        Newsletter::factory()->create(['status' => Newsletter::STATUS_SENDING, 'subject' => 'Em envio']);
+        // Guardada em UTC; no verao, Lisboa esta uma hora a frente.
+        $sending = Newsletter::factory()->create(['status' => Newsletter::STATUS_SENDING, 'subject' => 'Em envio', 'started_at' => '2026-06-01 09:00:00']);
         Newsletter::factory()->create(['status' => Newsletter::STATUS_DRAFT]);
 
         $this->server()->tool(MarketingOverviewTool::class)
@@ -322,6 +323,8 @@ class MarketingToolsTest extends TestCase
                 ->where('emails_sent_last_30_days.marketing', 2)
                 ->where('emails_sent_last_30_days.customer', 1)
                 ->has('newsletters_sending', 1)
+                ->where('newsletters_sending.0.id', $sending->id)
+                ->where('newsletters_sending.0.started_at', '2026-06-01 10:00')
                 ->etc());
     }
 

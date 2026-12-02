@@ -2,7 +2,7 @@
 
 # Confirma a tua inscrição
 
-Pediste para receber novidades e promoções da 12studio por email, 1 por mês. Carrega no botão para confirmares:
+Pediste para receber os emails da 12studio: o resumo mensal, novidades, promoções e lembretes. Em cada email podes escolher os temas ou sair. Carrega no botão para confirmares:
 
 Confirmar inscrição: https://loja.test/newsletter/confirmar/tok123
 

@@ -28,7 +28,7 @@ class SubscriptionsTest extends TestCase
 
         $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->status);
         $this->assertNotNull($subscription->confirmed_at);
-        $this->assertSame(1, $subscription->consent_version);
+        $this->assertSame(2, $subscription->consent_version);
         $this->assertSame('google', $subscription->source);
         $this->assertSame($user->id, $subscription->user_id);
         $this->assertTrue(app(Subscriptions::class)->isSubscribed('ana@exemplo.pt'));
@@ -87,6 +87,7 @@ class SubscriptionsTest extends TestCase
 
         app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_LOGIN_LINK);
         $first = NewsletterSubscription::query()->firstOrFail()->confirmation_token_hash;
+        $this->travel(Subscriptions::RESEND_COOLDOWN_MINUTES + 1)->minutes();
         app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_LOGIN_LINK);
 
         $this->assertNotSame($first, NewsletterSubscription::query()->firstOrFail()->confirmation_token_hash);
@@ -164,7 +165,7 @@ class SubscriptionsTest extends TestCase
                 'status' => $status,
                 'source' => NewsletterSubscription::SOURCE_PURCHASE,
                 'confirmed_at' => $status === NewsletterSubscription::STATUS_CONFIRMED ? now() : null,
-                'confirmation_sent_at' => $status === NewsletterSubscription::STATUS_PENDING ? now() : null,
+                'confirmation_sent_at' => $status === NewsletterSubscription::STATUS_PENDING ? now()->subHour() : null,
             ]));
         });
     }

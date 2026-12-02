@@ -5,6 +5,7 @@ namespace App\Mcp\Tools\Read;
 use App\Customers\CustomerBase;
 use App\Email\EmailFamily;
 use App\Mcp\McpFormat;
+use App\Mcp\Tools\Concerns\HandlesCampaigns;
 use App\Mcp\Tools\StudioTool;
 use App\Models\EmailSuppression;
 use App\Models\Newsletter;
@@ -24,11 +25,13 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('marketing_overview')]
 #[Title('Resumo de marketing')]
-#[Description('Números do marketing: inscrições na newsletter (confirmadas e por confirmar), tamanho da base de clientes, supressões por motivo, emails enviados nos últimos 30 dias por família e newsletters a enviar neste momento. Só contagens, sem dados de pessoas.')]
+#[Description('Números do marketing: inscrições na newsletter (confirmadas e por confirmar), tamanho da base de clientes, supressões por motivo, emails enviados nos últimos 30 dias por família, newsletters a enviar neste momento e campanhas agendadas (id, tipo, assunto e hora de Lisboa). Só contagens, sem dados de pessoas.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class MarketingOverviewTool extends StudioTool
 {
+    use HandlesCampaigns;
+
     protected function run(Request $request, User $user): Response|ResponseFactory
     {
         $subscriptions = NewsletterSubscription::query()
@@ -56,6 +59,12 @@ class MarketingOverviewTool extends StudioTool
             ->orderBy('id')
             ->get(['id', 'subject', 'started_at']);
 
+        $scheduled = Newsletter::query()
+            ->where('status', Newsletter::STATUS_SCHEDULED)
+            ->orderBy('scheduled_at')
+            ->orderBy('id')
+            ->get(['id', 'type', 'subject', 'scheduled_at']);
+
         return Response::structured([
             'subscriptions' => [
                 'confirmed' => (int) ($subscriptions[NewsletterSubscription::STATUS_CONFIRMED] ?? 0),
@@ -72,7 +81,15 @@ class MarketingOverviewTool extends StudioTool
             'newsletters_sending' => $sending->map(fn (Newsletter $newsletter): array => [
                 'id' => $newsletter->id,
                 'subject' => McpFormat::untrusted($newsletter->subject),
-                'started_at' => $newsletter->started_at?->format('Y-m-d H:i'),
+                // Em hora de Lisboa, como as agendadas.
+                'started_at' => $this->lisbon($newsletter->started_at),
+            ])->values()->all(),
+            // As que saem sozinhas, pela hora (de Lisboa, como no backoffice).
+            'campaigns_scheduled' => $scheduled->map(fn (Newsletter $campaign): array => [
+                'id' => $campaign->id,
+                'type' => $campaign->campaignType(),
+                'subject' => McpFormat::untrusted($campaign->subject),
+                'scheduled_at' => $this->lisbon($campaign->scheduled_at),
             ])->values()->all(),
         ]);
     }

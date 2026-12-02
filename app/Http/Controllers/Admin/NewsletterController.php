@@ -2,11 +2,15 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Campaigns\CampaignAudience;
+use App\Campaigns\CampaignTarget;
+use App\Campaigns\CampaignTestSend;
+use App\Campaigns\CampaignType;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Newsletter\SaveNewsletterRequest;
-use App\Mail\NewsletterMail;
+use App\Models\Category;
 use App\Models\EmailTemplate;
 use App\Models\Media;
 use App\Models\Newsletter;
@@ -15,18 +19,25 @@ use App\Models\OutboundEmail;
 use App\Models\Product;
 use App\Newsletter\NewsletterRenderer;
 use App\Newsletter\NewsletterSender;
+use App\Support\LisbonTime;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * A newsletter mensal: escrever, pre-visualizar, enviar um teste para o
- * proprio admin e carregar em "Enviar". Os emails a serio saem pelo
- * NewsletterSender, a cada minuto.
+ * As campanhas (a newsletter mensal e os outros tipos de `CampaignType`):
+ * escrever, escolher o tipo e o segmento, pre-visualizar, enviar um teste
+ * para o proprio admin, e "Enviar agora" ou "Agendar". Os emails a serio
+ * saem pelo NewsletterSender, a cada minuto.
+ *
+ * As horas de agendar escrevem-se e mostram-se em hora de Lisboa
+ * (`email.timezone`); guardam-se no fuso da aplicacao.
  *
  * Uma newsletter guarda-se como modelo (EmailTemplate do tipo `blocks`) e uma
  * nova pode comecar de um modelo (`create?modelo=<id>`).
@@ -46,7 +57,9 @@ class NewsletterController extends Controller
                 return [
                     'id' => $newsletter->id,
                     'subject' => $newsletter->subject,
+                    'type' => $newsletter->campaignType(),
                     'status' => $newsletter->status,
+                    'scheduledAt' => LisbonTime::format($newsletter->scheduled_at),
                     'recipientsCount' => $newsletter->recipients_count,
                     'sentCount' => $live['sent'] ?? $newsletter->sent_count,
                     'failedCount' => $live['failed'] ?? $newsletter->failed_count,
@@ -97,6 +110,7 @@ class NewsletterController extends Controller
                 'preheader' => $template->preheader,
                 'sections' => $sections,
             ],
+            ...$this->campaignOptions(),
             ...$this->known($sections),
         ]);
     }
@@ -114,20 +128,41 @@ class NewsletterController extends Controller
         return to_route('admin.newsletter.edit', $newsletter);
     }
 
-    public function edit(Newsletter $newsletter): Response
+    public function edit(Newsletter $newsletter, CampaignAudience $audience): Response
     {
+        $estimate = null;
+        $audienceError = null;
+
+        // So enquanto se pode mexer: depois de sair contam as linhas do envio.
+        // Um segmento gravado que deixou de servir (uma categoria apagada) nao
+        // parte a pagina: diz porque.
+        if ($newsletter->isEditable()) {
+            try {
+                $estimate = $this->estimate($audience, $newsletter);
+            } catch (ValidationException $e) {
+                $audienceError = (string) collect($e->errors())->flatten()->first();
+            }
+        }
+
         return Inertia::render('admin/newsletter/edit', [
-            'newsletter' => [
+            'campaign' => [
                 'id' => $newsletter->id,
                 'subject' => $newsletter->subject,
                 'preheader' => $newsletter->preheader,
                 'sections' => $newsletter->sections,
                 'status' => $newsletter->status,
+                'type' => $newsletter->campaignType(),
+                // Uma linha de antes dos segmentos vai a todos (o primeiro).
+                'segment' => $newsletter->segment ?? ['key' => CampaignType::segments($newsletter->campaignType())[0]],
                 'editable' => $newsletter->isEditable(),
+                'scheduledAt' => LisbonTime::format($newsletter->scheduled_at),
+                'cancelledAt' => LisbonTime::format($newsletter->cancelled_at),
                 'startedAt' => $newsletter->started_at?->format('Y-m-d H:i'),
                 'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
             ],
-            'confirmedCount' => $this->confirmedCount(),
+            ...$this->campaignOptions(),
+            'audience' => $estimate,
+            'audienceError' => $audienceError,
             'delivery' => $newsletter->isEditable() ? null : [
                 ...$newsletter->deliveryCounts(),
                 // Dos `pending`, os que esperam pelas 09:00 (horas de
@@ -173,22 +208,60 @@ class NewsletterController extends Controller
         return back();
     }
 
-    public function update(SaveNewsletterRequest $request, Newsletter $newsletter): RedirectResponse
+    /**
+     * Gravar uma mudanca volta a por uma agendada em rascunho (o que se
+     * agendou ja nao e o que la esta). A gravacao e o regresso a rascunho
+     * vao numa so transacao (IMMEDIATE no SQLite: o agendador espera), e o
+     * estado volta-se a ler dentro dela: uma que o agendador arrancou entre
+     * abrir a pagina e gravar e recusada como uma que ja saiu, sem escrever
+     * nada.
+     */
+    public function update(SaveNewsletterRequest $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
     {
-        $newsletter->update($request->attributesForModel());
+        $attributes = $request->attributesForModel();
 
-        $this->toast('Rascunho guardado.');
+        $reverted = DB::transaction(function () use ($newsletter, $attributes, $sender): bool {
+            $fresh = $newsletter->fresh();
+            abort_unless($fresh?->isEditable() === true, 403);
+
+            // A pre-visualizacao, o teste e o envio gravam antes: sem nada
+            // mudado, o que se agendou ainda e o que la esta.
+            $fresh->fill($attributes);
+
+            if (! $fresh->isDirty()) {
+                return false;
+            }
+
+            $fresh->save();
+
+            return $sender->touchedWhileScheduled($fresh);
+        });
+
+        $this->toast($reverted
+            ? 'Rascunho guardado. Deixou de estar agendada: agenda outra vez quando estiver pronta.'
+            : 'Rascunho guardado.');
 
         return back();
     }
 
+    /**
+     * Apaga-se um rascunho ou uma cancelada: nenhuma chegou a arrancar, por
+     * isso nao ha linhas de envio. Uma agendada cancela-se primeiro. O estado
+     * confirma-se no proprio DELETE: uma que o agendador arrancou entretanto
+     * fica.
+     */
     public function destroy(Request $request, Newsletter $newsletter): RedirectResponse
     {
-        abort_unless($request->user()?->isAdmin() && $newsletter->isEditable(), 403);
+        abort_unless($request->user()?->isAdmin() === true, 403);
 
-        $newsletter->delete();
+        $deleted = Newsletter::query()
+            ->whereKey($newsletter->id)
+            ->whereIn('status', [Newsletter::STATUS_DRAFT, Newsletter::STATUS_CANCELLED])
+            ->delete();
 
-        $this->toast('Rascunho apagado.');
+        abort_unless($deleted === 1, 403);
+
+        $this->toast($newsletter->status === Newsletter::STATUS_CANCELLED ? 'Campanha cancelada apagada.' : 'Rascunho apagado.');
 
         return to_route('admin.newsletter.index');
     }
@@ -201,7 +274,15 @@ class NewsletterController extends Controller
     {
         abort_unless($request->user()?->isAdmin() === true, 403);
 
-        return response($renderer->render($newsletter)['html'], 200, [
+        // Os links de sair e de preferencias so existem para cada destinatario:
+        // na pre-visualizacao ficam inertes.
+        $html = str_replace(
+            [NewsletterRenderer::UNSUBSCRIBE_MARKER, NewsletterRenderer::PREFERENCES_MARKER],
+            '#',
+            $renderer->render($newsletter)['html'],
+        );
+
+        return response($html, 200, [
             'Content-Type' => 'text/html; charset=UTF-8',
             'X-Frame-Options' => 'SAMEORIGIN',
             'X-Robots-Tag' => 'noindex, nofollow',
@@ -209,24 +290,15 @@ class NewsletterController extends Controller
     }
 
     /**
-     * Um teste, so para o admin que o pede, e na hora. Nao toca em
-     * destinatarios nem em inscricoes. O link de saida do teste e o da loja:
-     * o admin nao tem inscricao.
+     * Um teste, so para o admin que o pede, e na hora (`CampaignTestSend`, o
+     * mesmo do MCP). Nao toca em destinatarios nem em inscricoes.
      */
-    public function test(Request $request, Newsletter $newsletter, NewsletterRenderer $renderer): RedirectResponse
+    public function test(Request $request, Newsletter $newsletter, CampaignTestSend $testSend): RedirectResponse
     {
         $admin = $request->user();
         abort_unless($admin?->isAdmin() === true, 403);
 
-        $rendered = $renderer->render($newsletter);
-
-        Mail::to($admin->email)->send(new NewsletterMail(
-            '[Teste] '.$newsletter->subject,
-            (string) $newsletter->preheader,
-            $rendered['html'],
-            $rendered['text'],
-            rtrim((string) config('app.url'), '/').'/',
-        ));
+        $testSend->send($newsletter, $admin);
 
         $this->toast("Teste enviado para {$admin->email}.");
 
@@ -234,8 +306,9 @@ class NewsletterController extends Controller
     }
 
     /**
-     * "Enviar": congela o conteudo e a lista. Se a ultima saiu ha menos de
-     * `newsletter.warn_days`, pede uma segunda confirmacao (`confirm_recent`).
+     * "Enviar": congela o conteudo e a lista. Numa newsletter (o tipo), se a
+     * ultima newsletter saiu ha menos de `newsletter.warn_days`, pede uma
+     * segunda confirmacao (`confirm_recent`).
      */
     public function send(Request $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
     {
@@ -246,21 +319,14 @@ class NewsletterController extends Controller
         // Primeiro o que nao tem volta (outra a sair, esta ja saiu): nao vale
         // a pena pedir a segunda confirmacao para depois recusar.
         $sender->ensureCanStart($newsletter);
-
-        $days = $sender->daysSinceLastStart($newsletter);
-
-        if ($days !== null && $days < (int) config('newsletter.warn_days') && ! $request->boolean('confirm_recent')) {
-            throw ValidationException::withMessages([
-                'confirm_recent' => 'A caixa promete 1 email por mês; a última saiu há '.($days === 1 ? '1 dia' : "{$days} dias").'.',
-            ]);
-        }
+        $this->ensureRecentConfirmed($request, $newsletter, $sender);
 
         $sender->start($newsletter);
 
         $count = $newsletter->refresh()->recipients_count;
         $this->toast($count === 1
-            ? 'A newsletter vai sair para 1 pessoa.'
-            : "A newsletter vai sair para {$count} pessoas.");
+            ? 'A campanha vai sair para 1 pessoa.'
+            : "A campanha vai sair para {$count} pessoas.");
 
         return back();
     }
@@ -279,6 +345,73 @@ class NewsletterController extends Controller
         });
 
         return back();
+    }
+
+    /**
+     * "Agendar": `scheduled_at` e a hora de Lisboa (`Y-m-d\TH:i`, a de um
+     * `<input type="datetime-local">`). O `NewsletterSender::schedule` valida
+     * a janela; a segunda confirmacao (`confirm_recent`) e a do "Enviar".
+     * Uma agendada pode mudar de hora.
+     */
+    public function schedule(Request $request, Newsletter $newsletter, NewsletterSender $sender, CampaignAudience $audience): RedirectResponse
+    {
+        abort_unless($request->user()?->isAdmin() === true, 403);
+
+        $request->validate([
+            'scheduled_at' => ['required', 'string', 'date_format:Y-m-d\TH:i'],
+            'confirm_recent' => ['sometimes', 'boolean'],
+        ]);
+
+        $at = CarbonImmutable::createFromFormat('Y-m-d\TH:i', (string) $request->input('scheduled_at'), (string) config('email.timezone'));
+
+        if (! $at instanceof CarbonImmutable) {
+            throw ValidationException::withMessages(['scheduled_at' => 'Escolhe o dia e a hora.']);
+        }
+
+        // Primeiro o que nao tem volta (o estado, a hora), como no "Enviar":
+        // nao vale a pena pedir a segunda confirmacao para depois recusar.
+        $sender->ensureCanSchedule($newsletter, $at);
+        $this->ensureRecentConfirmed($request, $newsletter, $sender);
+
+        $sender->schedule($newsletter, $at);
+
+        $this->toast('Agendada. '.$audience->sentence(
+            $audience->estimate($newsletter),
+            $newsletter->scheduled_at?->toImmutable(),
+        ));
+
+        return back();
+    }
+
+    /** "Cancelar agendamento": so de uma agendada, antes de arrancar. */
+    public function cancel(Request $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
+    {
+        abort_unless($request->user()?->isAdmin() === true, 403);
+
+        $sender->cancel($newsletter);
+
+        $this->toast('Agendamento cancelado. A campanha já não sai.');
+
+        return back();
+    }
+
+    /**
+     * Quantos recebem e quantos saltam, e a frase, para o painel de envio.
+     * Pelo tipo e pelo segmento do pedido (`?type=&segment[key]=`), para o
+     * painel acompanhar o editor antes de gravar; sem eles, os gravados.
+     * So numeros: nunca um email.
+     */
+    public function audience(Request $request, Newsletter $newsletter, CampaignAudience $audience): JsonResponse
+    {
+        abort_unless($request->user()?->isAdmin() === true, 403);
+
+        // A mesma regra do gravar (`SaveNewsletterRequest`).
+        $target = CampaignTarget::resolve($newsletter, $request->query());
+
+        // Uma copia so em memoria (com o estado e a hora): nada se grava.
+        $probe = $newsletter->replicate()->forceFill($target);
+
+        return response()->json($this->estimate($audience, $probe));
     }
 
     /**
@@ -326,6 +459,63 @@ class NewsletterController extends Controller
                 ->keyBy('id')
                 ->all(),
         ];
+    }
+
+    /**
+     * O `estimate` e a frase. A hora so numa agendada; senao "agora".
+     *
+     * @return array{recipients: int, skipped: array{suppressed: int, no_base: int}, sentence: string}
+     *
+     * @throws ValidationException se o segmento deixou de servir
+     */
+    private function estimate(CampaignAudience $audience, Newsletter $campaign): array
+    {
+        $estimate = $audience->estimate($campaign);
+        $at = $campaign->status === Newsletter::STATUS_SCHEDULED ? $campaign->scheduled_at?->toImmutable() : null;
+
+        return [...$estimate, 'sentence' => $audience->sentence($estimate, $at)];
+    }
+
+    /**
+     * Os tipos (com os segmentos e os blocos de cada um) e as categorias que
+     * o segmento `category` pode escolher (as arquivadas nao).
+     *
+     * @return array{types: list<array{value: string, label: string, segments: list<string>, blocks: list<string>}>, categories: array<int, array{id: int, name: string}>}
+     */
+    private function campaignOptions(): array
+    {
+        return [
+            'types' => array_map(fn (string $type): array => [
+                'value' => $type,
+                'label' => CampaignType::label($type),
+                'segments' => CampaignType::segments($type),
+                'blocks' => CampaignType::blocks($type),
+            ], CampaignType::ALL),
+            'categories' => Category::query()
+                ->whereIn('status', ['visible', 'hidden'])
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(['id', 'name'])
+                ->map(fn (Category $category): array => ['id' => $category->id, 'name' => (string) $category->name])
+                ->all(),
+        ];
+    }
+
+    /**
+     * So a newsletter promete 1 email por mes: se a ultima saiu ha menos de
+     * `newsletter.warn_days`, pede a segunda confirmacao (`confirm_recent`).
+     *
+     * @throws ValidationException
+     */
+    private function ensureRecentConfirmed(Request $request, Newsletter $newsletter, NewsletterSender $sender): void
+    {
+        $days = $sender->monthlyWarning($newsletter);
+
+        if ($days !== null && ! $request->boolean('confirm_recent')) {
+            throw ValidationException::withMessages([
+                'confirm_recent' => NewsletterSender::monthlyWarningMessage($days),
+            ]);
+        }
     }
 
     private function confirmedCount(): int

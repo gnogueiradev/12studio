@@ -12,6 +12,7 @@ use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\User;
+use App\Newsletter\NewsletterTopics;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -140,6 +141,39 @@ class OutboxGateTest extends TestCase
         $this->assertSame(GateDecision::SEND, $this->gate()->check($this->row(EmailFamily::MARKETING, ' Rui@Exemplo.pt'), $now)->action);
         NewsletterSubscription::factory()->pending()->create(['email' => 'pendente@exemplo.pt']);
         $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($this->row(EmailFamily::MARKETING, 'pendente@exemplo.pt'), $now)->reason);
+    }
+
+    public function test_marketing_row_skips_with_no_topic_when_the_subscription_does_not_accept_it(): void
+    {
+        $now = $this->at('2026-12-02 10:00:00');
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt', 'consent_version' => 1, 'topics' => null]);
+
+        $decision = $this->gate()->check($this->marketing('ana@exemplo.pt', ['topic' => NewsletterTopics::PROMOS]), $now);
+
+        $this->assertSame(GateDecision::SKIP, $decision->action);
+        $this->assertSame(GateDecision::REASON_NO_TOPIC, $decision->reason);
+
+        // Pelo email, sem inscricao na linha, tambem.
+        NewsletterSubscription::factory()->create(['email' => 'rui@exemplo.pt', 'topics' => [NewsletterTopics::NEWS]]);
+        $this->assertSame(GateDecision::REASON_NO_TOPIC, $this->gate()->check($this->row(EmailFamily::MARKETING, ' Rui@Exemplo.pt', ['topic' => NewsletterTopics::PROMOS]), $now)->reason);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->row(EmailFamily::MARKETING, 'rui@exemplo.pt', ['topic' => NewsletterTopics::NEWS]), $now)->action);
+
+        // O consentimento vem antes do tema.
+        NewsletterSubscription::query()->where('email', 'ana@exemplo.pt')->update(['status' => NewsletterSubscription::STATUS_UNSUBSCRIBED]);
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($this->marketing('ana@exemplo.pt', ['topic' => NewsletterTopics::PROMOS]), $now)->reason);
+    }
+
+    public function test_marketing_row_without_topic_counts_as_monthly(): void
+    {
+        $now = $this->at('2026-12-02 10:00:00');
+        NewsletterSubscription::factory()->create(['email' => 'novidades@exemplo.pt', 'topics' => [NewsletterTopics::NEWS]]);
+        NewsletterSubscription::factory()->create(['email' => 'antiga@exemplo.pt', 'consent_version' => 1, 'topics' => null]);
+
+        $decision = $this->gate()->check($this->marketing('novidades@exemplo.pt'), $now);
+        $this->assertSame(GateDecision::SKIP, $decision->action);
+        $this->assertSame(GateDecision::REASON_NO_TOPIC, $decision->reason);
+
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($this->marketing('antiga@exemplo.pt'), $now)->action);
     }
 
     public function test_customer_family_needs_the_customer_base(): void

@@ -188,3 +188,71 @@ O que muda no deploy:
       só está na newsletter, como marketing e com o link para sair.
 
     O `model:prune` apaga estes três. O `erase` da ficha de contacto também apaga as corridas e os avisos de stock.
+
+## Fase 4: campanhas
+
+O que muda no deploy:
+
+- **Migrações, as duas aditivas:**
+  - `2026_12_04_000010`: `newsletter_subscriptions.topics` (json, anulável) e `outbound_emails.topic`;
+  - `2026_12_04_000020`: em `newsletters`, as colunas `type`, `segment`, `scheduled_at` e `cancelled_at`, mais um índice.
+
+  Nada é preenchido para trás:
+  - uma inscrição antiga (`topics` nulo) continua a valer só para o resumo mensal;
+  - uma newsletter antiga (`type` nulo) é do tipo newsletter.
+- **Agendador:** nada de novo. O `emails:send` começa agora por arrancar as campanhas agendadas que já estão na hora, e só depois manda o resto.
+- **PHP 8.4:** o agendamento pelo MCP conta com transações `IMMEDIATE` no SQLite, e o Laravel só as faz a partir do PHP 8.4. A imagem de produção (`webdevops/php-nginx:8.4`) já está nessa versão. Não baixar a versão.
+
+18. **Consentimento v2 e os quatro temas.** Quem se inscreve agora escolhe
+    entre resumo mensal, novidades, promoções e lembretes de compras por
+    acabar. Quem já estava inscrito fica só com o resumo mensal: nunca recebe
+    novidades, promoções nem a série de boas-vindas sem escolher no centro de
+    preferências. Os textos novos (pt/es/en/fr) já não prometem "1 por mês".
+    Vê-os antes do push e junta-os à política de privacidade (ponto 10).
+19. **Centro de preferências** (`/email/preferencias/...`, link assinado em
+    todos os emails de marketing).
+    - Quem está confirmado pode pôr e tirar temas pelo link, sem nova confirmação. É o costume dos centros de preferências.
+    - Um link reencaminhado deixa outra pessoa mudar os temas desse endereço.
+    - Quem está pendente ou saiu passa sempre pela confirmação por email: o link nunca cria nem reaviva um consentimento.
+    - "Sair de tudo" tira também o endereço das ofertas da conta de cliente.
+    - Tirar "lembretes" corta os emails de carrinho e de pagamento abandonados, mesmo a clientes.
+20. **Formulário no rodapé da montra.**
+    - Funciona com a loja fechada.
+    - Limite por IP: 5 por minuto e 20 por dia.
+    - Pede sempre a confirmação por email, e a resposta é igual quer o endereço exista quer não.
+    - Para o mesmo endereço, uma nova confirmação só sai 10 minutos depois da anterior.
+    - Depois do deploy, vê o rodapé num ecrã largo e num telemóvel: passou a ter cinco colunas.
+21. **Campanhas** (Marketing → Campanhas). Há cinco tipos:
+
+    | Tipo | Família | Tema |
+    |---|---|---|
+    | newsletter | marketing | resumo mensal |
+    | lançamento | marketing | novidades |
+    | promoção | marketing | promoções |
+    | clientes | cliente | — |
+    | aviso de serviço | transacional, sem cupão nem produtos | — |
+
+    - **Destinatários:** cada campanha escolhe um segmento pronto e mostra a frase dos destinatários antes de mandar.
+    - **Agendar:** das 9:00 às 19:59 (Lisboa), entre 10 minutos e 90 dias à frente.
+    - **Envio:** sai uma campanha de cada vez. O aviso de serviço não espera pelas outras.
+    - **Atraso:** uma campanha que fique mais de 2 horas atrasada por outra razão volta a rascunho, e chega um alerta. Por exemplo, um agendador parado, ou um fornecedor de email em baixo mais de 2 horas.
+    - **Exceções ao atraso:**
+      - uma campanha à espera de outra que ainda está a sair não volta a rascunho: arranca quando a outra acabar;
+      - se o agendador parar a meio de um envio, as campanhas que ficaram na hora durante a paragem arrancam mais tarde, sem alerta;
+      - o marketing continua a esperar pelas 9:00.
+    - **Recusas:** uma campanha que deixe de ser válida também volta a rascunho, com alerta. O mesmo vale para uma campanha sem destinatários.
+    - **Contagens:** a newsletter simples deixou de escrever linhas para quem está suprimido ou não tem o tema. A contagem de destinatários desce, e essas pessoas já não aparecem como "saltadas".
+22. **MCP das campanhas:**
+    - Ferramentas: `campaigns_list`, `campaign_get`, `campaign_save_draft`, `campaign_send_test` (só para o teu próprio email, 10 por hora por chave), `campaign_schedule` em dois passos e `campaign_cancel`.
+    - Não há "mandar já" pelo MCP.
+    - O primeiro passo do agendamento mostra o assunto, o conteúdo, os destinatários, a hora e o aviso de newsletter recente.
+    - A confirmação dura 10 minutos, serve uma só vez e fica presa ao conteúdo, ao número de destinatários, à hora, à conta e à chave. Se alguma coisa mudar, nada se agenda.
+23. **Boas-vindas da newsletter** (`newsletter_welcome`) nasce desligada. Tem dois emails:
+    - "A história da 12studio", a quem confirmar depois de a ligares e escolher novidades;
+    - 4 dias depois de o primeiro sair, até ao 11.º dia, "Os mais procurados": as peças mais vendidas nos últimos 90 dias ou, sem vendas, as mais recentes. Sem peças visíveis, não sai.
+
+    **Antes de ligar, revê o texto do primeiro email** em Marketing → Templates. Ele afirma coisas sobre a loja.
+24. **A lista de espera**, ao confirmar o convite, fica com resumo mensal,
+    novidades e promoções, sem lembretes, porque o convite não os menciona.
+    Se essa pessoa vier a comprar, não recebe lembretes de carrinho nem de
+    pagamento até os marcar no centro de preferências.

@@ -79,7 +79,7 @@ class NewsletterAdminTest extends TestCase
         $this->get(route('admin.newsletter.create'))->assertOk();
         $this->get(route('admin.newsletter.edit', $newsletter))->assertInertia(fn (Assert $page) => $page
             ->component('admin/newsletter/edit', false)
-            ->where('newsletter.id', $newsletter->id));
+            ->where('campaign.id', $newsletter->id));
     }
 
     public function test_a_draft_is_saved_with_clean_sections(): void
@@ -206,7 +206,11 @@ class NewsletterAdminTest extends TestCase
         $response->assertSeeInOrder(['Vaso Sol', 'desde 20,00', 'Porta-chaves Lua', '12,90']);
         $response->assertDontSee('Produto Arquivado');
         $response->assertSee(rtrim((string) config('app.url'), '/').'/produtos/'.$first->slug, false);
-        $response->assertSee('__UNSUBSCRIBE_URL__', false);
+        // Nenhum link vivo: so ha de sair e de preferencias por destinatario.
+        $response->assertDontSee('__UNSUBSCRIBE_URL__', false);
+        $response->assertDontSee('__PREFERENCES_URL__', false);
+        $response->assertSee('href="#"', false);
+        $response->assertDontSee('/email/preferencias/', false);
     }
 
     public function test_a_products_section_without_products_on_sale_renders_nothing(): void
@@ -300,6 +304,21 @@ class NewsletterAdminTest extends TestCase
         $this->assertSame('<https://loja.test/sair/1>', $mail->headers()->text['List-Unsubscribe']);
         $this->assertSame('List-Unsubscribe=One-Click', $mail->headers()->text['List-Unsubscribe-Post']);
         $this->assertNotInstanceOf(ShouldQueue::class, $mail);
+    }
+
+    public function test_the_mail_replaces_the_preferences_marker(): void
+    {
+        $html = '<a href="__PREFERENCES_URL__">temas</a>';
+        $text = 'temas: __PREFERENCES_URL__';
+
+        $mail = new NewsletterMail('Assunto', 'Pré', $html, $text, 'https://loja.test/sair/1', 'https://loja.test/email/preferencias/1');
+        $mail->assertSeeInHtml('https://loja.test/email/preferencias/1', false);
+        $mail->assertSeeInText('temas: https://loja.test/email/preferencias/1');
+        $mail->assertDontSeeInHtml('__PREFERENCES_URL__', false);
+
+        // Sem o link (o teste do admin): fica o endereco da loja.
+        $inert = new NewsletterMail('Assunto', 'Pré', $html, $text, 'https://loja.test/sair/1');
+        $inert->assertSeeInText('temas: '.rtrim((string) config('app.url'), '/').'/');
     }
 
     public function test_the_list_shows_the_confirmed_count(): void

@@ -64,6 +64,17 @@ abstract class Automation
         return $families;
     }
 
+    /**
+     * O tema (`NewsletterTopics`) das linhas desta automacao com esta
+     * familia, gravado em `outbound_emails.topic`: o gate so deixa sair uma
+     * linha `marketing` a quem aceita o tema. Por omissao, nenhum (uma linha
+     * `marketing` sem tema conta como o resumo mensal).
+     */
+    public function topicFor(string $family): ?string
+    {
+        return null;
+    }
+
     /** O template (e o `kind` da caixa de saida) de um passo. Por omissao, o primeiro. */
     public function templateKey(int $step): string
     {

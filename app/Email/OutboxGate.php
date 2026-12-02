@@ -6,6 +6,7 @@ use App\Customers\CustomerBase;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
 use App\Models\PromoCode;
+use App\Newsletter\NewsletterTopics;
 use Carbon\CarbonImmutable;
 
 /**
@@ -14,8 +15,9 @@ use Carbon\CarbonImmutable;
  * ordem:
  *
  * 1. supressao (`Suppressions::blocks`, com a regra de cada familia): salta;
- * 2. base legal: `marketing` precisa de uma inscricao confirmada agora, e
- *    `customer` da base de `CustomerBase`. Salta;
+ * 2. base legal: `marketing` precisa de uma inscricao confirmada agora
+ *    (`no_consent`) que aceite o tema da linha (`no_topic`; sem tema, o
+ *    resumo mensal), e `customer` da base de `CustomerBase`. Salta;
  * 3. horas de silencio (`email.quiet_hours`, em `email.timezone`): espera
  *    pelas 09:00 seguintes;
  * 4. a newsletter cede a vez: uma linha da newsletter cujo endereco tem hoje
@@ -41,8 +43,16 @@ class OutboxGate
             return GateDecision::skip(GateDecision::REASON_SUPPRESSED);
         }
 
-        if ($email->family === EmailFamily::MARKETING && ! $this->hasConsent($email)) {
-            return GateDecision::skip(GateDecision::REASON_NO_CONSENT);
+        if ($email->family === EmailFamily::MARKETING) {
+            $subscription = $this->consent($email);
+
+            if ($subscription === null) {
+                return GateDecision::skip(GateDecision::REASON_NO_CONSENT);
+            }
+
+            if (! $subscription->accepts($email->topic ?? NewsletterTopics::MONTHLY)) {
+                return GateDecision::skip(GateDecision::REASON_NO_TOPIC);
+            }
         }
 
         if ($email->family === EmailFamily::CUSTOMER && ! CustomerBase::includes($email->email)) {
@@ -78,20 +88,20 @@ class OutboxGate
     }
 
     /**
-     * Pela inscricao da linha; sem ela, pela do endereco. Lida agora, nunca
-     * da relacao ja carregada.
+     * A inscricao confirmada da linha; sem ela, a do endereco. Lida agora,
+     * nunca da relacao ja carregada. Null sem consentimento.
      */
-    private function hasConsent(OutboundEmail $email): bool
+    private function consent(OutboundEmail $email): ?NewsletterSubscription
     {
         $query = NewsletterSubscription::query()->where('status', NewsletterSubscription::STATUS_CONFIRMED);
 
         if ($email->newsletter_subscription_id !== null) {
-            return $query->whereKey($email->newsletter_subscription_id)->exists();
+            return $query->whereKey($email->newsletter_subscription_id)->first();
         }
 
         $normalized = PromoCode::normalizeEmail($email->email);
 
-        return $normalized !== null && $query->where('email', $normalized)->exists();
+        return $normalized === null ? null : $query->where('email', $normalized)->first();
     }
 
     /**

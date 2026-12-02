@@ -105,7 +105,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // faz o POST para o endereco do List-Unsubscribe, sem sessao nem
         // token. Guarda-a a assinatura do URL (o middleware `signed`). O
         // mesmo vale para sair da newsletter.
-        $middleware->preventRequestForgery(except: ['ofertas/sair/*', 'newsletter/sair/*']);
+        $middleware->preventRequestForgery(except: ['ofertas/sair/*', 'newsletter/sair/*', 'email/preferencias/*']);
 
         // O AddLinkHeadersForPreloadedAssets do starter kit NAO entra aqui: punha
         // num unico header `Link` os 26 assets que o Vite pre-carrega, 2 439

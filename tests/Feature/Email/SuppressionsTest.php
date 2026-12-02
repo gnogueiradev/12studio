@@ -35,6 +35,42 @@ class SuppressionsTest extends TestCase
         $this->assertFalse($suppressions->blocks('ana@x.pt', EmailFamily::TRANSACTIONAL));
     }
 
+    /**
+     * A regra da familia, num so sitio: a equipa nunca; o transacional so
+     * pelo hard_bounce; as outras por qualquer motivo. O `blocks` e o
+     * `blockedHashes` (o dos destinatarios das campanhas) dizem o mesmo.
+     */
+    public function test_each_family_is_blocked_by_its_reasons_in_blocks_and_blocked_hashes(): void
+    {
+        $suppressions = new Suppressions;
+        $reasons = [
+            EmailSuppression::REASON_HARD_BOUNCE,
+            EmailSuppression::REASON_COMPLAINT,
+            EmailSuppression::REASON_MANUAL,
+            EmailSuppression::REASON_ERASURE,
+        ];
+
+        foreach ($reasons as $reason) {
+            $suppressions->suppress("{$reason}@x.pt", $reason);
+        }
+
+        foreach (EmailFamily::ALL as $family) {
+            $hashes = $suppressions->blockedHashes($family);
+
+            foreach ($reasons as $reason) {
+                $expected = match ($family) {
+                    EmailFamily::INTERNAL => false,
+                    EmailFamily::TRANSACTIONAL => $reason === EmailSuppression::REASON_HARD_BOUNCE,
+                    default => true,
+                };
+                $email = "{$reason}@x.pt";
+
+                $this->assertSame($expected, $suppressions->blocks($email, $family), "{$family} / {$reason}");
+                $this->assertSame($expected, isset($hashes[Suppressions::hash($email)]), "{$family} / {$reason} (hashes)");
+            }
+        }
+    }
+
     public function test_an_erasure_keeps_only_the_hash(): void
     {
         $suppressions = new Suppressions;

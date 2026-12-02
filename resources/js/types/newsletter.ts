@@ -41,14 +41,64 @@ export const SECTION_TYPES: { value: SectionType; label: string }[] = [
 
 export const NEWSLETTER_STATUSES: Record<string, string> = {
     draft: 'Rascunho',
+    scheduled: 'Agendada',
     sending: 'A enviar',
     sent: 'Enviada',
+    cancelled: 'Cancelada',
+};
+
+/** Os tipos de campanha (`App\Campaigns\CampaignType`), pela ordem de lá. */
+export const CAMPAIGN_TYPES = [
+    { value: 'newsletter', label: 'Newsletter' },
+    { value: 'launch', label: 'Lançamento' },
+    { value: 'promo', label: 'Promoção' },
+    { value: 'customers', label: 'Clientes' },
+    { value: 'service', label: 'Aviso de serviço' },
+] as const;
+
+export type CampaignTypeValue = (typeof CAMPAIGN_TYPES)[number]['value'];
+
+/** Os segmentos prontos (`App\Campaigns\CampaignSegment`). */
+export const CAMPAIGN_SEGMENTS = [
+    { value: 'all', label: 'Todos' },
+    { value: 'never_bought', label: 'Nunca compraram' },
+    { value: 'category', label: 'Compraram de uma categoria' },
+    { value: 'inactive_90', label: 'Sem comprar há mais de 90 dias' },
+    { value: 'open_orders', label: 'Com uma encomenda paga por enviar' },
+] as const;
+
+/** O aviso fixo do tipo `customers` (Lei 41/2004, art. 13.º-A n.º 3). */
+export const CUSTOMERS_NOTICE =
+    'Só produtos análogos ao que estas pessoas compraram (é a regra que deixa escrever-lhes sem consentimento).';
+
+/** Um segmento como se grava em `newsletters.segment`. */
+export type CampaignSegment = { key: string; category_id?: number | null };
+
+/** Um tipo, com o que se pode escolher nele (`NewsletterController::campaignOptions`). */
+export type CampaignTypeOption = {
+    value: string;
+    label: string;
+    /** O primeiro é o de omissão. */
+    segments: string[];
+    blocks: SectionType[];
+};
+
+export type CategoryOption = { id: number; name: string };
+
+/** Quantos recebem e quantos saltam, e a frase (`CampaignAudience::sentence`). */
+export type AudienceEstimate = {
+    recipients: number;
+    skipped: { suppressed: number; no_base: number };
+    sentence: string;
 };
 
 export type NewsletterRow = {
     id: number;
     subject: string;
+    type: string;
     status: string;
+    /** Em hora de Lisboa. */
+    scheduledAt: string | null;
     recipientsCount: number;
     sentCount: number;
     failedCount: number;
@@ -63,7 +113,13 @@ export type NewsletterDetail = {
     preheader: string | null;
     sections: NewsletterSection[];
     status: string;
+    type: string;
+    segment: CampaignSegment | null;
+    /** Rascunho ou agendada. */
     editable: boolean;
+    /** Em hora de Lisboa ("2026-12-12 10:00"). */
+    scheduledAt: string | null;
+    cancelledAt: string | null;
     startedAt: string | null;
     finishedAt: string | null;
 };
@@ -87,6 +143,8 @@ export type NewsletterFormData = {
     subject: string;
     preheader: string;
     sections: NewsletterSection[];
+    type: string;
+    segment: CampaignSegment;
 };
 
 /** Um modelo de newsletter guardado (EmailTemplate do tipo `blocks`). */

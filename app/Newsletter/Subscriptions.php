@@ -17,13 +17,17 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * As inscricoes na newsletter mensal, com dupla confirmacao.
+ * As inscricoes na newsletter, com dupla confirmacao.
  *
  * Um email que a pessoa acabou de provar (entrou com um link ou com o Google)
  * inscreve-se logo. Um que so foi escrito num formulario fica `pending` e
  * recebe um link: so o botao dessa pagina confirma. Do segredo so se guarda o
  * sha256. Sair apaga-o, para um link de confirmacao antigo nao voltar a
  * inscrever quem saiu.
+ *
+ * Uma inscricao nova (ou que volta de `pending` ou `unsubscribed`) grava o
+ * consentimento v2 e os temas pedidos (por omissao, todos). Uma ja
+ * confirmada fica como esta: os temas mudam-se no `updateTopics`.
  *
  * Os dois caminhos que confirmam (`saveVerified` e `confirm`) levantam um
  * apagamento antigo (a supressao `erasure`): a pessoa voltou a dar o email.
@@ -35,19 +39,27 @@ class Subscriptions
 
     private const VALID_DAYS = 7;
 
+    /** Um pedido por confirmar nao volta a enviar o email antes disto. */
+    public const RESEND_COOLDOWN_MINUTES = 10;
+
     public function __construct(private readonly Suppressions $suppressions) {}
 
     /**
      * O email ja esta provado: fica `confirmed`, mesmo que tivesse saido,
      * porque e uma acao explicita. Quem ja estava confirmado mantem a data e
-     * a fonte de origem.
+     * a fonte de origem (e os temas).
+     *
+     * @param  array<array-key, mixed>|null  $topics  null: todos
      */
-    public function subscribeVerified(string $email, string $source, ?User $user = null): NewsletterSubscription
+    public function subscribeVerified(string $email, string $source, ?User $user = null, ?array $topics = null): NewsletterSubscription
     {
-        return $this->despiteARace(fn (): NewsletterSubscription => $this->saveVerified($email, $source, $user));
+        return $this->despiteARace(fn (): NewsletterSubscription => $this->saveVerified($email, $source, $user, $topics));
     }
 
-    private function saveVerified(string $email, string $source, ?User $user): NewsletterSubscription
+    /**
+     * @param  array<array-key, mixed>|null  $topics
+     */
+    private function saveVerified(string $email, string $source, ?User $user, ?array $topics): NewsletterSubscription
     {
         $subscription = $this->find($email) ?? new NewsletterSubscription(['email' => $this->normalize($email)]);
 
@@ -56,6 +68,7 @@ class Subscriptions
                 'status' => NewsletterSubscription::STATUS_CONFIRMED,
                 'source' => $source,
                 'consent_version' => NewsletterSubscription::CONSENT_VERSION,
+                'topics' => $this->topicsOrAll($topics),
                 'confirmation_token_hash' => null,
                 'confirmed_at' => now(),
                 'unsubscribed_at' => null,
@@ -75,11 +88,15 @@ class Subscriptions
 
     /**
      * O email nao esta provado: fica `pending`, com um segredo novo, e sai o
-     * email de confirmacao. Quem ja esta confirmado nao recebe nada.
+     * email de confirmacao. Quem ja esta confirmado nao recebe nada (e
+     * mantem os temas), nem quem esta por confirmar e recebeu o email ha menos
+     * de `RESEND_COOLDOWN_MINUTES` (esses so mudam os temas, se vierem).
+     *
+     * @param  array<array-key, mixed>|null  $topics  null: todos
      */
-    public function request(string $email, string $source, ?User $user = null): void
+    public function request(string $email, string $source, ?User $user = null, ?array $topics = null): void
     {
-        $pending = $this->despiteARace(fn (): ?array => $this->savePending($email, $source, $user));
+        $pending = $this->despiteARace(fn (): ?array => $this->savePending($email, $source, $user, $topics));
 
         if ($pending === null) {
             return;
@@ -100,15 +117,33 @@ class Subscriptions
     }
 
     /**
-     * Null quando ja esta confirmada: nao sai nada.
+     * Null quando ja esta confirmada, ou por confirmar com o email ainda
+     * dentro do prazo de espera: nao sai nada.
      *
+     * @param  array<array-key, mixed>|null  $topics
      * @return array{0: NewsletterSubscription, 1: string}|null a inscricao e o segredo em claro
      */
-    private function savePending(string $email, string $source, ?User $user): ?array
+    private function savePending(string $email, string $source, ?User $user, ?array $topics): ?array
     {
         $subscription = $this->find($email) ?? new NewsletterSubscription(['email' => $this->normalize($email)]);
 
         if ($subscription->status === NewsletterSubscription::STATUS_CONFIRMED) {
+            return null;
+        }
+
+        // Ja saiu um email ha pouco: nao muda nada nem manda outro. Sem isto,
+        // o formulario publico servia para bombardear a caixa de alguem (e
+        // invalidava o link que a pessoa acabou de receber).
+        if ($subscription->status === NewsletterSubscription::STATUS_PENDING
+            && $subscription->confirmation_sent_at !== null
+            && $subscription->confirmation_sent_at->isAfter(now()->subMinutes(self::RESEND_COOLDOWN_MINUTES))) {
+            // Temas escolhidos agora (o centro de preferencias): ficam no
+            // pedido, sem mexer no segredo, para o link que ja saiu os
+            // confirmar. Sem temas (o rodape), nada muda.
+            if ($topics !== null) {
+                $subscription->forceFill(['topics' => $this->topicsOrAll($topics)])->save();
+            }
+
             return null;
         }
 
@@ -118,6 +153,7 @@ class Subscriptions
             'status' => NewsletterSubscription::STATUS_PENDING,
             'source' => $source,
             'consent_version' => NewsletterSubscription::CONSENT_VERSION,
+            'topics' => $this->topicsOrAll($topics),
             'confirmation_token_hash' => hash('sha256', $token),
             'confirmation_sent_at' => now(),
             'confirmed_at' => null,
@@ -131,6 +167,20 @@ class Subscriptions
         $subscription->save();
 
         return [$subscription, $token];
+    }
+
+    /**
+     * Os temas pedidos, ou todos: sem lista (null), com uma vazia ou so com
+     * temas que nao existem, nunca nasce uma inscricao que nao aceita nada.
+     *
+     * @param  array<array-key, mixed>|null  $topics
+     * @return list<string>
+     */
+    private function topicsOrAll(?array $topics): array
+    {
+        $topics = NewsletterTopics::normalize($topics ?? []);
+
+        return $topics === [] ? NewsletterTopics::ALL : $topics;
     }
 
     /**
@@ -209,6 +259,57 @@ class Subscriptions
         ])->save();
     }
 
+    /**
+     * Os temas que a pessoa escolheu agora (o centro de preferencias). Sem
+     * nenhum, sai. Com algum, grava-os com o consentimento v2: o texto que
+     * os mostra e o desta versao.
+     *
+     * So age numa inscricao `confirmed`: o link do centro de preferencias
+     * nao expira nem tem CSRF, e por isso nunca cria nem faz renascer um
+     * consentimento. Quem esta `pending` ou saiu volta pela dupla confirmacao
+     * (`request`), que o controlador pede; aqui nao se mexe em nada.
+     *
+     * Numa confirmada, os temas mudam nos dois sentidos: tirar e tambem
+     * juntar temas que ainda nao tinha (quem tem o link, mesmo um email
+     * reencaminhado, pode alargar os temas de uma inscricao que ja existe).
+     *
+     * @param  array<array-key, mixed>  $topics
+     */
+    public function updateTopics(NewsletterSubscription $subscription, array $topics): void
+    {
+        if ($subscription->status !== NewsletterSubscription::STATUS_CONFIRMED) {
+            return;
+        }
+
+        $topics = NewsletterTopics::normalize($topics);
+
+        if ($topics === []) {
+            $this->unsubscribe($subscription);
+
+            return;
+        }
+
+        $subscription->forceFill([
+            'topics' => $topics,
+            'consent_version' => NewsletterSubscription::CONSENT_VERSION,
+        ])->save();
+    }
+
+    /**
+     * Sair de tudo: da newsletter e das ofertas da conta de cliente com esse
+     * email (nunca a equipa). A primeira data de recusa mantem-se.
+     */
+    public function unsubscribeEverything(NewsletterSubscription $subscription): void
+    {
+        $this->unsubscribe($subscription);
+
+        User::query()
+            ->customers()
+            ->whereRaw('lower(trim(email)) = ?', [$subscription->email])
+            ->whereNull('marketing_opt_out_at')
+            ->update(['marketing_opt_out_at' => now()]);
+    }
+
     public function isSubscribed(string $email): bool
     {
         return $this->find($email)?->status === NewsletterSubscription::STATUS_CONFIRMED;
@@ -223,6 +324,17 @@ class Subscriptions
     {
         return rtrim((string) config('app.url'), '/')
             .URL::signedRoute('store.newsletter.unsubscribe', ['subscription' => $subscription->id], absolute: false);
+    }
+
+    /**
+     * O link do centro de preferencias, para o rodape dos emails de
+     * marketing. Como o de sair: sem prazo, assinado sobre o caminho, na rota
+     * sem idioma e com o host do APP_URL.
+     */
+    public function preferencesUrl(NewsletterSubscription $subscription): string
+    {
+        return rtrim((string) config('app.url'), '/')
+            .URL::signedRoute('store.newsletter.preferences', ['subscription' => $subscription->id], absolute: false);
     }
 
     private function find(string $email): ?NewsletterSubscription

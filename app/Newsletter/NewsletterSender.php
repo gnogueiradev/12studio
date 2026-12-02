@@ -3,22 +3,37 @@
 namespace App\Newsletter;
 
 use App\Alerts\SystemAlerts;
+use App\Automations\OptOutLink;
+use App\Campaigns\CampaignAudience;
+use App\Campaigns\CampaignSegment;
+use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
 use App\Email\OutboxDelivery;
 use App\Mail\NewsletterMail;
+use App\Marketing\Purchases;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
+use App\Models\PromoCode;
 use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\LazyCollection;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use RuntimeException;
 
 /**
- * O envio da newsletter. Antes um email perdido do que um repetido.
+ * O envio das campanhas (a newsletter e os outros tipos de `CampaignType`).
+ * Antes um email perdido do que um repetido.
  *
- * - `start` congela o conteudo e a lista de destinatarios.
+ * - `start` congela o conteudo e a lista de destinatarios, com a familia, o
+ *   `kind` e o tema do tipo em cada linha. Arranca de um rascunho ou de uma
+ *   agendada; `startScheduled` (o `CampaignScheduler`) so de uma agendada
+ *   que venceu. O claim do estado e atomico: arranca uma vez.
+ * - `schedule`, `cancel` e `touchedWhileScheduled` mexem so no estado.
  * - `sendBatch` corre a cada minuto (o `emails:send` do scheduler, depois dos
  *   emails das automacoes, nunca uma fila: o `--tries=3` do worker nunca pode
  *   repetir um envio) e manda ate
@@ -26,8 +41,12 @@ use LogicException;
  *   e reservado de forma atomica antes de ir ao servidor; o que ficar
  *   reservado de um crash passa a `unknown` e nunca se reenvia, como o que
  *   caiu depois de o servidor aceitar o DATA (pode ter sido entregue).
- * - Depois de reservado, cada email passa pelo `OutboxGate`: salta (com o
- *   `skip_reason`) ou espera ate `next_attempt_at` sem gastar tentativas.
+ * - Uma de cada vez, salvo o aviso de servico (`CampaignType::SERVICE`): nao
+ *   espera por nenhuma que esteja a sair (`anotherIsSending`), e o
+ *   `sendBatch` trata-o primeiro. As outras continuam a esperar por ele.
+ * - Depois de reservado, cada email passa pelo `OutboxGate` e pelo que a
+ *   familia da linha pede (`skipReason`): salta (com o `skip_reason`) ou
+ *   espera ate `next_attempt_at` sem gastar tentativas.
  * - `retryFailed` repoe as que falharam de vez, e so essas.
  *
  * Nenhum erro de envio sobe nem vai ao report(); so os erros a montar a
@@ -35,18 +54,41 @@ use LogicException;
  */
 class NewsletterSender
 {
-    private const ALREADY_STARTED = 'Esta newsletter já saiu.';
+    private const ALREADY_STARTED = 'Esta campanha já saiu.';
 
-    private const ANOTHER_SENDING = 'Já há uma newsletter a sair. Espera que acabe.';
+    private const CANCELLED = 'Esta campanha foi cancelada: já não se envia nem se agenda.';
+
+    private const ANOTHER_SENDING = 'Já há uma campanha a sair. Espera que acabe.';
 
     /** Ver `OutboxDelivery::mailerSendsOnce`. */
-    private const MAILER_UNFIT = 'O serviço de email não está configurado para a newsletter (MAIL_MAILER=%s). Escolhe um servidor de email no .env antes de enviar.';
+    private const MAILER_UNFIT = 'O serviço de email não está configurado para as campanhas (MAIL_MAILER=%s). Escolhe um servidor de email no .env antes de enviar.';
+
+    private const ONLY_SCHEDULED_CANCELS = 'Só se cancela uma campanha agendada, antes de começar a sair.';
+
+    /** Agendar ou arrancar uma campanha que hoje nao chega a ninguem. */
+    public const NO_RECIPIENTS = 'Esta campanha não chega a ninguém (0 pessoas com o tipo e o segmento escolhidos). Muda o tipo ou o segmento antes de agendar ou enviar.';
+
+    /** A janela de agendar, em hora de Lisboa (`email.timezone`): 9h00 a 19h59. */
+    private const SCHEDULE_FIRST_HOUR = 9;
+
+    private const SCHEDULE_LAST_HOUR = 19;
+
+    private const SCHEDULE_MIN_MINUTES = 10;
+
+    private const SCHEDULE_MAX_DAYS = 90;
+
+    private const SCHEDULE_HOURS = 'Escolhe uma hora entre as 9h00 e as 19h59 (hora de Lisboa).';
+
+    private const SCHEDULE_TOO_SOON = 'Agenda com pelo menos 10 minutos de antecedência.';
+
+    private const SCHEDULE_TOO_LATE = 'Só se agenda até 90 dias a partir de hoje.';
 
     public function __construct(
         private NewsletterRenderer $renderer,
         private Subscriptions $subscriptions,
         private SystemAlerts $alerts,
         private OutboxDelivery $delivery,
+        private CampaignAudience $audience,
     ) {}
 
     /**
@@ -58,10 +100,7 @@ class NewsletterSender
     public function ensureCanStart(Newsletter $newsletter): void
     {
         $this->ensureMailerSendsOnce();
-
-        if (! $newsletter->isEditable()) {
-            throw ValidationException::withMessages(['newsletter' => self::ALREADY_STARTED]);
-        }
+        $this->ensureEditable($newsletter);
 
         if ($this->anotherIsSending($newsletter)) {
             throw ValidationException::withMessages(['newsletter' => self::ANOTHER_SENDING]);
@@ -69,57 +108,239 @@ class NewsletterSender
     }
 
     /**
-     * Carregar em "Enviar": o email monta-se uma vez, com os produtos e
-     * precos deste instante, e entra uma linha por inscricao confirmada.
+     * Antes de perguntar seja o que for a quem carrega em "Agendar" (e de
+     * novo no `schedule`): o servico de email, o estado, e a hora entre as
+     * 9h00 e as 19h59 de Lisboa, entre `SCHEDULE_MIN_MINUTES` minutos e
+     * `SCHEDULE_MAX_DAYS` dias a partir de agora, e pelo menos uma pessoa a
+     * receber (`NO_RECIPIENTS`). Sem o "outra a sair": quando chegar a hora,
+     * espera.
+     *
+     * @throws ValidationException
+     */
+    public function ensureCanSchedule(Newsletter $newsletter, CarbonImmutable $at): void
+    {
+        $this->ensureMailerSendsOnce();
+        $this->ensureEditable($newsletter);
+
+        $now = CarbonImmutable::now();
+        $local = $at->setTimezone((string) config('email.timezone'));
+
+        if ($local->hour < self::SCHEDULE_FIRST_HOUR || $local->hour > self::SCHEDULE_LAST_HOUR) {
+            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_HOURS]);
+        }
+
+        if ($at->lessThan($now->addMinutes(self::SCHEDULE_MIN_MINUTES))) {
+            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_TOO_SOON]);
+        }
+
+        if ($at->greaterThan($now->addDays(self::SCHEDULE_MAX_DAYS))) {
+            throw ValidationException::withMessages(['scheduled_at' => self::SCHEDULE_TOO_LATE]);
+        }
+
+        // Um segmento que deixou de servir da aqui o seu proprio erro.
+        if ($this->audience->estimate($newsletter)['recipients'] === 0) {
+            throw ValidationException::withMessages(['newsletter' => self::NO_RECIPIENTS]);
+        }
+    }
+
+    /**
+     * Um rascunho ou uma agendada. Senao, diz porque: cancelada, ou ja saiu
+     * (ou esta a sair).
+     *
+     * @throws ValidationException
+     */
+    private function ensureEditable(Newsletter $newsletter): void
+    {
+        if ($newsletter->isEditable()) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'newsletter' => $newsletter->status === Newsletter::STATUS_CANCELLED ? self::CANCELLED : self::ALREADY_STARTED,
+        ]);
+    }
+
+    /**
+     * Carregar em "Enviar" (um rascunho ou uma agendada): o email monta-se
+     * uma vez, com os produtos e precos deste instante, e entra uma linha
+     * por destinatario do tipo e do segmento (`CampaignAudience`). Sem
+     * nenhum, recusa (`NO_RECIPIENTS`) e nada muda.
      *
      * @throws ValidationException
      */
     public function start(Newsletter $newsletter): void
     {
+        $this->begin($newsletter, fn ($query) => $query->whereIn('status', [Newsletter::STATUS_DRAFT, Newsletter::STATUS_SCHEDULED]));
+    }
+
+    /**
+     * O arranque sozinho (`CampaignScheduler`): so uma agendada cuja hora ja
+     * chegou. Uma que voltou a rascunho (editada) ou foi cancelada depois de
+     * ser lida ja nao arranca.
+     *
+     * @throws ValidationException
+     */
+    public function startScheduled(Newsletter $newsletter, CarbonImmutable $now): void
+    {
+        $this->begin($newsletter, fn ($query) => $query->dueAt($now));
+    }
+
+    /**
+     * Agendar: as regras do `ensureCanSchedule` (o unico sitio delas e das
+     * mensagens) e o segmento. Uma agendada pode mudar de hora.
+     *
+     * @throws ValidationException
+     */
+    public function schedule(Newsletter $newsletter, CarbonImmutable $at): void
+    {
+        $this->ensureCanSchedule($newsletter, $at);
+
+        $now = CarbonImmutable::now();
+
+        // O segmento valida-se ja (uma categoria apagada da erro agora, e
+        // nao na hora de sair), lido da BD: o modelo de quem chama pode ser
+        // mais velho do que o que esta gravado. Nao se escreve aqui (um
+        // modelo velho apagava um segmento mais novo); o `start` grava-o
+        // limpo ao arrancar.
+        $saved = Newsletter::query()->findOrFail($newsletter->id);
+        CampaignSegment::clean($saved->campaignType(), $saved->segment);
+
+        $scheduled = Newsletter::query()
+            ->whereKey($newsletter->id)
+            ->whereIn('status', [Newsletter::STATUS_DRAFT, Newsletter::STATUS_SCHEDULED])
+            ->update([
+                'status' => Newsletter::STATUS_SCHEDULED,
+                'scheduled_at' => $at->setTimezone((string) config('app.timezone')),
+                'cancelled_at' => null,
+                'updated_at' => $now,
+            ]);
+
+        if ($scheduled !== 1) {
+            throw ValidationException::withMessages(['newsletter' => self::ALREADY_STARTED]);
+        }
+
+        $newsletter->refresh();
+    }
+
+    /**
+     * Cancelar uma agendada, antes de arrancar. Outro estado nao se cancela
+     * (a que ja esta a sair nao para).
+     *
+     * @throws ValidationException
+     */
+    public function cancel(Newsletter $newsletter): void
+    {
+        $now = CarbonImmutable::now();
+
+        $cancelled = Newsletter::query()
+            ->whereKey($newsletter->id)
+            ->where('status', Newsletter::STATUS_SCHEDULED)
+            ->update(['status' => Newsletter::STATUS_CANCELLED, 'cancelled_at' => $now, 'updated_at' => $now]);
+
+        if ($cancelled !== 1) {
+            throw ValidationException::withMessages(['newsletter' => self::ONLY_SCHEDULED_CANCELS]);
+        }
+
+        $newsletter->refresh();
+    }
+
+    /**
+     * Quem grava o conteudo, o tipo ou o segmento chama isto: uma agendada
+     * volta a rascunho e perde a hora (o que se agendou ja nao e o que la
+     * esta). Num outro estado nada muda. Devolve true se a passou de
+     * agendada a rascunho.
+     *
+     * Quem chama tem de o fazer dentro do mesmo `DB::transaction` em que
+     * grava o conteudo, e de voltar a confirmar `isEditable()` numa leitura
+     * fresca dentro dessa transacao: senao o agendador pode arrancar a
+     * campanha entre a gravacao e esta chamada, com o conteudo novo.
+     */
+    public function touchedWhileScheduled(Newsletter $newsletter): bool
+    {
+        $reverted = Newsletter::query()
+            ->whereKey($newsletter->id)
+            ->where('status', Newsletter::STATUS_SCHEDULED)
+            ->update(['status' => Newsletter::STATUS_DRAFT, 'scheduled_at' => null, 'updated_at' => now()]);
+
+        if ($reverted !== 1) {
+            return false;
+        }
+
+        $newsletter->forceFill(['status' => Newsletter::STATUS_DRAFT, 'scheduled_at' => null])->syncOriginalAttributes(['status', 'scheduled_at']);
+
+        return true;
+    }
+
+    /**
+     * O claim atomico e as linhas, numa so transacao. `$claimable` diz de que
+     * estado(s) pode arrancar.
+     *
+     * @param  Closure(Builder<Newsletter>): mixed  $claimable
+     *
+     * @throws ValidationException
+     */
+    private function begin(Newsletter $newsletter, Closure $claimable): void
+    {
         $this->ensureMailerSendsOnce();
 
-        DB::transaction(function () use ($newsletter): void {
+        DB::transaction(function () use ($newsletter, $claimable): void {
             $now = CarbonImmutable::now();
 
             // Primeiro a escrita: num SQLite, a transacao fica com o lock de
-            // escrita, e dois "Enviar" ao mesmo tempo passam um de cada vez.
-            $claimed = Newsletter::query()
-                ->whereKey($newsletter->id)
-                ->where('status', Newsletter::STATUS_DRAFT)
-                ->update(['status' => Newsletter::STATUS_SENDING, 'started_at' => $now, 'updated_at' => $now]);
+            // escrita, e dois "Enviar" (ou o agendador) ao mesmo tempo passam
+            // um de cada vez.
+            $query = Newsletter::query()->whereKey($newsletter->id);
+            $claimable($query);
+            $claimed = $query->update(['status' => Newsletter::STATUS_SENDING, 'started_at' => $now, 'updated_at' => $now]);
 
             if ($claimed !== 1) {
                 throw ValidationException::withMessages(['newsletter' => self::ALREADY_STARTED]);
             }
 
-            if ($this->anotherIsSending($newsletter)) {
+            // O que esta gravado agora, e nao o que se leu antes do claim.
+            // Numa copia: se a transacao se desfizer, o modelo de quem chamou
+            // fica como estava.
+            $campaign = Newsletter::query()->findOrFail($newsletter->id);
+
+            // Pelo tipo gravado: so o aviso de servico nao espera.
+            if ($this->anotherIsSending($campaign)) {
                 throw ValidationException::withMessages(['newsletter' => self::ANOTHER_SENDING]);
             }
+            $type = $campaign->campaignType();
+            $campaign->segment = CampaignSegment::clean($type, $campaign->segment);
+            $rendered = $this->renderer->render($campaign);
 
-            $rendered = $this->renderer->render($newsletter);
+            $row = [
+                'family' => CampaignType::family($type),
+                'kind' => CampaignType::kind($type),
+                'topic' => CampaignType::topic($type),
+                'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+                'source_id' => $campaign->id,
+                'status' => OutboundEmail::STATUS_QUEUED,
+                'attempts' => 0,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
 
             $recipients = 0;
-            NewsletterSubscription::query()
-                ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
-                ->select(['id', 'email'])
-                ->chunkById(500, function ($subscriptions) use ($newsletter, $now, &$recipients): void {
-                    OutboundEmail::query()->insert($subscriptions->map(fn (NewsletterSubscription $subscription): array => [
-                        'email' => $subscription->email,
-                        'family' => EmailFamily::MARKETING,
-                        'kind' => OutboundEmail::KIND_NEWSLETTER,
-                        'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
-                        'source_id' => $newsletter->id,
-                        'newsletter_subscription_id' => $subscription->id,
-                        'status' => OutboundEmail::STATUS_QUEUED,
-                        'attempts' => 0,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ])->all());
+            $this->audience->recipients($campaign)
+                ->chunk(500)
+                ->each(function (LazyCollection $chunk) use ($row, &$recipients): void {
+                    OutboundEmail::query()->insert($chunk->map(fn (array $recipient): array => [
+                        ...$row,
+                        'email' => $recipient['email'],
+                        'newsletter_subscription_id' => $recipient['subscription_id'],
+                    ])->values()->all());
 
-                    $recipients += $subscriptions->count();
+                    $recipients += $chunk->count();
                 });
 
-            $newsletter->forceFill([
+            // Ninguem a quem enviar: desfaz-se tudo (o claim incluido).
+            if ($recipients === 0) {
+                throw ValidationException::withMessages(['newsletter' => self::NO_RECIPIENTS]);
+            }
+
+            $campaign->forceFill([
                 'status' => Newsletter::STATUS_SENDING,
                 'html' => $rendered['html'],
                 'text' => $rendered['text'],
@@ -131,10 +352,16 @@ class NewsletterSender
                 'finished_at' => null,
             ])->save();
         });
+
+        $newsletter->refresh();
     }
 
     /**
      * Uma corrida do scheduler. Nunca lanca por causa de um email.
+     *
+     * Trata uma campanha por corrida: um aviso de servico a sair primeiro
+     * (pode ter arrancado com outra a meio), senao a mais antiga. Cada uma
+     * acaba e conta so as suas linhas (`finishIfDone`, pelo `source_id`).
      *
      * Manda ate `$limit` emails (null: `newsletter.per_minute`; 0: so marca os
      * `unknown` e fecha a newsletter que ja acabou) e devolve quantas linhas
@@ -144,7 +371,11 @@ class NewsletterSender
     {
         $this->delivery->markStaleAsUnknown();
 
-        $newsletter = Newsletter::query()->where('status', Newsletter::STATUS_SENDING)->oldest('id')->first();
+        $newsletter = Newsletter::query()
+            ->where('status', Newsletter::STATUS_SENDING)
+            ->orderByRaw('case when type = ? then 0 else 1 end', [CampaignType::SERVICE])
+            ->oldest('id')
+            ->first();
 
         if ($newsletter === null) {
             return 0;
@@ -169,16 +400,18 @@ class NewsletterSender
             // pelo proximo minuto.
             $handled = $this->delivery->deliverAll(
                 $ids,
-                // Sem a inscricao nao ha link para sair.
-                fn (OutboundEmail $row): ?string => $row->subscription === null ? GateDecision::REASON_NO_CONSENT : null,
+                fn (OutboundEmail $row): ?string => $this->skipReason($row),
                 fn (OutboundEmail $row): NewsletterMail => new NewsletterMail(
                     $newsletter->subject,
                     (string) $newsletter->preheader,
                     (string) $newsletter->html,
                     (string) $newsletter->text,
-                    // A inscricao so da o link para sair; o email vai para o
+                    // Os links so dizem por onde sair; o email vai para o
                     // endereco congelado na linha, o que o gate verificou.
-                    $this->subscriptions->unsubscribeUrl($row->subscription ?? throw new LogicException('Linha da newsletter sem inscricao.')),
+                    $this->optOutUrl($row),
+                    $row->family === EmailFamily::MARKETING ? $this->subscriptions->preferencesUrl($this->subscriptionOf($row)) : null,
+                    (string) $row->family,
+                    (string) $row->kind,
                 ),
                 'Newsletter',
             );
@@ -232,13 +465,20 @@ class NewsletterSender
     }
 
     /**
-     * Dias inteiros desde o ultimo envio de outra newsletter, ou null se nunca
-     * saiu nenhuma.
+     * O aviso do "1 email por mes": so a newsletter (o tipo `newsletter`, o
+     * resumo mensal) o promete. Dias inteiros desde que arrancou a ultima
+     * outra newsletter, se foram menos de `newsletter.warn_days`; senao (ou
+     * noutro tipo, ou se nunca saiu nenhuma) null.
      */
-    public function daysSinceLastStart(Newsletter $newsletter): ?int
+    public function monthlyWarning(Newsletter $newsletter): ?int
     {
+        if ($newsletter->campaignType() !== CampaignType::NEWSLETTER) {
+            return null;
+        }
+
         $last = Newsletter::query()
             ->whereKeyNot($newsletter->id)
+            ->where(fn ($query) => $query->whereNull('type')->orWhere('type', CampaignType::NEWSLETTER))
             ->where('status', '!=', Newsletter::STATUS_DRAFT)
             ->whereNotNull('started_at')
             ->latest('started_at')
@@ -248,23 +488,90 @@ class NewsletterSender
             return null;
         }
 
-        return (int) CarbonImmutable::parse($last)->diffInDays(CarbonImmutable::now());
+        $days = (int) CarbonImmutable::parse($last)->diffInDays(CarbonImmutable::now());
+
+        return $days < (int) config('newsletter.warn_days') ? $days : null;
+    }
+
+    /** O aviso do `monthlyWarning`, em palavras (o backoffice e o MCP). */
+    public static function monthlyWarningMessage(int $days): string
+    {
+        return 'A caixa promete 1 email por mês; a última saiu há '.($days === 1 ? '1 dia' : "{$days} dias").'.';
+    }
+
+    /**
+     * O que so quem manda sabe, depois do gate, pela familia da linha:
+     * - marketing: a inscricao da linha (sem ela nao ha link para sair);
+     * - cliente: uma conta com este email, que da o link para sair das
+     *   ofertas (`OptOutLink`);
+     * - transacional (o aviso de servico): ainda uma encomenda aberta com
+     *   este email (`CampaignAudience::openOrders`).
+     * Outra familia nunca sai daqui.
+     */
+    private function skipReason(OutboundEmail $row): ?string
+    {
+        return match ($row->family) {
+            EmailFamily::MARKETING => $row->subscription === null ? GateDecision::REASON_NO_CONSENT : null,
+            EmailFamily::CUSTOMER => OptOutLink::for(EmailFamily::CUSTOMER, $row->email) === null ? GateDecision::REASON_NO_BASE : null,
+            EmailFamily::TRANSACTIONAL => $this->hasOpenOrder($row->email) ? null : GateDecision::REASON_NO_LONGER_APPLIES,
+            default => GateDecision::REASON_NO_BASE,
+        };
+    }
+
+    private function hasOpenOrder(string $email): bool
+    {
+        $normalized = PromoCode::normalizeEmail($email);
+
+        return $normalized !== null && CampaignAudience::openOrders()
+            ->whereRaw(Purchases::emailExpression().' = ?', [$normalized])
+            ->exists();
+    }
+
+    /**
+     * O link para sair: o da inscricao da linha (marketing), o das ofertas
+     * (cliente), nenhum (transacional). Quem devia ter e nao tem nao sai
+     * (lanca, sem o email na mensagem).
+     */
+    private function optOutUrl(OutboundEmail $row): ?string
+    {
+        return match ($row->family) {
+            EmailFamily::MARKETING => $this->subscriptions->unsubscribeUrl($this->subscriptionOf($row)),
+            EmailFamily::CUSTOMER => OptOutLink::for(EmailFamily::CUSTOMER, $row->email)
+                ?? throw new RuntimeException("A linha #{$row->id} ja nao tem para onde sair."),
+            default => null,
+        };
+    }
+
+    private function subscriptionOf(OutboundEmail $row): NewsletterSubscription
+    {
+        return $row->subscription ?? throw new LogicException('Linha da newsletter sem inscricao.');
     }
 
     /**
      * Em producao, so por um servidor de email a serio, e um de cada vez.
+     * E global: com ele inapto, nenhuma campanha arranca (o
+     * `CampaignScheduler` pergunta antes de tentar).
      *
      * @throws ValidationException
      */
-    private function ensureMailerSendsOnce(): void
+    public function ensureMailerSendsOnce(): void
     {
         if (! $this->delivery->mailerSendsOnce()) {
             throw ValidationException::withMessages(['send' => sprintf(self::MAILER_UNFIT, (string) config('mail.default'))]);
         }
     }
 
+    /**
+     * Outra campanha a sair. O aviso de servico nunca espera (um atraso nas
+     * encomendas nao fica atras de uma promocao); as outras esperam por
+     * qualquer uma, o aviso incluido.
+     */
     private function anotherIsSending(Newsletter $newsletter): bool
     {
+        if ($newsletter->campaignType() === CampaignType::SERVICE) {
+            return false;
+        }
+
         return Newsletter::query()
             ->whereKeyNot($newsletter->id)
             ->where('status', Newsletter::STATUS_SENDING)

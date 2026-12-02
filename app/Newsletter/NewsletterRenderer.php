@@ -2,6 +2,8 @@
 
 namespace App\Newsletter;
 
+use App\Campaigns\CampaignType;
+use App\Email\EmailFamily;
 use App\Models\Media;
 use App\Models\Newsletter;
 use App\Models\Product;
@@ -21,6 +23,10 @@ use Illuminate\Support\Collection;
  * nao tem relativos. O link de saida e o marcador `__UNSUBSCRIBE_URL__`, que a
  * NewsletterMail troca por destinatario.
  *
+ * O tipo da campanha decide o rodape (pela familia: o marketing escolhe os
+ * temas ou sai, o cliente sai das ofertas, o aviso de servico nao tem saida)
+ * e os blocos que entram (`CampaignType::blocks`).
+ *
  * O cupao confere o codigo outra vez, aqui: o NewsletterSender::start
  * renderiza uma vez, e um codigo que deixou de servir entre gravar e enviar
  * sai como bloco vazio.
@@ -28,6 +34,9 @@ use Illuminate\Support\Collection;
 class NewsletterRenderer
 {
     public const UNSUBSCRIBE_MARKER = '__UNSUBSCRIBE_URL__';
+
+    /** O do centro de preferencias, trocado como o de sair. */
+    public const PREFERENCES_MARKER = '__PREFERENCES_URL__';
 
     public function __construct(
         private Markdown $markdown,
@@ -41,12 +50,21 @@ class NewsletterRenderer
      */
     public function render(Newsletter $newsletter): array
     {
+        $type = $newsletter->campaignType();
+        $family = CampaignType::family($type);
+        $allowed = CampaignType::blocks($type);
         $blocks = [];
         $lines = [];
         $products = $this->products($newsletter);
 
         foreach ($newsletter->sections as $section) {
-            $rendered = match ($section['type'] ?? null) {
+            // O que este tipo nao aceita (gravado por outro caminho) fica de
+            // fora: um aviso de servico nunca leva cupao nem produtos.
+            if (! in_array($section['type'] ?? null, $allowed, true)) {
+                continue;
+            }
+
+            $rendered = match ($section['type']) {
                 'heading' => $this->heading((string) ($section['text'] ?? '')),
                 'text' => $this->text((string) ($section['html'] ?? '')),
                 'image' => $this->image($section),
@@ -78,20 +96,41 @@ class NewsletterRenderer
             'preheader' => (string) $newsletter->preheader,
             'body' => implode("\n\n", $blocks),
             'footer' => implode(' · ', $footerParts),
+            'family' => $family,
             'unsubscribeMarker' => self::UNSUBSCRIBE_MARKER,
+            'preferencesMarker' => self::PREFERENCES_MARKER,
         ]);
 
         $text = implode("\n\n", [
             ...$lines,
             '--',
             implode("\n", $footerParts),
-            'Não queres receber mais? Sai aqui: '.self::UNSUBSCRIBE_MARKER,
+            ...$this->textFooter($family),
         ]);
 
         return [
             'html' => trim((string) $html),
             'text' => trim((string) preg_replace("/\n{3,}/", "\n\n", $text)),
         ];
+    }
+
+    /**
+     * As linhas de saida do texto, pela familia: o marketing escolhe os temas
+     * ou sai da newsletter, o cliente sai das ofertas, e o aviso de servico
+     * (transacional) nao tem saida.
+     *
+     * @return list<string>
+     */
+    private function textFooter(string $family): array
+    {
+        return match ($family) {
+            EmailFamily::MARKETING => [
+                'Escolher os temas: '.self::PREFERENCES_MARKER,
+                'Não queres receber mais? Sai aqui: '.self::UNSUBSCRIBE_MARKER,
+            ],
+            EmailFamily::CUSTOMER => ['Não queres receber mais ofertas? Sai aqui: '.self::UNSUBSCRIBE_MARKER],
+            default => [],
+        };
     }
 
     /**

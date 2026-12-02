@@ -7,6 +7,7 @@ use App\Models\Checkout;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\User;
+use App\Newsletter\NewsletterTopics;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -131,6 +132,9 @@ class JoinNewsletterTest extends TestCase
         $this->assertSame('ana@example.com', $subscription->email);
         $this->assertSame(NewsletterSubscription::STATUS_PENDING, $subscription->status);
         $this->assertSame(NewsletterSubscription::SOURCE_PURCHASE, $subscription->source);
+        // Pela compra, todos os temas (os lembretes tambem), ao contrario da
+        // lista de espera.
+        $this->assertSame(NewsletterTopics::ALL, $subscription->topics);
         Mail::assertQueued(NewsletterConfirmationMail::class, fn ($mail) => $mail->hasTo('ana@example.com'));
     }
 

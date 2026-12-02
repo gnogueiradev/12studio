@@ -22,6 +22,8 @@ use App\Models\OutboundEmail;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use App\Newsletter\NewsletterTopics;
+use App\Newsletter\Subscriptions;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
@@ -302,7 +304,7 @@ class AbandonedCartTest extends TestCase
     {
         $client = $this->cart($this->customer('cliente@exemplo.pt'));
         $reader = $this->cart(User::factory()->create(['email' => 'leitor@exemplo.pt']));
-        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt', 'topics' => NewsletterTopics::ALL]);
         $nobody = $this->cart(User::factory()->create(['email' => 'ninguem@exemplo.pt']));
 
         $families = collect($this->automation()->due(CarbonImmutable::now()))
@@ -317,6 +319,94 @@ class AbandonedCartTest extends TestCase
 
         $this->deliver();
         Mail::assertSent(AbandonedCartMail::class, 2);
+
+        // So o de marketing leva "Escolher os temas", com o link assinado.
+        $subscription = NewsletterSubscription::query()->where('email', 'leitor@exemplo.pt')->sole();
+        $preferences = app(Subscriptions::class)->preferencesUrl($subscription);
+        Mail::assertSent(AbandonedCartMail::class, function (AbandonedCartMail $sent) use ($preferences): bool {
+            $html = $sent->render();
+
+            return $sent->hasTo('leitor@exemplo.pt')
+                && str_contains($html, 'Escolher os temas')
+                && str_contains($html, e($preferences));
+        });
+        Mail::assertSent(AbandonedCartMail::class, fn (AbandonedCartMail $sent): bool => $sent->hasTo('cliente@exemplo.pt'));
+        // Nenhum email do cliente (ofertas da conta, sem temas) leva o link.
+        $this->assertSame([], Mail::sent(AbandonedCartMail::class, fn (AbandonedCartMail $sent): bool => $sent->hasTo('cliente@exemplo.pt')
+            && str_contains($sent->render(), 'Escolher os temas'))->all());
+    }
+
+    public function test_v1_subscribers_get_no_abandoned_reminder(): void
+    {
+        // Uma inscricao v1 (sem temas) so aceitou o resumo mensal, e uma que
+        // nao escolheu os lembretes tambem nao: nenhuma e base para o
+        // carrinho como marketing. A corrida fica, sem email.
+        $reader = $this->cart(User::factory()->create(['email' => 'antigo@exemplo.pt']));
+        NewsletterSubscription::factory()->create(['email' => 'antigo@exemplo.pt', 'consent_version' => 1, 'topics' => null]);
+        $chosen = $this->cart(User::factory()->create(['email' => 'escolheu@exemplo.pt']));
+        NewsletterSubscription::factory()->create(['email' => 'escolheu@exemplo.pt', 'topics' => [NewsletterTopics::MONTHLY, NewsletterTopics::NEWS]]);
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+
+        foreach ([$reader, $chosen] as $cart) {
+            $run = AutomationRun::query()->where('subject_id', $cart->id)->sole();
+            $this->assertNull($run->family);
+            $this->assertSame(GateDecision::REASON_NO_BASE, $run->skip_reason);
+        }
+        $this->assertSame(0, OutboundEmail::query()->count());
+    }
+
+    public function test_a_customer_who_unticked_the_reminders_gets_no_abandoned_cart(): void
+    {
+        // Clientes da base: a regra D1(a) dava `customer`, mas quem tem uma
+        // inscricao v2 que tirou os lembretes disse que nao os quer.
+        $unticked = $this->cart($this->customer('desmarcou@exemplo.pt'));
+        NewsletterSubscription::factory()->withTopics([NewsletterTopics::MONTHLY, NewsletterTopics::NEWS])->create(['email' => 'desmarcou@exemplo.pt']);
+        // Com os lembretes, ou com uma v1 (sem temas), como ate aqui.
+        $ticked = $this->cart($this->customer('quer@exemplo.pt'));
+        NewsletterSubscription::factory()->withTopics([NewsletterTopics::REMINDERS])->create(['email' => 'quer@exemplo.pt']);
+        $legacy = $this->cart($this->customer('antigo@exemplo.pt'));
+        NewsletterSubscription::factory()->legacy()->create(['email' => 'antigo@exemplo.pt']);
+        // Uma inscricao que saiu ou esta por confirmar nao conta: como ate aqui.
+        $left = $this->cart($this->customer('saiu@exemplo.pt'));
+        NewsletterSubscription::factory()->unsubscribed()->withTopics([NewsletterTopics::NEWS])->create(['email' => 'saiu@exemplo.pt']);
+
+        $families = collect($this->automation()->due(CarbonImmutable::now()))
+            ->mapWithKeys(fn (AutomationCandidate $candidate): array => [$candidate->subjectId => $candidate->family])
+            ->all();
+        $this->assertNull($families[$unticked->id]);
+        $this->assertSame(EmailFamily::CUSTOMER, $families[$ticked->id]);
+        $this->assertSame(EmailFamily::CUSTOMER, $families[$legacy->id]);
+        $this->assertSame(EmailFamily::CUSTOMER, $families[$left->id]);
+
+        $this->assertSame(3, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->where('subject_id', $unticked->id)->sole();
+        $this->assertSame(GateDecision::REASON_NO_BASE, $run->skip_reason);
+        $this->assertSame(0, OutboundEmail::query()->where('automation_run_id', $run->id)->count());
+
+        $this->deliver();
+        Mail::assertSent(AbandonedCartMail::class, 3);
+        Mail::assertNotSent(AbandonedCartMail::class, fn (AbandonedCartMail $mail): bool => $mail->hasTo('desmarcou@exemplo.pt'));
+    }
+
+    public function test_unticking_the_reminders_after_scheduling_skips_at_send_time(): void
+    {
+        $this->cart($this->customer('cliente@exemplo.pt'));
+        $subscription = NewsletterSubscription::factory()->create(['email' => 'cliente@exemplo.pt']);
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::CUSTOMER, AutomationRun::query()->sole()->family);
+
+        // Entre o agendamento e a saida, tira os lembretes no centro de
+        // preferencias.
+        $this->travel(5)->minutes();
+        app(Subscriptions::class)->updateTopics($subscription, [NewsletterTopics::MONTHLY]);
+        $this->assertFalse($this->automation()->stillApplies(AutomationRun::query()->sole()));
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
+        Mail::assertNothingOutgoing();
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Newsletter;
 
 use App\Models\Newsletter;
+use App\Models\NewsletterSubscription;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Newsletter\NewsletterRenderer;
@@ -134,6 +135,8 @@ class NewsletterBlocksTest extends TestCase
     public function test_a_coupon_invalid_at_start_renders_empty(): void
     {
         Mail::fake();
+        // Alguem a quem enviar: sem ninguem, o "Enviar" recusa.
+        NewsletterSubscription::factory()->create();
         $this->actingAs(User::factory()->admin()->create());
         $promoCode = PromoCode::factory()->create(['code' => 'NATAL10']);
 

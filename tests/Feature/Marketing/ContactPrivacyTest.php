@@ -55,7 +55,7 @@ class ContactPrivacyTest extends TestCase
             'created_at' => '2026-10-01 09:00:00',
         ]);
 
-        NewsletterSubscription::factory()->create([
+        NewsletterSubscription::factory()->legacy()->create([
             'email' => 'ana@exemplo.pt',
             'source' => NewsletterSubscription::SOURCE_PURCHASE,
             'consent_version' => 1,
@@ -125,6 +125,8 @@ class ContactPrivacyTest extends TestCase
         $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $export['newsletter']['status']);
         $this->assertSame(NewsletterSubscription::SOURCE_PURCHASE, $export['newsletter']['source']);
         $this->assertSame(1, $export['newsletter']['consent_version']);
+        // Uma inscricao v1 (sem temas): so o resumo mensal.
+        $this->assertSame(['monthly'], $export['newsletter']['topics']);
         $this->assertStringStartsWith('2026-10-02T10:30:00', (string) $export['newsletter']['confirmed_at']);
 
         $this->assertCount(1, $export['waitlist']);

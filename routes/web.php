@@ -113,7 +113,8 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->parameters(['codigos' => 'promoCode'])
             ->except(['show', 'destroy']);
 
-        // A newsletter mensal. `update` e `destroy` so em rascunho (o Form
+        // As campanhas (a newsletter mensal e os outros tipos). `update` e
+        // `destroy` so em rascunho ou agendada (o Form
         // Request e o controller recusam o resto); o teste vai so para o
         // proprio admin e tem travao.
         Route::get('newsletter/{newsletter}/previsualizar', [Admin\NewsletterController::class, 'preview'])
@@ -126,6 +127,14 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('newsletter.send');
         Route::post('newsletter/{newsletter}/falhados', [Admin\NewsletterController::class, 'retry'])
             ->name('newsletter.retry');
+        // As campanhas: agendar (hora de Lisboa), cancelar o agendamento, e
+        // quantos recebem (so numeros) para o painel de envio.
+        Route::post('newsletter/{newsletter}/agendar', [Admin\NewsletterController::class, 'schedule'])
+            ->name('newsletter.schedule');
+        Route::post('newsletter/{newsletter}/cancelar', [Admin\NewsletterController::class, 'cancel'])
+            ->name('newsletter.cancel');
+        Route::get('newsletter/{newsletter}/destinatarios', [Admin\NewsletterController::class, 'audience'])
+            ->name('newsletter.audience');
         // "Guardar como modelo": um EmailTemplate `blocks` para comecar outras.
         Route::post('newsletter/{newsletter}/modelo', [Admin\NewsletterController::class, 'saveAsTemplate'])
             ->name('newsletter.save-template');
@@ -178,28 +187,29 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         // Os templates dos emails (App\Email\Templates). `contactos` (a
         // pesquisa do "ver como", em JSON) antes de `{key}`; uma chave fora
         // do catalogo da 404 no controller. O teste vai so para quem pede.
+        // A chave pode ter digitos: os passos de uma serie (`newsletter_welcome_1`).
         Route::get('marketing/templates', [Admin\Marketing\EmailTemplateController::class, 'index'])
             ->name('marketing.templates.index');
         Route::get('marketing/templates/contactos', [Admin\Marketing\EmailTemplateController::class, 'contacts'])
             ->name('marketing.templates.contacts');
         Route::get('marketing/templates/{key}', [Admin\Marketing\EmailTemplateController::class, 'edit'])
-            ->where('key', '[a-z_]+')
+            ->where('key', '[a-z0-9_]+')
             ->name('marketing.templates.edit');
         Route::put('marketing/templates/{key}', [Admin\Marketing\EmailTemplateController::class, 'update'])
-            ->where('key', '[a-z_]+')
+            ->where('key', '[a-z0-9_]+')
             ->name('marketing.templates.update');
         Route::post('marketing/templates/{key}/repor', [Admin\Marketing\EmailTemplateController::class, 'reset'])
-            ->where('key', '[a-z_]+')
+            ->where('key', '[a-z0-9_]+')
             ->name('marketing.templates.reset');
         Route::post('marketing/templates/{key}/revisoes/{revision}', [Admin\Marketing\EmailTemplateController::class, 'restore'])
-            ->where('key', '[a-z_]+')
+            ->where('key', '[a-z0-9_]+')
             ->whereNumber('revision')
             ->name('marketing.templates.restore');
         Route::get('marketing/templates/{key}/previsualizar', [Admin\Marketing\EmailTemplateController::class, 'preview'])
-            ->where('key', '[a-z_]+')
+            ->where('key', '[a-z0-9_]+')
             ->name('marketing.templates.preview');
         Route::post('marketing/templates/{key}/teste', [Admin\Marketing\EmailTemplateController::class, 'test'])
-            ->where('key', '[a-z_]+')
+            ->where('key', '[a-z0-9_]+')
             ->middleware('throttle:10,1')
             ->name('marketing.templates.test');
 

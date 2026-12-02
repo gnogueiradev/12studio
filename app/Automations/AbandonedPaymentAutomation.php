@@ -27,8 +27,9 @@ use RuntimeException;
  * - um por email por semana.
  *
  * A familia segue a regra D1(a): `customer` se o email e de um cliente da
- * base, senao `marketing` com uma inscricao confirmada, senao nenhuma (a
- * corrida fica com `no_base`, sem email). Sem nome no email: foi escrito
+ * base, senao `marketing` com uma inscricao confirmada que aceita os
+ * lembretes, senao nenhuma (a corrida fica com `no_base`, sem email).
+ * Sem nome no email: foi escrito
  * por quem comprou e pode nao ser o dono do endereco.
  */
 class AbandonedPaymentAutomation extends Automation
@@ -113,7 +114,8 @@ class AbandonedPaymentAutomation extends Automation
 
     /**
      * O checkout ainda existe, aberto e sem encomenda; o email nao comecou
-     * outra compra (um checkout mais recente) nem comprou desde entao.
+     * outra compra (um checkout mais recente) nem comprou desde entao; e a
+     * pessoa nao tirou os lembretes (`FamilyByLegalBase`).
      */
     public function stillApplies(AutomationRun $run): bool
     {
@@ -124,7 +126,8 @@ class AbandonedPaymentAutomation extends Automation
             && $checkout->order_id === null
             && self::emailOf($checkout) !== null
             && ! $this->hasNewerCheckout($checkout, $run->email)
-            && ! $this->boughtSince($run->email, $checkout->created_at ?? now());
+            && ! $this->boughtSince($run->email, $checkout->created_at ?? now())
+            && ! $this->refusedReminders($run->email);
     }
 
     public function mail(AutomationRun $run): Mailable
@@ -138,7 +141,7 @@ class AbandonedPaymentAutomation extends Automation
             throw new RuntimeException("A corrida #{$run->id} ja nao tem para onde sair.");
         }
 
-        return new AbandonedPaymentMail($checkout, $family, self::recoveryUrl($checkout), $optOut);
+        return new AbandonedPaymentMail($checkout, $family, self::recoveryUrl($checkout), $optOut, OptOutLink::preferencesFor($family, $run->email));
     }
 
     /**

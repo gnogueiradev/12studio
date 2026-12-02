@@ -80,6 +80,8 @@ class ContactController extends Controller
                 'status' => $subscription->status,
                 'source' => $subscription->source,
                 'consentVersion' => $subscription->consent_version,
+                // Os temas que aceitou (os de uma v1: o resumo mensal).
+                'topics' => $subscription->topicList(),
                 'confirmedAt' => $subscription->confirmed_at?->format('Y-m-d H:i'),
                 'unsubscribedAt' => $subscription->unsubscribed_at?->format('Y-m-d H:i'),
                 'createdAt' => $subscription->created_at?->format('Y-m-d H:i'),

@@ -1,0 +1,338 @@
+<?php
+
+namespace App\Campaigns;
+
+use App\Customers\CustomerBase;
+use App\Email\EmailFamily;
+use App\Email\Suppressions;
+use App\Marketing\Purchases;
+use App\Models\Newsletter;
+use App\Models\NewsletterSubscription;
+use App\Models\Order;
+use Carbon\CarbonImmutable;
+use Generator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\LazyCollection;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Os destinatarios de uma campanha: uma consulta pura, sem escritas, pelo
+ * tipo e pelo segmento. Serve a frase do ecra, o MCP e, no inicio do envio,
+ * as linhas da caixa de saida. A base, o tema e a supressao voltam a ser
+ * perguntados na hora de sair, pelo gate.
+ *
+ * Tudo se compara pelo email normalizado (`Purchases::emailExpression()`,
+ * `lower(trim(email))`); cada email sai uma vez.
+ *
+ * A populacao de cada tipo (o segmento ja aplicado):
+ * - marketing (newsletter, launch, promo): as inscricoes `confirmed`. Os
+ *   segmentos olham para as compras validas (`Purchases::validOrders`) pelo
+ *   email: `never_bought` = nenhuma; `category` = uma com um item cuja
+ *   variante e de um produto da categoria; `inactive_90` = alguma, e a mais
+ *   recente paga ha mais de 90 dias. Estao "na base" as que aceitam o tema
+ *   do tipo (`NewsletterSubscription::accepts`: sem `topics`, so o mensal).
+ * - customers: os compradores, pelo email das compras validas, com os mesmos
+ *   filtros `category` e `inactive_90` (em `all`, tambem os emails da
+ *   `CustomerBase` cujas compras levaram outro email). Estao "na base" os
+ *   emails de `CustomerBase::users()`, que ja deixa de fora a equipa e quem
+ *   recusou ofertas.
+ * - service (`open_orders`): os emails das encomendas abertas
+ *   (`openOrders()`); estao todos "na base".
+ *
+ * `recipients()` e `estimate()` partem da mesma populacao, por isso nunca
+ * discordam. Cada pessoa conta num so balde, por esta ordem:
+ * - `skipped.no_base`: no segmento mas fora da base (marketing: sem o tema
+ *   do tipo; customers: fora da `CustomerBase`);
+ * - `skipped.suppressed`: na base, mas suprimida para a familia do tipo
+ *   (`Suppressions::blockedHashes`, a mesma regra do `blocks`);
+ * - `recipients`: os restantes, os que `recipients()` devolve.
+ *
+ * O tema filtra-se em PHP, sobre as inscricoes lidas em lotes por id: e a
+ * mesma regra do gate (`accepts`), sem o `json_each` do SQLite, e chega para
+ * milhares de linhas. As supressoes leem-se uma vez (os hashes da familia).
+ *
+ * Um segmento gravado que deixou de servir (uma categoria apagada, um tipo
+ * mudado) da `ValidationException`, nunca cai em silencio para "todos".
+ *
+ * @phpstan-type Person array{email: string, subscription_id: int|null, in_base: bool}
+ */
+class CampaignAudience
+{
+    /** Os estados de uma encomenda paga e ainda por enviar. */
+    public const OPEN_ORDER_STATUSES = ['paid', 'in_production', 'ready_to_ship'];
+
+    /** Os canais em que a encomenda e nossa (a Etsy e a Vinted falam pela loja delas). */
+    public const OPEN_ORDER_CHANNELS = ['website', 'manual'];
+
+    private const CHUNK = 500;
+
+    public function __construct(private readonly Suppressions $suppressions) {}
+
+    /**
+     * Quem recebe: emails normalizados e unicos, com a inscricao nos de
+     * marketing (null nos outros). O segmento valida-se ja; a leitura so
+     * quando se percorre (e de novo a cada vez).
+     *
+     * @return LazyCollection<int, array{email: string, subscription_id: int|null}>
+     *
+     * @throws ValidationException
+     */
+    public function recipients(Newsletter $newsletter): LazyCollection
+    {
+        $type = $newsletter->campaignType();
+        $segment = CampaignSegment::clean($type, $newsletter->segment);
+
+        return LazyCollection::make(function () use ($type, $segment) {
+            $suppressed = $this->suppressions->blockedHashes(CampaignType::family($type));
+
+            foreach ($this->population($type, $segment) as $person) {
+                if ($person['in_base'] && ! isset($suppressed[Suppressions::hash($person['email'])])) {
+                    yield ['email' => $person['email'], 'subscription_id' => $person['subscription_id']];
+                }
+            }
+        });
+    }
+
+    /**
+     * Quantos saem e quantos saltam ja agora (ver o docblock da classe).
+     *
+     * @return array{recipients: int, skipped: array{suppressed: int, no_base: int}}
+     *
+     * @throws ValidationException
+     */
+    public function estimate(Newsletter $newsletter): array
+    {
+        $type = $newsletter->campaignType();
+        $segment = CampaignSegment::clean($type, $newsletter->segment);
+        $suppressed = $this->suppressions->blockedHashes(CampaignType::family($type));
+
+        $recipients = 0;
+        $blocked = 0;
+        $noBase = 0;
+
+        foreach ($this->population($type, $segment) as $person) {
+            if (! $person['in_base']) {
+                $noBase++;
+            } elseif (isset($suppressed[Suppressions::hash($person['email'])])) {
+                $blocked++;
+            } else {
+                $recipients++;
+            }
+        }
+
+        return ['recipients' => $recipients, 'skipped' => ['suppressed' => $blocked, 'no_base' => $noBase]];
+    }
+
+    /**
+     * A frase do ecra, a partir de um `estimate()`: "Vai para 312 pessoas,
+     * sabado, 12 de dezembro, as 10h00; 14 saltam (8 sem base, 6
+     * suprimidas)." Sem hora diz "agora"; sem saltos acaba antes do ponto e
+     * virgula. A hora e o dia sao os de Lisboa (`email.timezone`), em
+     * portugues. Nunca leva um email.
+     *
+     * @param  array{recipients: int, skipped: array{suppressed: int, no_base: int}}  $estimate
+     */
+    public function sentence(array $estimate, ?CarbonImmutable $at): string
+    {
+        $recipients = $estimate['recipients'];
+        $noBase = $estimate['skipped']['no_base'];
+        $suppressed = $estimate['skipped']['suppressed'];
+
+        $sentence = 'Vai para '.($recipients === 1 ? '1 pessoa' : "{$recipients} pessoas");
+
+        if ($at === null) {
+            $sentence .= ' agora';
+        } else {
+            $local = $at->setTimezone((string) config('email.timezone'))->settings(['locale' => 'pt']);
+            $sentence .= ', '.$local->translatedFormat('l, j \d\e F').', às '.$local->format('H\hi');
+        }
+
+        $skipped = $noBase + $suppressed;
+
+        if ($skipped > 0) {
+            $parts = array_filter([
+                $noBase > 0 ? "{$noBase} sem base" : null,
+                $suppressed > 0 ? ($suppressed === 1 ? '1 suprimida' : "{$suppressed} suprimidas") : null,
+            ]);
+
+            $sentence .= '; '.($skipped === 1 ? '1 salta' : "{$skipped} saltam").' ('.implode(', ', $parts).')';
+        }
+
+        return $sentence.'.';
+    }
+
+    /**
+     * As encomendas abertas do aviso de servico: pagas, ainda por enviar,
+     * vendidas por nos (`open_orders`).
+     *
+     * @return Builder<Order>
+     */
+    public static function openOrders(): Builder
+    {
+        return Purchases::validOrders()
+            ->whereIn('status', self::OPEN_ORDER_STATUSES)
+            ->whereIn('sales_channel', self::OPEN_ORDER_CHANNELS);
+    }
+
+    /**
+     * O segmento aplicado, cada email uma vez, com a inscricao (so marketing)
+     * e se esta na base do tipo.
+     *
+     * @param  array{key: string, category_id?: int}  $segment
+     * @return Generator<int, Person>
+     */
+    private function population(string $type, array $segment): Generator
+    {
+        $family = CampaignType::family($type);
+
+        if ($family === EmailFamily::MARKETING) {
+            yield from $this->subscribers((string) CampaignType::topic($type), $segment);
+        } elseif ($family === EmailFamily::CUSTOMER) {
+            yield from $this->customers($segment);
+        } else {
+            foreach ($this->distinctEmails($this->asEmails(self::openOrders())) as $email) {
+                yield self::person($email, null, true);
+            }
+        }
+    }
+
+    /**
+     * As inscricoes confirmadas no segmento; na base as que aceitam o tema.
+     * Duas inscricoes com o mesmo email normalizado: fica a mais antiga.
+     *
+     * @param  array{key: string, category_id?: int}  $segment
+     * @return Generator<int, Person>
+     */
+    private function subscribers(string $topic, array $segment): Generator
+    {
+        $email = Purchases::emailExpression();
+
+        $query = NewsletterSubscription::query()
+            ->where('status', NewsletterSubscription::STATUS_CONFIRMED)
+            ->whereRaw($email." != ''")
+            ->select(['id', 'topics'])
+            ->selectRaw($email.' as normalized_email');
+
+        match ($segment['key']) {
+            CampaignSegment::NEVER_BOUGHT => $query->whereNotIn(DB::raw($email), $this->asEmails(Purchases::validOrders())),
+            CampaignSegment::CATEGORY => $query->whereIn(DB::raw($email), $this->categoryBuyers($segment['category_id'] ?? 0)),
+            CampaignSegment::INACTIVE_90 => $query->whereIn(DB::raw($email), $this->inactiveBuyers()),
+            default => null,
+        };
+
+        $seen = [];
+
+        foreach ($query->lazyById(self::CHUNK) as $subscription) {
+            $normalized = (string) $subscription->getAttribute('normalized_email');
+
+            if (! isset($seen[$normalized])) {
+                $seen[$normalized] = true;
+
+                yield self::person($normalized, $subscription->id, $subscription->accepts($topic));
+            }
+        }
+    }
+
+    /**
+     * Os compradores no segmento; na base os emails da `CustomerBase`.
+     *
+     * @param  array{key: string, category_id?: int}  $segment
+     * @return Generator<int, Person>
+     */
+    private function customers(array $segment): Generator
+    {
+        $emails = match ($segment['key']) {
+            CampaignSegment::CATEGORY => $this->categoryBuyers($segment['category_id'] ?? 0),
+            CampaignSegment::INACTIVE_90 => $this->inactiveBuyers(),
+            default => $this->asEmails(Purchases::validOrders())->union($this->baseEmails()),
+        };
+
+        $base = [];
+
+        foreach ($this->distinctEmails($this->baseEmails()) as $email) {
+            $base[$email] = true;
+        }
+
+        foreach ($this->distinctEmails($emails) as $email) {
+            yield self::person($email, null, isset($base[$email]));
+        }
+    }
+
+    /**
+     * @return Person
+     */
+    private static function person(string $email, ?int $subscriptionId, bool $inBase): array
+    {
+        return ['email' => $email, 'subscription_id' => $subscriptionId, 'in_base' => $inBase];
+    }
+
+    /**
+     * Os emails da base de clientes, normalizados, como `email`.
+     */
+    private function baseEmails(): QueryBuilder
+    {
+        return CustomerBase::users()
+            ->whereNotNull('users.email')
+            ->selectRaw('lower(trim(users.email)) as email')
+            ->toBase();
+    }
+
+    /**
+     * Quem tem uma compra valida com um item de um produto desta categoria.
+     */
+    private function categoryBuyers(int $categoryId): QueryBuilder
+    {
+        return $this->asEmails(Purchases::validOrders()
+            ->whereExists(fn (QueryBuilder $items) => $items->select(DB::raw(1))
+                ->from('order_items')
+                ->join('variants', 'variants.id', '=', 'order_items.variant_id')
+                ->join('products', 'products.id', '=', 'variants.product_id')
+                ->whereColumn('order_items.order_id', 'orders.id')
+                ->where('products.category_id', $categoryId)));
+    }
+
+    /**
+     * Quem comprou, mas a compra valida mais recente foi paga ha mais de
+     * `INACTIVE_DAYS` dias. Uma encomenda paga sem `paid_at` conta pela data
+     * de criacao: ignora-la fazia de um cliente recente um inativo.
+     */
+    private function inactiveBuyers(): QueryBuilder
+    {
+        $email = Purchases::emailExpression();
+        $cutoff = now()->subDays(CampaignSegment::INACTIVE_DAYS)->toDateTimeString();
+
+        return $this->asEmails(Purchases::validOrders())
+            ->groupByRaw($email)
+            ->havingRaw('max(coalesce(paid_at, created_at)) < ?', [$cutoff]);
+    }
+
+    /**
+     * Uma consulta de encomendas reduzida ao email normalizado, como `email`.
+     *
+     * @param  Builder<Order>  $orders
+     */
+    private function asEmails(Builder $orders): QueryBuilder
+    {
+        return $orders->selectRaw(Purchases::emailExpression().' as email')->toBase();
+    }
+
+    /**
+     * Os emails (a coluna `email`) de uma consulta, sem vazios nem
+     * repetidos, lidos em lotes.
+     *
+     * @return LazyCollection<int, string>
+     */
+    private function distinctEmails(QueryBuilder $emails): LazyCollection
+    {
+        return DB::query()
+            ->fromSub($emails, 'segment')
+            ->where('segment.email', '!=', '')
+            ->select('segment.email')
+            ->distinct()
+            ->orderBy('segment.email')
+            ->lazy(self::CHUNK)
+            ->map(fn (object $row): string => (string) data_get($row, 'email'));
+    }
+}

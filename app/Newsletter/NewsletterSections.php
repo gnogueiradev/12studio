@@ -2,6 +2,7 @@
 
 namespace App\Newsletter;
 
+use App\Campaigns\CampaignType;
 use App\Models\Media;
 use App\Models\Product;
 use App\Models\PromoCode;
@@ -19,6 +20,10 @@ use Mews\Purifier\Facades\Purifier;
  * O cupao so leva um codigo publico que sirva hoje (PromoCodeValidator::
  * forEveryone); o NewsletterRenderer volta a confirmar quando a newsletter
  * comeca a sair.
+ *
+ * Cada tipo de campanha so aceita os blocos de `CampaignType::blocks` (o
+ * aviso de servico nao leva cupao nem produtos): um bloco de fora da erro em
+ * `sections.N.type`.
  */
 class NewsletterSections
 {
@@ -30,14 +35,19 @@ class NewsletterSections
 
     public const TYPES = ['heading', 'text', 'image', 'button', 'products', 'coupon', 'divider'];
 
+    /** Um bloco que existe, mas que este tipo de campanha nao aceita. */
+    public const BLOCK_NOT_FOR_TYPE = 'Este bloco não serve neste tipo de campanha.';
+
     /**
      * @param  array<mixed>  $sections
      * @return array<int, array<string, mixed>>
      *
      * @throws ValidationException
      */
-    public static function clean(array $sections): array
+    public static function clean(array $sections, string $type = CampaignType::NEWSLETTER): array
     {
+        $allowed = CampaignType::blocks($type);
+
         if (count($sections) > self::MAX_SECTIONS) {
             throw ValidationException::withMessages([
                 'sections' => 'Uma newsletter tem no máximo '.self::MAX_SECTIONS.' secções.',
@@ -52,6 +62,12 @@ class NewsletterSections
 
             if (! is_array($section) || ! in_array($section['type'] ?? null, self::TYPES, true)) {
                 $errors["{$path}.type"] = 'Este tipo de secção não existe.';
+
+                continue;
+            }
+
+            if (! in_array($section['type'], $allowed, true)) {
+                $errors["{$path}.type"] = self::BLOCK_NOT_FOR_TYPE;
 
                 continue;
             }

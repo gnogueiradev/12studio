@@ -18,6 +18,8 @@ use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\PromoCode;
 use App\Models\User;
+use App\Newsletter\NewsletterTopics;
+use App\Newsletter\Subscriptions;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -211,7 +213,7 @@ class AbandonedPaymentTest extends TestCase
         $this->customer('cliente@exemplo.pt');
         $this->customer('ambos@exemplo.pt');
         NewsletterSubscription::factory()->create(['email' => 'ambos@exemplo.pt']);
-        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt', 'topics' => NewsletterTopics::ALL]);
         NewsletterSubscription::factory()->pending()->create(['email' => 'pendente@exemplo.pt']);
         NewsletterSubscription::factory()->unsubscribed()->create(['email' => 'saiu@exemplo.pt']);
 
@@ -244,6 +246,11 @@ class AbandonedPaymentTest extends TestCase
         $this->assertSame(
             ['ambos@exemplo.pt' => EmailFamily::CUSTOMER, 'cliente@exemplo.pt' => EmailFamily::CUSTOMER, 'leitor@exemplo.pt' => EmailFamily::MARKETING],
             OutboundEmail::query()->where('kind', 'abandoned_payment')->orderBy('email')->pluck('family', 'email')->all(),
+        );
+        // Como marketing, a linha leva o tema dos lembretes; como cliente, nenhum.
+        $this->assertSame(
+            ['ambos@exemplo.pt' => null, 'cliente@exemplo.pt' => null, 'leitor@exemplo.pt' => NewsletterTopics::REMINDERS],
+            OutboundEmail::query()->where('kind', 'abandoned_payment')->orderBy('email')->pluck('topic', 'email')->all(),
         );
 
         $this->deliver();
@@ -292,6 +299,34 @@ class AbandonedPaymentTest extends TestCase
         Mail::assertNothingOutgoing();
     }
 
+    public function test_a_customer_who_unticked_the_reminders_gets_no_abandoned_payment(): void
+    {
+        // Cliente da base com uma inscricao v2 sem os lembretes: nem agendado...
+        $this->customer('desmarcou@exemplo.pt');
+        NewsletterSubscription::factory()->withTopics([NewsletterTopics::PROMOS])->create(['email' => 'desmarcou@exemplo.pt']);
+        $this->abandoned('desmarcou@exemplo.pt');
+        // ...e, se os tirar depois de agendado, salta na hora de sair.
+        $this->customer('depois@exemplo.pt');
+        $later = NewsletterSubscription::factory()->create(['email' => 'depois@exemplo.pt']);
+        $this->abandoned('depois@exemplo.pt');
+
+        $families = collect($this->automation()->due(CarbonImmutable::now()))
+            ->mapWithKeys(fn (AutomationCandidate $candidate): array => [$candidate->email => $candidate->family])
+            ->all();
+        $this->assertNull($families['desmarcou@exemplo.pt']);
+        $this->assertSame(EmailFamily::CUSTOMER, $families['depois@exemplo.pt']);
+
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        app(Subscriptions::class)->updateTopics($later, [NewsletterTopics::NEWS]);
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame('depois@exemplo.pt', $row->email);
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
     public function test_a_newer_checkout_after_scheduling_skips(): void
     {
         $this->customer('cliente@exemplo.pt');
@@ -320,7 +355,7 @@ class AbandonedPaymentTest extends TestCase
     public function test_the_mail_lists_items_has_the_link_and_the_opt_out(): void
     {
         $this->customer('cliente@exemplo.pt');
-        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'leitor@exemplo.pt', 'topics' => NewsletterTopics::ALL]);
         $checkout = $this->abandoned('Cliente@Exemplo.pt');
         $this->abandoned('leitor@exemplo.pt');
         $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now());

@@ -91,7 +91,8 @@ const backofficeNavItems: NavItem[] = [
         icon: TicketPercent,
     },
     {
-        title: 'Newsletter',
+        // A newsletter e os outros tipos de campanha (o caminho ficou).
+        title: 'Campanhas',
         href: '/admin/newsletter',
         icon: Mail,
     },

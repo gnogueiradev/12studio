@@ -42,6 +42,8 @@ export type ContactSubscription = {
     status: string;
     source: string;
     consentVersion: number;
+    /** Os temas que aceitou (`NEWSLETTER_TOPICS`); uma v1 só tem o resumo mensal. */
+    topics: string[];
     confirmedAt: string | null;
     unsubscribedAt: string | null;
     createdAt: string | null;
@@ -97,6 +99,11 @@ export const EMAIL_KINDS = [
     { value: 'order_payment_received', label: 'Pagamento recebido' },
     { value: 'order_shipped', label: 'Encomenda enviada' },
     { value: 'newsletter', label: 'Newsletter' },
+    // As campanhas dos outros tipos (`CampaignType::kind`).
+    { value: 'campaign_launch', label: 'Campanha: lançamento' },
+    { value: 'campaign_promo', label: 'Campanha: promoção' },
+    { value: 'campaign_customers', label: 'Campanha: clientes' },
+    { value: 'campaign_service', label: 'Campanha: aviso de serviço' },
     { value: 'newsletter_confirmation', label: 'Confirmação da newsletter' },
     { value: 'newsletter_invite', label: 'Convite para a newsletter' },
     { value: 'customer_login_link', label: 'Link de entrada' },
@@ -113,6 +120,16 @@ export const EMAIL_KINDS = [
     { value: 'order_cancelled', label: 'Encomenda cancelada' },
     { value: 'order_refunded', label: 'Encomenda reembolsada' },
     { value: 'back_in_stock', label: 'Voltou ao stock' },
+    // O `emailKind()` do NewsletterWelcomeMail; as linhas das automações levam o passo.
+    { value: 'newsletter_welcome', label: 'Boas-vindas da newsletter' },
+    {
+        value: 'newsletter_welcome_1',
+        label: 'Boas-vindas da newsletter: a história',
+    },
+    {
+        value: 'newsletter_welcome_2',
+        label: 'Boas-vindas da newsletter: os mais procurados',
+    },
     { value: 'conversation_opened', label: 'Conversa aberta' },
     { value: 'conversation_replied', label: 'Resposta a conversa' },
     { value: 'api_key_created', label: 'Chave API criada' },
@@ -132,6 +149,16 @@ export const SUBSCRIPTION_SOURCES = [
     { value: 'purchase', label: 'Compra' },
     { value: 'account', label: 'Conta' },
     { value: 'waitlist', label: 'Lista de espera' },
+    { value: 'footer', label: 'Rodapé' },
+    { value: 'preferences', label: 'Centro de preferências' },
+] as const;
+
+/** Os temas da newsletter (`App\Newsletter\NewsletterTopics`), pela ordem de lá. */
+export const NEWSLETTER_TOPICS = [
+    { value: 'monthly', label: 'Resumo mensal' },
+    { value: 'news', label: 'Novidades' },
+    { value: 'promos', label: 'Promoções' },
+    { value: 'reminders', label: 'Lembretes de compras' },
 ] as const;
 
 export const EMAIL_FAMILIES = [
@@ -154,6 +181,7 @@ export const EMAIL_STATUSES = [
 export const SKIP_REASONS = [
     { value: 'suppressed', label: 'Endereço suprimido' },
     { value: 'no_consent', label: 'Sem consentimento' },
+    { value: 'no_topic', label: 'Tema não escolhido' },
     { value: 'no_customer_base', label: 'Fora da base de clientes' },
     { value: 'quiet_hours', label: 'Horas de silêncio' },
     { value: 'daily_cap', label: 'Limite diário' },

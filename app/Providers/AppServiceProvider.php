@@ -210,6 +210,11 @@ class AppServiceProvider extends ServiceProvider
             Limit::perDay(10)->by('conversations:inbox:'.$this->inbox($request)),
         ]);
 
+        // Os links dos emails da newsletter (confirmar, sair, preferencias):
+        // portas publicas, guardadas pela assinatura ou pelo segredo. 30 por
+        // minuto por IP chegam para quem abre e clica; nao para adivinhar.
+        RateLimiter::for('newsletter-links', fn (Request $request): Limit => Limit::perMinute(30)->by('newsletter-links:'.ClientIp::key($request)));
+
         // O carrinho: 60 escritas por minuto por IP (um duplo clique nao chega
         // la, um robo sim), e 600 por dia, para um robo lento tambem parar
         // (cada carrinho novo e uma linha na BD).
@@ -238,6 +243,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('stock-alert', fn (Request $request): array => [
             Limit::perMinute(5)->by('stock-alert:'.ClientIp::key($request)),
             Limit::perDay(20)->by('stock-alert:day:'.ClientIp::key($request)),
+        ]);
+
+        // A inscricao na newsletter, no rodape: cada uma manda um email a um
+        // endereco que o visitante escolhe. Cinco por minuto por IP chegam para
+        // quem se engana; 20 por dia, para uma casa inteira atras do mesmo IP.
+        RateLimiter::for('newsletter-signup', fn (Request $request): array => [
+            Limit::perMinute(5)->by('newsletter-signup:'.ClientIp::key($request)),
+            Limit::perDay(20)->by('newsletter-signup:day:'.ClientIp::key($request)),
         ]);
 
         // O cadeado do login (/acesso/<segredo>): adivinhar o segredo.

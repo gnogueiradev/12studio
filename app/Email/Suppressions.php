@@ -4,6 +4,7 @@ namespace App\Email;
 
 use App\Models\EmailSuppression;
 use App\Models\PromoCode;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -79,11 +80,54 @@ class Suppressions
 
     public function blocks(string $email, string $family): bool
     {
-        if ($family === EmailFamily::INTERNAL || PromoCode::normalizeEmail($email) === null) {
+        $query = self::blocking($family);
+
+        if ($query === null || PromoCode::normalizeEmail($email) === null) {
             return false;
         }
 
-        $query = EmailSuppression::query()->where('email_hash', self::hash($email));
+        return $query->where('email_hash', self::hash($email))->exists();
+    }
+
+    /**
+     * Os hashes que bloqueiam esta familia, lidos de uma vez, para quem conta
+     * ou filtra muitos emails sem uma consulta por email (os destinatarios de
+     * uma campanha). Diz sempre o mesmo que o `blocks`:
+     * `isset(blockedHashes($family)[hash($email)])`.
+     *
+     * @return array<string, true>
+     */
+    public function blockedHashes(string $family): array
+    {
+        $query = self::blocking($family);
+
+        if ($query === null) {
+            return [];
+        }
+
+        $hashes = [];
+
+        foreach ($query->pluck('email_hash') as $hash) {
+            $hashes[(string) $hash] = true;
+        }
+
+        return $hashes;
+    }
+
+    /**
+     * As supressoes que bloqueiam esta familia: a regra unica, que o `blocks`
+     * e o `blockedHashes` usam. Null: nenhuma (a equipa e as chaves API nunca
+     * se bloqueiam).
+     *
+     * @return Builder<EmailSuppression>|null
+     */
+    private static function blocking(string $family): ?Builder
+    {
+        if ($family === EmailFamily::INTERNAL) {
+            return null;
+        }
+
+        $query = EmailSuppression::query();
 
         // Nos transacionais so um hard_bounce bloqueia: ninguem fica sem a
         // fatura por se ter queixado de uma newsletter.
@@ -91,7 +135,7 @@ class Suppressions
             $query->where('reason', EmailSuppression::REASON_HARD_BOUNCE);
         }
 
-        return $query->exists();
+        return $query;
     }
 
     public function reasonFor(string $email): ?string

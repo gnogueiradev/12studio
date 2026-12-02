@@ -2,17 +2,20 @@
 
 namespace App\Models;
 
+use App\Campaigns\CampaignType;
 use Carbon\CarbonImmutable;
 use Database\Factories\NewsletterFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Uma newsletter mensal. So se escreve enquanto e rascunho; depois de sair
- * fica como foi enviada.
+ * Uma campanha: a newsletter mensal ou outro tipo de `CampaignType`. So se
+ * escreve enquanto e rascunho ou agendada; depois de sair fica como foi
+ * enviada. Uma linha de antes dos tipos (`type` nulo) e uma `newsletter`.
  *
  * @property int $id
  * @property string $subject
@@ -28,6 +31,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $created_by
  * @property CarbonImmutable|null $started_at
  * @property CarbonImmutable|null $finished_at
+ * @property string|null $type
+ * @property array<string, mixed>|null $segment
+ * @property CarbonImmutable|null $scheduled_at
+ * @property CarbonImmutable|null $cancelled_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
@@ -35,6 +42,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'subject', 'preheader', 'sections', 'status', 'html', 'text',
     'recipients_count', 'sent_count', 'failed_count', 'unknown_count',
     'created_by', 'started_at', 'finished_at',
+    'type', 'segment', 'scheduled_at', 'cancelled_at',
 ])]
 class Newsletter extends Model
 {
@@ -46,6 +54,12 @@ class Newsletter extends Model
     public const STATUS_SENDING = 'sending';
 
     public const STATUS_SENT = 'sent';
+
+    /** Agendada: arranca sozinha a partir de `scheduled_at`. Ainda se pode mexer. */
+    public const STATUS_SCHEDULED = 'scheduled';
+
+    /** Cancelada antes de arrancar. */
+    public const STATUS_CANCELLED = 'cancelled';
 
     /**
      * @return array<string, string>
@@ -60,6 +74,9 @@ class Newsletter extends Model
             'unknown_count' => 'integer',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
+            'segment' => 'array',
+            'scheduled_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 
@@ -80,9 +97,30 @@ class Newsletter extends Model
             ->where('source_type', OutboundEmail::SOURCE_NEWSLETTER);
     }
 
+    /** O tipo de campanha; as linhas de antes dos tipos sao newsletters. */
+    public function campaignType(): string
+    {
+        return $this->type ?? CampaignType::NEWSLETTER;
+    }
+
+    /**
+     * As agendadas cuja hora ja chegou em `$now`. As datas guardam-se no
+     * fuso da aplicacao (UTC): `$now` converte-se antes de comparar.
+     *
+     * @param  Builder<Newsletter>  $query
+     * @return Builder<Newsletter>
+     */
+    public function scopeDueAt(Builder $query, CarbonImmutable $now): Builder
+    {
+        return $query
+            ->where('status', self::STATUS_SCHEDULED)
+            ->where('scheduled_at', '<=', $now->setTimezone((string) config('app.timezone')));
+    }
+
+    /** Um rascunho ou uma agendada (que ainda nao arrancou). */
     public function isEditable(): bool
     {
-        return $this->status === self::STATUS_DRAFT;
+        return in_array($this->status, [self::STATUS_DRAFT, self::STATUS_SCHEDULED], true);
     }
 
     /**

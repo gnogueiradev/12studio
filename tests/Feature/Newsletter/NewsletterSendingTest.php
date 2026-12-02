@@ -3,6 +3,7 @@
 namespace Tests\Feature\Newsletter;
 
 use App\Alerts\AlertChannel;
+use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
 use App\Email\OutboxGate;
@@ -15,6 +16,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
 use App\Newsletter\NewsletterSender;
+use App\Newsletter\NewsletterTopics;
 use App\Newsletter\Subscriptions;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
@@ -217,6 +219,11 @@ class NewsletterSendingTest extends TestCase
             $this->assertStringContainsString(e($url), (string) $email->getHtmlBody());
             $this->assertStringContainsString($url, (string) $email->getTextBody());
             $this->assertStringNotContainsString('__UNSUBSCRIBE_URL__', (string) $email->getHtmlBody());
+            $preferences = app(Subscriptions::class)->preferencesUrl($subscription);
+            $this->assertStringContainsString(e($preferences), (string) $email->getHtmlBody());
+            $this->assertStringContainsString($preferences, (string) $email->getTextBody());
+            $this->assertStringNotContainsString('__PREFERENCES_URL__', (string) $email->getHtmlBody());
+            $this->assertStringNotContainsString('__PREFERENCES_URL__', (string) $email->getTextBody());
             $this->assertStringNotContainsString('__UNSUBSCRIBE_URL__', (string) $email->getTextBody());
             $this->assertSame("<{$url}>", $email->getHeaders()->get('List-Unsubscribe')?->getBodyAsString());
             $this->assertSame('List-Unsubscribe=One-Click', $email->getHeaders()->get('List-Unsubscribe-Post')?->getBodyAsString());
@@ -806,6 +813,40 @@ class NewsletterSendingTest extends TestCase
         $this->assertSame(1, $newsletter->fresh()->recipients_count);
     }
 
+    public function test_only_the_newsletter_type_asks_to_confirm_a_recent_send(): void
+    {
+        NewsletterSubscription::factory()->withTopics(NewsletterTopics::ALL)->create(['email' => 'ana@exemplo.pt']);
+        $this->actingAs(User::factory()->admin()->create());
+
+        // Uma promocao ha 10 dias nao conta para o "1 por mes" da newsletter.
+        Newsletter::factory()->create([
+            'type' => CampaignType::PROMO,
+            'status' => Newsletter::STATUS_SENT,
+            'started_at' => now()->subDays(10),
+            'finished_at' => now()->subDays(10),
+        ]);
+        $newsletter = Newsletter::factory()->create(['type' => CampaignType::NEWSLETTER]);
+
+        $this->assertNull($this->sender()->monthlyWarning($newsletter));
+        $this->post(route('admin.newsletter.send', $newsletter))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
+        $this->sender()->sendBatch();
+
+        // E uma promocao nao pede a confirmacao, mesmo com a newsletter de agora.
+        $promo = Newsletter::factory()->create(['type' => CampaignType::PROMO]);
+
+        $this->assertNull($this->sender()->monthlyWarning($promo));
+        $this->post(route('admin.newsletter.send', $promo))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+        $this->assertSame(Newsletter::STATUS_SENDING, $promo->fresh()->status);
+
+        // Uma newsletter nova volta a pedir: a ultima newsletter saiu hoje.
+        $this->assertSame(0, $this->sender()->monthlyWarning(Newsletter::factory()->create()));
+    }
+
     public function test_after_25_days_it_sends_without_asking(): void
     {
         $this->subscriber('ana@exemplo.pt');
@@ -849,7 +890,8 @@ class NewsletterSendingTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())
             ->get(route('admin.newsletter.edit', $newsletter))
             ->assertInertia(fn ($page) => $page
-                ->where('confirmedCount', 2)
+                // O numero de inscritos so vai para a lista, que o mostra.
+                ->missing('confirmedCount')
                 ->where('delivery.recipients', 2)
                 ->where('delivery.sent', 1)
                 ->where('delivery.failed', 1)
@@ -868,7 +910,7 @@ class NewsletterSendingTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())
             ->get(route('admin.newsletter.edit', $newsletter))
             ->assertInertia(fn ($page) => $page
-                ->where('newsletter.status', Newsletter::STATUS_SENDING)
+                ->where('campaign.status', Newsletter::STATUS_SENDING)
                 ->where('delivery.pending', 2)
                 ->where('delivery.waiting', 2));
 

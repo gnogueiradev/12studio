@@ -5,6 +5,8 @@ import { Panel } from '@/components/admin/panel';
 import { Button } from '@/components/ui/button';
 import { create } from '@/routes/admin/newsletter';
 import type {
+    CampaignTypeOption,
+    CategoryOption,
     KnownMedia,
     KnownProducts,
     NewsletterTemplateDetail,
@@ -15,6 +17,8 @@ type Props = {
     templates: NewsletterTemplateOption[];
     /** O modelo pedido em `?modelo=`, ou null para começar em branco. */
     fromTemplate: NewsletterTemplateDetail | null;
+    types: CampaignTypeOption[];
+    categories: CategoryOption[];
     knownProducts: KnownProducts;
     knownMedia: KnownMedia;
 };
@@ -22,16 +26,18 @@ type Props = {
 export default function NewsletterCreate({
     templates,
     fromTemplate,
+    types,
+    categories,
     knownProducts,
     knownMedia,
 }: Props) {
     return (
         <>
-            <Head title="Nova newsletter" />
+            <Head title="Nova campanha" />
             <div className="flex h-full w-full max-w-[1400px] flex-1 flex-col gap-4 p-6 pb-10">
                 <PageHeader
-                    title="Nova newsletter"
-                    description="Escreve o rascunho; só sai quando a enviares."
+                    title="Nova campanha"
+                    description="Escreve o rascunho; só sai quando a enviares ou agendares."
                 />
                 {templates.length > 0 && (
                     <Panel
@@ -83,6 +89,8 @@ export default function NewsletterCreate({
                                   sections: fromTemplate.sections,
                               }
                     }
+                    types={types}
+                    categories={categories}
                     knownProducts={knownProducts}
                     knownMedia={knownMedia}
                 />

@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\NewsletterSubscription;
 use App\Models\NotifySubscription;
+use App\Newsletter\NewsletterTopics;
 use App\Newsletter\Subscriptions;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
@@ -13,9 +14,15 @@ use Illuminate\Database\Eloquent\Builder;
  * na newsletter. Quem ja tem uma inscricao (confirmada, saida ou pendente de
  * outra origem) nao e convidado. `invited_at` grava-se antes do email sair:
  * um crash a meio nunca convida a mesma pessoa duas vezes.
+ *
+ * O convite pede os temas da loja (`TOPICS`), sem os lembretes de compras:
+ * quem deixou o email na pagina "em breve" nao pediu avisos de um carrinho.
  */
 class InviteWaitlistCommand extends Command
 {
+    /** Os temas que o convite confirma: todos menos `reminders`. */
+    private const TOPICS = [NewsletterTopics::MONTHLY, NewsletterTopics::NEWS, NewsletterTopics::PROMOS];
+
     /**
      * @var string
      */
@@ -48,7 +55,7 @@ class InviteWaitlistCommand extends Command
                     continue;
                 }
 
-                $subscriptions->request($entry->email, NewsletterSubscription::SOURCE_WAITLIST);
+                $subscriptions->request($entry->email, NewsletterSubscription::SOURCE_WAITLIST, null, self::TOPICS);
             }
 
             $invited++;
