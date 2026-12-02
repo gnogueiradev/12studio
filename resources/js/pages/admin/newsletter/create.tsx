@@ -18,6 +18,8 @@ type Props = {
     templates: NewsletterTemplateOption[];
     /** O modelo pedido em `?modelo=`, ou null para começar em branco. */
     fromTemplate: NewsletterTemplateDetail | null;
+    /** O tipo e o assunto pedidos no URL (o calendário de datas): só pré-preenchem. */
+    prefill: { type: string | null; subject: string | null };
     types: CampaignTypeOption[];
     categories: CategoryOption[];
     /** As línguas que se podem escolher. */
@@ -29,6 +31,7 @@ type Props = {
 export default function NewsletterCreate({
     templates,
     fromTemplate,
+    prefill,
     types,
     categories,
     locales,
@@ -82,15 +85,21 @@ export default function NewsletterCreate({
                     </Panel>
                 )}
                 <NewsletterEditor
-                    key={fromTemplate?.id ?? 'blank'}
+                    key={`${fromTemplate?.id ?? 'blank'}-${prefill.type}-${prefill.subject}`}
                     newsletter={null}
                     initial={
-                        fromTemplate === null
+                        fromTemplate === null &&
+                        prefill.type === null &&
+                        prefill.subject === null
                             ? undefined
                             : {
-                                  subject: fromTemplate.subject ?? '',
-                                  preheader: fromTemplate.preheader ?? '',
-                                  sections: fromTemplate.sections,
+                                  subject:
+                                      prefill.subject ??
+                                      fromTemplate?.subject ??
+                                      '',
+                                  preheader: fromTemplate?.preheader ?? '',
+                                  sections: fromTemplate?.sections ?? [],
+                                  type: prefill.type ?? undefined,
                               }
                     }
                     types={types}

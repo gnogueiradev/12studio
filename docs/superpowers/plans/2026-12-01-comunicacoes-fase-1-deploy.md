@@ -384,3 +384,16 @@ No deploy não muda nada: não há migração e o agendador fica igual. A automa
     - Quem comprou a 29 de fevereiro recebe-o a 28 de fevereiro nos anos que não são bissextos.
 43. **Um dia sem agendador perde os aniversários desse dia.** Não há recuperação.
 44. **Antes de ligar, revê o texto** (Marketing → Templates, "Aniversário da primeira compra") e as traduções em espanhol, inglês e francês.
+
+## Fase 9: calendário de datas sazonais
+
+No deploy há uma migração aditiva: a tabela nova `marketing_dates`, para as tuas próprias datas. O `php artisan migrate` do deploy trata dela. O agendador fica igual.
+
+45. **"Próximas datas"** (Marketing → Painel) mostra as datas sazonais dos próximos 90 dias e até quando convém preparar a campanha de cada uma. A contagem é feita pelo dia de Lisboa.
+    - Datas do catálogo: Ano Novo, Dia dos Namorados, Dia do Pai, Páscoa, Dia da Mãe, Dia da Criança, regresso às aulas, Halloween, Black Friday, Cyber Monday e Natal.
+    - O calendário só sugere. Não agenda nem manda nada.
+46. **"Criar campanha"** abre uma campanha nova do tipo Promoção, com um assunto sugerido. Os assuntos não prometem descontos. Podes mudar tudo antes de gravar.
+47. **"Gerir datas":** acrescenta as tuas próprias datas (nome, dia, dias de antecedência de 0 a 90, assunto opcional) ou esconde as do catálogo que não te interessam.
+    - Qualquer admin pode fazê-lo, sem password, porque nada disto manda emails.
+    - Uma data a 29 de fevereiro aparece a 28 nos anos que não são bissextos.
+48. **MCP:** a ferramenta de leitura `marketing_calendar` dá as mesmas datas (por omissão, 90 dias a partir de hoje, até 365).

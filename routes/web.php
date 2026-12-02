@@ -153,6 +153,16 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
             ->name('marketing.rules');
 
+        // O calendario de datas sazonais (App\Marketing\SeasonalCalendar):
+        // qualquer admin acrescenta e apaga as suas e esconde as do catalogo.
+        Route::post('marketing/datas', [Admin\Marketing\CalendarController::class, 'store'])
+            ->name('marketing.dates.store');
+        Route::post('marketing/datas/catalogo', [Admin\Marketing\CalendarController::class, 'visibility'])
+            ->name('marketing.dates.visibility');
+        Route::delete('marketing/datas/{date}', [Admin\Marketing\CalendarController::class, 'destroy'])
+            ->whereNumber('date')
+            ->name('marketing.dates.destroy');
+
         // Os contactos (App\Marketing\Contacts). A ficha abre por uma chave
         // cifrada (App\Marketing\ContactKey): o email nunca vai no URL.
         Route::get('marketing/contactos', [Admin\Marketing\ContactController::class, 'index'])
