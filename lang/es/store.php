@@ -130,6 +130,14 @@ return [
         'selected' => 'Tu elección',
     ],
 
+    'stock_alert' => [
+        'title' => 'Avísame cuando vuelva',
+        'text' => 'Esta pieza se ha agotado. Déjanos tu email y te avisaremos una vez, cuando vuelva a estar disponible.',
+        'email' => 'Tu email',
+        'submit' => 'Avísame',
+        'sent' => 'Te avisaremos cuando vuelva.',
+    ],
+
     'error' => [
         'title_404' => 'Página no encontrada',
         'text_404' => 'La dirección puede estar mal, o la página ya no existe.',

@@ -13,6 +13,7 @@ use App\Http\Controllers\Store\NewsletterSubscriptionController;
 use App\Http\Controllers\Store\PageController;
 use App\Http\Controllers\Store\ProductController;
 use App\Http\Controllers\Store\PurchaseController;
+use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
 use Illuminate\Support\Facades\Route;
 
@@ -99,6 +100,14 @@ $storefront = function (): void {
         Route::post('entrar/google', [GoogleLoginController::class, 'redirect'])
             ->middleware('throttle:google-login')
             ->name('store.login.google');
+
+        // "Avisa-me quando voltar", numa variante esgotada. Responde sempre o
+        // mesmo (StockAlertController). O limite 'stock-alert' esta no
+        // AppServiceProvider.
+        Route::post('avisar-stock/{variant}', StockAlertController::class)
+            ->whereNumber('variant')
+            ->middleware('throttle:stock-alert')
+            ->name('store.stock-alert');
     });
 
     // Sair nunca da 404: fora do `shop.open`, para se poder sair com as

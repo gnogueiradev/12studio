@@ -1,0 +1,275 @@
+<?php
+
+namespace Tests\Feature\Automations;
+
+use App\Automations\Automations;
+use App\Automations\AutomationSender;
+use App\Automations\BackInStockAutomation;
+use App\Email\EmailFamily;
+use App\Email\GateDecision;
+use App\Email\Templates\TemplateCatalog;
+use App\Email\Templates\TemplatePreview;
+use App\Events\VariantRestocked;
+use App\Mail\BackInStockMail;
+use App\Models\AutomationRun;
+use App\Models\OutboundEmail;
+use App\Models\Product;
+use App\Models\StockAlert;
+use App\Models\User;
+use App\Models\Variant;
+use App\Services\StockService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
+use RuntimeException;
+use Tests\Feature\Email\Templates\ComparesMailFixtures;
+use Tests\TestCase;
+
+/**
+ * "Avisa-me quando voltar": quando o disponivel de uma variante passa de 0
+ * para mais de 0, cada aviso por avisar da um email (familia `request`), uma
+ * so vez. Se a variante voltar a esgotar antes de o email sair, salta.
+ */
+class BackInStockTest extends TestCase
+{
+    use ComparesMailFixtures;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Lisboa = UTC em novembro; dentro das horas de envio.
+        $this->travelTo(Carbon::parse('2026-11-25 10:00:00'));
+        $this->fixMailEnvironment();
+        Mail::fake();
+
+        $this->automations()->enable(BackInStockAutomation::KEY, null);
+    }
+
+    private function automations(): Automations
+    {
+        return app(Automations::class);
+    }
+
+    private function stock(): StockService
+    {
+        return app(StockService::class);
+    }
+
+    private function deliver(): void
+    {
+        app(AutomationSender::class)->sendBatch(100);
+    }
+
+    private int $products = 0;
+
+    /** Uma variante esgotada de um produto de stock, sem encomenda (o primeiro e o vaso). */
+    private function soldOut(int $reserved = 0): Variant
+    {
+        $slug = ++$this->products === 1 ? 'vaso-geometrico' : "vaso-{$this->products}";
+        $product = Product::factory()->create(['name' => 'Vaso Geométrico', 'slug' => $slug]);
+
+        return Variant::factory()->for($product)->create([
+            'stock' => $reserved,
+            'reserved_stock' => $reserved,
+            'size_label' => 'Grande',
+            'color_id' => null,
+            'material_id' => null,
+        ]);
+    }
+
+    private function alert(Variant $variant, string $email, array $attributes = []): StockAlert
+    {
+        return StockAlert::query()->create(['variant_id' => $variant->id, 'email' => $email, ...$attributes]);
+    }
+
+    /** @return list<AutomationRun> */
+    private function runs(): array
+    {
+        return AutomationRun::query()->where('automation', BackInStockAutomation::KEY)->orderBy('id')->get()->all();
+    }
+
+    public function test_restock_from_zero_schedules_one_email_per_alert(): void
+    {
+        $variant = $this->soldOut();
+        $ana = $this->alert($variant, 'ana@exemplo.pt');
+        $rui = $this->alert($variant, 'rui@exemplo.pt');
+        $old = $this->alert($variant, 'old@exemplo.pt', ['notified_at' => now()->subDays(3)]);
+        $other = $this->alert($this->soldOut(), 'ana@exemplo.pt');
+
+        // Desfeita a transacao de quem chama: nada.
+        try {
+            DB::transaction(function () use ($variant): void {
+                $this->stock()->increment($variant, 2, 'restock');
+
+                throw new RuntimeException('Desfaz.');
+            });
+        } catch (RuntimeException) {
+            // De proposito.
+        }
+
+        $this->assertSame([], $this->runs());
+
+        // Dentro de uma transacao, so depois do commit.
+        DB::transaction(function () use ($variant): void {
+            $this->stock()->increment($variant->refresh(), 3, 'restock');
+
+            $this->assertSame([], $this->runs());
+        });
+
+        $runs = $this->runs();
+        $this->assertSame([$ana->id, $rui->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $runs));
+        $this->assertSame('stock_alert', $runs[0]->subject_type);
+        $this->assertSame(1, $runs[0]->step);
+        $this->assertSame(EmailFamily::REQUEST, $runs[0]->family);
+        $this->assertNotNull($ana->refresh()->notified_at);
+        $this->assertNotNull($rui->refresh()->notified_at);
+        $this->assertNull($other->refresh()->notified_at);
+        $this->assertSame(now()->subDays(3)->toDateTimeString(), $old->refresh()->notified_at?->toDateTimeString());
+
+        $rows = OutboundEmail::query()->orderBy('id')->get();
+        $this->assertCount(2, $rows);
+        $this->assertSame(['back_in_stock'], $rows->pluck('kind')->unique()->values()->all());
+        $this->assertSame([EmailFamily::REQUEST], $rows->pluck('family')->unique()->values()->all());
+
+        $this->deliver();
+
+        Mail::assertSent(BackInStockMail::class, 2);
+        $sent = null;
+        Mail::assertSent(BackInStockMail::class, function (BackInStockMail $mail) use (&$sent): bool {
+            if ($mail->hasTo('ana@exemplo.pt')) {
+                $sent = $mail;
+            }
+
+            return true;
+        });
+        $this->assertInstanceOf(BackInStockMail::class, $sent);
+        $sent->assertHasSubject('Voltou: Vaso Geométrico (Grande)');
+        $this->assertSame('https://loja.test/produtos/vaso-geometrico', $sent->productUrl);
+
+        ['html' => $html, 'text' => $text] = $this->renderMail($sent);
+
+        foreach ([$html, $text] as $part) {
+            $this->assertStringContainsString('já está disponível na 12studio', $part);
+            $this->assertStringContainsString('Ver a peça', $part);
+            $this->assertStringContainsString('https://loja.test/produtos/vaso-geometrico', $part);
+            $this->assertStringContainsString('Recebes este email porque pediste o aviso. Não voltamos a escrever sobre esta peça.', $part);
+            $this->assertStringNotContainsString('ofertas/sair', $part);
+            $this->assertStringNotContainsString('newsletter', $part);
+        }
+
+        $headers = $sent->headers()->text;
+        $this->assertSame(EmailFamily::REQUEST, $headers[EmailFamily::HEADER]);
+        $this->assertSame('back_in_stock', $headers[EmailFamily::KIND_HEADER]);
+        $this->assertArrayNotHasKey('List-Unsubscribe', $headers);
+
+        // Esgota e volta: os avisos ja servidos nao repetem; um novo sim.
+        $this->stock()->decrement($variant->refresh(), 3, 'sale');
+        $new = $this->alert($variant, 'bia@exemplo.pt');
+        $this->stock()->increment($variant->refresh(), 1, 'restock');
+
+        $this->assertSame([$ana->id, $rui->id, $new->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
+    }
+
+    public function test_restock_while_still_in_stock_does_nothing(): void
+    {
+        $variant = $this->soldOut();
+        $alert = $this->alert($variant, 'ana@exemplo.pt');
+        $variant->update(['stock' => 2]);
+
+        $seen = 0;
+        Event::listen(VariantRestocked::class, function () use (&$seen): void {
+            $seen++;
+        });
+
+        $this->stock()->increment($variant->refresh(), 3, 'restock');
+        $this->stock()->setAbsolute($variant->refresh(), 9);
+
+        $this->assertSame(0, $seen);
+        $this->assertSame([], $this->runs());
+        $this->assertNull($alert->refresh()->notified_at);
+
+        // O disponivel e o stock menos o reservado: 2 de 2 reservados e 0.
+        $reserved = $this->soldOut(2);
+        $this->alert($reserved, 'rui@exemplo.pt');
+        $this->stock()->increment($reserved, 1, 'restock');
+
+        $this->assertSame(1, $seen);
+        $this->assertCount(1, $this->runs());
+    }
+
+    public function test_sold_out_again_before_leaving_skips(): void
+    {
+        $variant = $this->soldOut();
+        $this->alert($variant, 'ana@exemplo.pt');
+        $this->stock()->increment($variant, 1, 'restock');
+        $this->stock()->decrement($variant->refresh(), 1, 'sale');
+
+        $hidden = $this->soldOut();
+        $this->alert($hidden, 'rui@exemplo.pt');
+        $this->stock()->increment($hidden, 1, 'restock');
+        $hidden->update(['active' => false]);
+
+        $this->deliver();
+
+        Mail::assertNothingSent();
+        $skipped = OutboundEmail::query()->where('status', OutboundEmail::STATUS_SKIPPED)->pluck('skip_reason')->all();
+        $this->assertSame([GateDecision::REASON_NO_LONGER_APPLIES, GateDecision::REASON_NO_LONGER_APPLIES], $skipped);
+    }
+
+    public function test_with_the_automation_off_the_alerts_wait_for_the_next_restock(): void
+    {
+        $this->automations()->disable(BackInStockAutomation::KEY, null);
+
+        $variant = $this->soldOut();
+        $alert = $this->alert($variant, 'ana@exemplo.pt');
+        $this->stock()->increment($variant, 1, 'restock');
+
+        $this->assertSame([], $this->runs());
+        $this->assertNull($alert->refresh()->notified_at);
+
+        $this->automations()->enable(BackInStockAutomation::KEY, null);
+        $this->stock()->decrement($variant->refresh(), 1, 'sale');
+        $this->stock()->increment($variant->refresh(), 1, 'restock');
+
+        $this->assertCount(1, $this->runs());
+        $this->assertNotNull($alert->refresh()->notified_at);
+    }
+
+    public function test_a_variant_no_longer_for_sale_keeps_its_alerts(): void
+    {
+        $variant = $this->soldOut();
+        $alert = $this->alert($variant, 'ana@exemplo.pt');
+        $variant->product->update(['status' => 'archived']);
+
+        $this->stock()->increment($variant->refresh(), 1, 'restock');
+
+        $this->assertSame([], $this->runs());
+        $this->assertNull($alert->refresh()->notified_at);
+    }
+
+    public function test_template_and_preview(): void
+    {
+        $definition = TemplateCatalog::get('back_in_stock');
+        $this->assertSame(EmailFamily::REQUEST, $definition->family);
+        $this->assertSame(['produto', 'marca'], array_keys($definition->variables));
+        $this->assertSame(['subject', 'intro', 'outro'], $definition->fieldNames());
+        $this->assertSame(['default' => 'Normal'], TemplatePreview::variants('back_in_stock'));
+        $this->assertSame(['back_in_stock'], $this->automations()->get(BackInStockAutomation::KEY)->templateKeys());
+
+        $admin = User::factory()->admin()->create();
+
+        $html = (string) $this->actingAs($admin)->get(route('admin.marketing.templates.preview', ['key' => 'back_in_stock']))
+            ->assertOk()
+            ->assertHeader('X-Template-Sample', '1')
+            ->assertHeader('X-Template-Subject', rawurlencode('Voltou: Vaso Geométrico (Grande)'))
+            ->getContent();
+
+        $this->assertStringContainsString('Ver a peça', $html);
+        $this->assertStringContainsString('Não voltamos a escrever sobre esta peça.', $html);
+        $this->assertDatabaseCount('products', 0);
+    }
+}

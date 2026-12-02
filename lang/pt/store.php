@@ -137,6 +137,14 @@ return [
         'selected' => 'A tua escolha',
     ],
 
+    'stock_alert' => [
+        'title' => 'Avisa-me quando voltar',
+        'text' => 'Esta peça esgotou. Deixa o teu email e avisamos-te uma vez, quando voltar ao stock.',
+        'email' => 'O teu email',
+        'submit' => 'Avisa-me',
+        'sent' => 'Avisamos-te quando voltar.',
+    ],
+
     'error' => [
         'title_404' => 'Página não encontrada',
         'text_404' => 'O endereço pode estar errado, ou a página já não existe.',

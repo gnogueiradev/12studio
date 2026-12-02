@@ -208,6 +208,23 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // O botao para a pagina do produto e a linha do rodape ficam
+            // fixos no Blade. Sem nome: o email foi escrito na montra.
+            new TemplateDefinition(
+                key: 'back_in_stock',
+                family: EmailFamily::REQUEST,
+                label: 'Voltou ao stock',
+                fields: self::layeredFields(),
+                variables: [
+                    'produto' => self::variable('Produto', 'Vaso Geométrico (Grande)'),
+                    'marca' => $order['marca'],
+                ],
+                defaults: [
+                    'subject' => 'Voltou: {{produto}}',
+                    'intro' => 'Pediste para te avisarmos: **{{produto}}** já está disponível na {{marca}}.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
             // Nas ofertas e nas boas-vindas, o painel do codigo, as condicoes
             // (com a validade) e a recusa ficam fixos no Blade.
             new TemplateDefinition(

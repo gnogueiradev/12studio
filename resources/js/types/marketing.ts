@@ -112,6 +112,7 @@ export const EMAIL_KINDS = [
     { value: 'order_in_production', label: 'Encomenda em produção' },
     { value: 'order_cancelled', label: 'Encomenda cancelada' },
     { value: 'order_refunded', label: 'Encomenda reembolsada' },
+    { value: 'back_in_stock', label: 'Voltou ao stock' },
     { value: 'conversation_opened', label: 'Conversa aberta' },
     { value: 'conversation_replied', label: 'Resposta a conversa' },
     { value: 'api_key_created', label: 'Chave API criada' },

@@ -232,6 +232,11 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('notify', fn (Request $request): Limit => Limit::perMinute(6)->by('notify:'.ClientIp::key($request)));
         RateLimiter::for('payment-link', fn (Request $request): Limit => Limit::perMinute(10)->by('payment-link:'.ClientIp::key($request)));
 
+        // O "Avisa-me quando voltar" da pagina do produto: 5 por minuto por
+        // IP chegam para quem pede duas ou tres pecas, nao para encher a
+        // tabela.
+        RateLimiter::for('stock-alert', fn (Request $request): Limit => Limit::perMinute(5)->by('stock-alert:'.ClientIp::key($request)));
+
         // O cadeado do login (/acesso/<segredo>): adivinhar o segredo.
         RateLimiter::for('login-gate', fn (Request $request): Limit => Limit::perMinute(10)->by('login-gate:'.ClientIp::key($request)));
 

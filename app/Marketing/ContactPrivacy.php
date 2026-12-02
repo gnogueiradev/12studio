@@ -13,7 +13,9 @@ use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\PromoCode;
 use App\Models\RepeatOffer;
+use App\Models\StockAlert;
 use App\Models\User;
+use App\Shop\CartQuoter;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -55,6 +57,7 @@ class ContactPrivacy
      *     promo_codes: array<int, array<string, mixed>>,
      *     emails: array<int, array<string, mixed>>,
      *     automation_runs: array<int, array<string, mixed>>,
+     *     stock_alerts: array<int, array<string, mixed>>,
      *     notes: array<int, array<string, mixed>>,
      *     suppression: string|null,
      * }
@@ -154,6 +157,17 @@ class ContactPrivacy
                     'skip_reason' => $run->skip_reason,
                     'created_at' => $this->date($run->created_at),
                 ])->values()->all(),
+            'stock_alerts' => $this->byEmail(StockAlert::query(), $email)
+                ->with(['variant.product', 'variant.color', 'variant.material'])
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (StockAlert $alert): array => [
+                    'product' => $alert->variant->product->name,
+                    'variant' => CartQuoter::variantLabel($alert->variant),
+                    'created_at' => $this->date($alert->created_at),
+                    'notified_at' => $this->date($alert->notified_at),
+                ])->values()->all(),
             'notes' => $this->byEmail(ContactNote::query(), $email)
                 ->with('author:id,name')
                 ->orderBy('created_at')
@@ -194,6 +208,7 @@ class ContactPrivacy
             $this->byEmail(NewsletterSubscription::query(), $email)->delete();
             $this->byEmail(NotifySubscription::query(), $email)->delete();
             $this->byEmail(ContactNote::query(), $email)->delete();
+            $this->byEmail(StockAlert::query(), $email)->delete();
             // As linhas da caixa de saida antes das corridas: a
             // `automation_run_id` nao tem chave estrangeira (ver a migracao).
             $this->byEmail(OutboundEmail::query(), $email)->delete();

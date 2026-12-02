@@ -112,7 +112,7 @@ class ContactPrivacyTest extends TestCase
 
         $this->assertSame([
             'email', 'account', 'newsletter', 'waitlist', 'customer_base', 'orders',
-            'offers', 'promo_codes', 'emails', 'automation_runs', 'notes', 'suppression',
+            'offers', 'promo_codes', 'emails', 'automation_runs', 'stock_alerts', 'notes', 'suppression',
         ], array_keys($export));
 
         $this->assertSame('ana@exemplo.pt', $export['email']);

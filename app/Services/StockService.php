@@ -4,10 +4,12 @@ namespace App\Services;
 
 use App\Alerts\StockAlerts;
 use App\Etsy\EtsyHooks;
+use App\Events\VariantRestocked;
 use App\Models\Order;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\Variant;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Unica via de escrita de `variants.stock`.
@@ -64,6 +66,11 @@ class StockService
     /**
      * Devolve stock (cancelamentos, reposicoes). Nunca falha: acrescentar
      * unidades nao tem invariante para violar.
+     *
+     * Quando o disponivel passa de 0 (ou menos) para mais de 0, despacha o
+     * `VariantRestocked` dentro da transacao da escrita: como e
+     * `ShouldDispatchAfterCommit`, so sai depois do commit (o desta, ou o de
+     * quem chama, se houver uma por fora).
      */
     public function increment(
         Variant $variant,
@@ -77,12 +84,21 @@ class StockService
             return;
         }
 
-        Variant::query()
-            ->whereKey($variant->getKey())
-            ->increment('stock', $qty);
+        DB::transaction(function () use ($variant, $qty, $reason, $order, $by, $note): void {
+            Variant::query()
+                ->whereKey($variant->getKey())
+                ->increment('stock', $qty);
 
-        $this->recordMovement($variant, $qty, $reason, $order, $by, $note);
-        $variant->refresh();
+            $this->recordMovement($variant, $qty, $reason, $order, $by, $note);
+            $variant->refresh();
+
+            $availableAfter = $variant->available_stock;
+
+            if ($availableAfter - $qty <= 0 && $availableAfter > 0) {
+                VariantRestocked::dispatch($variant);
+            }
+        });
+
         $this->alerts->moved($variant, $variant->stock - $qty, $variant->stock, $reason, $by, $note);
         $this->etsy->stockMoved($variant);
     }

@@ -130,6 +130,14 @@ return [
         'selected' => 'Votre choix',
     ],
 
+    'stock_alert' => [
+        'title' => 'Prévenez-moi quand il revient',
+        'text' => 'Cette pièce est épuisée. Laissez votre e-mail et nous vous préviendrons une fois, dès son retour en stock.',
+        'email' => 'Votre e-mail',
+        'submit' => 'Prévenez-moi',
+        'sent' => 'Nous vous préviendrons dès son retour.',
+    ],
+
     'error' => [
         'title_404' => 'Page introuvable',
         'text_404' => 'L’adresse est peut-être erronée, ou la page n’existe plus.',

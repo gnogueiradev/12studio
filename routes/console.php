@@ -10,6 +10,7 @@ use App\Models\CustomerLoginToken;
 use App\Models\McpActivity;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
+use App\Models\StockAlert;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Stringable;
@@ -52,8 +53,9 @@ $alertOnFailure(Schedule::command('mcp:prune-clients')
 // parados ha mais dias do que o cookie vive; compras que nao chegaram a
 // encomenda ao fim de 30 dias (sao dados pessoais de quem nao comprou);
 // ligacoes de entrada usadas ou expiradas ha mais de um dia; emails da caixa
-// de saida e corridas das automacoes com mais de 24 meses.
-$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class, AutomationRun::class]])
+// de saida e corridas das automacoes com mais de 24 meses; avisos de "voltou
+// ao stock" 30 dias depois de servidos, ou ao fim de 12 meses por servir.
+$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class, AutomationRun::class, StockAlert::class]])
     ->dailyAt('04:45')
     ->withoutOverlapping(), 'model:prune');
 

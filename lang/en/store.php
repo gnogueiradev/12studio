@@ -130,6 +130,14 @@ return [
         'selected' => 'Your choice',
     ],
 
+    'stock_alert' => [
+        'title' => 'Let me know when it’s back',
+        'text' => 'This piece is sold out. Leave your email and we’ll let you know once, when it’s back in stock.',
+        'email' => 'Your email',
+        'submit' => 'Notify me',
+        'sent' => 'We’ll let you know when it’s back.',
+    ],
+
     'error' => [
         'title_404' => 'Page not found',
         'text_404' => 'The address may be wrong, or the page no longer exists.',

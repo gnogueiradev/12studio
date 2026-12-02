@@ -5,6 +5,7 @@ namespace App\Email\Templates;
 use App\Email\EmailFamily;
 use App\Mail\AbandonedCartMail;
 use App\Mail\AbandonedPaymentMail;
+use App\Mail\BackInStockMail;
 use App\Mail\CareTipsMail;
 use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
@@ -23,9 +24,12 @@ use App\Mail\WinBackMail;
 use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\RepeatOffer;
+use App\Models\StockAlert;
 use App\Models\User;
+use App\Models\Variant;
 use Illuminate\Database\Eloquent\Collection;
 use InvalidArgumentException;
 
@@ -69,7 +73,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
+     * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
@@ -154,6 +158,9 @@ class TemplatePreview
                 $this->shippedSampleOrder(),
             ),
             'win_back' => $this->winBackMail($email, $shop),
+            // O ultimo aviso do contacto, ou uma peca de exemplo (so em
+            // memoria). O botao e so a loja.
+            'back_in_stock' => $this->backInStockMail($email, $shop),
             'repeat_offer', 'repeat_offer_reminder' => $this->offerMail($key, $email, $shop),
             'welcome_promo_code' => $this->welcomeMail($email),
             'newsletter_confirmation' => [new NewsletterConfirmationMail($shop), true],
@@ -260,6 +267,30 @@ class TemplatePreview
         }
 
         return [new WinBackMail((new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']), $shop, $shop), true];
+    }
+
+    /**
+     * @return array{0: BackInStockMail, 1: bool}
+     */
+    private function backInStockMail(?string $email, string $shop): array
+    {
+        $alert = $email === null ? null : StockAlert::query()
+            ->where('email', $email)
+            ->whereHas('variant')
+            ->with(['variant.product', 'variant.color', 'variant.material'])
+            ->orderByDesc('id')
+            ->first();
+
+        if ($alert !== null) {
+            return [new BackInStockMail($alert->variant, $shop), false];
+        }
+
+        $variant = (new Variant)->forceFill(['size_label' => 'Grande', 'color_id' => null, 'material_id' => null]);
+        $variant->setRelation('product', (new Product)->forceFill(['name' => 'Vaso Geométrico', 'slug' => 'vaso-geometrico']));
+        $variant->setRelation('color', null);
+        $variant->setRelation('material', null);
+
+        return [new BackInStockMail($variant, $shop), true];
     }
 
     /**
