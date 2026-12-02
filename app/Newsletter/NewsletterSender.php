@@ -41,6 +41,9 @@ use RuntimeException;
  *   e reservado de forma atomica antes de ir ao servidor; o que ficar
  *   reservado de um crash passa a `unknown` e nunca se reenvia, como o que
  *   caiu depois de o servidor aceitar o DATA (pode ter sido entregue).
+ * - Uma de cada vez, salvo o aviso de servico (`CampaignType::SERVICE`): nao
+ *   espera por nenhuma que esteja a sair (`anotherIsSending`), e o
+ *   `sendBatch` trata-o primeiro. As outras continuam a esperar por ele.
  * - Depois de reservado, cada email passa pelo `OutboxGate` e pelo que a
  *   familia da linha pede (`skipReason`): salta (com o `skip_reason`) ou
  *   espera ate `next_attempt_at` sem gastar tentativas.
@@ -51,14 +54,14 @@ use RuntimeException;
  */
 class NewsletterSender
 {
-    private const ALREADY_STARTED = 'Esta newsletter já saiu.';
+    private const ALREADY_STARTED = 'Esta campanha já saiu.';
 
     private const CANCELLED = 'Esta campanha foi cancelada: já não se envia nem se agenda.';
 
-    private const ANOTHER_SENDING = 'Já há uma newsletter a sair. Espera que acabe.';
+    private const ANOTHER_SENDING = 'Já há uma campanha a sair. Espera que acabe.';
 
     /** Ver `OutboxDelivery::mailerSendsOnce`. */
-    private const MAILER_UNFIT = 'O serviço de email não está configurado para a newsletter (MAIL_MAILER=%s). Escolhe um servidor de email no .env antes de enviar.';
+    private const MAILER_UNFIT = 'O serviço de email não está configurado para as campanhas (MAIL_MAILER=%s). Escolhe um servidor de email no .env antes de enviar.';
 
     private const ONLY_SCHEDULED_CANCELS = 'Só se cancela uma campanha agendada, antes de começar a sair.';
 
@@ -284,14 +287,15 @@ class NewsletterSender
                 throw ValidationException::withMessages(['newsletter' => self::ALREADY_STARTED]);
             }
 
-            if ($this->anotherIsSending($newsletter)) {
-                throw ValidationException::withMessages(['newsletter' => self::ANOTHER_SENDING]);
-            }
-
             // O que esta gravado agora, e nao o que se leu antes do claim.
             // Numa copia: se a transacao se desfizer, o modelo de quem chamou
             // fica como estava.
             $campaign = Newsletter::query()->findOrFail($newsletter->id);
+
+            // Pelo tipo gravado: so o aviso de servico nao espera.
+            if ($this->anotherIsSending($campaign)) {
+                throw ValidationException::withMessages(['newsletter' => self::ANOTHER_SENDING]);
+            }
             $type = $campaign->campaignType();
             $campaign->segment = CampaignSegment::clean($type, $campaign->segment);
             $rendered = $this->renderer->render($campaign);
@@ -340,6 +344,10 @@ class NewsletterSender
     /**
      * Uma corrida do scheduler. Nunca lanca por causa de um email.
      *
+     * Trata uma campanha por corrida: um aviso de servico a sair primeiro
+     * (pode ter arrancado com outra a meio), senao a mais antiga. Cada uma
+     * acaba e conta so as suas linhas (`finishIfDone`, pelo `source_id`).
+     *
      * Manda ate `$limit` emails (null: `newsletter.per_minute`; 0: so marca os
      * `unknown` e fecha a newsletter que ja acabou) e devolve quantas linhas
      * tratou.
@@ -348,7 +356,11 @@ class NewsletterSender
     {
         $this->delivery->markStaleAsUnknown();
 
-        $newsletter = Newsletter::query()->where('status', Newsletter::STATUS_SENDING)->oldest('id')->first();
+        $newsletter = Newsletter::query()
+            ->where('status', Newsletter::STATUS_SENDING)
+            ->orderByRaw('case when type = ? then 0 else 1 end', [CampaignType::SERVICE])
+            ->oldest('id')
+            ->first();
 
         if ($newsletter === null) {
             return 0;
@@ -534,8 +546,17 @@ class NewsletterSender
         }
     }
 
+    /**
+     * Outra campanha a sair. O aviso de servico nunca espera (um atraso nas
+     * encomendas nao fica atras de uma promocao); as outras esperam por
+     * qualquer uma, o aviso incluido.
+     */
     private function anotherIsSending(Newsletter $newsletter): bool
     {
+        if ($newsletter->campaignType() === CampaignType::SERVICE) {
+            return false;
+        }
+
         return Newsletter::query()
             ->whereKeyNot($newsletter->id)
             ->where('status', Newsletter::STATUS_SENDING)

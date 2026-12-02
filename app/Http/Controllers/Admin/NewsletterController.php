@@ -326,8 +326,8 @@ class NewsletterController extends Controller
 
         $count = $newsletter->refresh()->recipients_count;
         $this->toast($count === 1
-            ? 'A newsletter vai sair para 1 pessoa.'
-            : "A newsletter vai sair para {$count} pessoas.");
+            ? 'A campanha vai sair para 1 pessoa.'
+            : "A campanha vai sair para {$count} pessoas.");
 
         return back();
     }

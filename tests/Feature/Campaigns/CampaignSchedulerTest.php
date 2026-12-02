@@ -8,7 +8,9 @@ use App\Campaigns\CampaignType;
 use App\Models\Category;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
+use App\Models\Order;
 use App\Models\OutboundEmail;
+use App\Models\User;
 use App\Newsletter\NewsletterSender;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -214,6 +216,95 @@ class CampaignSchedulerTest extends TestCase
         $this->assertSame($due->id, $this->scheduler()->startDue(CarbonImmutable::now()));
         $this->assertSame(Newsletter::STATUS_SENDING, $due->fresh()->status);
         $this->assertSame(Newsletter::STATUS_SCHEDULED, $later->fresh()->status);
+        Exceptions::assertNothingReported();
+    }
+
+    public function test_a_service_notice_starts_while_a_marketing_campaign_is_sending(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+        Order::factory()->paid()->create(['email' => 'cliente@exemplo.pt', 'sales_channel' => 'website']);
+        $promo = Newsletter::factory()->create(['type' => CampaignType::PROMO]);
+        $this->sender()->start($promo);
+        $notice = Newsletter::factory()->create([
+            'type' => CampaignType::SERVICE,
+            'segment' => ['key' => CampaignSegment::OPEN_ORDERS],
+            'status' => Newsletter::STATUS_SCHEDULED,
+            'scheduled_at' => '2026-12-02 09:59:00',
+        ]);
+        // Uma promocao que venceu continua a esperar pela outra.
+        $waiting = $this->scheduled('2026-12-02 09:58:00');
+        Exceptions::fake();
+
+        // O aviso de servico arranca a hora, com a promocao a sair.
+        $this->assertSame($notice->id, $this->scheduler()->startDue(CarbonImmutable::now()));
+        $this->assertSame(Newsletter::STATUS_SENDING, $notice->fresh()->status);
+        $this->assertSame(Newsletter::STATUS_SENDING, $promo->fresh()->status);
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $waiting->fresh()->status);
+
+        // E o "Enviar agora" de outro aviso tambem.
+        $now = Newsletter::factory()->create(['type' => CampaignType::SERVICE, 'segment' => ['key' => CampaignSegment::OPEN_ORDERS]]);
+        $this->actingAs(User::factory()->admin()->create())
+            ->post(route('admin.newsletter.send', $now))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(Newsletter::STATUS_SENDING, $now->fresh()->status);
+
+        // Tres a sair ao mesmo tempo: cada uma acaba com os seus numeros.
+        $this->sender()->sendBatch();
+        $this->sender()->sendBatch();
+        $this->sender()->sendBatch();
+
+        foreach ([$promo, $notice, $now] as $campaign) {
+            $campaign->refresh();
+            $this->assertSame(Newsletter::STATUS_SENT, $campaign->status);
+            $this->assertSame(1, $campaign->recipients_count);
+            $this->assertSame(1, $campaign->sent_count);
+            $this->assertSame(0, $campaign->failed_count);
+        }
+        $this->assertEqualsCanonicalizing(['ana@exemplo.pt', 'cliente@exemplo.pt', 'cliente@exemplo.pt'], $this->transport->recipients());
+        Exceptions::assertNothingReported();
+    }
+
+    public function test_a_service_notice_goes_out_before_the_campaign_that_was_already_sending(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'rui@exemplo.pt']);
+        Order::factory()->paid()->create(['email' => 'cliente@exemplo.pt', 'sales_channel' => 'website']);
+        $promo = Newsletter::factory()->create(['type' => CampaignType::PROMO]);
+        $this->sender()->start($promo);
+        $notice = Newsletter::factory()->create(['type' => CampaignType::SERVICE, 'segment' => ['key' => CampaignSegment::OPEN_ORDERS]]);
+        $this->sender()->start($notice);
+
+        // Um email por minuto: o aviso nao espera que a promocao acabe.
+        $this->sender()->sendBatch(1);
+        $this->assertSame(['cliente@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(Newsletter::STATUS_SENT, $notice->fresh()->status);
+        $this->assertSame(Newsletter::STATUS_SENDING, $promo->fresh()->status);
+    }
+
+    public function test_a_due_campaign_waiting_behind_a_sending_one_is_not_drafted_and_starts_after_it(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+        $sending = Newsletter::factory()->create(['type' => CampaignType::PROMO]);
+        $this->sender()->start($sending);
+        $due = $this->scheduled('2026-12-02 10:00:00');
+        Exceptions::fake();
+
+        $this->assertNull($this->scheduler()->startDue(CarbonImmutable::now()));
+
+        // Tres horas depois a outra ainda esta a sair: esta espera, sem voltar
+        // a rascunho (nao esta atrasada por culpa propria).
+        CarbonImmutable::setTestNow('2026-12-02 13:00:00');
+        $this->assertNull($this->scheduler()->startDue(CarbonImmutable::now()));
+        $due->refresh();
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $due->status);
+        $this->assertSame('2026-12-02 10:00:00', $due->scheduled_at?->format('Y-m-d H:i:s'));
+
+        // A outra acaba; no minuto seguinte, esta arranca.
+        $this->sender()->sendBatch();
+        $this->assertSame(Newsletter::STATUS_SENT, $sending->fresh()->status);
+        CarbonImmutable::setTestNow('2026-12-02 13:01:00');
+        $this->assertSame($due->id, $this->scheduler()->startDue(CarbonImmutable::now()));
+        $this->assertSame(Newsletter::STATUS_SENDING, $due->fresh()->status);
         Exceptions::assertNothingReported();
     }
 

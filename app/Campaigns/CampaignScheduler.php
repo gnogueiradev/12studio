@@ -15,16 +15,19 @@ use Throwable;
  * O arranque das campanhas agendadas, no inicio de cada `emails:send`.
  *
  * Uma de cada vez: com uma a sair, as que venceram esperam pelo minuto
- * seguinte a ela acabar, e arranca a que venceu ha mais tempo. Duas corridas
- * ao mesmo tempo podem ler a mesma agendada, mas o claim atomico do
- * `NewsletterSender::startScheduled` so deixa passar uma; a outra perdeu a
- * corrida, e isso nao e um erro.
+ * seguinte a ela acabar, e arranca a que venceu ha mais tempo. O aviso de
+ * servico (`CampaignType::SERVICE`) nao espera: arranca a hora, mesmo com
+ * outra a sair. Duas corridas ao mesmo tempo podem ler a mesma agendada, mas
+ * o claim atomico do `NewsletterSender::startScheduled` so deixa passar uma;
+ * a outra perdeu a corrida, e isso nao e um erro.
  *
  * Nenhuma campanha prende as outras nem sai fora de horas:
- * - atrasada mais de `LATE_AFTER_MINUTES` (o servidor parado, outra a sair
- *   durante horas) ja nao arranca sozinha: volta a rascunho, com um aviso,
- *   e passa-se a seguinte. Um aviso de servico nao espera pelas horas de
- *   silencio, e uma campanha de dias atras sairia de noite;
+ * - atrasada mais de `LATE_AFTER_MINUTES` por culpa propria (o servidor
+ *   parado) ja nao arranca sozinha: volta a rascunho, com um aviso, e
+ *   passa-se a seguinte. Um aviso de servico nao espera pelas horas de
+ *   silencio, e uma campanha de dias atras sairia de noite. A que so espera
+ *   por outra a sair nao esta atrasada: com uma a sair, ou uma que acabou ha
+ *   menos de `LATE_AFTER_MINUTES`, fica agendada e arranca a seguir;
  * - um erro da propria campanha (um segmento que deixou de servir, uma
  *   `ValidationException` do arranque): volta a rascunho, com um aviso, e
  *   passa-se a seguinte;
@@ -55,13 +58,11 @@ class CampaignScheduler
     {
         $this->draftTheLate($now);
 
-        if ($this->anyIsSending()) {
-            return null;
-        }
-
+        // Com uma a sair, so o aviso de servico arranca.
+        $onlyService = $this->anyIsSending();
         $tried = [];
 
-        while (($due = $this->nextDue($now, $tried)) !== null) {
+        while (($due = $this->nextDue($now, $tried, $onlyService)) !== null) {
             $tried[] = $due->id;
 
             try {
@@ -78,8 +79,9 @@ class CampaignScheduler
 
                 return $due->id;
             } catch (Throwable $exception) {
-                // Outra corrida arrancou uma entretanto: a vez e dela.
-                if ($this->anyIsSending()) {
+                // Outra corrida arrancou uma entretanto: a vez e dela (o
+                // aviso de servico nao espera por ninguem).
+                if (! $this->isService($due) && $this->anyIsSending()) {
                     return null;
                 }
 
@@ -121,24 +123,53 @@ class CampaignScheduler
      * marcada e anterior a `$now` menos esse tempo (as datas guardam-se ao
      * segundo).
      *
+     * Menos as que so esperam por outra: com uma campanha a sair, ou uma que
+     * acabou depois desse limite (esteve a sair durante a espera), a hora
+     * conta a partir de quando ficou livre. O aviso de servico nunca espera
+     * por outra: o atraso e sempre dele.
+     *
      * @return Builder<Newsletter>
      */
     private function lateAt(CarbonImmutable $now): Builder
     {
-        return Newsletter::query()->dueAt($now->subMinutes(self::LATE_AFTER_MINUTES)->subSecond());
+        $limit = $now->subMinutes(self::LATE_AFTER_MINUTES)->subSecond();
+        $stored = $limit->setTimezone((string) config('app.timezone'));
+
+        return Newsletter::query()
+            ->dueAt($limit)
+            ->where(fn (Builder $query) => $query
+                ->where('type', CampaignType::SERVICE)
+                ->orWhere(fn (Builder $query) => $query
+                    ->whereNotExists(fn ($blocker) => $blocker
+                        ->selectRaw('1')
+                        ->from('newsletters as blocker')
+                        ->where('blocker.status', Newsletter::STATUS_SENDING))
+                    ->whereNotExists(fn ($blocker) => $blocker
+                        ->selectRaw('1')
+                        ->from('newsletters as blocker')
+                        ->where('blocker.finished_at', '>', $stored))));
     }
 
     /**
+     * A agendada que venceu ha mais tempo; com `$onlyService`, so avisos de
+     * servico.
+     *
      * @param  list<int>  $tried
      */
-    private function nextDue(CarbonImmutable $now, array $tried): ?Newsletter
+    private function nextDue(CarbonImmutable $now, array $tried, bool $onlyService = false): ?Newsletter
     {
         return Newsletter::query()
             ->dueAt($now)
             ->whereKeyNot($tried)
+            ->when($onlyService, fn (Builder $query) => $query->where('type', CampaignType::SERVICE))
             ->orderBy('scheduled_at')
             ->orderBy('id')
             ->first();
+    }
+
+    private function isService(Newsletter $campaign): bool
+    {
+        return $campaign->campaignType() === CampaignType::SERVICE;
     }
 
     private function isStillDue(Newsletter $due, CarbonImmutable $now): bool

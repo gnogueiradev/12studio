@@ -251,7 +251,7 @@ class CampaignAdminTest extends TestCase
             ->assertSessionHasErrors(['newsletter' => 'Esta campanha foi cancelada: já não se envia nem se agenda.']);
         $sent = $this->campaign(CampaignType::PROMO, ['status' => Newsletter::STATUS_SENT]);
         $this->post(route('admin.newsletter.schedule', $sent), ['scheduled_at' => '2026-12-12T10:00'])
-            ->assertSessionHasErrors(['newsletter' => 'Esta newsletter já saiu.']);
+            ->assertSessionHasErrors(['newsletter' => 'Esta campanha já saiu.']);
     }
 
     public function test_a_cancelled_campaign_can_be_deleted_but_a_scheduled_one_cannot(): void
