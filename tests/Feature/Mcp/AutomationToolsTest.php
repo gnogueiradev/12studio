@@ -20,10 +20,12 @@ use App\Services\ApiKeyService;
 use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Mcp\Server\Testing\PendingTestResponse;
 use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
+use RuntimeException;
 use Tests\Feature\Automations\TestAutomation;
 use Tests\TestCase;
 
@@ -156,6 +158,30 @@ class AutomationToolsTest extends TestCase
         $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING], $rows[AbandonedCartAutomation::KEY]['families']);
         $this->assertSame([EmailFamily::CUSTOMER], $rows[RepeatOfferAutomation::KEY]['families']);
         $this->assertArrayNotHasKey('family', $rows[RepeatOfferAutomation::KEY]);
+    }
+
+    public function test_list_survives_a_failing_count(): void
+    {
+        Exceptions::fake();
+        $this->automations()->register(new class extends TestAutomation
+        {
+            public function due(CarbonImmutable $now): iterable
+            {
+                throw new RuntimeException('A consulta rebentou com ana@exemplo.pt.');
+            }
+        });
+
+        $this->reader()->tool(AutomationsListTool::class)
+            ->assertOk()
+            ->assertDontSee('@exemplo.pt')
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('automations.0.due_count', 0)
+                ->where('automations.11.key', TestAutomation::KEY)
+                ->where('automations.11.due_count', null)
+                ->etc());
+
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), TestAutomation::KEY)
+            && ! str_contains($exception->getMessage(), '@'));
     }
 
     public function test_enable_needs_the_second_call_with_the_token(): void

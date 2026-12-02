@@ -76,7 +76,8 @@ export default function AutomationsIndex({ automations, statsDays }: Props) {
         automations.find((automation) => automation.key === confirming) ?? null;
 
     const turnOn = () => {
-        if (pending === null) {
+        // Sem contagem não se liga: quem liga vê sempre quantos saem.
+        if (pending === null || pending.dueCount === null) {
             return;
         }
 
@@ -139,9 +140,11 @@ export default function AutomationsIndex({ automations, statsDays }: Props) {
                         pending === null ? null : (
                             <div className="flex flex-col gap-2">
                                 <p>
-                                    {pending.dueCount === 0
-                                        ? 'Ao ligar, não sai nenhum email já. Os próximos saem quando houver a quem os mandar.'
-                                        : `Ao ligar, saem já ${emails(pending.dueCount)}.`}
+                                    {pending.dueCount === null
+                                        ? 'Não deu para contar os emails desta automação. Tenta outra vez mais tarde.'
+                                        : pending.dueCount === 0
+                                          ? 'Ao ligar, não sai nenhum email já. Os próximos saem quando houver a quem os mandar.'
+                                          : `Ao ligar, saem já ${emails(pending.dueCount)}.`}
                                 </p>
                                 <InputError message={errors.expected} />
                             </div>
@@ -201,7 +204,11 @@ function AutomationPanel({
                             Desligar
                         </Button>
                     ) : (
-                        <Button size="sm" disabled={busy} onClick={onEnable}>
+                        <Button
+                            size="sm"
+                            disabled={busy || automation.dueCount === null}
+                            onClick={onEnable}
+                        >
                             Ligar
                         </Button>
                     )}
@@ -267,9 +274,11 @@ function Numbers({
             </dl>
             <p className="text-xs text-muted-foreground">
                 Agendados, saíram e à espera: nos últimos {statsDays} dias.{' '}
-                {automation.enabled
-                    ? `Por agendar no próximo varrimento: ${emails(automation.dueCount)}.`
-                    : `Se ligares agora, saem ${emails(automation.dueCount)}.`}
+                {automation.dueCount === null
+                    ? 'Não deu para contar os emails por sair; o erro ficou registado.'
+                    : automation.enabled
+                      ? `Por agendar no próximo varrimento: ${emails(automation.dueCount)}.`
+                      : `Se ligares agora, saem ${emails(automation.dueCount)}.`}
             </p>
             {skipped.length > 0 && (
                 <p className="text-xs text-muted-foreground">
@@ -287,11 +296,14 @@ function Numbers({
     );
 }
 
-function Figure({ title, value }: { title: string; value: number }) {
+/** Um número; null é um "—" (a contagem falhou). */
+function Figure({ title, value }: { title: string; value: number | null }) {
     return (
         <div className="rounded-lg bg-muted/50 px-3 py-2">
             <dt className="text-xs text-muted-foreground">{title}</dt>
-            <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+            <dd className="text-lg font-semibold tabular-nums">
+                {value ?? '—'}
+            </dd>
         </div>
     );
 }

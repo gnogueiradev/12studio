@@ -150,6 +150,24 @@ class Automations
     }
 
     /**
+     * O `dueCount` para mostrar: se a contagem rebentar, vai ao relatorio de
+     * erros (sem a excecao original, que pode trazer um email) e devolve
+     * null, para que uma automacao nao deite abaixo a lista inteira.
+     */
+    public function tryDueCount(string $key, CarbonImmutable $now): ?int
+    {
+        $this->get($key);
+
+        try {
+            return $this->dueCount($key, $now);
+        } catch (Throwable $exception) {
+            report(new RuntimeException("Automacao {$key}: a contagem do que sai falhou: ".class_basename($exception)));
+
+            return null;
+        }
+    }
+
+    /**
      * O varrimento: agenda os candidatos das automacoes ligadas. Devolve,
      * por chave (so as ligadas), quantos emails agendou.
      *

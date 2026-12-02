@@ -72,7 +72,8 @@ class AutomationController extends Controller
                 'settings' => $key === ReviewRequestAutomation::KEY
                     ? ['url' => ReviewRequestAutomation::reviewUrl()]
                     : null,
-                'dueCount' => $this->automations->dueCount($key, $now),
+                // Null se a contagem falhou: a pagina mostra "—" e nao deixa ligar.
+                'dueCount' => $this->automations->tryDueCount($key, $now),
                 'stats' => $this->automations->stats($key, $now->subDays(self::STATS_DAYS)),
             ];
         }
@@ -100,7 +101,13 @@ class AutomationController extends Controller
             return $this->unchanged($automation, 'ligada');
         }
 
-        if ((int) $validated['expected'] !== $this->automations->dueCount($key, CarbonImmutable::now())) {
+        $dueCount = $this->automations->tryDueCount($key, CarbonImmutable::now());
+
+        if ($dueCount === null) {
+            throw ValidationException::withMessages(['expected' => 'Não deu para contar os emails desta automação. Nada mudou; tenta outra vez mais tarde.']);
+        }
+
+        if ((int) $validated['expected'] !== $dueCount) {
             throw ValidationException::withMessages(['expected' => 'O número mudou entretanto. Vê outra vez.']);
         }
 

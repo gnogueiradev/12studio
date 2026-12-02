@@ -195,7 +195,10 @@ export type AutomationRow = {
     templates: { key: string; label: string }[];
     /** Só o pedido de opinião tem definições. */
     settings: { url: string | null } | null;
-    /** Quantos emails saem se se ligar agora. */
-    dueCount: number;
+    /**
+     * Quantos emails saem se se ligar agora; null se a contagem falhou (e
+     * então não se pode ligar).
+     */
+    dueCount: number | null;
     stats: AutomationStats;
 };

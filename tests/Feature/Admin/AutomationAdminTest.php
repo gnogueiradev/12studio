@@ -18,7 +18,9 @@ use App\Models\User;
 use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Inertia\Testing\AssertableInertia as Assert;
+use RuntimeException;
 use Tests\Feature\Automations\TestAutomation;
 use Tests\TestCase;
 
@@ -232,6 +234,54 @@ class AutomationAdminTest extends TestCase
         $this->assertSame(['type' => 'info', 'message' => 'Automação de teste: já está desligada. Nada mudou.'], session('inertia.flash_data.toast'));
         $this->assertSame($owner->id, $state->refresh()->enabled_by);
         $this->assertNull($state->enabled_at);
+    }
+
+    /** A de teste, com um `due()` que rebenta (com um email na mensagem). */
+    private function failingCount(): TestAutomation
+    {
+        $failing = new class extends TestAutomation
+        {
+            public function due(CarbonImmutable $now): iterable
+            {
+                throw new RuntimeException('A consulta rebentou com ana@exemplo.pt.');
+            }
+        };
+        $this->automations()->register($failing);
+
+        return $failing;
+    }
+
+    public function test_a_failing_count_does_not_break_the_page(): void
+    {
+        Exceptions::fake();
+        $this->failingCount();
+
+        $rows = $this->rowsByKey($this->admin());
+
+        // So essa fica sem numero; as outras contam.
+        $this->assertNull($rows[TestAutomation::KEY]['dueCount']);
+        $this->assertSame(0, $rows[RepeatOfferAutomation::KEY]['dueCount']);
+        $this->assertSame(0, $rows[TestAutomation::KEY]['stats']['scheduled']);
+
+        // O relatorio diz qual, sem o email.
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), TestAutomation::KEY)
+            && ! str_contains($exception->getMessage(), '@'));
+    }
+
+    public function test_enable_with_a_failing_count_changes_nothing(): void
+    {
+        Exceptions::fake();
+        $this->failingCount();
+
+        $this->actingAs($this->admin())
+            ->from(route('admin.marketing.automations.index'))
+            ->post(route('admin.marketing.automations.enable', TestAutomation::KEY), ['expected' => 0])
+            ->assertRedirect(route('admin.marketing.automations.index'))
+            ->assertSessionHasErrors(['expected' => 'Não deu para contar os emails desta automação. Nada mudou; tenta outra vez mais tarde.']);
+
+        $this->assertFalse($this->automations()->enabled(TestAutomation::KEY));
+        $this->assertDatabaseCount('automations', 0);
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => ! str_contains($exception->getMessage(), '@'));
     }
 
     public function test_review_url_is_validated(): void

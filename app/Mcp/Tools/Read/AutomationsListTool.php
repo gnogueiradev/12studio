@@ -25,7 +25,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('automations_list')]
 #[Title('Listar automações de email')]
-#[Description('Os emails que a loja manda sozinha (automações): chave, nome, descrição, famílias (todas as que os emails podem usar: o carrinho e o pagamento abandonados saem como "customer" ou, a quem ainda não é cliente, como "marketing"), se está ligada (e desde quando e por quem), os templates (chave, nome e versão; edita-os com template_get/template_save), os números dos últimos 30 dias (agendados, enviados, à espera e os que não saíram, por motivo) e "due_count": quantos emails saem já se for ligada agora. "external" quer dizer que o interruptor é o das definições da montra (as ofertas). Para ligar usa automation_enable; para desligar, automation_disable.')]
+#[Description('Os emails que a loja manda sozinha (automações): chave, nome, descrição, famílias (todas as que os emails podem usar: o carrinho e o pagamento abandonados saem como "customer" ou, a quem ainda não é cliente, como "marketing"), se está ligada (e desde quando e por quem), os templates (chave, nome e versão; edita-os com template_get/template_save), os números dos últimos 30 dias (agendados, enviados, à espera e os que não saíram, por motivo) e "due_count": quantos emails saem já se for ligada agora (null se a contagem falhou; nesse caso não a ligues). "external" quer dizer que o interruptor é o das definições da montra (as ofertas). Para ligar usa automation_enable; para desligar, automation_disable.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class AutomationsListTool extends StudioTool
@@ -77,7 +77,8 @@ class AutomationsListTool extends StudioTool
                     ],
                     $templates,
                 ),
-                'due_count' => $this->automations->dueCount($key, $now),
+                // Null se a contagem falhou (vai ao relatorio de erros).
+                'due_count' => $this->automations->tryDueCount($key, $now),
                 'stats' => $this->automations->stats($key, $now->subDays(self::STATS_DAYS)),
             ];
         }
