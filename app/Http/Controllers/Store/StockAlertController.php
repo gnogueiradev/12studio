@@ -9,8 +9,10 @@ use App\Http\Controllers\Controller;
 use App\Models\PromoCode;
 use App\Models\StockAlert;
 use App\Models\Variant;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -27,6 +29,11 @@ use Illuminate\Support\Facades\DB;
  */
 class StockAlertController extends Controller
 {
+    /** O cadeado por endereco: quanto dura e quanto se espera por ele. */
+    private const LOCK_SECONDS = 5;
+
+    private const LOCK_WAIT_SECONDS = 2;
+
     public function __construct(private readonly Suppressions $suppressions) {}
 
     public function __invoke(Request $request, int $variant): RedirectResponse
@@ -63,8 +70,23 @@ class StockAlertController extends Controller
      * No maximo `StockAlert::MAX_PENDING_PER_EMAIL` por servir por email:
      * voltar a armar um ja servido tambem conta. Acima disso nao se grava (e
      * o servido fica como estava).
+     *
+     * A contagem e a escrita correm sob um cadeado por endereco (so o hash
+     * do email no nome): a transacao do SQLite e diferida, e dois pedidos ao
+     * mesmo tempo liam a mesma contagem e passavam os dois o limite. Se o
+     * cadeado nao vier a tempo, nao se grava nada; a resposta e a de sempre.
      */
     private function remember(Variant $variant, string $email): void
+    {
+        try {
+            Cache::lock('stock-alert:'.hash('sha256', $email), self::LOCK_SECONDS)
+                ->block(self::LOCK_WAIT_SECONDS, fn () => $this->store($variant, $email));
+        } catch (LockTimeoutException) {
+            // Outro pedido do mesmo endereco esta a meio: este nao grava nada.
+        }
+    }
+
+    private function store(Variant $variant, string $email): void
     {
         DB::transaction(function () use ($variant, $email): void {
             $pending = StockAlert::query()->pending()->where('email', $email);

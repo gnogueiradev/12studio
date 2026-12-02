@@ -13,6 +13,7 @@ use App\Services\StoreSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Feature\Stripe\FakesStripe;
@@ -211,6 +212,29 @@ class StockAlertTest extends TestCase
         $this->assertSameAnswer($this->ask($variants[7], ['email' => 'ana@exemplo.pt']));
         $this->assertSame(5, $pending('ana@exemplo.pt'));
         $this->assertSame(7, StockAlert::query()->count());
+    }
+
+    public function test_requests_for_the_same_address_are_serialized(): void
+    {
+        $soldOut = $this->vaso()->variants()->where('stock', 0)->sole();
+
+        // Outro pedido do mesmo endereco esta a meio (o cadeado e pelo hash,
+        // do email ja normalizado): este nao grava nada e responde o mesmo.
+        $lock = Cache::lock('stock-alert:'.hash('sha256', 'ana@exemplo.pt'), 5);
+        $this->assertTrue($lock->get());
+
+        $this->assertSameAnswer($this->ask($soldOut, ['email' => ' Ana@Exemplo.PT ']));
+        $this->assertSame(0, StockAlert::query()->count());
+
+        // Outro endereco nao espera pelo da Ana.
+        $this->assertSameAnswer($this->ask($soldOut, ['email' => 'bia@exemplo.pt']));
+        $this->assertSame(['bia@exemplo.pt'], StockAlert::query()->pluck('email')->all());
+
+        // Livre o cadeado, grava-se como sempre, e o cadeado nao fica preso.
+        $lock->release();
+        $this->assertSameAnswer($this->ask($soldOut, ['email' => 'ana@exemplo.pt']));
+        $this->assertSame(1, StockAlert::query()->where('email', 'ana@exemplo.pt')->count());
+        $this->assertTrue(Cache::lock('stock-alert:'.hash('sha256', 'ana@exemplo.pt'), 5)->get());
     }
 
     public function test_honeypot_and_throttle(): void
