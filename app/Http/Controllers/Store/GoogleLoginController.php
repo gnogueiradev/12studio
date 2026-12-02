@@ -89,6 +89,7 @@ class GoogleLoginController extends Controller
                 // `email_verified`, um booleano. Qualquer outra coisa recusa.
                 ($google->getRaw()['email_verified'] ?? null) === true,
                 $google->getName(),
+                $locale,
             )
             : null;
 
@@ -102,7 +103,7 @@ class GoogleLoginController extends Controller
         // O Google provou o email, e a caixa (nunca marcada por omissao) e um
         // consentimento explicito: a inscricao fica logo confirmada.
         if (($pending['newsletter'] ?? false) === true) {
-            $this->newsletter->subscribeVerified((string) $user->email, NewsletterSubscription::SOURCE_GOOGLE, $user);
+            $this->newsletter->subscribeVerified((string) $user->email, NewsletterSubscription::SOURCE_GOOGLE, $user, locale: $locale);
         }
 
         // O caminho de volta ja leva o prefixo de idioma de onde a pessoa

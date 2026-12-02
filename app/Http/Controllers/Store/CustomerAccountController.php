@@ -137,7 +137,7 @@ class CustomerAccountController extends Controller
         $user = $this->user();
 
         if ($enabled) {
-            $this->newsletter->subscribeVerified((string) $user->email, NewsletterSubscription::SOURCE_ACCOUNT, $user);
+            $this->newsletter->subscribeVerified((string) $user->email, NewsletterSubscription::SOURCE_ACCOUNT, $user, locale: app()->getLocale());
         } else {
             $subscription = NewsletterSubscription::query()
                 ->where('email', PromoCode::normalizeEmail((string) $user->email))

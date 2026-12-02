@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Alerts\Labels;
 use App\Alerts\OrderAlerts;
+use App\Email\Locale\MailLocale;
 use App\Etsy\EtsyHooks;
 use App\Events\OrderItemProductionChanged;
 use App\Events\OrderStatusChanged;
@@ -303,6 +304,7 @@ class OrderService
      *     user_id?: int|null,
      *     customer_name: string,
      *     email: string,
+     *     locale?: string|null,
      *     phone: string|null,
      *     nif: string|null,
      *     shipping_address: array<string, mixed>|null,
@@ -325,6 +327,7 @@ class OrderService
                 'user_id' => $data['user_id'] ?? null,
                 'customer_name' => $data['customer_name'],
                 'email' => $data['email'],
+                'locale' => MailLocale::storable($data['locale'] ?? null),
                 'phone' => $data['phone'],
                 'nif' => $data['nif'],
                 'status' => 'pending_payment',

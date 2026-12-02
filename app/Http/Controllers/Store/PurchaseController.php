@@ -114,7 +114,7 @@ class PurchaseController extends Controller
         abort_if($checkout?->order === null, 404);
 
         if ($this->canJoinNewsletter($checkout)) {
-            $this->newsletter->request($checkout->order->email, NewsletterSubscription::SOURCE_PURCHASE);
+            $this->newsletter->request($checkout->order->email, NewsletterSubscription::SOURCE_PURCHASE, locale: app()->getLocale());
         }
 
         $this->toast(trans('store.newsletter.requested'));

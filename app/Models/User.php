@@ -45,10 +45,11 @@ use Laravel\Passport\HasApiTokens;
  * @property string|null $nif
  * @property string|null $admin_note
  * @property CarbonImmutable|null $marketing_opt_out_at
+ * @property string|null $locale A lingua da montra da ultima vez que a pessoa comprou, entrou ou se registou (App\Email\Locale\MailLocale)
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['name', 'email', 'password', 'customer_type', 'phone', 'nif', 'admin_note'])]
+#[Fillable(['name', 'email', 'password', 'customer_type', 'phone', 'nif', 'admin_note', 'locale'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 #[ObservedBy(UserSecurityObserver::class)]
 class User extends Authenticatable implements OAuthenticatable, PasskeyUser

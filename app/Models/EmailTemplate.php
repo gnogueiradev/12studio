@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * @property int $id
  * @property string|null $key
+ * @property string $locale
  * @property string $type
  * @property string|null $name
  * @property string|null $subject
@@ -24,7 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['key', 'type', 'name', 'subject', 'preheader', 'content', 'version', 'updated_by'])]
+#[Fillable(['key', 'locale', 'type', 'name', 'subject', 'preheader', 'content', 'version', 'updated_by'])]
 class EmailTemplate extends Model
 {
     public const TYPE_LAYERED = 'layered';

@@ -33,6 +33,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $finished_at
  * @property string|null $type
  * @property array<string, mixed>|null $segment
+ * @property string|null $locale
  * @property CarbonImmutable|null $scheduled_at
  * @property CarbonImmutable|null $cancelled_at
  * @property CarbonImmutable|null $created_at
@@ -42,7 +43,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'subject', 'preheader', 'sections', 'status', 'html', 'text',
     'recipients_count', 'sent_count', 'failed_count', 'unknown_count',
     'created_by', 'started_at', 'finished_at',
-    'type', 'segment', 'scheduled_at', 'cancelled_at',
+    'type', 'segment', 'locale', 'scheduled_at', 'cancelled_at',
 ])]
 class Newsletter extends Model
 {

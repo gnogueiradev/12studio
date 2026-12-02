@@ -2,6 +2,7 @@
 
 namespace App\Newsletter;
 
+use App\Email\Locale\MailLocale;
 use App\Email\Suppressions;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
@@ -49,17 +50,21 @@ class Subscriptions
      * porque e uma acao explicita. Quem ja estava confirmado mantem a data e
      * a fonte de origem (e os temas).
      *
+     * `$locale` e a lingua do pedido da montra (so os controladores da montra
+     * a passam: a linha de comandos e os jobs nao a tem e nao gravam nenhuma).
+     * Quem volta noutra lingua fica com a nova.
+     *
      * @param  array<array-key, mixed>|null  $topics  null: todos
      */
-    public function subscribeVerified(string $email, string $source, ?User $user = null, ?array $topics = null): NewsletterSubscription
+    public function subscribeVerified(string $email, string $source, ?User $user = null, ?array $topics = null, ?string $locale = null): NewsletterSubscription
     {
-        return $this->despiteARace(fn (): NewsletterSubscription => $this->saveVerified($email, $source, $user, $topics));
+        return $this->despiteARace(fn (): NewsletterSubscription => $this->saveVerified($email, $source, $user, $topics, MailLocale::storable($locale)));
     }
 
     /**
      * @param  array<array-key, mixed>|null  $topics
      */
-    private function saveVerified(string $email, string $source, ?User $user, ?array $topics): NewsletterSubscription
+    private function saveVerified(string $email, string $source, ?User $user, ?array $topics, ?string $locale): NewsletterSubscription
     {
         $subscription = $this->find($email) ?? new NewsletterSubscription(['email' => $this->normalize($email)]);
 
@@ -79,6 +84,10 @@ class Subscriptions
             $subscription->user_id = $user->getKey();
         }
 
+        if ($locale !== null) {
+            $subscription->locale = $locale;
+        }
+
         $subscription->save();
 
         $this->suppressions->lift($subscription->email, EmailSuppression::REASON_ERASURE);
@@ -92,11 +101,14 @@ class Subscriptions
      * mantem os temas), nem quem esta por confirmar e recebeu o email ha menos
      * de `RESEND_COOLDOWN_MINUTES` (esses so mudam os temas, se vierem).
      *
+     * `$locale`: como em `subscribeVerified`.
+     *
      * @param  array<array-key, mixed>|null  $topics  null: todos
      */
-    public function request(string $email, string $source, ?User $user = null, ?array $topics = null): void
+    public function request(string $email, string $source, ?User $user = null, ?array $topics = null, ?string $locale = null): void
     {
-        $pending = $this->despiteARace(fn (): ?array => $this->savePending($email, $source, $user, $topics));
+        $locale = MailLocale::storable($locale);
+        $pending = $this->despiteARace(fn (): ?array => $this->savePending($email, $source, $user, $topics, $locale));
 
         if ($pending === null) {
             return;
@@ -123,11 +135,14 @@ class Subscriptions
      * @param  array<array-key, mixed>|null  $topics
      * @return array{0: NewsletterSubscription, 1: string}|null a inscricao e o segredo em claro
      */
-    private function savePending(string $email, string $source, ?User $user, ?array $topics): ?array
+    private function savePending(string $email, string $source, ?User $user, ?array $topics, ?string $locale): ?array
     {
         $subscription = $this->find($email) ?? new NewsletterSubscription(['email' => $this->normalize($email)]);
 
         if ($subscription->status === NewsletterSubscription::STATUS_CONFIRMED) {
+            // Nao sai nada, mas a lingua da ultima vez que a pessoa pediu fica.
+            $this->rememberLocale($subscription, $locale);
+
             return null;
         }
 
@@ -144,6 +159,8 @@ class Subscriptions
                 $subscription->forceFill(['topics' => $this->topicsOrAll($topics)])->save();
             }
 
+            $this->rememberLocale($subscription, $locale);
+
             return null;
         }
 
@@ -154,6 +171,7 @@ class Subscriptions
             'source' => $source,
             'consent_version' => NewsletterSubscription::CONSENT_VERSION,
             'topics' => $this->topicsOrAll($topics),
+            'locale' => $locale ?? $subscription->locale,
             'confirmation_token_hash' => hash('sha256', $token),
             'confirmation_sent_at' => now(),
             'confirmed_at' => null,
@@ -167,6 +185,14 @@ class Subscriptions
         $subscription->save();
 
         return [$subscription, $token];
+    }
+
+    /** Guarda a lingua do pedido numa inscricao que ja existe (se mudou). */
+    private function rememberLocale(NewsletterSubscription $subscription, ?string $locale): void
+    {
+        if ($locale !== null && $subscription->exists && $subscription->locale !== $locale) {
+            $subscription->forceFill(['locale' => $locale])->save();
+        }
     }
 
     /**
@@ -216,9 +242,11 @@ class Subscriptions
     /**
      * Confirma. Atomico: de dois pedidos com o mesmo link, so um muda a linha.
      * Null se o link ja foi usado, expirou, ou a pessoa saiu entretanto.
+     * `$locale`: a lingua da pagina onde se confirmou (a da montra).
      */
-    public function confirm(string $token): ?NewsletterSubscription
+    public function confirm(string $token, ?string $locale = null): ?NewsletterSubscription
     {
+        $locale = MailLocale::storable($locale);
         $subscription = $this->pendingFor($token);
 
         if ($subscription === null) {
@@ -234,6 +262,8 @@ class Subscriptions
                 'confirmed_at' => now(),
                 'confirmation_token_hash' => null,
                 'unsubscribed_at' => null,
+                // Sem lingua do pedido, fica a que o pedido de inscricao deixou.
+                ...($locale === null ? [] : ['locale' => $locale]),
             ]);
 
         if ($claimed !== 1) {

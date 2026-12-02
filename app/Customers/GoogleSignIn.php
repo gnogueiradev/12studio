@@ -2,6 +2,7 @@
 
 namespace App\Customers;
 
+use App\Email\Locale\MailLocale;
 use App\Models\PromoCode;
 use App\Models\User;
 use Illuminate\Auth\Events\Registered;
@@ -34,7 +35,8 @@ class GoogleSignIn
         return filled(config('services.google.client_id')) && filled(config('services.google.client_secret'));
     }
 
-    public function resolve(string $googleId, string $email, bool $emailVerified, ?string $name): ?User
+    /** `$locale`: a que a sessao guardou para a volta do Google (a da montra onde se carregou no botao). */
+    public function resolve(string $googleId, string $email, bool $emailVerified, ?string $name, ?string $locale = null): ?User
     {
         $email = PromoCode::normalizeEmail($email);
 
@@ -43,7 +45,7 @@ class GoogleSignIn
         }
 
         try {
-            [$user, $firstProof] = DB::transaction(fn (): array => $this->account($googleId, $email, $name));
+            [$user, $firstProof] = DB::transaction(fn (): array => $this->account($googleId, $email, $name, $locale));
         } catch (UniqueConstraintViolationException) {
             // Dois regressos ao mesmo tempo criaram ou ligaram a mesma conta:
             // este recusa, e a pessoa tenta outra vez.
@@ -58,14 +60,18 @@ class GoogleSignIn
     }
 
     /** @return array{0: User|null, 1: bool} */
-    private function account(string $googleId, string $email, ?string $name): array
+    private function account(string $googleId, string $email, ?string $name, ?string $locale): array
     {
         $linked = User::query()->where('google_id', $googleId)->first();
 
         if ($linked !== null) {
-            return $linked->isStaff() || $linked->isDisabled()
-                ? [null, false]
-                : [$linked, $this->directory->proveEmail($linked)];
+            if ($linked->isStaff() || $linked->isDisabled()) {
+                return [null, false];
+            }
+
+            $this->directory->rememberLocale($linked, $locale);
+
+            return [$linked, $this->directory->proveEmail($linked)];
         }
 
         $user = $this->directory->loginOwner($email);
@@ -83,8 +89,10 @@ class GoogleSignIn
             'name' => $this->name($name, $email),
             'email' => $email,
             'password' => Hash::make(Str::password(32)),
+            'locale' => MailLocale::storable($locale),
         ]);
 
+        $this->directory->rememberLocale($user, $locale);
         $user->forceFill(['google_id' => $googleId])->save();
 
         return [$user, $this->directory->proveEmail($user)];

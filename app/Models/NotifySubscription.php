@@ -13,11 +13,12 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property string $email
+ * @property string|null $locale
  * @property Carbon|null $invited_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['email'])]
+#[Fillable(['email', 'locale'])]
 class NotifySubscription extends Model
 {
     /** @use HasFactory<NotifySubscriptionFactory> */

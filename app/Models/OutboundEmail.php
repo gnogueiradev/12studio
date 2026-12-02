@@ -48,13 +48,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $automation_run_id
  * @property int|null $template_version
  * @property string|null $topic
+ * @property string|null $locale
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
 #[Fillable([
     'email', 'family', 'kind', 'source_type', 'source_id', 'newsletter_subscription_id',
     'status', 'skip_reason', 'attempts', 'next_attempt_at', 'reserved_at', 'sent_at',
-    'provider_message_id', 'problem', 'automation_run_id', 'template_version', 'topic',
+    'provider_message_id', 'problem', 'automation_run_id', 'template_version', 'topic', 'locale',
 ])]
 class OutboundEmail extends Model
 {

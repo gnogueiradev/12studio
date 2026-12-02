@@ -2,6 +2,7 @@
 
 namespace App\Customers;
 
+use App\Email\Locale\MailLocale;
 use App\Mail\CustomerLoginLinkMail;
 use App\Models\CustomerLoginToken;
 use App\Models\PromoCode;
@@ -92,10 +93,12 @@ class CustomerLoginLinks
      * A primeira prova do email (o `email_verified_at` passa de vazio a
      * preenchido) traz as encomendas antigas desse email que ainda nao tem
      * conta, e e o registo: dispara o `Registered` (o codigo de boas-vindas).
+     *
+     * `$locale` e a lingua da pagina onde se entrou: a conta fica com ela.
      */
-    public function enter(string $token): ?User
+    public function enter(string $token, ?string $locale = null): ?User
     {
-        [$user, $firstProof] = DB::transaction(function () use ($token): array {
+        [$user, $firstProof] = DB::transaction(function () use ($token, $locale): array {
             // Atomico: de dois pedidos com o mesmo link, so um muda a linha.
             $claimed = $this->valid($token)->update(['used_at' => now()]);
 
@@ -114,7 +117,10 @@ class CustomerLoginLinks
                 'name' => Str::before($email, '@'),
                 'email' => $email,
                 'password' => Hash::make(Str::password(32)),
+                'locale' => MailLocale::storable($locale),
             ]);
+
+            $this->directory->rememberLocale($user, $locale);
 
             return [$user, $this->directory->proveEmail($user)];
         });

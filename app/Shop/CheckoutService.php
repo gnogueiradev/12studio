@@ -2,6 +2,7 @@
 
 namespace App\Shop;
 
+use App\Customers\CustomerDirectory;
 use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\Order;
@@ -46,6 +47,7 @@ class CheckoutService
         private CartQuoter $quoter,
         private StripeCheckout $stripeCheckout,
         private StripeClient $stripe,
+        private CustomerDirectory $customers,
     ) {}
 
     /**
@@ -180,6 +182,11 @@ class CheckoutService
 
         if ($paid !== null) {
             return url(LocalizedUrl::path("/compra/{$paid->token}", $locale));
+        }
+
+        // Quem paga com a sessao aberta fica com a lingua em que paga.
+        if ($account !== null) {
+            $this->customers->rememberLocale($account, $locale);
         }
 
         $checkout = Checkout::query()->create([
