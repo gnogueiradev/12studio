@@ -5,6 +5,7 @@ namespace Tests\Feature\Marketing;
 use App\Automations\AbandonedCartAutomation;
 use App\Automations\Automations;
 use App\Email\EmailFamily;
+use App\Email\SendingRules;
 use App\Email\Tracking\ClickTracking;
 use App\Models\EmailLink;
 use App\Models\Newsletter;
@@ -12,6 +13,7 @@ use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\User;
+use App\Services\SettingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -145,6 +147,55 @@ class MarketingDashboardTest extends TestCase
                 ->where('automations.0.key', AbandonedCartAutomation::KEY)
                 ->has('automations.0.stats')
                 ->has('automations.0.results.clickers'));
+    }
+
+    public function test_the_dashboard_shows_the_sending_rules(): void
+    {
+        $this->actingAs(User::factory()->owner()->create())
+            ->get(route('admin.marketing.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('sendingRules.opens', 9)
+                ->where('sendingRules.closes', 20)
+                ->where('sendingRules.daily_cap', 1)
+                ->where('sendingRules.limits.opens', [7, 12])
+                ->where('sendingRules.limits.closes', [17, 22])
+                ->where('sendingRules.limits.daily_cap', [1, 3]));
+    }
+
+    public function test_only_the_owner_can_change_the_sending_rules_and_it_asks_for_the_password(): void
+    {
+        $payload = ['opens' => 10, 'closes' => 18, 'daily_cap' => 2];
+        $default = ['opens' => 9, 'closes' => 20, 'daily_cap' => 1];
+
+        // Sem password confirmada ha instantes: vai confirmar primeiro.
+        $this->actingAs(User::factory()->owner()->create())
+            ->post(route('admin.marketing.rules'), $payload)
+            ->assertRedirect(route('password.confirm'));
+        $this->assertSame($default, (new SendingRules(new SettingService))->toArray());
+
+        // Um admin que nao e o dono, mesmo com a password confirmada.
+        $this->confirmed(User::factory()->admin()->create())
+            ->post(route('admin.marketing.rules'), $payload)
+            ->assertForbidden();
+        $this->assertSame($default, (new SendingRules(new SettingService))->toArray());
+
+        // O dono grava.
+        $this->confirmed(User::factory()->owner()->create())
+            ->post(route('admin.marketing.rules'), $payload)
+            ->assertRedirect(route('admin.marketing.dashboard'));
+        $this->assertSame($payload, (new SendingRules(new SettingService))->toArray());
+    }
+
+    public function test_sending_rules_outside_the_range_are_refused(): void
+    {
+        $this->confirmed(User::factory()->owner()->create())
+            ->post(route('admin.marketing.rules'), ['opens' => 6, 'closes' => 23, 'daily_cap' => 4])
+            ->assertSessionHasErrors(['opens', 'closes', 'daily_cap']);
+
+        $this->assertSame(
+            ['opens' => 9, 'closes' => 20, 'daily_cap' => 1],
+            (new SendingRules(new SettingService))->toArray(),
+        );
     }
 
     public function test_only_the_owner_can_switch_click_tracking_and_it_asks_for_the_password(): void
