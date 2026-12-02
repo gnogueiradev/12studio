@@ -178,7 +178,7 @@ class CampaignScheduleTool extends WriteTool
      */
     private function bodyText(Newsletter $campaign): string
     {
-        $text = $this->renderer->render($campaign, CampaignLanguage::of($campaign))['text'];
+        $text = $this->renderer->render($campaign, CampaignLanguage::renderable($campaign))['text'];
 
         // O rodape comeca na ultima linha "--" (sem blocos, logo no inicio).
         if ($text === '--' || str_starts_with($text, "--\n")) {

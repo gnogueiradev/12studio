@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin\Marketing;
 
+use App\Campaigns\CampaignLanguage;
 use App\Email\Locale\LocalizedEmails;
 use App\Email\Locale\MailLocale;
 use App\Email\Templates\EmailTemplates;
@@ -329,7 +330,9 @@ class EmailTemplateController extends Controller
     /**
      * A lingua pedida (`locale`, na query ou no corpo): portugues sem ela.
      * Uma que o config nao conhece, ou que a loja nao tem ligada, e um 422:
-     * nao ha texto para uma lingua que nenhum cliente recebe.
+     * nao ha texto para uma lingua que nenhum cliente recebe. Nos pedidos que
+     * gravam ou enviam (tudo menos GET) e um erro de validacao em `locale`, que
+     * o editor mostra; nos GET (editor, pre-visualizacao) e o 422.
      */
     private function locale(Request $request): string
     {
@@ -339,21 +342,27 @@ class EmailTemplateController extends Controller
             return (string) config('locales.default');
         }
 
-        abort_unless(is_string($locale) && MailLocale::isOffered($locale), 422, 'Língua desconhecida ou desligada na loja.');
+        if (! is_string($locale) || ! MailLocale::isOffered($locale)) {
+            if ($request->isMethod('GET')) {
+                abort(422, 'Língua desconhecida ou desligada na loja.');
+            }
+
+            throw ValidationException::withMessages(['locale' => 'Essa língua não está ligada na loja.']);
+        }
 
         return $locale;
     }
 
     /**
      * As linguas do seletor do editor: o portugues e as que a loja tem
-     * ligadas, com o nome que cada uma tem para si.
+     * ligadas, com o nome em portugues que o resto do backoffice usa.
      *
      * @return array<int, array{value: string, label: string}>
      */
     private function localeOptions(): array
     {
         return array_map(
-            fn (string $locale): array => ['value' => $locale, 'label' => (string) config("locales.available.{$locale}.name")],
+            fn (string $locale): array => ['value' => $locale, 'label' => CampaignLanguage::name($locale)],
             MailLocale::offered(),
         );
     }

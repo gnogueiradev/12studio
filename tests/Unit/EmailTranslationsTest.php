@@ -45,6 +45,29 @@ class EmailTranslationsTest extends TestCase
         }
     }
 
+    /**
+     * Cada texto da moldura leva os mesmos `:marcadores` e o mesmo negrito
+     * (`**`) nas quatro linguas: um marcador que falte deixa o email com o
+     * buraco, um a mais aparece tal e qual ao cliente.
+     */
+    public function test_every_chrome_string_has_the_same_placeholders_and_bold_in_all_languages(): void
+    {
+        $portuguese = $this->chromeStrings('pt');
+        $this->assertNotSame([], $portuguese);
+
+        foreach (array_slice(self::LOCALES, 1) as $locale) {
+            $strings = $this->chromeStrings($locale);
+
+            foreach ($portuguese as $key => $text) {
+                $translated = $strings[$key] ?? null;
+                $this->assertIsString($translated, "Falta {$key} em lang/{$locale}/emails.php");
+
+                $this->assertSame($this->placeholders($text), $this->placeholders($translated), "{$key} ({$locale}): marcadores diferentes do português");
+                $this->assertSame(substr_count($text, '**'), substr_count($translated, '**'), "{$key} ({$locale}): negrito diferente do português");
+            }
+        }
+    }
+
     public function test_portuguese_templates_stay_in_the_catalog(): void
     {
         $this->assertSame([], $this->lines('pt')['templates'] ?? null);
@@ -159,6 +182,33 @@ class EmailTranslationsTest extends TestCase
         sort($keys);
 
         return $keys;
+    }
+
+    /**
+     * Os textos de fora de `templates`, com a chave "pontuada".
+     *
+     * @return array<string, string>
+     */
+    private function chromeStrings(string $locale): array
+    {
+        $lines = $this->lines($locale);
+        unset($lines['templates']);
+
+        return array_filter(Arr::dot($lines), is_string(...));
+    }
+
+    /**
+     * Os `:marcadores` do Laravel de um texto, por ordem alfabetica.
+     *
+     * @return list<string>
+     */
+    private function placeholders(string $text): array
+    {
+        preg_match_all('/:[A-Za-z_][A-Za-z0-9_]*/', $text, $matches);
+        $placeholders = $matches[0];
+        sort($placeholders);
+
+        return $placeholders;
     }
 
     /**

@@ -79,6 +79,12 @@ final class CampaignLanguage
         return $locale;
     }
 
+    /** O nome da lingua em portugues, com maiuscula ("Inglês"). */
+    public static function name(string $locale): string
+    {
+        return ucfirst(self::NAMES[$locale] ?? $locale);
+    }
+
     /** "em inglês": para a frase dos destinatarios; null sem lingua. */
     public static function phrase(?string $locale): ?string
     {
@@ -100,13 +106,13 @@ final class CampaignLanguage
         $options = [['value' => null, 'label' => 'Todas, em português']];
 
         foreach (app(StoreSettings::class)->locales() as $locale) {
-            $options[] = ['value' => $locale, 'label' => ucfirst(self::NAMES[$locale] ?? $locale)];
+            $options[] = ['value' => $locale, 'label' => self::name($locale)];
         }
 
         $saved = self::clean($saved);
 
         if ($saved !== null && ! MailLocale::isOffered($saved)) {
-            $options[] = ['value' => $saved, 'label' => ucfirst(self::NAMES[$saved] ?? $saved).' (desligado na loja)', 'disabled' => true];
+            $options[] = ['value' => $saved, 'label' => self::name($saved).' (desligado na loja)', 'disabled' => true];
         }
 
         return $options;

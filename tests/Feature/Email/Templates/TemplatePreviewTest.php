@@ -289,4 +289,21 @@ class TemplatePreviewTest extends TestCase
         $this->assertStringContainsString('123 456 789', $text);
         $this->assertSame([], $this->stripeCalls);
     }
+
+    public function test_an_english_preview_builds_its_sample_data_in_english(): void
+    {
+        $admin = $this->admin();
+
+        // O link da loja leva o prefixo da lingua, como nos emails verdadeiros.
+        $shipped = $this->actingAs($admin)->get($this->preview('order_shipped', ['locale' => 'en']))->assertOk()->getContent();
+        $this->assertStringContainsString(rtrim((string) config('app.url'), '/').'/en', $shipped);
+
+        // O dinheiro no formato ingles: simbolo antes, ponto decimal.
+        $confirmation = $this->actingAs($admin)->get($this->preview('order_confirmation', ['locale' => 'en']))->assertOk()->getContent();
+        $this->assertStringContainsString('€42.50', $confirmation);
+
+        // Em portugues fica como sempre: sem prefixo.
+        $portuguese = $this->actingAs($admin)->get($this->preview('order_shipped'))->assertOk()->getContent();
+        $this->assertStringNotContainsString(rtrim((string) config('app.url'), '/').'/en', $portuguese);
+    }
 }

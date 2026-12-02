@@ -321,6 +321,18 @@ class NewsletterAdminTest extends TestCase
         $inert->assertSeeInText('temas: '.rtrim((string) config('app.url'), '/').'/');
     }
 
+    public function test_the_list_shows_each_campaigns_language(): void
+    {
+        Newsletter::factory()->create(['locale' => null]);
+        Newsletter::factory()->create(['locale' => 'en']);
+
+        $this->actingAs($this->admin())
+            ->get(route('admin.newsletter.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('newsletters.0.language', 'Inglês')
+                ->where('newsletters.1.language', 'Todas, em português'));
+    }
+
     public function test_the_list_shows_the_confirmed_count(): void
     {
         NewsletterSubscription::factory()->count(2)->create();

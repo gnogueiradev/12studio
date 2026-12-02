@@ -50,8 +50,9 @@ final class MailLocale
     /**
      * A da encomenda, depois a do checkout que a criou, depois a da conta com
      * o mesmo email. So as encomendas da loja (`website`, e nao escritas no
-     * backoffice) tem lingua: as em maos e as da Etsy nao a tem e saem em portugues (null), mesmo que o
-     * mesmo email tenha uma conta noutra lingua.
+     * backoffice) tem lingua: as em maos e as da Etsy nao a tem e saem em
+     * portugues (null), mesmo que o mesmo email tenha uma conta noutra
+     * lingua.
      */
     public static function forOrder(Order $order): ?string
     {

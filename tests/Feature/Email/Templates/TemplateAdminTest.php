@@ -272,9 +272,9 @@ class TemplateAdminTest extends TestCase
                 ->where('locale', 'en')
                 ->where('locales', [
                     ['value' => 'pt', 'label' => 'Português'],
-                    ['value' => 'es', 'label' => 'Español'],
-                    ['value' => 'en', 'label' => 'English'],
-                    ['value' => 'fr', 'label' => 'Français'],
+                    ['value' => 'es', 'label' => 'Espanhol'],
+                    ['value' => 'en', 'label' => 'Inglês'],
+                    ['value' => 'fr', 'label' => 'Francês'],
                 ])
                 ->where('values.subject', 'Your order {{encomenda}} is on its way')
                 ->where('version', 0));
@@ -355,8 +355,9 @@ class TemplateAdminTest extends TestCase
         foreach (['xx', 'fr'] as $locale) {
             $this->actingAs($admin)->get(route('admin.marketing.templates.edit', ['key' => 'order_shipped', 'locale' => $locale]))->assertStatus(422);
             $this->actingAs($admin)->get(route('admin.marketing.templates.preview', ['key' => 'order_shipped', 'locale' => $locale]))->assertStatus(422);
-            $this->actingAs($admin)->post(route('admin.marketing.templates.test', 'order_shipped'), ['locale' => $locale])->assertStatus(422);
-            $this->actingAs($admin)->put(route('admin.marketing.templates.update', 'order_shipped'), ['locale' => $locale, 'version' => 0, 'subject' => 'X'])->assertStatus(422);
+            $this->actingAs($admin)->post(route('admin.marketing.templates.test', 'order_shipped'), ['locale' => $locale])->assertSessionHasErrors('locale');
+            $this->actingAs($admin)->put(route('admin.marketing.templates.update', 'order_shipped'), ['locale' => $locale, 'version' => 0, 'subject' => 'X'])->assertSessionHasErrors('locale');
+            $this->actingAs($admin)->post(route('admin.marketing.templates.reset', 'order_shipped'), ['locale' => $locale, 'version' => 0])->assertSessionHasErrors('locale');
         }
 
         $this->assertDatabaseCount('email_templates', 0);
@@ -366,7 +367,7 @@ class TemplateAdminTest extends TestCase
             ->get(route('admin.marketing.templates.edit', ['key' => 'order_shipped', 'locale' => 'en']))
             ->assertInertia(fn (Assert $page) => $page->where('locales', [
                 ['value' => 'pt', 'label' => 'Português'],
-                ['value' => 'en', 'label' => 'English'],
+                ['value' => 'en', 'label' => 'Inglês'],
             ]));
     }
 

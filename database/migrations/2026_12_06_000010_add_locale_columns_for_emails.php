@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -43,6 +44,12 @@ return new class extends Migration
 
     public function down(): void
     {
+        // Voltar ao indice unico so por `key` falharia com dois textos da
+        // mesma chave: quem os grava noutras linguas apaga-os primeiro.
+        if (DB::table('email_templates')->where('locale', '<>', 'pt')->exists()) {
+            throw new RuntimeException('Há templates gravados noutras línguas; apaga-os antes de reverter esta migração.');
+        }
+
         Schema::table('email_templates', function (Blueprint $table): void {
             $table->dropUnique(['key', 'locale']);
         });

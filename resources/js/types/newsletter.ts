@@ -105,6 +105,8 @@ export type NewsletterRow = {
     id: number;
     subject: string;
     type: string;
+    /** A língua da campanha, em português; "Todas, em português" sem língua. */
+    language: string;
     status: string;
     /** Em hora de Lisboa. */
     scheduledAt: string | null;

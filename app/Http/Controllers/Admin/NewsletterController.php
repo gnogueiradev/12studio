@@ -68,6 +68,8 @@ class NewsletterController extends Controller
                     'id' => $newsletter->id,
                     'subject' => $newsletter->subject,
                     'type' => $newsletter->campaignType(),
+                    // Como o editor o diz: o nome da lingua, ou "Todas, em português".
+                    'language' => ($language = CampaignLanguage::of($newsletter)) === null ? 'Todas, em português' : CampaignLanguage::name($language),
                     'status' => $newsletter->status,
                     'scheduledAt' => LisbonTime::format($newsletter->scheduled_at),
                     'recipientsCount' => $newsletter->recipients_count,

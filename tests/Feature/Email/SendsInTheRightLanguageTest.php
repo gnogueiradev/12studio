@@ -465,6 +465,29 @@ class SendsInTheRightLanguageTest extends TestCase
         $this->assertSame('fr', $this->theMail(NewsletterInviteMail::class)->locale);
     }
 
+    public function test_a_subscription_without_language_confirms_in_the_account_language_with_a_matching_link(): void
+    {
+        $this->switchOn();
+        User::factory()->create(['email' => 'ana@exemplo.pt', 'locale' => 'en']);
+
+        app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_FOOTER);
+
+        // O mesmo caminho do email: o link leva o prefixo da lingua da conta.
+        $confirmation = $this->theMail(NewsletterConfirmationMail::class);
+        $this->assertSame('en', $confirmation->locale);
+        $this->assertStringStartsWith('https://loja.test/en/newsletter/confirmar/', $confirmation->confirmUrl);
+
+        // Com o interruptor desligado o link continua a seguir a lingua (R8), o texto nao.
+        Mail::fake();
+        app(LocalizedEmails::class)->disable();
+        NewsletterSubscription::query()->delete();
+        app(Subscriptions::class)->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_FOOTER);
+
+        $off = $this->theMail(NewsletterConfirmationMail::class);
+        $this->assertSame('pt', $off->locale);
+        $this->assertStringStartsWith('https://loja.test/en/newsletter/confirmar/', $off->confirmUrl);
+    }
+
     public function test_the_welcome_code_goes_in_the_account_language(): void
     {
         $this->switchOn();

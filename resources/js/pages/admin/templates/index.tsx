@@ -177,7 +177,7 @@ function LocalizedSwitch({
                 <p className="text-sm text-muted-foreground">
                     {enabled
                         ? 'Cada email sai na língua do site onde a pessoa deu o email, quando a loja a tem ligada. Sem língua guardada, sai em português.'
-                        : 'Desligado, tudo sai em português, mesmo para quem tem outra língua guardada.'}
+                        : 'Desligado: os emails automáticos e de encomenda saem em português. As campanhas saem na língua escolhida em cada uma.'}
                 </p>
                 {canToggle ? (
                     <Button

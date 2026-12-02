@@ -2,6 +2,8 @@
 
 namespace App\Mail\Concerns;
 
+use App\Automations\WinBackAutomation;
+use App\Email\Locale\MailLocale;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplateProse;
@@ -114,10 +116,20 @@ trait UsesEmailTemplate
         return $prose;
     }
 
-    /** O link, ou so o endereco da loja quando o email e uma pre-visualizacao ou um teste. */
+    /**
+     * O link, ou so o endereco da loja quando o email e uma pre-visualizacao
+     * ou um teste: o APP_URL em portugues, a pagina inicial com o prefixo
+     * (`/en`) noutra lingua, como a dos emails verdadeiros.
+     */
     protected function link(string $url): string
     {
-        return $this->inertLinks ? (string) config('app.url') : $url;
+        if (! $this->inertLinks) {
+            return $url;
+        }
+
+        $locale = $this->mailLocale();
+
+        return MailLocale::isDefault($locale) ? (string) config('app.url') : WinBackAutomation::shopUrl($locale);
     }
 
     /**

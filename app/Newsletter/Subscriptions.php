@@ -120,14 +120,14 @@ class Subscriptions
         // levava o segredo a outro dominio. A fonte `waitlist` recebe o
         // convite proprio (NewsletterInviteMail), com o mesmo link.
         //
-        // Na lingua guardada na inscricao (a do pedido, quando o houve), e
+        // Na lingua da inscricao (a do pedido, quando o houve, senao a da conta, a mesma do email), e
         // nunca na que estiver em vigor: confirmar grava a lingua da pagina,
         // e um link sem prefixo para quem se inscreveu em ingles gravava o
         // portugues. Uma lingua que a loja desligou fica sem prefixo.
         // De proposito, mesmo com o interruptor dos emails noutras linguas
         // desligado: o link segue a lingua da inscricao, nao a do email.
         $url = rtrim((string) config('app.url'), '/')
-            .LocalizedUrl::path('/newsletter/confirmar/'.$token, MailLocale::pick($subscription->locale));
+            .LocalizedUrl::path('/newsletter/confirmar/'.$token, MailLocale::pick(MailLocale::forSubscription($subscription)));
 
         // O email sai na lingua da inscricao (a do pedido, quando o houve, ou
         // a que ja la estava, ou a da conta), se o interruptor estiver ligado.

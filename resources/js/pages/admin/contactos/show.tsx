@@ -160,7 +160,7 @@ export default function ContactShow({
                     <Panel title="Conta">
                         <p className="mb-3 text-sm">
                             <span className="text-muted-foreground">
-                                Língua dos emails:{' '}
+                                Língua guardada:{' '}
                             </span>
                             {contact.locale === null
                                 ? '—'

@@ -4,6 +4,7 @@ namespace App\Email\Templates;
 
 use App\Automations\NewsletterWelcomeAutomation;
 use App\Email\EmailFamily;
+use App\Email\Locale\MailLocale;
 use App\Mail\AbandonedCartMail;
 use App\Mail\AbandonedPaymentMail;
 use App\Mail\BackInStockMail;
@@ -75,7 +76,10 @@ class TemplatePreview
      * container nem na BD.
      *
      * `$locale` e a lingua em que o email sai (a do texto gravado dessa
-     * lingua); os dados de exemplo e os do contacto ficam como estao.
+     * lingua). Os dados de exemplo sao feitos nela: os links da loja levam o
+     * prefixo (`link()` do Mailable) e as pecas da montra o nome traduzido; o dinheiro e as datas
+     * saem no formato dela (`MailFormat`, nos proprios emails). Os do
+     * contacto ficam como estao.
      *
      * @param  array<string, string>  $overrides
      * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail, sample: bool}
@@ -174,7 +178,7 @@ class TemplatePreview
             // As pecas do passo 2 sao as de hoje (so leitura); sem nenhuma na
             // montra, umas de exemplo. A saida e os temas sao so a loja.
             'newsletter_welcome_1' => [new NewsletterWelcomeMail(NewsletterWelcomeAutomation::STEP_STORY, [], false, $shop, $shop), true],
-            'newsletter_welcome_2' => [$this->newsletterWelcomeProducts($shop), true],
+            'newsletter_welcome_2' => [$this->newsletterWelcomeProducts($shop, $locale), true],
             default => throw new InvalidArgumentException("Template desconhecido: {$key}"),
         };
 
@@ -281,9 +285,9 @@ class TemplatePreview
     }
 
     /** O passo 2 com as pecas de hoje, ou umas de exemplo (so em memoria) sem nenhuma na montra. */
-    private function newsletterWelcomeProducts(string $shop): NewsletterWelcomeMail
+    private function newsletterWelcomeProducts(string $shop, string $locale): NewsletterWelcomeMail
     {
-        $products = NewsletterWelcomeAutomation::products();
+        $products = NewsletterWelcomeAutomation::products(MailLocale::isDefault($locale) ? null : $locale);
 
         if ($products['products'] === []) {
             $products = ['best_sellers' => true, 'products' => [
