@@ -6,6 +6,7 @@ use App\Campaigns\CampaignType;
 use Carbon\CarbonImmutable;
 use Database\Factories\NewsletterFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -100,6 +101,20 @@ class Newsletter extends Model
     public function campaignType(): string
     {
         return $this->type ?? CampaignType::NEWSLETTER;
+    }
+
+    /**
+     * As agendadas cuja hora ja chegou em `$now`. As datas guardam-se no
+     * fuso da aplicacao (UTC): `$now` converte-se antes de comparar.
+     *
+     * @param  Builder<Newsletter>  $query
+     * @return Builder<Newsletter>
+     */
+    public function scopeDueAt(Builder $query, CarbonImmutable $now): Builder
+    {
+        return $query
+            ->where('status', self::STATUS_SCHEDULED)
+            ->where('scheduled_at', '<=', $now->setTimezone((string) config('app.timezone')));
     }
 
     /** Um rascunho ou uma agendada (que ainda nao arrancou). */

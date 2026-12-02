@@ -5,6 +5,7 @@ namespace App\Campaigns;
 use App\Models\Newsletter;
 use App\Newsletter\NewsletterSender;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -19,13 +20,27 @@ use Throwable;
  * `NewsletterSender::startScheduled` so deixa passar uma; a outra perdeu a
  * corrida, e isso nao e um erro.
  *
- * Um erro a arrancar (o servico de email que nao serve, um segmento que
- * deixou de servir) desfaz a transacao: a campanha fica agendada e volta a
- * tentar no minuto seguinte. Vai ao report() no maximo uma vez por hora por
- * campanha, so com o id e a classe do erro (nunca um email).
+ * Nenhuma campanha prende as outras nem sai fora de horas:
+ * - atrasada mais de `LATE_AFTER_MINUTES` (o servidor parado, outra a sair
+ *   durante horas) ja nao arranca sozinha: volta a rascunho, com um aviso,
+ *   e passa-se a seguinte. Um aviso de servico nao espera pelas horas de
+ *   silencio, e uma campanha de dias atras sairia de noite;
+ * - um erro da propria campanha (um segmento que deixou de servir, uma
+ *   `ValidationException` do arranque): volta a rascunho, com um aviso, e
+ *   passa-se a seguinte;
+ * - o servico de email inapto e de todas: ficam agendadas, nenhuma se tenta
+ *   nesta corrida, e o aviso vai no maximo uma vez por hora;
+ * - outro erro (a BD): fica agendada, aviso no maximo uma vez por hora, e a
+ *   corrida para. Se se repetir, passadas as 2 horas volta a rascunho.
+ *
+ * Os avisos vao ao report() so com o id, a classe do erro e os nossos textos
+ * de validacao (nunca um email).
  */
 class CampaignScheduler
 {
+    /** Atrasada mais do que isto, ja nao arranca sozinha: volta a rascunho. */
+    public const LATE_AFTER_MINUTES = 120;
+
     /** Quanto tempo um erro a arrancar a mesma campanha fica sem novo aviso. */
     private const REPORT_EVERY_MINUTES = 60;
 
@@ -38,51 +53,115 @@ class CampaignScheduler
      */
     public function startDue(CarbonImmutable $now): ?int
     {
+        $this->draftTheLate($now);
+
         if ($this->anyIsSending()) {
             return null;
         }
 
-        $due = Newsletter::query()
-            ->where('status', Newsletter::STATUS_SCHEDULED)
-            ->where('scheduled_at', '<=', $this->inAppTimezone($now))
-            ->orderBy('scheduled_at')
-            ->orderBy('id')
-            ->first();
+        $tried = [];
 
-        if ($due === null) {
-            return null;
-        }
+        while (($due = $this->nextDue($now, $tried)) !== null) {
+            $tried[] = $due->id;
 
-        try {
-            $this->sender->startScheduled($due, $now);
-        } catch (Throwable $exception) {
-            // Outra corrida arrancou-a (ou outra campanha) entretanto, ou foi
-            // editada ou cancelada: nao ha nada a dizer.
-            if ($this->lostTheRace($due, $now)) {
+            try {
+                // Global: nao vale a pena tentar nenhuma (e nao e culpa desta).
+                $this->sender->ensureMailerSendsOnce();
+            } catch (ValidationException $exception) {
+                $this->reportOnce($due, $exception);
+
                 return null;
             }
 
-            $this->reportOnce($due, $exception);
+            try {
+                $this->sender->startScheduled($due, $now);
 
-            return null;
+                return $due->id;
+            } catch (Throwable $exception) {
+                // Outra corrida arrancou uma entretanto: a vez e dela.
+                if ($this->anyIsSending()) {
+                    return null;
+                }
+
+                // Editada ou cancelada entretanto: passa-se a seguinte.
+                if (! $this->isStillDue($due, $now)) {
+                    continue;
+                }
+
+                if ($exception instanceof ValidationException) {
+                    $this->backToDraft($due->id, 'nao arrancou ('.$this->describe($exception).')');
+
+                    continue;
+                }
+
+                $this->reportOnce($due, $exception);
+
+                return null;
+            }
         }
 
-        return $due->id;
+        return null;
     }
 
     /**
-     * Ja nao e uma agendada vencida, ou ha outra a sair: o arranque falhou
-     * por o mundo ter mudado, e nao por um erro.
+     * As agendadas que deviam ter arrancado ha mais de LATE_AFTER_MINUTES
+     * voltam a rascunho, uma a uma, com um aviso cada.
      */
-    private function lostTheRace(Newsletter $due, CarbonImmutable $now): bool
+    private function draftTheLate(CarbonImmutable $now): void
     {
-        $stillDue = Newsletter::query()
-            ->whereKey($due->id)
-            ->where('status', Newsletter::STATUS_SCHEDULED)
-            ->where('scheduled_at', '<=', $this->inAppTimezone($now))
-            ->exists();
+        $late = $this->lateAt($now)->orderBy('scheduled_at')->orderBy('id')->pluck('id');
 
-        return ! $stillDue || $this->anyIsSending();
+        foreach ($late as $id) {
+            $this->backToDraft((int) $id, 'passou mais de '.intdiv(self::LATE_AFTER_MINUTES, 60).' horas da hora marcada sem arrancar', $now);
+        }
+    }
+
+    /**
+     * As agendadas atrasadas mais de LATE_AFTER_MINUTES em `$now`: a hora
+     * marcada e anterior a `$now` menos esse tempo (as datas guardam-se ao
+     * segundo).
+     *
+     * @return Builder<Newsletter>
+     */
+    private function lateAt(CarbonImmutable $now): Builder
+    {
+        return Newsletter::query()->dueAt($now->subMinutes(self::LATE_AFTER_MINUTES)->subSecond());
+    }
+
+    /**
+     * @param  list<int>  $tried
+     */
+    private function nextDue(CarbonImmutable $now, array $tried): ?Newsletter
+    {
+        return Newsletter::query()
+            ->dueAt($now)
+            ->whereKeyNot($tried)
+            ->orderBy('scheduled_at')
+            ->orderBy('id')
+            ->first();
+    }
+
+    private function isStillDue(Newsletter $due, CarbonImmutable $now): bool
+    {
+        return Newsletter::query()->whereKey($due->id)->dueAt($now)->exists();
+    }
+
+    /**
+     * Volta a rascunho e perde a hora, so se ainda esta agendada (e, com
+     * `$lateAt`, ainda atrasada): quem a mudou entretanto ganha. Avisa uma
+     * vez, porque so uma corrida a consegue mudar.
+     */
+    private function backToDraft(int $id, string $why, ?CarbonImmutable $lateAt = null): void
+    {
+        $query = $lateAt !== null
+            ? $this->lateAt($lateAt)
+            : Newsletter::query()->where('status', Newsletter::STATUS_SCHEDULED);
+
+        $reverted = $query->whereKey($id)->update(['status' => Newsletter::STATUS_DRAFT, 'scheduled_at' => null, 'updated_at' => now()]);
+
+        if ($reverted === 1) {
+            report(new RuntimeException('A campanha agendada #'.$id.' '.$why.'; voltou a rascunho.'));
+        }
     }
 
     private function reportOnce(Newsletter $due, Throwable $exception): void
@@ -91,23 +170,24 @@ class CampaignScheduler
             return;
         }
 
-        // As mensagens de validacao sao textos nossos (sem emails); as
-        // outras podem trazer o SQL com os valores, e ficam so pela classe.
+        report(new RuntimeException('A campanha agendada #'.$due->id.' nao arrancou ('.$this->describe($exception).').'));
+    }
+
+    /**
+     * A classe e, numa validacao, o nosso texto (sem emails). As mensagens
+     * dos outros erros podem trazer o SQL com os valores: ficam de fora.
+     */
+    private function describe(Throwable $exception): string
+    {
         $detail = $exception instanceof ValidationException
             ? ': '.collect($exception->errors())->flatten()->first()
             : '';
 
-        report(new RuntimeException('A campanha agendada #'.$due->id.' nao arrancou ('.class_basename($exception).')'.$detail));
+        return class_basename($exception).$detail;
     }
 
     private function anyIsSending(): bool
     {
         return Newsletter::query()->where('status', Newsletter::STATUS_SENDING)->exists();
-    }
-
-    /** As datas guardam-se no fuso da aplicacao (UTC). */
-    private function inAppTimezone(CarbonImmutable $moment): CarbonImmutable
-    {
-        return $moment->setTimezone((string) config('app.timezone'));
     }
 }

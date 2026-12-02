@@ -3,7 +3,9 @@
 namespace Tests\Feature\Campaigns;
 
 use App\Campaigns\CampaignScheduler;
+use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignType;
+use App\Models\Category;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
@@ -23,8 +25,10 @@ use Tests\TestCase;
 
 /**
  * Agendar, cancelar e arrancar sozinha: uma campanha agendada arranca uma
- * vez, quando chega a hora e nenhuma outra esta a sair. Um erro ao arrancar
- * deixa-a agendada e avisa, no maximo uma vez por hora.
+ * vez, quando chega a hora e nenhuma outra esta a sair. O servico de email
+ * inapto deixa-a agendada e avisa, no maximo uma vez por hora; atrasada mais
+ * de 2 horas, ou com um segmento que deixou de servir, volta a rascunho, avisa
+ * e a seguinte arranca.
  */
 class CampaignSchedulerTest extends TestCase
 {
@@ -115,11 +119,36 @@ class CampaignSchedulerTest extends TestCase
         $campaign->refresh();
         $this->assertSame(Newsletter::STATUS_SCHEDULED, $campaign->status);
         $this->assertSame('2027-06-02 08:30:00', DB::table('newsletters')->where('id', $campaign->id)->value('scheduled_at'));
-        $this->assertSame(['key' => 'all'], $campaign->segment);
 
         // A que ja saiu nao se agenda.
         $sent = Newsletter::factory()->create(['status' => Newsletter::STATUS_SENT]);
         $this->assertRefused('newsletter', fn () => $this->sender()->schedule($sent, $lisbon('2027-06-02 10:00')));
+    }
+
+    public function test_schedule_checks_the_saved_segment_and_never_overwrites_it(): void
+    {
+        $lisbon = fn (string $moment): CarbonImmutable => CarbonImmutable::parse($moment, 'Europe/Lisbon');
+        $plants = Category::factory()->create();
+        $campaign = Newsletter::factory()->create(['type' => CampaignType::PROMO, 'segment' => null]);
+        $stale = $campaign->fresh();
+
+        // Outro pedido grava um segmento mais novo; este modelo ficou velho.
+        $campaign->update(['segment' => ['key' => CampaignSegment::CATEGORY, 'category_id' => $plants->id]]);
+
+        $this->sender()->schedule($stale, $lisbon('2026-12-03 10:00'));
+
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $campaign->fresh()->status);
+        $this->assertSame(['key' => CampaignSegment::CATEGORY, 'category_id' => $plants->id], $campaign->fresh()->segment);
+
+        // O que se valida e o gravado: a categoria apagada recusa, mesmo com
+        // um modelo velho que ainda dizia "todos".
+        $other = Newsletter::factory()->create(['type' => CampaignType::PROMO, 'segment' => ['key' => CampaignSegment::ALL]]);
+        $old = $other->fresh();
+        $other->update(['segment' => ['key' => CampaignSegment::CATEGORY, 'category_id' => $plants->id]]);
+        $plants->delete();
+
+        $this->assertRefused('segment.category_id', fn () => $this->sender()->schedule($old, $lisbon('2026-12-03 10:00')));
+        $this->assertSame(Newsletter::STATUS_DRAFT, $other->fresh()->status);
     }
 
     public function test_due_campaign_starts_once_even_if_called_twice(): void
@@ -192,7 +221,7 @@ class CampaignSchedulerTest extends TestCase
     {
         $campaign = $this->scheduled();
 
-        $this->sender()->touchedWhileScheduled($campaign);
+        $this->assertTrue($this->sender()->touchedWhileScheduled($campaign));
 
         $this->assertSame(Newsletter::STATUS_DRAFT, $campaign->status);
         $this->assertNull($campaign->scheduled_at);
@@ -207,7 +236,8 @@ class CampaignSchedulerTest extends TestCase
 
         // Num rascunho ou numa que ja saiu, nada muda.
         $sent = Newsletter::factory()->create(['status' => Newsletter::STATUS_SENT, 'scheduled_at' => '2026-12-01 10:00:00']);
-        $this->sender()->touchedWhileScheduled($sent);
+        $this->assertFalse($this->sender()->touchedWhileScheduled($sent));
+        $this->assertFalse($this->sender()->touchedWhileScheduled($campaign));
         $this->assertSame(Newsletter::STATUS_SENT, $sent->fresh()->status);
         $this->assertNotNull($sent->fresh()->scheduled_at);
     }
@@ -237,8 +267,9 @@ class CampaignSchedulerTest extends TestCase
     public function test_a_failing_start_is_reported_once_per_hour_and_stays_scheduled(): void
     {
         NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
-        $campaign = $this->scheduled('2026-12-02 09:00:00');
-        // O servico de email nao serve em producao.
+        $campaign = $this->scheduled('2026-12-02 09:50:00');
+        $next = $this->scheduled('2026-12-02 09:55:00');
+        // O servico de email nao serve em producao: e de todas, nao desta.
         $this->app['env'] = 'production';
         config(['mail.default' => 'log']);
         Exceptions::fake();
@@ -247,8 +278,10 @@ class CampaignSchedulerTest extends TestCase
         $this->travel(30)->minutes();
         $this->assertNull($this->scheduler()->startDue(CarbonImmutable::now()));
 
+        // Ficam as duas agendadas, e nao se tenta a seguinte.
         $this->assertSame(Newsletter::STATUS_SCHEDULED, $campaign->fresh()->status);
-        $this->assertSame(0, $campaign->deliveries()->count());
+        $this->assertSame(Newsletter::STATUS_SCHEDULED, $next->fresh()->status);
+        $this->assertSame(0, OutboundEmail::query()->count());
         Exceptions::assertReportedCount(1);
         Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), "#{$campaign->id}")
             && ! str_contains($exception->getMessage(), '@'));
@@ -261,6 +294,61 @@ class CampaignSchedulerTest extends TestCase
         config(['mail.default' => 'scripted']);
         $this->assertSame($campaign->id, $this->scheduler()->startDue(CarbonImmutable::now()));
         $this->assertSame(Newsletter::STATUS_SENDING, $campaign->fresh()->status);
+    }
+
+    public function test_a_campaign_more_than_2_hours_late_goes_back_to_draft_and_the_next_one_starts(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+        // As 10:00: uma devia ter saido as 07:59 (bloqueada, ou o servidor
+        // desligado); a de exatamente 2 horas ainda sai.
+        $late = $this->scheduled('2026-12-02 07:59:00');
+        $onTime = $this->scheduled('2026-12-02 08:00:00');
+        Exceptions::fake();
+
+        $this->assertSame($onTime->id, $this->scheduler()->startDue(CarbonImmutable::now()));
+
+        $late->refresh();
+        $this->assertSame(Newsletter::STATUS_DRAFT, $late->status);
+        $this->assertNull($late->scheduled_at);
+        $this->assertNull($late->started_at);
+        $this->assertSame(0, $late->deliveries()->count());
+        $this->assertSame(Newsletter::STATUS_SENDING, $onTime->fresh()->status);
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), "#{$late->id}")
+            && ! str_contains($exception->getMessage(), '@'));
+
+        // Nao volta a avisar: ja nao esta agendada.
+        $this->sender()->sendBatch();
+        $this->assertNull($this->scheduler()->startDue(CarbonImmutable::now()));
+        Exceptions::assertReportedCount(1);
+        $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
+    }
+
+    public function test_a_campaign_whose_segment_no_longer_holds_goes_back_to_draft_and_the_next_one_starts(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+        $category = Category::factory()->create();
+        $broken = Newsletter::factory()->create([
+            'type' => CampaignType::PROMO,
+            'segment' => ['key' => CampaignSegment::CATEGORY, 'category_id' => $category->id],
+            'status' => Newsletter::STATUS_SCHEDULED,
+            'scheduled_at' => '2026-12-02 09:00:00',
+        ]);
+        $next = $this->scheduled('2026-12-02 09:30:00');
+        // A categoria e apagada depois de agendar.
+        $category->delete();
+        Exceptions::fake();
+
+        $this->assertSame($next->id, $this->scheduler()->startDue(CarbonImmutable::now()));
+
+        $broken->refresh();
+        $this->assertSame(Newsletter::STATUS_DRAFT, $broken->status);
+        $this->assertNull($broken->scheduled_at);
+        $this->assertSame(0, $broken->deliveries()->count());
+        $this->assertSame(Newsletter::STATUS_SENDING, $next->fresh()->status);
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), "#{$broken->id}")
+            && ! str_contains($exception->getMessage(), '@'));
     }
 
     public function test_emails_send_starts_due_campaigns_before_sending(): void

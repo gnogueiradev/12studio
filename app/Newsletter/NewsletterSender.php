@@ -123,9 +123,7 @@ class NewsletterSender
      */
     public function startScheduled(Newsletter $newsletter, CarbonImmutable $now): void
     {
-        $this->begin($newsletter, fn ($query) => $query
-            ->where('status', Newsletter::STATUS_SCHEDULED)
-            ->where('scheduled_at', '<=', $now->setTimezone((string) config('app.timezone'))));
+        $this->begin($newsletter, fn ($query) => $query->dueAt($now));
     }
 
     /**
@@ -160,15 +158,18 @@ class NewsletterSender
         }
 
         // O segmento valida-se ja (uma categoria apagada da erro agora, e
-        // nao na hora de sair) e fica gravado limpo.
-        $segment = CampaignSegment::clean($newsletter->campaignType(), $newsletter->segment);
+        // nao na hora de sair), lido da BD: o modelo de quem chama pode ser
+        // mais velho do que o que esta gravado. Nao se escreve aqui (um
+        // modelo velho apagava um segmento mais novo); o `start` grava-o
+        // limpo ao arrancar.
+        $saved = Newsletter::query()->findOrFail($newsletter->id);
+        CampaignSegment::clean($saved->campaignType(), $saved->segment);
 
         $scheduled = Newsletter::query()
             ->whereKey($newsletter->id)
             ->whereIn('status', [Newsletter::STATUS_DRAFT, Newsletter::STATUS_SCHEDULED])
             ->update([
                 'status' => Newsletter::STATUS_SCHEDULED,
-                'segment' => json_encode($segment),
                 'scheduled_at' => $at->setTimezone((string) config('app.timezone')),
                 'cancelled_at' => null,
                 'updated_at' => $now,
@@ -206,18 +207,28 @@ class NewsletterSender
     /**
      * Quem grava o conteudo, o tipo ou o segmento chama isto: uma agendada
      * volta a rascunho e perde a hora (o que se agendou ja nao e o que la
-     * esta). Num outro estado nada muda.
+     * esta). Num outro estado nada muda. Devolve true se a passou de
+     * agendada a rascunho.
+     *
+     * Quem chama tem de o fazer dentro do mesmo `DB::transaction` em que
+     * grava o conteudo, e de voltar a confirmar `isEditable()` numa leitura
+     * fresca dentro dessa transacao: senao o agendador pode arrancar a
+     * campanha entre a gravacao e esta chamada, com o conteudo novo.
      */
-    public function touchedWhileScheduled(Newsletter $newsletter): void
+    public function touchedWhileScheduled(Newsletter $newsletter): bool
     {
         $reverted = Newsletter::query()
             ->whereKey($newsletter->id)
             ->where('status', Newsletter::STATUS_SCHEDULED)
             ->update(['status' => Newsletter::STATUS_DRAFT, 'scheduled_at' => null, 'updated_at' => now()]);
 
-        if ($reverted === 1) {
-            $newsletter->forceFill(['status' => Newsletter::STATUS_DRAFT, 'scheduled_at' => null])->syncOriginalAttributes(['status', 'scheduled_at']);
+        if ($reverted !== 1) {
+            return false;
         }
+
+        $newsletter->forceFill(['status' => Newsletter::STATUS_DRAFT, 'scheduled_at' => null])->syncOriginalAttributes(['status', 'scheduled_at']);
+
+        return true;
     }
 
     /**
@@ -478,10 +489,12 @@ class NewsletterSender
 
     /**
      * Em producao, so por um servidor de email a serio, e um de cada vez.
+     * E global: com ele inapto, nenhuma campanha arranca (o
+     * `CampaignScheduler` pergunta antes de tentar).
      *
      * @throws ValidationException
      */
-    private function ensureMailerSendsOnce(): void
+    public function ensureMailerSendsOnce(): void
     {
         if (! $this->delivery->mailerSendsOnce()) {
             throw ValidationException::withMessages(['send' => sprintf(self::MAILER_UNFIT, (string) config('mail.default'))]);
