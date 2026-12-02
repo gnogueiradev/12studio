@@ -48,6 +48,13 @@ use InvalidArgumentException;
  * Os links de sair, confirmar e gerir nunca sao os verdadeiros: o Mailable
  * leva `inertLinks`, e o endereco de sair ou de confirmar que recebe ja e so
  * o da loja. Um teste nunca leva o link de sair de um cliente.
+ *
+ * O resultado do `build()` tem nome proprio para quem o recebe o importar
+ * (`@phpstan-import-type`) em vez de copiar a lista: com duas copias, um
+ * Mailable novo no catalogo entrava so numa e o PHPStan partia na outra.
+ *
+ * @phpstan-type PreviewMail AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail
+ * @phpstan-type PreviewResult array{mail: PreviewMail, sample: bool}
  */
 class TemplatePreview
 {
@@ -75,7 +82,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail, sample: bool}
+     * @return PreviewResult
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
