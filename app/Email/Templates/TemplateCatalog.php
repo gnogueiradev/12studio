@@ -3,6 +3,7 @@
 namespace App\Email\Templates;
 
 use App\Email\EmailFamily;
+use App\Email\Locale\MailLocale;
 use App\Services\BrandSettings;
 use InvalidArgumentException;
 
@@ -338,6 +339,32 @@ final class TemplateCatalog
     public static function get(string $key): TemplateDefinition
     {
         return self::all()[$key] ?? throw new InvalidArgumentException("Template desconhecido: {$key}");
+    }
+
+    /**
+     * O texto por omissao de um campo numa lingua: em portugues, o deste
+     * catalogo; nas outras, o `emails.templates.<key>.<campo>` dessa lingua
+     * (sem cair no `fallback_locale` da app). Uma traducao em falta (ou
+     * vazia) volta ao portugues, nunca a uma string vazia nem a chave.
+     */
+    public static function defaultText(TemplateDefinition $definition, string $field, string $locale): string
+    {
+        $portuguese = $definition->defaults[$field] ?? '';
+
+        if (MailLocale::isDefault($locale)) {
+            return $portuguese;
+        }
+
+        $key = "emails.templates.{$definition->key}.{$field}";
+        $translator = app('translator');
+
+        if (! $translator->has($key, $locale, false)) {
+            return $portuguese;
+        }
+
+        $text = $translator->get($key, [], $locale, false);
+
+        return is_string($text) && trim($text) !== '' ? $text : $portuguese;
     }
 
     /**

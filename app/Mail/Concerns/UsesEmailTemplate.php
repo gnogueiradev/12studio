@@ -49,10 +49,20 @@ trait UsesEmailTemplate
      */
     abstract protected function templateValues(): array;
 
+    /**
+     * A lingua do template: a do email (`->locale()`), senao a de omissao. O
+     * texto gravado e o por omissao sao os dessa lingua. O `$locale` do
+     * Mailable diz-se `string`, mas e null ate alguem o pedir.
+     */
+    protected function templateLocale(): string
+    {
+        return filled($this->locale) ? $this->locale : (string) config('locales.default');
+    }
+
     protected function templateSubject(string $field = 'subject'): string
     {
         return $this->subjectPrefix.TemplateText::line(
-            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field),
+            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field, $this->templateLocale()),
             $this->templateValues(),
             TemplateCatalog::get($this->templateKey())->fallbacks(),
         );
@@ -61,7 +71,7 @@ trait UsesEmailTemplate
     protected function templateHtml(string $field): string
     {
         return TemplateText::html(
-            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field),
+            $this->templateOverrides[$field] ?? app(EmailTemplates::class)->value($this->templateKey(), $field, $this->templateLocale()),
             $this->templateValues(),
             TemplateCatalog::get($this->templateKey())->fallbacks(),
         );
@@ -75,7 +85,7 @@ trait UsesEmailTemplate
      */
     protected function templateProse(string ...$fields): array
     {
-        $texts = [...app(EmailTemplates::class)->state($this->templateKey())['fields'], ...$this->templateOverrides];
+        $texts = [...app(EmailTemplates::class)->state($this->templateKey(), $this->templateLocale())['fields'], ...$this->templateOverrides];
         $values = $this->templateValues();
         $fallbacks = TemplateCatalog::get($this->templateKey())->fallbacks();
         $prose = [];
