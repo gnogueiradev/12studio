@@ -119,6 +119,8 @@ class AutomationToolsTest extends TestCase
             $this->candidate(2, 'rui@exemplo.pt'),
             $this->candidate(3, 'eva@exemplo.pt'),
         ];
+        // A de teste fica no fim, depois das do codigo.
+        $test = count(Automations::AUTOMATIONS);
 
         $this->reader()->tool(AutomationsListTool::class)
             ->assertOk()
@@ -130,18 +132,18 @@ class AutomationToolsTest extends TestCase
                 ->where('automations.0.enabled', false)
                 ->where('automations.0.external', true)
                 ->where('automations.0.templates.0', ['key' => 'repeat_offer', 'label' => 'Oferta para voltar a comprar', 'version' => 0])
-                ->where('automations.11.key', TestAutomation::KEY)
-                ->where('automations.11.label', 'Automação de teste')
-                ->where('automations.11.description', 'Só existe nos testes.')
-                ->where('automations.11.families', [EmailFamily::CUSTOMER])
-                ->where('automations.11.enabled', true)
-                ->where('automations.11.external', false)
-                ->where('automations.11.enabled_at', '2026-12-02 10:00')
-                ->where('automations.11.enabled_by', 'Rita Admin')
-                ->where('automations.11.templates.0.key', 'win_back')
-                ->where('automations.11.templates.0.version', 0)
-                ->where('automations.11.due_count', 2)
-                ->where('automations.11.stats', ['scheduled' => 1, 'sent' => 1, 'waiting' => 0, 'skipped' => []])
+                ->where("automations.{$test}.key", TestAutomation::KEY)
+                ->where("automations.{$test}.label", 'Automação de teste')
+                ->where("automations.{$test}.description", 'Só existe nos testes.')
+                ->where("automations.{$test}.families", [EmailFamily::CUSTOMER])
+                ->where("automations.{$test}.enabled", true)
+                ->where("automations.{$test}.external", false)
+                ->where("automations.{$test}.enabled_at", '2026-12-02 10:00')
+                ->where("automations.{$test}.enabled_by", 'Rita Admin')
+                ->where("automations.{$test}.templates.0.key", 'win_back')
+                ->where("automations.{$test}.templates.0.version", 0)
+                ->where("automations.{$test}.due_count", 2)
+                ->where("automations.{$test}.stats", ['scheduled' => 1, 'sent' => 1, 'waiting' => 0, 'skipped' => []])
                 ->etc());
     }
 
@@ -174,14 +176,15 @@ class AutomationToolsTest extends TestCase
                 throw new RuntimeException('A consulta rebentou com ana@exemplo.pt.');
             }
         });
+        $test = count(Automations::AUTOMATIONS);
 
         $this->reader()->tool(AutomationsListTool::class)
             ->assertOk()
             ->assertDontSee('@exemplo.pt')
             ->assertStructuredContent(fn (AssertableJson $json) => $json
                 ->where('automations.0.due_count', 0)
-                ->where('automations.11.key', TestAutomation::KEY)
-                ->where('automations.11.due_count', null)
+                ->where("automations.{$test}.key", TestAutomation::KEY)
+                ->where("automations.{$test}.due_count", null)
                 ->etc());
 
         Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), TestAutomation::KEY)

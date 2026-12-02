@@ -43,6 +43,7 @@ class Automations
         OrderCancelledAutomation::class,
         OrderRefundedAutomation::class,
         BackInStockAutomation::class,
+        NewsletterWelcomeAutomation::class,
     ];
 
     /** @var array<string, Automation>|null */

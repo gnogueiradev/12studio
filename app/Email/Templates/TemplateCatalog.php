@@ -293,6 +293,34 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // As boas-vindas da newsletter (marketing, tema `news`). Sem nome:
+            // a inscricao so tem o email. O botao para a loja, as pecas do
+            // passo 2 (so nome e link) e a saida com os temas ficam fixos no
+            // Blade. Sem promessas: nem descontos nem quantos emails.
+            new TemplateDefinition(
+                key: 'newsletter_welcome_1',
+                family: EmailFamily::MARKETING,
+                label: 'A história da 12studio',
+                fields: self::layeredFields(),
+                variables: ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Obrigado por te juntares à {{marca}}',
+                    'intro' => "Olá, obrigado por confirmares a inscrição.\n\nA {{marca}} faz peças em impressão 3D, impressas por nós, camada a camada. É por aqui que te vamos contando as novidades da loja.",
+                    'outro' => "Se quiseres dizer olá, responde a este email.\n\nObrigado,\n{{marca}}",
+                ],
+            ),
+            new TemplateDefinition(
+                key: 'newsletter_welcome_2',
+                family: EmailFamily::MARKETING,
+                label: 'Os mais procurados',
+                fields: self::layeredFields(),
+                variables: ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Algumas peças da {{marca}}',
+                    'intro' => 'Olá, ficam aqui algumas peças da {{marca}} para conheceres:',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
         ];
 
         $all = [];

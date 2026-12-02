@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Mail;
+
+use App\Automations\NewsletterWelcomeAutomation;
+use App\Automations\OptOutLink;
+use App\Email\EmailFamily;
+use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\UsesEmailTemplate;
+use App\Services\BrandSettings;
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Content;
+use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\Mailables\Headers;
+
+/**
+ * As boas-vindas da newsletter (App\Automations\NewsletterWelcomeAutomation):
+ * no passo 1, a historia da loja; no passo 2, ate 4 pecas da montra (as mais
+ * vendidas, ou as mais recentes), so com o nome e o link, sem precos nem
+ * codigos. O botao para a loja e a saida da newsletter (com o centro de
+ * preferencias) ficam fixos no Blade e no `List-Unsubscribe`.
+ */
+class NewsletterWelcomeMail extends Mailable
+{
+    use DeclaresEmailFamily, UsesEmailTemplate;
+
+    /**
+     * @param  list<array{name: string, url: string}>  $products  NewsletterWelcomeAutomation::products
+     */
+    public function __construct(
+        public int $step,
+        public array $products,
+        public bool $bestSellers,
+        public string $shopUrl,
+        public string $optOutUrl,
+        public ?string $preferencesUrl = null,
+    ) {}
+
+    protected function emailFamily(): string
+    {
+        return EmailFamily::MARKETING;
+    }
+
+    protected function emailKind(): string
+    {
+        return $this->templateKey();
+    }
+
+    public function envelope(): Envelope
+    {
+        return new Envelope(
+            subject: $this->templateSubject(),
+        );
+    }
+
+    public function headers(): Headers
+    {
+        return new Headers(text: [
+            ...$this->familyHeaders(),
+            ...OptOutLink::headers($this->link($this->optOutUrl)),
+        ]);
+    }
+
+    public function content(): Content
+    {
+        $prose = $this->templateProse('intro', 'outro');
+
+        return new Content(
+            markdown: 'mail.automations.newsletter-welcome',
+            with: [
+                'intro' => $prose['intro'],
+                'outro' => $prose['outro'],
+                'showProducts' => $this->step === NewsletterWelcomeAutomation::STEP_BEST_SELLERS,
+                // Outros nomes: as propriedades publicas do Mailable passam a vista por cima do `with`.
+                'productLinks' => array_map(
+                    fn (array $product): array => ['name' => $product['name'], 'url' => $this->link($product['url'])],
+                    $this->products,
+                ),
+                'shopLink' => $this->link($this->shopUrl),
+                'optOutFamily' => EmailFamily::MARKETING,
+                'optOutLink' => $this->link($this->optOutUrl),
+                // Na pre-visualizacao fica inerte.
+                'preferencesLink' => $this->link($this->preferencesUrl ?? (string) config('app.url')),
+            ],
+        );
+    }
+
+    protected function templateKey(): string
+    {
+        return $this->step === NewsletterWelcomeAutomation::STEP_BEST_SELLERS ? 'newsletter_welcome_2' : 'newsletter_welcome_1';
+    }
+
+    /** @return array<string, string> */
+    protected function templateValues(): array
+    {
+        return [
+            'marca' => app(BrandSettings::class)->name(),
+        ];
+    }
+}

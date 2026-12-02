@@ -2,6 +2,7 @@
 
 namespace App\Email\Templates;
 
+use App\Automations\NewsletterWelcomeAutomation;
 use App\Email\EmailFamily;
 use App\Mail\AbandonedCartMail;
 use App\Mail\AbandonedPaymentMail;
@@ -10,6 +11,7 @@ use App\Mail\CareTipsMail;
 use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
+use App\Mail\NewsletterWelcomeMail;
 use App\Mail\OrderCancelledMail;
 use App\Mail\OrderConfirmationMail;
 use App\Mail\OrderInProductionMail;
@@ -73,7 +75,7 @@ class TemplatePreview
      * container nem na BD.
      *
      * @param  array<string, string>  $overrides
-     * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|WinBackMail, sample: bool}
+     * @return array{mail: AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail, sample: bool}
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
@@ -165,6 +167,11 @@ class TemplatePreview
             'welcome_promo_code' => $this->welcomeMail($email),
             'newsletter_confirmation' => [new NewsletterConfirmationMail($shop), true],
             'newsletter_invite' => [new NewsletterInviteMail($shop), true],
+            // Nada da pessoa (a inscricao so tem o email): sempre de exemplo.
+            // As pecas do passo 2 sao as de hoje (so leitura); sem nenhuma na
+            // montra, umas de exemplo. A saida e os temas sao so a loja.
+            'newsletter_welcome_1' => [new NewsletterWelcomeMail(NewsletterWelcomeAutomation::STEP_STORY, [], false, $shop, $shop), true],
+            'newsletter_welcome_2' => [$this->newsletterWelcomeProducts($shop), true],
             default => throw new InvalidArgumentException("Template desconhecido: {$key}"),
         };
 
@@ -267,6 +274,21 @@ class TemplatePreview
         }
 
         return [new WinBackMail((new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']), $shop, $shop), true];
+    }
+
+    /** O passo 2 com as pecas de hoje, ou umas de exemplo (so em memoria) sem nenhuma na montra. */
+    private function newsletterWelcomeProducts(string $shop): NewsletterWelcomeMail
+    {
+        $products = NewsletterWelcomeAutomation::products();
+
+        if ($products['products'] === []) {
+            $products = ['best_sellers' => true, 'products' => [
+                ['name' => 'Vaso Geométrico', 'url' => $shop],
+                ['name' => 'Marcador de livro', 'url' => $shop],
+            ]];
+        }
+
+        return new NewsletterWelcomeMail(NewsletterWelcomeAutomation::STEP_BEST_SELLERS, $products['products'], $products['best_sellers'], $shop, $shop);
     }
 
     /**
