@@ -82,34 +82,38 @@ class AutomationAdminTest extends TestCase
 
         $response->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('admin/automacoes/index')
-            ->has('automations', count(Automations::AUTOMATIONS) + 1)
-            ->where('automations.0.key', RepeatOfferAutomation::KEY)
-            ->where('automations.0.external', true)
-            ->where('automations.0.enabled', false)
-            ->where('automations.0.templates.0', ['key' => 'repeat_offer', 'label' => 'Oferta para voltar a comprar'])
-            ->where('automations.0.templates.1.key', 'repeat_offer_reminder')
-            ->where('automations.0.families', [EmailFamily::CUSTOMER])
-            ->where('automations.5.key', ReviewRequestAutomation::KEY)
-            ->where('automations.5.settings', ['url' => null])
-            ->where('automations.11.key', TestAutomation::KEY)
-            ->where('automations.11.label', 'Automação de teste')
-            ->where('automations.11.description', 'Só existe nos testes.')
-            ->where('automations.11.external', false)
-            ->where('automations.11.enabled', true)
-            ->where('automations.11.enabledAt', '2026-12-02 10:00')
-            ->where('automations.11.changedBy', 'Rita Admin')
-            // Um template fora do catalogo nao da link nem familia.
-            ->where('automations.11.templates', [])
-            ->where('automations.11.families', [])
-            ->where('automations.11.settings', null)
-            ->where('automations.11.dueCount', 3)
-            ->where('automations.11.stats', [
-                'scheduled' => 2,
-                'sent' => 1,
-                'waiting' => 0,
-                'skipped' => [GateDecision::REASON_AUTOMATION_OFF => 1],
-            ])
-        );
+            ->has('automations', count(Automations::AUTOMATIONS) + 1));
+
+        // Pela chave, nao pela posicao: a ordem da lista pode mudar.
+        $rows = collect($response->viewData('page')['props']['automations'])->keyBy('key');
+
+        $offers = $rows[RepeatOfferAutomation::KEY];
+        $this->assertTrue($offers['external']);
+        $this->assertFalse($offers['enabled']);
+        $this->assertSame(['key' => 'repeat_offer', 'label' => 'Oferta para voltar a comprar'], $offers['templates'][0]);
+        $this->assertSame('repeat_offer_reminder', $offers['templates'][1]['key']);
+        $this->assertSame([EmailFamily::CUSTOMER], $offers['families']);
+
+        $this->assertSame(['url' => null], $rows[ReviewRequestAutomation::KEY]['settings']);
+
+        $test = $rows[TestAutomation::KEY];
+        $this->assertSame('Automação de teste', $test['label']);
+        $this->assertSame('Só existe nos testes.', $test['description']);
+        $this->assertFalse($test['external']);
+        $this->assertTrue($test['enabled']);
+        $this->assertSame('2026-12-02 10:00', $test['enabledAt']);
+        $this->assertSame('Rita Admin', $test['changedBy']);
+        // Um template fora do catalogo nao da link nem familia.
+        $this->assertSame([], $test['templates']);
+        $this->assertSame([], $test['families']);
+        $this->assertNull($test['settings']);
+        $this->assertSame(3, $test['dueCount']);
+        $this->assertSame([
+            'scheduled' => 2,
+            'sent' => 1,
+            'waiting' => 0,
+            'skipped' => [GateDecision::REASON_AUTOMATION_OFF => 1],
+        ], $test['stats']);
 
         // Nenhum email na pagina.
         $this->assertStringNotContainsString('@exemplo.pt', (string) $response->getContent());
@@ -186,6 +190,26 @@ class AutomationAdminTest extends TestCase
             ->post(route('admin.marketing.automations.enable', RepeatOfferAutomation::KEY), ['expected' => 0])
             ->assertSessionHasNoErrors();
         $this->assertTrue(app(StoreSettings::class)->offers()['enabled']);
+    }
+
+    public function test_repeat_offer_with_a_changed_count_leaves_the_store_settings_alone(): void
+    {
+        $settings = app(StoreSettings::class);
+        $before = $settings->offers();
+        $this->assertFalse($before['enabled']);
+
+        // O dialogo mostrou 3, mas agora sai 0: nada muda, nem nas
+        // definicoes da montra.
+        $this->actingAs($this->admin())
+            ->from(route('admin.marketing.automations.index'))
+            ->post(route('admin.marketing.automations.enable', RepeatOfferAutomation::KEY), ['expected' => 3])
+            ->assertRedirect(route('admin.marketing.automations.index'))
+            ->assertSessionHasErrors(['expected' => 'O número mudou entretanto. Vê outra vez.']);
+
+        $this->assertSame($before, $settings->offers());
+        $this->assertFalse($this->automations()->enabled(RepeatOfferAutomation::KEY));
+        $this->assertDatabaseMissing('settings', ['key' => StoreSettings::KEY_OFFERS]);
+        $this->assertDatabaseCount('automations', 0);
     }
 
     public function test_disable(): void
@@ -289,10 +313,24 @@ class AutomationAdminTest extends TestCase
         $admin = $this->admin();
         $url = route('admin.marketing.automations.settings', ReviewRequestAutomation::KEY);
 
-        foreach (['http://exemplo.pt/opiniao', 'não é um link', 'https://'.str_repeat('a', 500).'.pt'] as $invalid) {
+        $invalids = [
+            'http://exemplo.pt/opiniao',
+            'não é um link',
+            'https://'.str_repeat('a', 500).'.pt',
+            'javascript:alert(1)',
+            'javascript://exemplo.pt/%0Aalert(1)',
+            'JavaScript://exemplo.pt/',
+        ];
+
+        foreach ($invalids as $invalid) {
             $this->actingAs($admin)->put($url, ['url' => $invalid])->assertSessionHasErrors('url');
         }
+
+        // Um `url[]=` (uma lista em vez de texto): o erro do campo, nao um 500.
+        $this->actingAs($admin)->put($url, ['url' => ['https://exemplo.pt']])
+            ->assertSessionHasErrors(['url' => 'O link tem de ser um endereço completo que comece por https://.']);
         $this->assertNull(ReviewRequestAutomation::reviewUrl());
+        $this->assertSame([], $this->automations()->settings(ReviewRequestAutomation::KEY));
 
         $this->actingAs($admin)->put($url, ['url' => ' https://g.page/r/12studio/review '])->assertSessionHasNoErrors();
         $this->assertSame('https://g.page/r/12studio/review', ReviewRequestAutomation::reviewUrl());
