@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Store;
 
 use App\Automations\BackInStockAutomation;
+use App\Email\EmailFamily;
+use App\Email\Suppressions;
 use App\Http\Controllers\Controller;
 use App\Models\PromoCode;
 use App\Models\StockAlert;
@@ -19,10 +21,14 @@ use Illuminate\Support\Facades\DB;
  * Responde sempre o mesmo, seja o pedido novo ou repetido, de uma variante
  * que nao conta (em stock, com encomenda, fora da montra, que nao existe) ou
  * de um robo (o campo escondido `website`): a resposta nao diz quem pediu o
- * que, nem que variantes existem.
+ * que, nem que variantes existem. O mesmo para um endereco na lista de
+ * supressao (apagado, bounce, queixa, manual), que nunca se grava, e para
+ * quem ja tem `StockAlert::MAX_PENDING_PER_EMAIL` avisos por servir.
  */
 class StockAlertController extends Controller
 {
+    public function __construct(private readonly Suppressions $suppressions) {}
+
     public function __invoke(Request $request, int $variant): RedirectResponse
     {
         // So um robo preenche o campo escondido: o sucesso falso, sem gravar.
@@ -39,7 +45,10 @@ class StockAlertController extends Controller
         $email = PromoCode::normalizeEmail($data['email']);
         $found = Variant::query()->with('product')->find($variant);
 
-        if ($email !== null && $found !== null && BackInStockAutomation::eligible($found)) {
+        if ($email !== null
+            && $found !== null
+            && BackInStockAutomation::eligible($found)
+            && ! $this->suppressions->blocks($email, EmailFamily::REQUEST)) {
             $this->remember($found, $email);
         }
 
@@ -50,10 +59,21 @@ class StockAlertController extends Controller
      * Um aviso por servir para (variante, email). Um aviso ja servido (a peca
      * voltou e esgotou outra vez) da lugar a um novo: com outro id, tem outra
      * corrida e volta a dar um email.
+     *
+     * No maximo `StockAlert::MAX_PENDING_PER_EMAIL` por servir por email:
+     * voltar a armar um ja servido tambem conta. Acima disso nao se grava (e
+     * o servido fica como estava).
      */
     private function remember(Variant $variant, string $email): void
     {
         DB::transaction(function () use ($variant, $email): void {
+            $pending = StockAlert::query()->pending()->where('email', $email);
+
+            if ((clone $pending)->where('variant_id', $variant->id)->exists()
+                || $pending->count() >= StockAlert::MAX_PENDING_PER_EMAIL) {
+                return;
+            }
+
             StockAlert::query()
                 ->where('variant_id', $variant->id)
                 ->where('email', $email)

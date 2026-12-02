@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Automations;
 
+use App\Alerts\StockAlerts;
 use App\Automations\Automations;
 use App\Automations\AutomationSender;
 use App\Automations\BackInStockAutomation;
@@ -9,19 +10,25 @@ use App\Email\EmailFamily;
 use App\Email\GateDecision;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplatePreview;
+use App\Etsy\EtsyHooks;
 use App\Events\VariantRestocked;
 use App\Mail\BackInStockMail;
 use App\Models\AutomationRun;
+use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\OutboundEmail;
 use App\Models\Product;
 use App\Models\StockAlert;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\Variant;
+use App\Services\OrderService;
 use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use RuntimeException;
 use Tests\Feature\Email\Templates\ComparesMailFixtures;
@@ -249,6 +256,51 @@ class BackInStockTest extends TestCase
 
         $this->assertSame([], $this->runs());
         $this->assertNull($alert->refresh()->notified_at);
+    }
+
+    public function test_a_failing_listener_does_not_break_the_stock_write(): void
+    {
+        Exceptions::fake();
+        $variant = $this->soldOut();
+        $alert = $this->alert($variant, 'ana@exemplo.pt');
+
+        // A falha pode trazer um email (uma excecao da BD): nao sai no relatorio.
+        $this->mock(Automations::class)
+            ->shouldReceive('enabled')
+            ->andThrow(new RuntimeException('Falhou para ana@exemplo.pt'));
+        $etsy = $this->spy(EtsyHooks::class);
+        $alerts = $this->spy(StockAlerts::class);
+
+        $this->stock()->increment($variant, 2, 'restock');
+
+        $this->assertSame(2, $variant->refresh()->stock);
+        $this->assertDatabaseHas('stock_movements', ['variant_id' => $variant->id, 'delta' => 2, 'reason' => 'restock']);
+        $alerts->shouldHaveReceived('moved')->once();
+        $etsy->shouldHaveReceived('stockMoved')->once();
+        $this->assertNull($alert->refresh()->notified_at);
+
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), (string) $variant->id)
+            && str_contains($exception->getMessage(), 'RuntimeException')
+            && ! str_contains($exception->getMessage(), '@'));
+        Exceptions::assertNotReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), '@'));
+    }
+
+    public function test_cancelling_an_order_restock_dispatches_the_event(): void
+    {
+        $variant = $this->soldOut();
+        $alert = $this->alert($variant, 'ana@exemplo.pt');
+
+        // A encomenda levou as duas ultimas: cancelada, voltam a prateleira.
+        $order = Order::factory()->create();
+        OrderItem::factory()->create(['order_id' => $order->id, 'variant_id' => $variant->id, 'qty' => 2, 'fulfillment_mode' => 'in_stock']);
+        StockMovement::query()->create(['variant_id' => $variant->id, 'delta' => -2, 'reason' => 'sale', 'order_id' => $order->id]);
+
+        app(OrderService::class)->transitionOrder($order, 'cancelled', User::factory()->admin()->create(), 'Cliente desistiu.');
+
+        $this->assertSame(2, $variant->refresh()->stock);
+        $this->assertDatabaseHas('stock_movements', ['variant_id' => $variant->id, 'delta' => 2, 'reason' => 'restock_cancel']);
+        $this->assertSame([$alert->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs()));
+        $this->assertNotNull($alert->refresh()->notified_at);
     }
 
     public function test_template_and_preview(): void

@@ -27,6 +27,19 @@ class TriggerBackInStock
 
     public function handle(VariantRestocked $event): void
     {
+        // Tudo dentro do try: nada daqui volta para o `StockService::increment`,
+        // que ainda tem o alerta do Discord e a Etsy por chamar.
+        try {
+            $this->trigger($event);
+        } catch (Throwable $exception) {
+            // A excecao original pode trazer um email (a BD): o relatorio de
+            // erros vai para o Discord, so com o id da variante e a classe.
+            report(new RuntimeException('Automacao '.BackInStockAutomation::KEY.": a reposicao da variante #{$event->variant->getKey()} nao agendou os avisos: ".class_basename($exception)));
+        }
+    }
+
+    private function trigger(VariantRestocked $event): void
+    {
         $key = BackInStockAutomation::KEY;
 
         if (! $this->automations->enabled($key)) {
@@ -49,8 +62,7 @@ class TriggerBackInStock
                     new AutomationCandidate(BackInStockAutomation::SUBJECT, $alert->id, BackInStockAutomation::STEP, $alert->email, EmailFamily::REQUEST, CarbonImmutable::now()),
                 );
             } catch (Throwable $exception) {
-                // A excecao original pode trazer o email (a BD): o relatorio
-                // de erros vai para o Discord.
+                // Um aviso que falha nao trava os outros.
                 report(new RuntimeException("Automacao {$key}: o aviso #{$alert->id} nao se agendou: ".class_basename($exception)));
             }
         }

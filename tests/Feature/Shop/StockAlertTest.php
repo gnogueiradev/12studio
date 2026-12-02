@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Shop;
 
+use App\Email\Suppressions;
 use App\Marketing\ContactPrivacy;
+use App\Models\EmailSuppression;
 use App\Models\Product;
 use App\Models\StockAlert;
 use App\Models\Variant;
@@ -145,6 +147,70 @@ class StockAlertTest extends TestCase
         // Um email que nao e um email: o erro do campo.
         $this->ask($soldOut, ['email' => 'nao-e-email'])->assertSessionHasErrors('email');
         $this->assertSame(1, StockAlert::query()->count());
+    }
+
+    public function test_a_suppressed_or_erased_address_is_not_stored(): void
+    {
+        $soldOut = $this->vaso()->variants()->where('stock', 0)->sole();
+        $reasons = [
+            'bounce@exemplo.pt' => EmailSuppression::REASON_HARD_BOUNCE,
+            'queixa@exemplo.pt' => EmailSuppression::REASON_COMPLAINT,
+            'apagada@exemplo.pt' => EmailSuppression::REASON_ERASURE,
+            'manual@exemplo.pt' => EmailSuppression::REASON_MANUAL,
+        ];
+
+        foreach ($reasons as $email => $reason) {
+            app(Suppressions::class)->suppress($email, $reason);
+        }
+
+        // A mesma resposta de sempre, sem gravar: nada diz quem esta na lista.
+        foreach (array_keys($reasons) as $email) {
+            $this->assertSameAnswer($this->ask($soldOut, ['email' => ' '.strtoupper($email).' ']));
+        }
+
+        $this->assertSame(0, StockAlert::query()->count());
+
+        $this->assertSameAnswer($this->ask($soldOut, ['email' => 'ana@exemplo.pt']));
+        $this->assertSame(['ana@exemplo.pt'], StockAlert::query()->pluck('email')->all());
+    }
+
+    public function test_at_most_five_pending_alerts_per_email(): void
+    {
+        $variants = [];
+        for ($i = 1; $i <= 7; $i++) {
+            $product = Product::factory()->create(['name' => "Peca {$i}", 'slug' => "peca-{$i}"]);
+            $variants[$i] = Variant::factory()->for($product)->isDefault()->create(['stock' => 0, 'color_id' => null]);
+        }
+
+        $pending = fn (string $email): int => StockAlert::query()->pending()->where('email', $email)->count();
+
+        for ($i = 1; $i <= 5; $i++) {
+            $this->assertSameAnswer($this->ask($variants[$i], ['email' => 'ana@exemplo.pt']));
+        }
+        $this->assertSame(5, $pending('ana@exemplo.pt'));
+
+        // O sexto (com o email escrito de outra maneira): a mesma resposta,
+        // sem gravar. Outro email nao conta para o limite da Ana.
+        $this->assertSameAnswer($this->ask($variants[6], ['email' => ' ANA@Exemplo.pt ']));
+        $this->assertSame(5, $pending('ana@exemplo.pt'));
+        $this->assertSameAnswer($this->ask($variants[6], ['email' => 'bia@exemplo.pt']));
+        $this->assertSame(1, $pending('bia@exemplo.pt'));
+
+        // Um aviso servido deixa de contar e abre uma vaga.
+        $served = StockAlert::query()->where('email', 'ana@exemplo.pt')->where('variant_id', $variants[1]->id)->sole();
+        $served->update(['notified_at' => now()]);
+        $this->assertSameAnswer($this->ask($variants[6], ['email' => 'ana@exemplo.pt']));
+        $this->assertSame(5, $pending('ana@exemplo.pt'));
+
+        // Voltar a armar um aviso servido conta para o limite: sem vaga, o
+        // servido fica como estava.
+        $this->assertSameAnswer($this->ask($variants[1], ['email' => 'ana@exemplo.pt']));
+        $this->assertSame(5, $pending('ana@exemplo.pt'));
+        $this->assertNotNull($served->refresh()->notified_at);
+
+        $this->assertSameAnswer($this->ask($variants[7], ['email' => 'ana@exemplo.pt']));
+        $this->assertSame(5, $pending('ana@exemplo.pt'));
+        $this->assertSame(7, StockAlert::query()->count());
     }
 
     public function test_honeypot_and_throttle(): void

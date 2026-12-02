@@ -36,6 +36,9 @@ class StockAlert extends Model
     /** Meses que um aviso por servir espera. */
     public const PENDING_RETENTION_MONTHS = 12;
 
+    /** Avisos por servir que um email pode ter ao mesmo tempo. */
+    public const MAX_PENDING_PER_EMAIL = 5;
+
     /**
      * @return array<string, string>
      */
