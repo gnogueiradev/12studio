@@ -3,6 +3,7 @@
 namespace Tests\Feature\Newsletter;
 
 use App\Alerts\AlertChannel;
+use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
 use App\Email\OutboxGate;
@@ -15,6 +16,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
 use App\Newsletter\NewsletterSender;
+use App\Newsletter\NewsletterTopics;
 use App\Newsletter\Subscriptions;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
@@ -809,6 +811,40 @@ class NewsletterSendingTest extends TestCase
             ->assertSessionHasNoErrors();
         $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
         $this->assertSame(1, $newsletter->fresh()->recipients_count);
+    }
+
+    public function test_only_the_newsletter_type_asks_to_confirm_a_recent_send(): void
+    {
+        NewsletterSubscription::factory()->withTopics(NewsletterTopics::ALL)->create(['email' => 'ana@exemplo.pt']);
+        $this->actingAs(User::factory()->admin()->create());
+
+        // Uma promocao ha 10 dias nao conta para o "1 por mes" da newsletter.
+        Newsletter::factory()->create([
+            'type' => CampaignType::PROMO,
+            'status' => Newsletter::STATUS_SENT,
+            'started_at' => now()->subDays(10),
+            'finished_at' => now()->subDays(10),
+        ]);
+        $newsletter = Newsletter::factory()->create(['type' => CampaignType::NEWSLETTER]);
+
+        $this->assertNull($this->sender()->monthlyWarning($newsletter));
+        $this->post(route('admin.newsletter.send', $newsletter))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+        $this->assertSame(Newsletter::STATUS_SENDING, $newsletter->fresh()->status);
+        $this->sender()->sendBatch();
+
+        // E uma promocao nao pede a confirmacao, mesmo com a newsletter de agora.
+        $promo = Newsletter::factory()->create(['type' => CampaignType::PROMO]);
+
+        $this->assertNull($this->sender()->monthlyWarning($promo));
+        $this->post(route('admin.newsletter.send', $promo))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+        $this->assertSame(Newsletter::STATUS_SENDING, $promo->fresh()->status);
+
+        // Uma newsletter nova volta a pedir: a ultima newsletter saiu hoje.
+        $this->assertSame(0, $this->sender()->monthlyWarning(Newsletter::factory()->create()));
     }
 
     public function test_after_25_days_it_sends_without_asking(): void

@@ -242,8 +242,9 @@ class NewsletterController extends Controller
     }
 
     /**
-     * "Enviar": congela o conteudo e a lista. Se a ultima saiu ha menos de
-     * `newsletter.warn_days`, pede uma segunda confirmacao (`confirm_recent`).
+     * "Enviar": congela o conteudo e a lista. Numa newsletter (o tipo), se a
+     * ultima newsletter saiu ha menos de `newsletter.warn_days`, pede uma
+     * segunda confirmacao (`confirm_recent`).
      */
     public function send(Request $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
     {
@@ -255,9 +256,10 @@ class NewsletterController extends Controller
         // a pena pedir a segunda confirmacao para depois recusar.
         $sender->ensureCanStart($newsletter);
 
-        $days = $sender->daysSinceLastStart($newsletter);
+        // So a newsletter promete 1 email por mes.
+        $days = $sender->monthlyWarning($newsletter);
 
-        if ($days !== null && $days < (int) config('newsletter.warn_days') && ! $request->boolean('confirm_recent')) {
+        if ($days !== null && ! $request->boolean('confirm_recent')) {
             throw ValidationException::withMessages([
                 'confirm_recent' => 'A caixa promete 1 email por mês; a última saiu há '.($days === 1 ? '1 dia' : "{$days} dias").'.',
             ]);

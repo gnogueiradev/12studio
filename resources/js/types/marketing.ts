@@ -99,6 +99,11 @@ export const EMAIL_KINDS = [
     { value: 'order_payment_received', label: 'Pagamento recebido' },
     { value: 'order_shipped', label: 'Encomenda enviada' },
     { value: 'newsletter', label: 'Newsletter' },
+    // As campanhas dos outros tipos (`CampaignType::kind`).
+    { value: 'campaign_launch', label: 'Campanha: lançamento' },
+    { value: 'campaign_promo', label: 'Campanha: promoção' },
+    { value: 'campaign_customers', label: 'Campanha: clientes' },
+    { value: 'campaign_service', label: 'Campanha: aviso de serviço' },
     { value: 'newsletter_confirmation', label: 'Confirmação da newsletter' },
     { value: 'newsletter_invite', label: 'Convite para a newsletter' },
     { value: 'customer_login_link', label: 'Link de entrada' },
