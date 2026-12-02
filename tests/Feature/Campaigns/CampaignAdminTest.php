@@ -610,6 +610,22 @@ class CampaignAdminTest extends TestCase
             && $mail->preferencesUrl === null);
     }
 
+    public function test_the_edit_page_tells_the_sending_hours(): void
+    {
+        $campaign = $this->campaign(CampaignType::PROMO);
+        $this->actingAs($this->admin());
+
+        $this->get(route('admin.newsletter.edit', $campaign))->assertInertia(fn (Assert $page) => $page
+            ->where('campaign.sendingHours.opens', 9)
+            ->where('campaign.sendingHours.closes', 20));
+
+        app(SendingRules::class)->update(10, 18, 1);
+
+        $this->get(route('admin.newsletter.edit', $campaign))->assertInertia(fn (Assert $page) => $page
+            ->where('campaign.sendingHours.opens', 10)
+            ->where('campaign.sendingHours.closes', 18));
+    }
+
     public function test_the_edit_page_carries_types_categories_and_the_audience(): void
     {
         NewsletterSubscription::factory()->count(3)->create();
