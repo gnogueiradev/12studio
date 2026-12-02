@@ -16,6 +16,7 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Tests\Feature\Newsletter\ScriptedTransport;
@@ -214,6 +215,58 @@ class OutboxDeliveryTest extends TestCase
         $this->assertSame(OutboundEmail::STATUS_UNKNOWN, $uncertain->refresh()->status);
         $this->assertNull($uncertain->sent_at);
         $this->assertSame([], $this->transport->recipients());
+    }
+
+    public function test_a_check_that_throws_backs_off_and_gives_up_after_max_attempts(): void
+    {
+        $row = $this->row();
+        $fails = fn (): ?string => throw new RuntimeException('Rebentou para ana@exemplo.pt');
+
+        // Nada saiu: a linha volta a fila daqui a 5 minutos, com a tentativa
+        // gasta, e a corrida para.
+        $this->assertFalse($this->deliver($row, $fails));
+
+        $row->refresh();
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $row->status);
+        $this->assertSame(1, $row->attempts);
+        $this->assertNull($row->reserved_at);
+        $this->assertSame('2026-12-02 10:05:00', $row->next_attempt_at?->utc()->format('Y-m-d H:i:s'));
+
+        // Um erro que se repete acaba em `failed`, em vez de travar a fila.
+        for ($attempt = 2; $attempt <= 5; $attempt++) {
+            $this->assertFalse($this->deliver($row, $fails));
+        }
+
+        $row->refresh();
+        $this->assertSame(OutboundEmail::STATUS_FAILED, $row->status);
+        $this->assertSame(5, $row->attempts);
+        $this->assertSame([], $this->transport->recipients());
+    }
+
+    public function test_an_error_building_the_mail_fails_the_row_but_not_the_batch(): void
+    {
+        $row = $this->row();
+        $fails = fn (): Mailable => throw new RuntimeException('Rebentou para ana@exemplo.pt');
+
+        // Um erro deste email, nao do servidor: a corrida segue com o proximo.
+        $this->assertTrue($this->deliver($row, build: $fails));
+
+        $row->refresh();
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $row->status);
+        $this->assertSame(1, $row->attempts);
+        $this->assertSame('2026-12-02 10:05:00', $row->next_attempt_at?->utc()->format('Y-m-d H:i:s'));
+
+        for ($attempt = 2; $attempt <= 5; $attempt++) {
+            $this->assertTrue($this->deliver($row, build: $fails));
+        }
+
+        $this->assertSame(OutboundEmail::STATUS_FAILED, $row->refresh()->status);
+        $this->assertSame([], $this->transport->recipients());
+
+        // O proximo sai como sempre.
+        $next = $this->row('rui@exemplo.pt');
+        $this->assertTrue($this->deliver($next));
+        $this->assertSame(['rui@exemplo.pt'], $this->transport->recipients());
     }
 
     public function test_a_session_refusal_gives_the_attempt_back(): void

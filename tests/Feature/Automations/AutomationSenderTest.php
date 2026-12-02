@@ -17,10 +17,13 @@ use App\Models\User;
 use App\Newsletter\NewsletterSender;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use RuntimeException;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Tests\Feature\Alerts\FakesDiscord;
+use Tests\Feature\Email\OutboxTestMail;
 use Tests\Feature\Newsletter\ScriptedTransport;
 use Tests\TestCase;
 
@@ -244,6 +247,51 @@ class AutomationSenderTest extends TestCase
 
         config(['mail.default' => 'scripted']);
         $this->assertSame(1, $this->sender()->sendBatch(10));
+    }
+
+    public function test_a_row_whose_check_always_throws_never_blocks_the_others(): void
+    {
+        $broken = $this->schedule(1, 'ana@exemplo.pt', runAt: CarbonImmutable::parse('2026-12-02 09:00:00'));
+        $fine = $this->schedule(2, 'rui@exemplo.pt');
+        $this->automation->applies = fn (AutomationRun $run): bool => $run->subject_id === 1
+            ? throw new RuntimeException('Rebentou')
+            : true;
+
+        // A primeira rebenta e para a corrida; volta daqui a 5 minutos.
+        $this->sender()->sendBatch(10);
+        $this->assertSame([], $this->transport->recipients());
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $broken->refresh()->status);
+
+        // No minuto seguinte ja nao e a primeira: a outra sai.
+        CarbonImmutable::setTestNow('2026-12-02 10:01:00');
+        $this->sender()->sendBatch(10);
+        $this->assertSame(['rui@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(OutboundEmail::STATUS_SENT, $fine->refresh()->status);
+
+        // E, a repetir-se, acaba em `failed`.
+        for ($attempt = 2; $attempt <= 5; $attempt++) {
+            CarbonImmutable::setTestNow(CarbonImmutable::now()->addMinutes(5));
+            $this->sender()->sendBatch(10);
+        }
+
+        $this->assertSame(OutboundEmail::STATUS_FAILED, $broken->refresh()->status);
+        $this->assertSame(5, $broken->attempts);
+    }
+
+    public function test_a_mail_that_cannot_be_built_does_not_stop_the_batch(): void
+    {
+        $broken = $this->schedule(1, 'ana@exemplo.pt', runAt: CarbonImmutable::parse('2026-12-02 09:00:00'));
+        $fine = $this->schedule(2, 'rui@exemplo.pt');
+        $this->automation->makeMail = fn (AutomationRun $run): Mailable => $run->subject_id === 1
+            ? throw new RuntimeException('Rebentou')
+            : new OutboxTestMail;
+
+        $this->assertSame(2, $this->sender()->sendBatch(10));
+
+        $this->assertSame(['rui@exemplo.pt'], $this->transport->recipients());
+        $this->assertSame(OutboundEmail::STATUS_SENT, $fine->refresh()->status);
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $broken->refresh()->status);
+        $this->assertSame('2026-12-02 10:05:00', $broken->next_attempt_at?->format('Y-m-d H:i:s'));
     }
 
     public function test_an_error_logs_the_run_id_and_never_the_address(): void

@@ -31,6 +31,9 @@ class TestAutomation extends Automation
     /** @var (Closure(AutomationRun): bool)|null */
     public ?Closure $applies = null;
 
+    /** @var (Closure(AutomationRun): Mailable)|null */
+    public ?Closure $makeMail = null;
+
     /** O que o `due()` lanca, se o teste quiser. */
     public ?Throwable $dueFails = null;
 
@@ -82,6 +85,10 @@ class TestAutomation extends Automation
 
     public function mail(AutomationRun $run): Mailable
     {
+        if ($this->makeMail !== null) {
+            return ($this->makeMail)($run);
+        }
+
         return new OutboxTestMail;
     }
 

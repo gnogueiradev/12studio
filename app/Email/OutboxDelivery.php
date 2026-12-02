@@ -24,7 +24,8 @@ use Throwable;
  *    corrida a consegue, quem nao a conseguiu nao manda nada;
  * 2. o `OutboxGate` e, se o gate nao saltou, o `$check` de quem manda;
  * 3. esperar devolve a tentativa e poe `next_attempt_at`; saltar grava o
- *    `skip_reason`;
+ *    `skip_reason`. Se o gate ou o `$check` rebentarem, a linha volta a fila
+ *    daqui a `BACKOFF_MINUTES`, com a tentativa gasta;
  * 4. o email monta-se e sai com `sendNow` (nunca `send`: um Mailable
  *    `ShouldQueue` iria para a fila, e o `--tries=3` do worker podia
  *    repeti-lo), para o endereco congelado na linha;
@@ -47,6 +48,19 @@ class OutboxDelivery
 
     /** O servidor em baixo ou a sessao recusada: volta a fila sem gastar tentativas. */
     private const ERROR_SESSION = 'session';
+
+    /**
+     * Um erro deste email, nao do servidor (montar o email, o template): conta
+     * para as tentativas, espera `BACKOFF_MINUTES` e a corrida segue.
+     */
+    private const ERROR_MESSAGE = 'message';
+
+    /**
+     * Quanto espera uma linha cujo gate, `$check` ou email rebentou: sem isto
+     * voltava a ser a primeira da fila no minuto seguinte, e um erro que se
+     * repete travava as outras para sempre.
+     */
+    private const BACKOFF_MINUTES = 5;
 
     /**
      * A ligacao caiu (ou o servidor nao respondeu) depois de aceitar o DATA:
@@ -102,9 +116,10 @@ class OutboxDelivery
     }
 
     /**
-     * Um email. Devolve false numa recusa temporaria ou da sessao, para parar
-     * a corrida; true no resto (enviado, saltado, a espera, recusado de vez,
-     * ou reservado por outra corrida).
+     * Um email. Devolve false numa recusa temporaria ou da sessao, ou se o
+     * gate rebentar, para parar a corrida; true no resto (enviado, saltado,
+     * a espera, recusado de vez, um erro deste email, ou reservado por outra
+     * corrida).
      *
      * @param  Closure(OutboundEmail): ?string  $check  o motivo para saltar (`skip_reason`), ou null; corre depois do gate
      * @param  Closure(OutboundEmail): Mailable  $build  monta o email
@@ -144,16 +159,13 @@ class OutboxDelivery
                 }
             }
         } catch (Throwable $exception) {
-            // Nada saiu: a linha volta a fila com a tentativa devolvida, em
-            // vez de ficar em `sending` e passar a `unknown`. A corrida para
-            // (uma BD bloqueada nao melhora no email seguinte).
-            $this->release($row, [
-                'status' => OutboundEmail::STATUS_QUEUED,
-                'attempts' => DB::raw('attempts - 1'),
-                'reserved_at' => null,
-            ]);
+            // Nada saiu: a linha nao pode ficar em `sending` e passar a
+            // `unknown`. Volta a fila daqui a BACKOFF_MINUTES, com a
+            // tentativa gasta: um erro que se repete acaba em `failed`. A
+            // corrida para (uma BD bloqueada nao melhora no email seguinte).
+            $this->release($row, $this->retryLater($row));
 
-            Log::warning("{$label}: o gate falhou, o email volta a fila.", [
+            Log::warning("{$label}: o gate falhou, o email volta a fila mais tarde.", [
                 ...$this->context($row),
                 'exception' => $exception::class,
             ]);
@@ -236,31 +248,52 @@ class OutboxDelivery
     }
 
     /**
+     * A linha volta a fila daqui a BACKOFF_MINUTES, com a tentativa que a
+     * reserva contou; na ultima, `failed`.
+     *
+     * @return array<string, mixed>
+     */
+    private function retryLater(OutboundEmail $row): array
+    {
+        if ($row->attempts >= (int) config('newsletter.max_attempts')) {
+            return ['status' => OutboundEmail::STATUS_FAILED, 'reserved_at' => null];
+        }
+
+        return [
+            'status' => OutboundEmail::STATUS_QUEUED,
+            'reserved_at' => null,
+            'next_attempt_at' => now()->addMinutes(self::BACKOFF_MINUTES),
+        ];
+    }
+
+    /**
      * Devolve false para parar a corrida: so uma recusa definitiva deste
-     * destinatario deixa seguir para o proximo.
+     * destinatario, ou um erro deste email (nao do servidor), deixa seguir
+     * para o proximo.
      */
     private function failed(OutboundEmail $row, Throwable $exception, string $label): bool
     {
         $kind = $this->classify($exception);
 
-        $status = match (true) {
-            $kind === self::ERROR_UNCERTAIN => OutboundEmail::STATUS_UNKNOWN,
-            $kind === self::ERROR_PERMANENT => OutboundEmail::STATUS_FAILED,
-            $kind === self::ERROR_TEMPORARY && $row->attempts >= (int) config('newsletter.max_attempts') => OutboundEmail::STATUS_FAILED,
-            default => OutboundEmail::STATUS_QUEUED,
-        };
+        // So se ainda esta reservada por esta corrida.
+        if ($kind === self::ERROR_MESSAGE) {
+            $this->release($row, $this->retryLater($row));
+        } else {
+            $status = match (true) {
+                $kind === self::ERROR_UNCERTAIN => OutboundEmail::STATUS_UNKNOWN,
+                $kind === self::ERROR_PERMANENT => OutboundEmail::STATUS_FAILED,
+                $kind === self::ERROR_TEMPORARY && $row->attempts >= (int) config('newsletter.max_attempts') => OutboundEmail::STATUS_FAILED,
+                default => OutboundEmail::STATUS_QUEUED,
+            };
 
-        // So se ainda esta reservada por esta corrida. Um erro da sessao nao
-        // e culpa do destinatario: a tentativa que a reserva contou e
-        // devolvida, e nunca chega a `failed` por tentativas.
-        OutboundEmail::query()
-            ->whereKey($row->id)
-            ->where('status', OutboundEmail::STATUS_SENDING)
-            ->update([
+            // Um erro da sessao nao e culpa do destinatario: a tentativa que
+            // a reserva contou e devolvida, e nunca chega a `failed` por
+            // tentativas.
+            $this->release($row, [
                 'status' => $status,
                 ...($kind === self::ERROR_SESSION ? ['attempts' => DB::raw('attempts - 1')] : []),
-                'updated_at' => now(),
             ]);
+        }
 
         // Nem o email nem a mensagem do servidor, que muitas vezes o traz.
         Log::warning("{$label}: um email nao saiu.", [
@@ -270,7 +303,7 @@ class OutboxDelivery
             'kind' => $kind,
         ]);
 
-        return $kind === self::ERROR_PERMANENT;
+        return $kind === self::ERROR_PERMANENT || $kind === self::ERROR_MESSAGE;
     }
 
     /**
@@ -303,7 +336,10 @@ class OutboxDelivery
      * - da sessao: um codigo de SERVER_SIDE_SMTP_CODES, ou um erro de
      *   transporte sem codigo SMTP antes do DATA (ligacao recusada, TLS,
      *   autenticacao, timeout), ou sem conversa nenhuma;
-     * - temporaria: um 4xx deste destinatario, ou o que nao se conhece.
+     * - temporaria: um 4xx deste destinatario;
+     * - deste email: um erro que nao e do transporte (montar o email, o
+     *   template, um link assinado). Nao chegou ao servidor, e o servidor
+     *   nao tem culpa: os outros seguem.
      */
     private function classify(Throwable $exception): string
     {
@@ -312,7 +348,7 @@ class OutboxDelivery
         }
 
         if (! $exception instanceof TransportExceptionInterface) {
-            return self::ERROR_TEMPORARY;
+            return self::ERROR_MESSAGE;
         }
 
         $code = $exception instanceof UnexpectedResponseException ? (int) $exception->getCode() : 0;
