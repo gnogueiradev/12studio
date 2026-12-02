@@ -49,13 +49,15 @@ final class MailLocale
 
     /**
      * A da encomenda, depois a do checkout que a criou, depois a da conta com
-     * o mesmo email. So as encomendas da loja (`website`) tem lingua: as em
-     * maos e as da Etsy nao a tem e saem em portugues (null), mesmo que o
+     * o mesmo email. So as encomendas da loja (`website`, e nao escritas no
+     * backoffice) tem lingua: as em maos e as da Etsy nao a tem e saem em portugues (null), mesmo que o
      * mesmo email tenha uma conta noutra lingua.
      */
     public static function forOrder(Order $order): ?string
     {
-        if ($order->sales_channel !== 'website') {
+        // Escrita no backoffice (`created_by_user_id`), mesmo com o canal
+        // `website`, nao e uma compra da loja (a regra do `Attribution::eligible`).
+        if ($order->sales_channel !== 'website' || $order->created_by_user_id !== null) {
             return null;
         }
 

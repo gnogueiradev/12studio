@@ -513,6 +513,23 @@ class SendsInTheRightLanguageTest extends TestCase
         $this->assertSame('en', $this->theMail(OrderShippedMail::class)->locale);
     }
 
+    public function test_a_backoffice_order_with_the_website_channel_has_no_language(): void
+    {
+        $this->switchOn();
+        User::factory()->create(['email' => 'ana@example.com', 'locale' => 'en']);
+
+        $order = $this->shippedOrder(null, channel: 'website');
+        $order->forceFill(['created_by_user_id' => User::factory()->admin()->create()->id])->save();
+
+        $this->ship($order);
+        $this->assertSame('pt', $this->theMail(OrderShippedMail::class)->locale);
+
+        $automations = app(Automations::class);
+        $automations->enable(CareTipsAutomation::KEY, null);
+        $automations->schedule($automations->get(CareTipsAutomation::KEY), new AutomationCandidate('order', $order->id, 1, 'ana@example.com', EmailFamily::CUSTOMER, CarbonImmutable::now()));
+        $this->assertNull(OutboundEmail::query()->sole()->locale);
+    }
+
     public function test_every_subject_type_stores_its_language_on_the_outbox_row(): void
     {
         $automations = app(Automations::class);
