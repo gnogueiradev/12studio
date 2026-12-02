@@ -18,6 +18,8 @@ use App\Http\Controllers\Store\ProductController;
 use App\Http\Controllers\Store\PurchaseController;
 use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
+use App\Http\Middleware\EnsureAccountUsable;
+use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\Middleware\StartSession;
