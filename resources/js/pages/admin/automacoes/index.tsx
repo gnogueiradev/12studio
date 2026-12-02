@@ -1,4 +1,4 @@
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import { PageHeader } from '@/components/admin/page-header';
@@ -71,9 +71,15 @@ function familiesText(families: string[]): string | null {
 export default function AutomationsIndex({ automations, statsDays }: Props) {
     const [confirming, setConfirming] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
-    const errors = usePage().props.errors as Record<string, string | undefined>;
+    // O erro é deste diálogo: não passa para o de outra automação.
+    const [enableError, setEnableError] = useState<string | null>(null);
     const pending =
         automations.find((automation) => automation.key === confirming) ?? null;
+
+    const openDialog = (key: string | null) => {
+        setEnableError(null);
+        setConfirming(key);
+    };
 
     const turnOn = () => {
         // Sem contagem não se liga: quem liga vê sempre quantos saem.
@@ -82,13 +88,15 @@ export default function AutomationsIndex({ automations, statsDays }: Props) {
         }
 
         setBusy(pending.key);
+        setEnableError(null);
         router.post(
             enable(pending.key).url,
             { expected: pending.dueCount },
             {
                 preserveScroll: true,
                 // Com erro, o diálogo fica aberto com o número novo.
-                onSuccess: () => setConfirming(null),
+                onSuccess: () => openDialog(null),
+                onError: (errors) => setEnableError(errors.expected ?? null),
                 onFinish: () => setBusy(null),
             },
         );
@@ -121,7 +129,7 @@ export default function AutomationsIndex({ automations, statsDays }: Props) {
                         automation={automation}
                         statsDays={statsDays}
                         busy={busy === automation.key}
-                        onEnable={() => setConfirming(automation.key)}
+                        onEnable={() => openDialog(automation.key)}
                         onDisable={() => turnOff(automation)}
                     />
                 ))}
@@ -130,7 +138,7 @@ export default function AutomationsIndex({ automations, statsDays }: Props) {
                     open={pending !== null}
                     onOpenChange={(open) => {
                         if (!open) {
-                            setConfirming(null);
+                            openDialog(null);
                         }
                     }}
                     title={
@@ -146,7 +154,9 @@ export default function AutomationsIndex({ automations, statsDays }: Props) {
                                           ? 'Ao ligar, não sai nenhum email já. Os próximos saem quando houver a quem os mandar.'
                                           : `Ao ligar, saem já ${emails(pending.dueCount)}.`}
                                 </p>
-                                <InputError message={errors.expected} />
+                                <InputError
+                                    message={enableError ?? undefined}
+                                />
                             </div>
                         )
                     }
