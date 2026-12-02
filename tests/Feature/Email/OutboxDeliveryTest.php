@@ -324,6 +324,73 @@ class OutboxDeliveryTest extends TestCase
             && ($context['exception'] ?? null) === QueryException::class);
     }
 
+    /**
+     * Uma corrida de `deliverAll`, em que o email de quem comeca por `falha`
+     * rebenta a montar.
+     *
+     * @param  list<OutboundEmail>  $rows
+     */
+    private function deliverAll(array $rows): int
+    {
+        return $this->delivery()->deliverAll(
+            array_map(fn (OutboundEmail $row): int => $row->id, $rows),
+            fn (): ?string => null,
+            fn (OutboundEmail $row): Mailable => str_starts_with($row->email, 'falha')
+                ? throw new RuntimeException("Template partido para {$row->email}")
+                : new OutboxTestMail,
+            'Teste',
+        );
+    }
+
+    public function test_message_errors_are_reported_once_per_batch_without_addresses(): void
+    {
+        Exceptions::fake();
+        $rows = [
+            $this->row('falha1@exemplo.pt'),
+            $this->row('ana@exemplo.pt'),
+            $this->row('falha2@exemplo.pt'),
+            $this->row('rui@exemplo.pt'),
+        ];
+
+        // Os erros deste email nao param a corrida.
+        $this->assertSame(4, $this->deliverAll($rows));
+
+        $this->assertSame(['ana@exemplo.pt', 'rui@exemplo.pt'], $this->transport->recipients());
+        // Um so aviso por corrida, so com a conta e a classe.
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => $exception->getMessage() === 'Caixa de saida (Teste): 2 emails com erro a montar a mensagem (RuntimeException).');
+
+        // Uma corrida sem erros nao avisa nada.
+        Exceptions::fake();
+        $this->assertSame(1, $this->deliverAll([$this->row('bia@exemplo.pt')]));
+        Exceptions::assertNothingReported();
+    }
+
+    public function test_five_message_errors_in_a_row_stop_the_batch(): void
+    {
+        Exceptions::fake();
+        $rows = [];
+        // Quatro seguidos e um que sai: a conta recomeca.
+        foreach (range(1, 4) as $n) {
+            $rows[] = $this->row("falha{$n}@exemplo.pt");
+        }
+        $rows[] = $this->row('ana@exemplo.pt');
+        // Cinco seguidos param a corrida: um template partido nao queima a fila.
+        foreach (range(5, 10) as $n) {
+            $rows[] = $this->row("falha{$n}@exemplo.pt");
+        }
+
+        $this->assertSame(10, $this->deliverAll($rows));
+
+        $this->assertSame(['ana@exemplo.pt'], $this->transport->recipients());
+        $last = $rows[10]->refresh();
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $last->status);
+        $this->assertSame(0, $last->attempts);
+        $this->assertSame(1, $rows[9]->refresh()->attempts);
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => $exception->getMessage() === 'Caixa de saida (Teste): 9 emails com erro a montar a mensagem (RuntimeException).');
+    }
+
     public function test_a_session_refusal_gives_the_attempt_back(): void
     {
         $row = $this->row();

@@ -10,6 +10,7 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mime\Email;
@@ -36,7 +37,9 @@ use Throwable;
  * da reserva deixa a linha em `sending` ate passar a `unknown` (nunca se
  * repete). Nenhum erro de envio vai ao report(): a mensagem de um SMTP traz
  * muitas vezes o email do destinatario, e o report() leva-a ao Discord. No
- * registo fica a linha, a classe do erro e o codigo.
+ * registo fica a linha, a classe do erro e o codigo. So os erros a montar a
+ * mensagem (um template partido) vao ao report(), um aviso por corrida com a
+ * conta e a classe (`deliverAll`).
  */
 class OutboxDelivery
 {
@@ -84,6 +87,13 @@ class OutboxDelivery
      */
     private const MAILERS_UNFIT_TO_SEND = ['log', 'array', 'failover', 'roundrobin'];
 
+    /**
+     * Erros a montar a mensagem seguidos que param a corrida: um template
+     * partido gastava uma tentativa a cada linha da fila em cada minuto, e
+     * acabava com a fila toda em `failed`.
+     */
+    private const MAX_MESSAGE_ERRORS_IN_A_ROW = 5;
+
     public function __construct(
         private OutboxGate $gate,
         private EmailTemplates $templates,
@@ -119,6 +129,52 @@ class OutboxDelivery
     }
 
     /**
+     * Uma corrida: as linhas `$ids`, por ordem, ate uma parar a corrida (ver
+     * `deliver`) ou ate MAX_MESSAGE_ERRORS_IN_A_ROW erros a montar a
+     * mensagem seguidos. Devolve quantas tratou. Se houve erros a montar a
+     * mensagem, um so aviso ao report(), com a conta e a classe (sem
+     * enderecos): um erro de sistema (um template partido) nao pode ficar so
+     * no registo.
+     *
+     * @param  iterable<int>  $ids
+     * @param  Closure(OutboundEmail): ?string  $check  ver `deliver`
+     * @param  Closure(OutboundEmail): Mailable  $build  ver `deliver`
+     */
+    public function deliverAll(iterable $ids, Closure $check, Closure $build, string $label): int
+    {
+        $handled = 0;
+        $messageErrors = 0;
+        $inARow = 0;
+        $errorClass = null;
+
+        foreach ($ids as $id) {
+            $handled++;
+            $outcome = $this->attempt($id, $check, $build, $label);
+
+            if ($outcome instanceof Throwable) {
+                $messageErrors++;
+                $inARow++;
+                $errorClass ??= class_basename($outcome);
+            } else {
+                $inARow = 0;
+            }
+
+            // Recusa temporaria ou da sessao, a BD bloqueada, ou um erro a
+            // montar a mensagem que se repete: as outras esperam pelo
+            // proximo minuto.
+            if ($outcome === false || $inARow >= self::MAX_MESSAGE_ERRORS_IN_A_ROW) {
+                break;
+            }
+        }
+
+        if ($messageErrors > 0) {
+            report(new RuntimeException("Caixa de saida ({$label}): {$messageErrors} emails com erro a montar a mensagem ({$errorClass})."));
+        }
+
+        return $handled;
+    }
+
+    /**
      * Um email. Devolve false numa recusa temporaria ou da sessao, se o gate
      * rebentar, ou se uma escrita na BD falhar, para parar a corrida; true no
      * resto (enviado, saltado, a espera, recusado de vez, um erro deste
@@ -129,6 +185,18 @@ class OutboxDelivery
      * @param  string  $label  o prefixo dos registos (`Newsletter`, ...)
      */
     public function deliver(int $outboundId, Closure $check, Closure $build, string $label): bool
+    {
+        return $this->attempt($outboundId, $check, $build, $label) !== false;
+    }
+
+    /**
+     * O `deliver`, mas um erro a montar a mensagem devolve a excecao (a
+     * corrida segue, e o `deliverAll` conta-o) em vez de true.
+     *
+     * @param  Closure(OutboundEmail): ?string  $check
+     * @param  Closure(OutboundEmail): Mailable  $build
+     */
+    private function attempt(int $outboundId, Closure $check, Closure $build, string $label): bool|Throwable
     {
         // A reserva: so uma corrida consegue passar esta linha de `queued` a
         // `sending`. Quem nao a conseguiu nao manda nada.
@@ -323,9 +391,10 @@ class OutboxDelivery
     /**
      * Devolve false para parar a corrida: so uma recusa definitiva deste
      * destinatario, ou um erro deste email (nao do servidor), deixa seguir
-     * para o proximo, e so se a linha se largou.
+     * para o proximo, e so se a linha se largou. Um erro deste email devolve
+     * a propria excecao, para o `deliverAll` o contar.
      */
-    private function failed(OutboundEmail $row, Throwable $exception, string $label): bool
+    private function failed(OutboundEmail $row, Throwable $exception, string $label): bool|Throwable
     {
         $kind = $this->classify($exception);
 
@@ -358,7 +427,11 @@ class OutboxDelivery
         ]);
 
         // Uma escrita que falhou (a BD bloqueada) para a corrida.
-        return $released && ($kind === self::ERROR_PERMANENT || $kind === self::ERROR_MESSAGE);
+        if (! $released) {
+            return false;
+        }
+
+        return $kind === self::ERROR_MESSAGE ? $exception : $kind === self::ERROR_PERMANENT;
     }
 
     /**

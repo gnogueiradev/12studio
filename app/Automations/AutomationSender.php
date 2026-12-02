@@ -50,28 +50,18 @@ class AutomationSender
             ->orderBy('next_attempt_at')
             ->orderBy('id')
             ->limit($limit)
-            ->pluck('id');
+            ->pluck('id')
+            ->map(fn (mixed $id): int => (int) $id);
 
-        $handled = 0;
-
-        foreach ($ids as $id) {
-            $handled++;
-
-            $delivered = $this->delivery->deliver(
-                (int) $id,
-                fn (OutboundEmail $row): ?string => $this->skipReason($row),
-                fn (OutboundEmail $row): Mailable => $this->build($row),
-                'Automacao',
-            );
-
-            if (! $delivered) {
-                // Recusa temporaria: o servidor esta em baixo ou no limite.
-                // As outras esperam pelo proximo minuto.
-                break;
-            }
-        }
-
-        return $handled;
+        // Para numa recusa temporaria (o servidor em baixo ou no limite) ou
+        // em erros a montar a mensagem seguidos: as outras esperam pelo
+        // proximo minuto.
+        return $this->delivery->deliverAll(
+            $ids,
+            fn (OutboundEmail $row): ?string => $this->skipReason($row),
+            fn (OutboundEmail $row): Mailable => $this->build($row),
+            'Automacao',
+        );
     }
 
     /** O motivo para nao sair, ou null. Corre depois do gate. */

@@ -30,7 +30,8 @@ use LogicException;
  *   `skip_reason`) ou espera ate `next_attempt_at` sem gastar tentativas.
  * - `retryFailed` repoe as que falharam de vez, e so essas.
  *
- * Nenhum erro de envio sobe nem vai ao report() (ver `OutboxDelivery`).
+ * Nenhum erro de envio sobe nem vai ao report(); so os erros a montar a
+ * mensagem, um aviso por corrida sem enderecos (ver `OutboxDelivery`).
  */
 class NewsletterSender
 {
@@ -160,17 +161,27 @@ class NewsletterSender
                 ->where(fn ($query) => $query->whereNull('next_attempt_at')->orWhere('next_attempt_at', '<=', now()))
                 ->orderBy('id')
                 ->limit($limit)
-                ->pluck('id');
+                ->pluck('id')
+                ->map(fn (mixed $id): int => (int) $id);
 
-            foreach ($ids as $id) {
-                $handled++;
-
-                if (! $this->deliver($newsletter, (int) $id)) {
-                    // Recusa temporaria: o servidor esta em baixo ou no limite.
-                    // Os outros esperam pelo proximo minuto sem gastar tentativas.
-                    break;
-                }
-            }
+            // Para numa recusa temporaria (o servidor em baixo ou no limite)
+            // ou em erros a montar a mensagem seguidos: os outros esperam
+            // pelo proximo minuto.
+            $handled = $this->delivery->deliverAll(
+                $ids,
+                // Sem a inscricao nao ha link para sair.
+                fn (OutboundEmail $row): ?string => $row->subscription === null ? GateDecision::REASON_NO_CONSENT : null,
+                fn (OutboundEmail $row): NewsletterMail => new NewsletterMail(
+                    $newsletter->subject,
+                    (string) $newsletter->preheader,
+                    (string) $newsletter->html,
+                    (string) $newsletter->text,
+                    // A inscricao so da o link para sair; o email vai para o
+                    // endereco congelado na linha, o que o gate verificou.
+                    $this->subscriptions->unsubscribeUrl($row->subscription ?? throw new LogicException('Linha da newsletter sem inscricao.')),
+                ),
+                'Newsletter',
+            );
         }
 
         $this->finishIfDone($newsletter);
@@ -258,29 +269,6 @@ class NewsletterSender
             ->whereKeyNot($newsletter->id)
             ->where('status', Newsletter::STATUS_SENDING)
             ->exists();
-    }
-
-    /**
-     * Um email, pelo `OutboxDelivery`. Devolve false numa recusa temporaria,
-     * para parar a corrida.
-     */
-    private function deliver(Newsletter $newsletter, int $deliveryId): bool
-    {
-        return $this->delivery->deliver(
-            $deliveryId,
-            // Sem a inscricao nao ha link para sair.
-            fn (OutboundEmail $row): ?string => $row->subscription === null ? GateDecision::REASON_NO_CONSENT : null,
-            fn (OutboundEmail $row): NewsletterMail => new NewsletterMail(
-                $newsletter->subject,
-                (string) $newsletter->preheader,
-                (string) $newsletter->html,
-                (string) $newsletter->text,
-                // A inscricao so da o link para sair; o email vai para o
-                // endereco congelado na linha, o que o gate verificou.
-                $this->subscriptions->unsubscribeUrl($row->subscription ?? throw new LogicException('Linha da newsletter sem inscricao.')),
-            ),
-            'Newsletter',
-        );
     }
 
     /**
