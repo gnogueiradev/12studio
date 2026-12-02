@@ -8,6 +8,8 @@ use App\Email\Tracking\ClickTracking;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
 use App\Marketing\MarketingStats;
+use App\Marketing\SeasonalCalendar;
+use App\Models\MarketingDate;
 use App\Models\Newsletter;
 use App\Support\LisbonTime;
 use Carbon\CarbonImmutable;
@@ -18,7 +20,7 @@ use Inertia\Response;
 /**
  * O painel de Marketing: o mes (e o anterior, para comparar), as campanhas
  * agendadas, as automacoes ligadas, o interruptor da medicao de cliques e as
- * horas e o limite de envio. So numeros e assuntos: nenhum email aparece na
+ * horas e o limite de envio e as proximas datas sazonais. So numeros e assuntos: nenhum email aparece na
  * pagina.
  *
  * Ligar ou desligar a medicao e mudar as horas e o limite de envio sao so do
@@ -29,7 +31,7 @@ class DashboardController extends Controller
 {
     public function __construct(private readonly Automations $automations) {}
 
-    public function index(AdminActionRequest $request, ClickTracking $tracking, SendingRules $rules): Response
+    public function index(AdminActionRequest $request, ClickTracking $tracking, SendingRules $rules, SeasonalCalendar $calendar): Response
     {
         $now = CarbonImmutable::now();
         $thisMonth = $now->setTimezone((string) config('email.timezone'))->startOfMonth();
@@ -40,6 +42,7 @@ class DashboardController extends Controller
             ->orderBy('id')
             ->get(['id', 'subject', 'scheduled_at']);
 
+        $today = $calendar->today();
         $automations = [];
 
         foreach ($this->automations->all() as $key => $automation) {
@@ -67,6 +70,23 @@ class DashboardController extends Controller
                 'scheduledAt' => LisbonTime::format($campaign->scheduled_at),
             ])->values()->all(),
             'automations' => $automations,
+            // As datas dos proximos 90 dias (o "hoje" e o de Lisboa), as do
+            // catalogo para mostrar ou esconder e as do dono para apagar.
+            'calendar' => [
+                'today' => $today->toDateString(),
+                'upcoming' => $calendar->upcoming($today, SeasonalCalendar::DEFAULT_DAYS),
+                'catalogue' => $calendar->catalogue(),
+                'own' => MarketingDate::query()->orderBy('month')->orderBy('day')->orderBy('id')->get()
+                    ->map(fn (MarketingDate $date): array => [
+                        'id' => $date->id,
+                        'name' => $date->name,
+                        'month' => $date->month,
+                        'day' => $date->day,
+                        'lead_days' => $date->lead_days,
+                        'subject' => $date->subject,
+                    ])->all(),
+                'limits' => ['lead_days' => MarketingDate::MAX_LEAD_DAYS],
+            ],
             'statsDays' => AutomationController::STATS_DAYS,
             'clickTracking' => $tracking->enabled(),
             'canToggle' => $request->user()?->isOwner() === true,

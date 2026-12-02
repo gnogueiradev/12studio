@@ -125,9 +125,29 @@ class NewsletterController extends Controller
                 'preheader' => $template->preheader,
                 'sections' => $sections,
             ],
+            // `?type=promo&subject=...` (o calendario de datas): so pre-preenche.
+            'prefill' => $this->prefill($request),
             ...$this->campaignOptions(),
             ...$this->known($sections),
         ]);
+    }
+
+    /**
+     * O tipo e o assunto pedidos no URL. So se aceita um tipo que existe e um
+     * assunto de texto com o tamanho que a campanha aceita; o resto ignora-se.
+     *
+     * @return array{type: string|null, subject: string|null}
+     */
+    private function prefill(Request $request): array
+    {
+        $type = $request->query('type');
+        $subject = $request->query('subject');
+        $subject = is_string($subject) ? trim($subject) : null;
+
+        return [
+            'type' => is_string($type) && in_array($type, CampaignType::ALL, true) ? $type : null,
+            'subject' => $subject !== null && $subject !== '' && mb_strlen($subject) <= 150 ? $subject : null,
+        ];
     }
 
     public function store(SaveNewsletterRequest $request): RedirectResponse
