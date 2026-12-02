@@ -7,6 +7,7 @@ use App\Alerts\OrderAlerts;
 use App\Etsy\EtsyHooks;
 use App\Events\OrderItemProductionChanged;
 use App\Events\OrderStatusChanged;
+use App\Marketing\Attribution;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemStatusHistory;
@@ -586,6 +587,12 @@ class OrderService
             }
 
             $order->update($attributes);
+
+            // A primeira vez que fica paga: a que clique num email se deve a
+            // compra. Um erro la fica no relatorio e nao toca no pagamento.
+            if (isset($attributes['paid_at'])) {
+                Attribution::assign($order);
+            }
 
             $this->recordOrderHistory(
                 $order,

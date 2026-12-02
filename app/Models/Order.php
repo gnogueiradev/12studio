@@ -56,6 +56,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $invoice_number
  * @property string|null $invoice_url
  * @property Carbon|null $invoiced_at
+ * @property int|null $attribution_link_id
+ * @property string|null $attribution_source_type
+ * @property int|null $attribution_source_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -70,6 +73,7 @@ use Illuminate\Support\Carbon;
     'shipped_at', 'delivered_at', 'cancelled_at', 'admin_note', 'stock_issue',
     'guest_access_token', 'invoice_provider', 'invoice_external_id',
     'invoice_number', 'invoice_url', 'invoiced_at',
+    'attribution_link_id', 'attribution_source_type', 'attribution_source_id',
 ])]
 #[Hidden(['guest_access_token'])]
 class Order extends Model
@@ -141,6 +145,8 @@ class Order extends Model
             'cancelled_at' => 'datetime',
             'stock_issue' => 'boolean',
             'invoiced_at' => 'datetime',
+            'attribution_link_id' => 'integer',
+            'attribution_source_id' => 'integer',
         ];
     }
 
