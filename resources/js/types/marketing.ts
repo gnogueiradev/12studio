@@ -202,6 +202,17 @@ export type AutomationStats = {
     skipped: Record<string, number>;
 };
 
+/**
+ * Os números de uma campanha ou de uma automação (`App\Marketing\MarketingStats`):
+ * as pessoas que clicaram, os cliques, as compras atribuídas e a receita delas.
+ */
+export type MarketingStats = {
+    clickers: number;
+    clicks: number;
+    orders: number;
+    revenue_cents: number;
+};
+
 /** Uma automação no backoffice (`AutomationController::index`). */
 export type AutomationRow = {
     key: string;
@@ -229,4 +240,6 @@ export type AutomationRow = {
      */
     dueCount: number | null;
     stats: AutomationStats;
+    /** Cliques e compras atribuídas, na mesma janela dos `stats`. */
+    results: MarketingStats;
 };

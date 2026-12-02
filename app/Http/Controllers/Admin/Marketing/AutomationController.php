@@ -6,8 +6,10 @@ use App\Automations\Automation;
 use App\Automations\Automations;
 use App\Automations\ReviewRequestAutomation;
 use App\Email\Templates\TemplateCatalog;
+use App\Email\Tracking\ClickTracking;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
+use App\Marketing\MarketingStats;
 use App\Models\Automation as AutomationState;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -32,7 +34,7 @@ class AutomationController extends Controller
 
     public function __construct(private readonly Automations $automations) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request, ClickTracking $tracking): Response
     {
         abort_unless($request->user()?->isAdmin() === true, 403);
 
@@ -77,12 +79,15 @@ class AutomationController extends Controller
                 // Null se a contagem falhou: a pagina mostra "—" e nao deixa ligar.
                 'dueCount' => $this->automations->tryDueCount($key, $now),
                 'stats' => $this->automations->stats($key, $now->subDays(self::STATS_DAYS)),
+                // Cliques e compras atribuidas, na mesma janela.
+                'results' => MarketingStats::automation($key, $now->subDays(self::STATS_DAYS)),
             ];
         }
 
         return Inertia::render('admin/automacoes/index', [
             'automations' => $rows,
             'statsDays' => self::STATS_DAYS,
+            'clickTracking' => $tracking->enabled(),
         ]);
     }
 

@@ -16,6 +16,8 @@ use App\Mcp\Tools\StudioTool;
 use App\Mcp\Tools\Write\AutomationDisableTool;
 use App\Mcp\Tools\Write\AutomationEnableTool;
 use App\Models\Automation as AutomationState;
+use App\Models\EmailLink;
+use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\User;
 use App\Services\ApiKeyService;
@@ -113,7 +115,13 @@ class AutomationToolsTest extends TestCase
     {
         $this->automations()->enable(TestAutomation::KEY, $this->admin);
         $this->automations()->schedule($this->automation, $this->candidate(1, 'ana@exemplo.pt'));
-        OutboundEmail::query()->sole()->forceFill(['status' => OutboundEmail::STATUS_SENT, 'sent_at' => now()])->save();
+        $outbound = OutboundEmail::query()->sole();
+        $outbound->forceFill(['status' => OutboundEmail::STATUS_SENT, 'sent_at' => now()])->save();
+        // Um link com dois cliques e uma compra paga atribuida a este email.
+        EmailLink::factory()->create(['outbound_email_id' => $outbound->id, 'clicks' => 2]);
+        Order::factory()->paid()->channel('website')->create(['total_cents' => 4200])
+            ->forceFill(['attribution_source_type' => OutboundEmail::SOURCE_AUTOMATION, 'attribution_source_id' => $outbound->source_id])
+            ->save();
         $this->automation->candidates = [
             $this->candidate(1, 'ana@exemplo.pt'),
             $this->candidate(2, 'rui@exemplo.pt'),
@@ -127,6 +135,7 @@ class AutomationToolsTest extends TestCase
             ->assertDontSee('@exemplo.pt')
             ->assertStructuredContent(fn (AssertableJson $json) => $json
                 ->where('stats_days', 30)
+                ->where('click_tracking', false)
                 ->has('automations', count(Automations::AUTOMATIONS) + 1)
                 ->where('automations.0.key', RepeatOfferAutomation::KEY)
                 ->where('automations.0.enabled', false)
@@ -144,6 +153,8 @@ class AutomationToolsTest extends TestCase
                 ->where("automations.{$test}.templates.0.version", 0)
                 ->where("automations.{$test}.due_count", 2)
                 ->where("automations.{$test}.stats", ['scheduled' => 1, 'sent' => 1, 'waiting' => 0, 'skipped' => []])
+                ->where("automations.{$test}.results", ['clickers' => 1, 'clicks' => 2, 'orders' => 1, 'revenue_cents' => 4200])
+                ->where('automations.0.results', ['clickers' => 0, 'clicks' => 0, 'orders' => 0, 'revenue_cents' => 0])
                 ->etc());
     }
 

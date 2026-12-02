@@ -8,8 +8,10 @@ use App\Campaigns\CampaignTestSend;
 use App\Campaigns\CampaignType;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
+use App\Email\Tracking\ClickTracking;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Newsletter\SaveNewsletterRequest;
+use App\Marketing\MarketingStats;
 use App\Models\Category;
 use App\Models\EmailTemplate;
 use App\Models\Media;
@@ -44,12 +46,19 @@ use Inertia\Response;
  */
 class NewsletterController extends Controller
 {
-    public function index(): Response
+    public function index(ClickTracking $tracking): Response
     {
-        $newsletters = Newsletter::query()
-            ->latest('id')
-            ->get()
-            ->map(function (Newsletter $newsletter): array {
+        $all = Newsletter::query()->latest('id')->get();
+
+        // Os numeros so das que ja sairam (ou estao a sair), numa consulta.
+        $stats = MarketingStats::campaigns(array_values(
+            $all->filter(fn (Newsletter $newsletter): bool => $this->hasResults($newsletter))
+                ->map(fn (Newsletter $newsletter): int => $newsletter->id)
+                ->all(),
+        ));
+
+        $newsletters = $all
+            ->map(function (Newsletter $newsletter) use ($stats): array {
                 // A que esta a sair conta-se ao vivo; as outras guardaram os
                 // numeros ao acabar.
                 $live = $newsletter->status === Newsletter::STATUS_SENDING ? $newsletter->deliveryCounts() : null;
@@ -66,6 +75,7 @@ class NewsletterController extends Controller
                     'unknownCount' => $live['unknown'] ?? $newsletter->unknown_count,
                     'createdAt' => $newsletter->created_at?->format('Y-m-d H:i'),
                     'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
+                    'stats' => $stats[$newsletter->id] ?? null,
                 ];
             })
             ->all();
@@ -79,6 +89,7 @@ class NewsletterController extends Controller
             'newsletters' => $newsletters,
             'confirmedCount' => $this->confirmedCount(),
             'lastSentAt' => $lastSent?->finished_at?->format('Y-m-d H:i'),
+            'clickTracking' => $tracking->enabled(),
         ]);
     }
 
@@ -128,7 +139,7 @@ class NewsletterController extends Controller
         return to_route('admin.newsletter.edit', $newsletter);
     }
 
-    public function edit(Newsletter $newsletter, CampaignAudience $audience): Response
+    public function edit(Newsletter $newsletter, CampaignAudience $audience, ClickTracking $tracking): Response
     {
         $estimate = null;
         $audienceError = null;
@@ -172,8 +183,16 @@ class NewsletterController extends Controller
                     ->where('next_attempt_at', '>', now())
                     ->count(),
             ],
+            'stats' => $this->hasResults($newsletter) ? MarketingStats::campaign($newsletter) : null,
+            'clickTracking' => $tracking->enabled(),
             ...$this->known($newsletter->sections),
         ]);
+    }
+
+    /** Os numeros (cliques, compras) so fazem sentido depois de arrancar o envio. */
+    private function hasResults(Newsletter $newsletter): bool
+    {
+        return in_array($newsletter->status, [Newsletter::STATUS_SENDING, Newsletter::STATUS_SENT], true);
     }
 
     /**

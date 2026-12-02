@@ -4,6 +4,8 @@ namespace App\Mcp\Tools\Read;
 
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignType;
+use App\Email\Tracking\ClickTracking;
+use App\Marketing\MarketingStats;
 use App\Mcp\Tools\Concerns\HandlesCampaigns;
 use App\Mcp\Tools\StudioTool;
 use App\Models\Newsletter;
@@ -28,7 +30,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('campaign_get')]
 #[Title('Ver uma campanha de email')]
-#[Description('Uma campanha: tipo, estado, assunto, pré-cabeçalho, secções (o conteúdo, tal como campaign_save_draft o recebe), segmento, os segmentos e os blocos que o tipo aceita, as horas (de Lisboa) e, enquanto se pode mexer (rascunho ou agendada), "estimate": quantas pessoas recebem, quantas saltam (sem base, suprimidas) e a frase que o dono vê no backoffice. Se o segmento gravado deixou de servir, "estimate" é null e "audience_error" diz porquê. Depois de sair, "counts" tem os números do envio. "monthly_warning" (só no tipo newsletter): dias desde a última newsletter, se foram menos de 25. Nunca traz emails de destinatários.')]
+#[Description('Uma campanha: tipo, estado, assunto, pré-cabeçalho, secções (o conteúdo, tal como campaign_save_draft o recebe), segmento, os segmentos e os blocos que o tipo aceita, as horas (de Lisboa) e, enquanto se pode mexer (rascunho ou agendada), "estimate": quantas pessoas recebem, quantas saltam (sem base, suprimidas) e a frase que o dono vê no backoffice. Se o segmento gravado deixou de servir, "estimate" é null e "audience_error" diz porquê. Depois de sair, "counts" tem os números do envio. "stats": pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos ("click_tracking": se a medição de cliques está ligada). "monthly_warning" (só no tipo newsletter): dias desde a última newsletter, se foram menos de 25. Nunca traz emails de destinatários.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class CampaignGetTool extends StudioTool
@@ -38,6 +40,7 @@ class CampaignGetTool extends StudioTool
     public function __construct(
         private CampaignAudience $audience,
         private NewsletterSender $sender,
+        private ClickTracking $tracking,
     ) {}
 
     public function schema(JsonSchema $schema): array
@@ -93,6 +96,8 @@ class CampaignGetTool extends StudioTool
             'audience_error' => $audienceError,
             'monthly_warning' => $editable ? $this->sender->monthlyWarning($campaign) : null,
             'counts' => $editable ? null : $campaign->deliveryCounts(),
+            'stats' => MarketingStats::campaign($campaign),
+            'click_tracking' => $this->tracking->enabled(),
         ]);
     }
 

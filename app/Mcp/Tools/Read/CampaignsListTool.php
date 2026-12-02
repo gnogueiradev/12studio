@@ -3,6 +3,8 @@
 namespace App\Mcp\Tools\Read;
 
 use App\Campaigns\CampaignType;
+use App\Email\Tracking\ClickTracking;
+use App\Marketing\MarketingStats;
 use App\Mcp\McpFormat;
 use App\Mcp\Tools\Concerns\HandlesCampaigns;
 use App\Mcp\Tools\Concerns\Paginates;
@@ -27,7 +29,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('campaigns_list')]
 #[Title('Listar campanhas de email')]
-#[Description('As campanhas de email (a newsletter e os outros tipos: launch, promo, customers, service), da mais recente para a mais antiga: id, tipo, estado (draft, scheduled, sending, sent, cancelled), assunto, hora agendada (hora de Lisboa) e contagens do envio (destinatários, enviados, falhados, incertos). Filtra por status e type. Para o conteúdo, o segmento e quantas pessoas recebem, usa campaign_get.')]
+#[Description('As campanhas de email (a newsletter e os outros tipos: launch, promo, customers, service), da mais recente para a mais antiga: id, tipo, estado (draft, scheduled, sending, sent, cancelled), assunto, hora agendada (hora de Lisboa) contagens do envio (destinatários, enviados, falhados, incertos) e "stats" (pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos; "click_tracking" diz se a medição de cliques está ligada). Filtra por status e type. Para o conteúdo, o segmento e quantas pessoas recebem, usa campaign_get.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class CampaignsListTool extends StudioTool
@@ -51,6 +53,8 @@ class CampaignsListTool extends StudioTool
             ...$this->paginationSchema($schema),
         ];
     }
+
+    public function __construct(private ClickTracking $tracking) {}
 
     protected function run(Request $request, User $user): Response|ResponseFactory
     {
@@ -76,8 +80,14 @@ class CampaignsListTool extends StudioTool
 
         $page = $this->paginate($query, $request);
 
+        // Os cliques e as compras da pagina, em consultas que nao crescem com ela.
+        $stats = MarketingStats::campaigns(array_values(
+            collect($page->items())->map(fn (Newsletter $campaign): int => $campaign->id)->all(),
+        ));
+
         return Response::structured([
-            'campaigns' => collect($page->items())->map(function (Newsletter $campaign): array {
+            'click_tracking' => $this->tracking->enabled(),
+            'campaigns' => collect($page->items())->map(function (Newsletter $campaign) use ($stats): array {
                 // A que esta a sair conta-se ao vivo; as outras guardaram os
                 // numeros ao acabar (como no backoffice).
                 $live = $campaign->status === Newsletter::STATUS_SENDING ? $campaign->deliveryCounts() : null;
@@ -96,6 +106,7 @@ class CampaignsListTool extends StudioTool
                         'failed' => $live['failed'] ?? $campaign->failed_count,
                         'unknown' => $live['unknown'] ?? $campaign->unknown_count,
                     ],
+                    'stats' => $stats[$campaign->id],
                 ];
             })->all(),
             'pagination' => $this->pageMeta($page),
