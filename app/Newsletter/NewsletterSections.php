@@ -7,6 +7,7 @@ use App\Models\Media;
 use App\Models\Product;
 use App\Models\PromoCode;
 use App\Services\PromoCodeValidator;
+use App\Support\PromoCodeValidation;
 use Illuminate\Validation\ValidationException;
 use Mews\Purifier\Facades\Purifier;
 
@@ -363,11 +364,10 @@ class NewsletterSections
             $check = app(PromoCodeValidator::class)->forEveryone($code);
 
             if (! $check->valid) {
-                $message = (string) $check->message;
                 // O aviso do codigo pessoal fala da newsletter; num layout nao serve.
-                $errors["{$path}.code"] = str_starts_with($path, 'layout.') && preg_match('/newsletter|campanha/i', $message) === 1
+                $errors["{$path}.code"] = $check->reason === PromoCodeValidation::PERSONAL && str_starts_with($path, 'layout.')
                     ? 'Este código é pessoal: só servem códigos públicos.'
-                    : $message;
+                    : (string) $check->message;
             }
         }
 

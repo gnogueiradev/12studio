@@ -73,9 +73,11 @@ class EmailTemplateController extends Controller
 
         foreach (TemplateCatalog::all() as $definition) {
             $names = array_flip($definition->fieldNames());
-            // So as linguas com campos gravados (gravado e depois reposto e o original).
-            $changed = $saved->get($definition->key, collect())
-                ->filter(fn (EmailTemplate $row): bool => array_intersect_key($row->content ?? [], $names) !== [])
+            $rows = $saved->get($definition->key, collect());
+            // So as linguas com campos ou layout gravados (gravado e depois
+            // reposto e o original).
+            $changed = $rows
+                ->filter(fn (EmailTemplate $row): bool => array_intersect_key($row->content ?? [], $names) !== [] || self::hasLayout($row))
                 ->sortBy(fn (EmailTemplate $row): int => (int) array_search($row->locale, $order, true))
                 ->values();
             $latest = $changed->sortByDesc(fn (EmailTemplate $row): int => (int) $row->updated_at?->getTimestamp())->first();
@@ -87,8 +89,10 @@ class EmailTemplateController extends Controller
                 'changedAt' => $latest?->updated_at?->format('Y-m-d H:i'),
                 'changedBy' => $latest?->updatedBy?->name,
                 'changed' => $latest !== null,
-                // Que linguas tem texto gravado (os codigos, como no editor).
+                // Que linguas tem texto ou layout gravado (os codigos, como no editor).
                 'languages' => $changed->pluck('locale')->all(),
+                // Um layout proprio em alguma lingua.
+                'hasLayout' => $rows->contains(fn (EmailTemplate $row): bool => self::hasLayout($row)),
             ];
         }
 
@@ -112,6 +116,11 @@ class EmailTemplateController extends Controller
             'localized' => $localized->enabled(),
             'canToggle' => $request->user()?->isOwner() === true,
         ]);
+    }
+
+    private static function hasLayout(EmailTemplate $row): bool
+    {
+        return is_array($row->content['layout'] ?? null);
     }
 
     /**
@@ -287,16 +296,23 @@ class EmailTemplateController extends Controller
             $this->guardStale(fn () => $this->templates->restore($template, $chosen, $request->expectedVersion(), $request->user(), $locale));
         } catch (ValidationException $e) {
             // O layout da revisao ja nao passa nas regras (um cupao que
-            // saiu, uma imagem apagada): uma mensagem so, no sitio que o
-            // editor ja mostra.
-            $message = collect($e->errors())->first(fn (array $messages, string $field): bool => str_starts_with($field, 'layout.'));
+            // saiu, uma imagem apagada, um bloco obrigatorio em falta): uma
+            // mensagem so, no sitio que o editor ja mostra. Os outros erros
+            // seguem como vieram.
+            $errors = $e->errors();
+            $layout = array_filter(
+                $errors,
+                fn (string $field): bool => $field === 'layout' || str_starts_with($field, 'layout.'),
+                ARRAY_FILTER_USE_KEY,
+            );
 
-            if ($message === null) {
+            if ($layout === []) {
                 throw $e;
             }
 
             throw ValidationException::withMessages([
-                'revision' => 'Esta versão tem um layout que já não é válido: '.$message[0],
+                ...array_diff_key($errors, $layout),
+                'revision' => 'Esta versão tem um layout que já não é válido: '.reset($layout)[0],
             ]);
         }
 
@@ -337,23 +353,26 @@ class EmailTemplateController extends Controller
      * confirmacao valer. Sem `layout` na proposta, o layout gravado; com
      * `layout: null`, o email de hoje (sem layout). Sem proposta, um 404 com
      * o aviso (nunca outra coisa).
+     *
+     * O email vai dentro de um iframe `sandbox` (como no editor), com uma
+     * faixa que diz o que e: nunca solto na origem do backoffice. Sem
+     * referer: o link e privado.
      */
     public function proposal(Request $request, string $token): HttpResponse
     {
         $this->authorizeAdmin($request);
 
         $headers = [
+            'Content-Type' => 'text/html; charset=UTF-8',
             'X-Robots-Tag' => 'noindex, nofollow',
             'Cache-Control' => 'no-store, private',
+            'Referrer-Policy' => 'no-referrer',
         ];
         $proposal = TemplateProposals::get($token);
+        $definition = $proposal === null ? null : (TemplateCatalog::all()[$proposal['key']] ?? null);
 
-        if ($proposal === null || ! array_key_exists($proposal['key'], TemplateCatalog::all())) {
-            return response(
-                '<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><title>Proposta indisponível</title></head><body><p>'.e(self::PROPOSAL_GONE).'</p></body></html>',
-                404,
-                ['Content-Type' => 'text/html; charset=UTF-8', ...$headers],
-            );
+        if ($proposal === null || $definition === null) {
+            return response()->view('admin.templates.proposal-gone', ['message' => self::PROPOSAL_GONE], 404, $headers);
         }
 
         ['mail' => $mail] = $this->previews->build(
@@ -366,8 +385,15 @@ class EmailTemplateController extends Controller
             $proposal['replace_layout'] && $proposal['layout'] === null,
         );
 
-        return response($mail->render(), 200, [
-            'Content-Type' => 'text/html; charset=UTF-8',
+        // O assunto so fica no Mailable depois de o montar.
+        $html = $mail->render();
+
+        return response()->view('admin.templates.proposal', [
+            'name' => $definition->label,
+            'language' => CampaignLanguage::name($proposal['locale']),
+            'subject' => (string) $mail->subject,
+            'html' => $html,
+        ], 200, [
             ...$headers,
             'X-Template-Sample' => '1',
             'X-Template-Subject' => rawurlencode((string) $mail->subject),

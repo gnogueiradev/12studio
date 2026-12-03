@@ -4,6 +4,7 @@ import { AdminTable } from '@/components/admin/admin-table';
 import type { Column } from '@/components/admin/admin-table';
 import { PageHeader } from '@/components/admin/page-header';
 import { Panel } from '@/components/admin/panel';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { label } from '@/lib/options';
@@ -40,7 +41,17 @@ export default function TemplatesIndex({
             key: 'label',
             header: 'Email',
             cell: (template) => (
-                <span className="font-medium">{template.label}</span>
+                <span className="inline-flex items-center gap-2">
+                    <span className="font-medium">{template.label}</span>
+                    {template.hasLayout && (
+                        <Badge
+                            variant="secondary"
+                            title="Tem um layout próprio numa das línguas"
+                        >
+                            layout
+                        </Badge>
+                    )}
+                </span>
             ),
         },
         {

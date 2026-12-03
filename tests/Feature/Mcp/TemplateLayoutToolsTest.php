@@ -304,6 +304,81 @@ class TemplateLayoutToolsTest extends TestCase
         $this->assertNull($templates->state('abandoned_cart')['layout']);
     }
 
+    public function test_the_first_step_says_what_happens_to_the_layout(): void
+    {
+        $templates = app(EmailTemplates::class);
+        $templates->saveLayered('abandoned_cart', [], 0, null, 'pt', TemplateLayouts::clean('abandoned_cart', self::CART_LAYOUT), true);
+        $fields = ['key' => 'abandoned_cart', 'fields' => ['subject' => 'O teu carrinho'], 'version' => 1];
+
+        // Sem `layout`: fica como esta, sem aviso.
+        $this->writer()->tool(TemplateSaveTool::class, $fields)
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('layout_change', TemplateSaveTool::LAYOUT_KEPT)
+                ->where('message', fn (string $message): bool => ! str_contains($message, 'tira o layout'))
+                ->etc());
+
+        // Uma lista: substituido, com quantas seccoes.
+        $this->writer()->tool(TemplateSaveTool::class, [...$fields, 'layout' => self::CART_LAYOUT])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('layout_change', 'substituído (5 secções)')
+                ->etc());
+
+        // `layout: null` (mesmo que venha a mais): removido, e a mensagem diz-o.
+        $this->writer()->tool(TemplateSaveTool::class, [...$fields, 'layout' => null])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('layout_change', 'removido — o email volta ao de origem')
+                ->where('message', fn (string $message): bool => str_contains($message, 'Atenção: este pedido tira o layout próprio deste email, que volta ao de origem.'))
+                ->etc());
+
+        // Null sem nada gravado (noutra lingua) nao tira nada: fica como esta.
+        $this->writer()->tool(TemplateSaveTool::class, ['key' => 'abandoned_cart', 'fields' => ['subject' => 'Hi'], 'layout' => null, 'version' => 0, 'locale' => 'en'])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('layout_change', TemplateSaveTool::LAYOUT_KEPT)->etc());
+
+        // Nada foi gravado em nenhum dos pedidos.
+        $this->assertSame(1, $templates->state('abandoned_cart')['version']);
+        $this->assertSame(1, EmailTemplate::query()->count());
+    }
+
+    public function test_the_second_step_also_says_what_happened_to_the_layout(): void
+    {
+        app(EmailTemplates::class)->saveLayered('abandoned_cart', [], 0, null, 'pt', TemplateLayouts::clean('abandoned_cart', self::CART_LAYOUT), true);
+        $arguments = ['key' => 'abandoned_cart', 'layout' => null, 'version' => 1];
+        $token = $this->ask($arguments)['confirmacao'];
+
+        $this->confirm($arguments, $token)
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('layout_change', TemplateSaveTool::LAYOUT_REMOVED)
+                ->where('version', 2)
+                ->etc());
+    }
+
+    public function test_an_empty_layout_is_refused(): void
+    {
+        $this->writer()->tool(TemplateSaveTool::class, ['key' => 'care_tips', 'layout' => [], 'version' => 0])
+            ->assertHasErrors(['O layout não pode ficar vazio. Para voltar ao email de origem, manda layout: null.']);
+
+        // Uma variavel que o template nao tem tambem.
+        $this->writer()->tool(TemplateSaveTool::class, [
+            'key' => 'care_tips',
+            'layout' => [['type' => 'heading', 'text' => 'Olá {{Nome}}'], ['type' => 'intro']],
+            'version' => 0,
+        ])->assertHasErrors(['layout.0.text: Há chavetas por fechar ou mal escritas.']);
+
+        $this->assertSame(0, EmailTemplate::query()->count());
+    }
+
+    public function test_the_layout_argument_says_not_to_send_it_to_keep_the_layout(): void
+    {
+        $schema = app(TemplateSaveTool::class)->toArray()['inputSchema'];
+
+        $this->assertStringContainsString('Não mandes "layout" se não quiseres mexer no layout; null remove-o', $schema['properties']['layout']['description']);
+    }
+
     public function test_fields_and_layout_together_are_one_version(): void
     {
         $arguments = ['key' => 'abandoned_cart', 'fields' => ['subject' => 'O teu carrinho'], 'layout' => self::CART_LAYOUT, 'version' => 0];

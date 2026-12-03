@@ -95,8 +95,8 @@ class TemplatePreview
      * `TemplateLayouts::clean`), so neste Mailable e sem gravar nada; null
      * usa o gravado na lingua (ou o Blade de hoje, sem nenhum).
      * `$withoutLayout` mostra o Blade de hoje mesmo com um layout gravado (a
-     * proposta de o tirar); ganha ao `$layout`. Um layout vazio nao serve
-     * para isso: seria um email sem corpo.
+     * proposta de o tirar); ganha ao `$layout`. Um layout vazio (ou que
+     * nada mostra) tambem sai como o Blade de hoje, nunca sem corpo.
      *
      * @param  array<string, string>  $overrides
      * @param  list<array<string, mixed>>|null  $layout

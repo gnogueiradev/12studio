@@ -8,13 +8,15 @@ export type TemplateRow = {
     key: string;
     label: string;
     family: string;
-    /** Há pelo menos um campo gravado pelo dono; sem isso é o original. */
+    /** Há pelo menos um campo ou um layout gravado; sem isso é o original. */
     changed: boolean;
     changedAt: string | null;
     /** Null quando a conta saiu, ou quando foi o MCP sem conta. */
     changedBy: string | null;
-    /** Os códigos das línguas com texto gravado (`pt`, `en`...). */
+    /** Os códigos das línguas com texto ou layout gravado (`pt`, `en`...). */
     languages: string[];
+    /** Tem um layout próprio em alguma língua. */
+    hasLayout: boolean;
 };
 
 /** Uma língua do seletor do editor: o português e as que a loja tem ligadas. */

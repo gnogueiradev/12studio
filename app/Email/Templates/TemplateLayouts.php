@@ -32,6 +32,8 @@ final class TemplateLayouts
 
     public const MAX = 30;
 
+    public const EMPTY = 'O layout não pode ficar vazio. Para voltar ao email de origem, manda layout: null.';
+
     private const SHOP_BUTTON = [
         'browse_abandonment',
         'first_order_anniversary',
@@ -167,6 +169,11 @@ final class TemplateLayouts
             throw ValidationException::withMessages(['layout' => 'O layout tem de ser uma lista de secções.']);
         }
 
+        // Um layout vazio seria um email sem corpo: tirar o layout e o null.
+        if ($layout === []) {
+            throw ValidationException::withMessages(['layout' => self::EMPTY]);
+        }
+
         if (count($layout) > self::MAX) {
             throw ValidationException::withMessages(['layout' => 'Um layout tem no máximo '.self::MAX.' secções.']);
         }
@@ -210,7 +217,70 @@ final class TemplateLayouts
             $result[] = array_key_exists($index, $cleaned) ? $cleaned[$index] : ['type' => $entry['type']];
         }
 
+        self::validateVariables($key, $result);
+
         return $result;
+    }
+
+    /**
+     * As variaveis nos textos das seccoes, pelas mesmas regras dos campos
+     * (`EmailTemplates::cleanLayered`): so as do template, chavetas bem
+     * fechadas e recursos curtos. Um `{{Nome}}` nunca chega ao cliente.
+     *
+     * @param  list<array<string, mixed>>  $layout
+     *
+     * @throws ValidationException
+     */
+    private static function validateVariables(string $key, array $layout): void
+    {
+        $allowed = array_keys(TemplateCatalog::get($key)->variables);
+        $errors = [];
+
+        foreach ($layout as $index => $entry) {
+            foreach (self::prose($entry) as $field => [$text, $prefix]) {
+                $path = "layout.{$index}.{$field}";
+
+                try {
+                    TemplateText::validate($text, $allowed, $path);
+                } catch (ValidationException $e) {
+                    $errors[$path] = $prefix.$e->errors()[$path][0];
+                }
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /**
+     * O que o dono escreveu numa seccao ja limpa (o que leva as variaveis no
+     * envio), por campo, com o prefixo da coluna nas mensagens.
+     *
+     * @param  array<string, mixed>  $entry
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private static function prose(array $entry): array
+    {
+        $string = static fn (mixed $value): string => is_string($value) ? $value : '';
+
+        $prose = match ($entry['type'] ?? null) {
+            'heading' => ['text' => [$string($entry['text'] ?? null), '']],
+            'text' => ['html' => [$string($entry['html'] ?? null), '']],
+            'button' => ['label' => [$string($entry['label'] ?? null), '']],
+            'coupon' => ['text' => [$string($entry['text'] ?? null), '']],
+            default => [],
+        };
+
+        if (($entry['type'] ?? null) === 'columns' && is_array($entry['columns'] ?? null)) {
+            foreach (array_values($entry['columns']) as $position => $column) {
+                foreach (['title', 'text', 'button_label'] as $field) {
+                    $prose["columns.{$position}.{$field}"] = [$string(is_array($column) ? ($column[$field] ?? null) : null), 'Coluna '.($position + 1).': '];
+                }
+            }
+        }
+
+        return $prose;
     }
 
     /**

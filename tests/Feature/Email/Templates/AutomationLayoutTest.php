@@ -338,6 +338,93 @@ class AutomationLayoutTest extends TestCase
         $this->assertMatchesMailFixture($this->mail('abandoned_cart')->locale('en'), 'en/automations/without-layout/abandoned_cart');
     }
 
+    public function test_layout_in_en_reaches_en_and_pt_keeps_the_blade(): void
+    {
+        $this->saveLayout('abandoned_cart', [
+            ['type' => 'heading', 'text' => 'Only in English, {{nome}}'],
+            ['type' => 'cart_items'],
+            ['type' => 'recover_button'],
+        ], 'en');
+
+        $english = $this->mail('abandoned_cart')->locale('en');
+        ['html' => $html, 'text' => $text] = $this->renderMail($english);
+
+        $this->assertSame('mail.automations.layout', $english->markdown);
+        $this->assertStringContainsString('Only in English, Ana Silva', $html);
+        $this->assertStringContainsString(self::RECOVER, $html);
+        $this->assertStringContainsString('ONLY IN ENGLISH, ANA SILVA', $text);
+
+        $this->assertMatchesMailFixture($this->mail('abandoned_cart'), 'automations/without-layout/abandoned_cart');
+    }
+
+    public function test_variables_in_button_coupon_and_columns_use_fallbacks(): void
+    {
+        $this->coupon();
+        $this->saveLayout('abandoned_cart', [
+            ['type' => 'cart_items'],
+            ['type' => 'button', 'label' => 'Volta, {{nome|amigo}}', 'url' => 'https://loja.test/novidades'],
+            ['type' => 'coupon', 'code' => 'VOLTA10', 'text' => 'Só para {{nome}}, da {{marca}}'],
+            ['type' => 'columns', 'columns' => [
+                ['title' => 'Para {{nome|ti}}', 'text' => 'Escolhido pela {{marca}}'],
+                ['title' => 'Mais', 'text' => 'Olá {{nome}}', 'button_label' => 'Ver {{nome|tudo}}', 'button_url' => '/loja'],
+            ]],
+            ['type' => 'recover_button'],
+        ]);
+
+        // Um nome que nao serve (como no teste dos recursos): o recurso escrito, ou o do catalogo.
+        $mail = $this->mail('abandoned_cart', (new User)->forceFill(['name' => 'cliente', 'email' => 'cliente@exemplo.pt']));
+        ['html' => $html, 'text' => $text] = $this->renderMail($mail);
+
+        foreach (['Volta, amigo', 'Só para cliente, da 12studio', 'Para ti', 'Escolhido pela 12studio', 'Olá cliente', 'Ver tudo'] as $expected) {
+            $this->assertStringContainsString($expected, $html, $expected);
+        }
+
+        // No texto simples, os titulos das colunas saem em maiusculas.
+        foreach (['Volta, amigo', 'Só para cliente, da 12studio', 'PARA TI', 'Escolhido pela 12studio', 'Olá cliente', 'Ver tudo'] as $expected) {
+            $this->assertStringContainsString($expected, $text, $expected);
+        }
+
+        $this->assertStringNotContainsString('{{', $html.$text);
+    }
+
+    public function test_an_empty_layout_falls_back_to_the_blade(): void
+    {
+        // O `[]` ja nao se grava, mas uma pre-visualizacao (ou uma linha antiga) pode traze-lo.
+        $empty = app(TemplatePreview::class)->build('abandoned_cart', null, layout: [])['mail'];
+        $today = app(TemplatePreview::class)->build('abandoned_cart', null)['mail'];
+
+        $this->assertSame($this->renderMail($today), $this->renderMail($empty));
+        $this->assertNotSame('mail.automations.layout', $empty->markdown);
+
+        EmailTemplate::query()->create([
+            'key' => 'care_tips',
+            'locale' => 'pt',
+            'type' => EmailTemplate::TYPE_LAYERED,
+            'version' => 1,
+            'content' => ['layout' => []],
+        ]);
+
+        $this->assertMatchesMailFixture($this->mail('care_tips'), 'automations/without-layout/care_tips');
+    }
+
+    public function test_a_layout_whose_entries_all_died_falls_back_to_the_blade(): void
+    {
+        $promoCode = $this->coupon();
+        Media::factory()->create(['id' => 7, 'path' => 'media/foto.jpg']);
+        $this->saveLayout('care_tips', [
+            ['type' => 'image', 'media_id' => 7, 'alt' => 'O vaso'],
+            ['type' => 'coupon', 'code' => 'VOLTA10', 'text' => 'Só para ti'],
+        ]);
+
+        $this->assertStringContainsString('VOLTA10', $this->renderMail($this->mail('care_tips'))['html']);
+
+        // A imagem apagada e o cupao que deixou de servir: nada para mostrar.
+        Media::query()->whereKey(7)->delete();
+        $promoCode->update(['is_active' => false]);
+
+        $this->assertMatchesMailFixture($this->mail('care_tips'), 'automations/without-layout/care_tips');
+    }
+
     public function test_disabled_coupon_renders_empty_block(): void
     {
         $promoCode = $this->coupon();

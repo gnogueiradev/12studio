@@ -41,7 +41,8 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
  * confirmacao pedida para uma lingua nunca grava noutra.
  *
  * O `layout` (so nas automacoes, `TemplateLayouts`): sem ele, o gravado fica
- * como esta; null tira-o (volta o email de hoje); uma lista substitui-o.
+ * como esta; null tira-o (volta o email de hoje); uma lista substitui-o. As
+ * respostas dizem-no em `layout_change`, e o primeiro passo avisa quando sai.
  */
 #[Name('template_save')]
 #[Title('Gravar um template de email')]
@@ -54,6 +55,12 @@ class TemplateSaveTool extends WriteTool
 
     /** A chave na cache continua a de antes do `ConfirmationTokens`: `mcp:template-save:...`. */
     private const CONFIRMATION_PURPOSE = 'template-save';
+
+    /** O `layout_change` quando o layout fica como esta. */
+    public const LAYOUT_KEPT = 'mantido';
+
+    /** O `layout_change` quando o pedido tira o layout (`layout: null`). */
+    public const LAYOUT_REMOVED = 'removido — o email volta ao de origem';
 
     public const EXPIRED_MESSAGE = 'A confirmação já não vale (expirou, foi usada ou o texto mudou). Pede de novo a pré-visualização.';
 
@@ -68,7 +75,7 @@ class TemplateSaveTool extends WriteTool
         return [
             'key' => $schema->string()->required()->description('A chave do template (de templates_list).'),
             'fields' => $schema->object()->description('Os campos a gravar, nome => texto. Um campo de texto pode ficar vazio; o assunto não. Opcional se vier "layout".'),
-            'layout' => $schema->array()->items($schema->object())->nullable()->description('Só nas automações: a lista das secções do email, pela ordem (blocos {"type":"<bloco>"} e secções; ver a descrição da ferramenta e template_get). null tira o layout próprio (o email volta a sair como hoje); sem ele, o gravado fica como está.'),
+            'layout' => $schema->array()->items($schema->object())->nullable()->description('Só nas automações: a lista das secções do email, pela ordem (blocos {"type":"<bloco>"} e secções; ver a descrição da ferramenta e template_get). Não mandes "layout" se não quiseres mexer no layout; null remove-o (o email volta a sair como hoje).'),
             'version' => $schema->integer()->min(0)->required()->description('A versão lida em template_get (da mesma língua).'),
             'locale' => $schema->string()->description('A língua do texto (pt por omissão; as que a loja tem ligadas, ex. en).'),
             'confirmacao' => $schema->string()->description('Só no segundo passo: a "confirmacao" da primeira resposta, depois de o dono ver a pré-visualização e dizer que sim.'),
@@ -142,7 +149,7 @@ class TemplateSaveTool extends WriteTool
         $confirmation = $data['confirmacao'] ?? null;
 
         if (! is_string($confirmation) || $confirmation === '') {
-            return $this->ask($definition->key, $locale, $clean, $layout, $replaceLayout, $fingerprint);
+            return $this->ask($definition->key, $locale, $clean, $layout, $replaceLayout, $before['layout'], $fingerprint);
         }
 
         // Uso unico: sai da cache mesmo quando nao bate certo, e a proposta
@@ -174,6 +181,7 @@ class TemplateSaveTool extends WriteTool
             'key' => $definition->key,
             'locale' => $locale,
             'version' => $saved->version,
+            'layout_change' => self::layoutChange($layout, $replaceLayout, $before['layout']),
         ]);
     }
 
@@ -183,8 +191,9 @@ class TemplateSaveTool extends WriteTool
      *
      * @param  array<string, string>  $clean
      * @param  list<array<string, mixed>>|null  $layout
+     * @param  list<array<string, mixed>>|null  $saved  o layout gravado agora
      */
-    private function ask(string $key, string $locale, array $clean, ?array $layout, bool $replaceLayout, string $fingerprint): ResponseFactory
+    private function ask(string $key, string $locale, array $clean, ?array $layout, bool $replaceLayout, ?array $saved, string $fingerprint): ResponseFactory
     {
         $expires = $this->confirmations->expiresAt();
         $token = $this->confirmations->issue(self::CONFIRMATION_PURPOSE, $fingerprint);
@@ -211,17 +220,45 @@ class TemplateSaveTool extends WriteTool
 
         $preview = $previews[TemplatePreview::VARIANT_DEFAULT];
         unset($previews[TemplatePreview::VARIANT_DEFAULT]);
+        $change = self::layoutChange($layout, $replaceLayout, $saved);
+        $message = 'Nada foi gravado. Mostra esta pré-visualização ao dono, com o "preview_url" (o email em HTML, no backoffice), e só repete a chamada, com os mesmos key, fields, layout e version e com esta "confirmacao", se ele disser claramente que sim.';
+
+        if ($change === self::LAYOUT_REMOVED) {
+            // Um `layout: null` a mais tira o layout sem ninguem dar por isso: diz-se.
+            $message .= ' Atenção: este pedido tira o layout próprio deste email, que volta ao de origem. Diz isto ao dono antes de ele confirmar.';
+        }
 
         return Response::structured([
-            'message' => 'Nada foi gravado. Mostra esta pré-visualização ao dono, com o "preview_url" (o email em HTML, no backoffice), e só repete a chamada, com os mesmos key, fields, layout e version e com esta "confirmacao", se ele disser claramente que sim.',
+            'message' => $message,
             'key' => $key,
             'locale' => $locale,
+            'layout_change' => $change,
             'preview' => $preview,
             ...($previews === [] ? [] : ['outras_variantes' => $previews]),
             'preview_url' => route('admin.marketing.templates.proposal', $token),
             'confirmacao' => $token,
             'expira_em' => $expires->format('Y-m-d H:i:s'),
         ]);
+    }
+
+    /**
+     * O que o pedido faz ao layout, dito as claras: fica como esta (sem
+     * `layout`, ou null sem nada gravado), e substituido, ou sai.
+     *
+     * @param  list<array<string, mixed>>|null  $layout
+     * @param  list<array<string, mixed>>|null  $saved
+     */
+    private static function layoutChange(?array $layout, bool $replaceLayout, ?array $saved): string
+    {
+        if (! $replaceLayout || ($layout === null && $saved === null)) {
+            return self::LAYOUT_KEPT;
+        }
+
+        if ($layout === null) {
+            return self::LAYOUT_REMOVED;
+        }
+
+        return 'substituído ('.count($layout).' '.(count($layout) === 1 ? 'secção' : 'secções').')';
     }
 
     /**
