@@ -209,6 +209,7 @@ export const SKIP_REASONS = [
     { value: 'automation_off', label: 'Automação desligada' },
     { value: 'no_longer_applies', label: 'Já não se aplicava' },
     { value: 'no_base', label: 'Sem base legal' },
+    { value: 'campaign_stopped', label: 'Envio parado' },
 ] as const;
 
 /** Os números das corridas de uma automação (`Automations::stats`). */

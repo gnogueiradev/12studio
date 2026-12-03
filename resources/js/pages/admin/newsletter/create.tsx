@@ -26,6 +26,8 @@ type Props = {
     locales: CampaignLocaleOption[];
     knownProducts: KnownProducts;
     knownMedia: KnownMedia;
+    /** A medição de cliques (o teste A/B de dois assuntos precisa dela). */
+    clickTracking: boolean;
 };
 
 export default function NewsletterCreate({
@@ -37,6 +39,7 @@ export default function NewsletterCreate({
     locales,
     knownProducts,
     knownMedia,
+    clickTracking,
 }: Props) {
     return (
         <>
@@ -107,6 +110,7 @@ export default function NewsletterCreate({
                     locales={locales}
                     knownProducts={knownProducts}
                     knownMedia={knownMedia}
+                    clickTracking={clickTracking}
                 />
             </div>
         </>

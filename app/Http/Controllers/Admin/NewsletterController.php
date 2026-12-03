@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Campaigns\AbTest;
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignTarget;
@@ -78,6 +79,7 @@ class NewsletterController extends Controller
                     'failedCount' => $live['failed'] ?? $newsletter->failed_count,
                     'unknownCount' => $live['unknown'] ?? $newsletter->unknown_count,
                     'createdAt' => $newsletter->created_at?->format('Y-m-d H:i'),
+                    'startedAt' => $newsletter->started_at?->format('Y-m-d H:i'),
                     'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
                     'stats' => $stats[$newsletter->id] ?? null,
                 ];
@@ -102,7 +104,7 @@ class NewsletterController extends Controller
      * (`?modelo=<id>`). Um id que nao e de um modelo ignora-se: comeca em
      * branco, como sem ele.
      */
-    public function create(Request $request): Response
+    public function create(Request $request, ClickTracking $tracking): Response
     {
         $id = filter_var($request->query('modelo'), FILTER_VALIDATE_INT);
         $template = $id === false ? null : EmailTemplate::query()
@@ -127,6 +129,7 @@ class NewsletterController extends Controller
             ],
             // `?type=promo&subject=...` (o calendario de datas): so pre-preenche.
             'prefill' => $this->prefill($request),
+            'clickTracking' => $tracking->enabled(),
             ...$this->campaignOptions(),
             ...$this->known($sections),
         ]);
@@ -163,7 +166,7 @@ class NewsletterController extends Controller
         return to_route('admin.newsletter.edit', $newsletter);
     }
 
-    public function edit(Newsletter $newsletter, CampaignAudience $audience, ClickTracking $tracking, SendingRules $rules): Response
+    public function edit(Newsletter $newsletter, CampaignAudience $audience, ClickTracking $tracking, SendingRules $rules, AbTest $abTest): Response
     {
         $estimate = null;
         $audienceError = null;
@@ -190,6 +193,10 @@ class NewsletterController extends Controller
                 'locale' => CampaignLanguage::of($newsletter),
                 // Uma linha de antes dos segmentos vai a todos (o primeiro).
                 'segment' => $newsletter->segment ?? ['key' => CampaignType::segments($newsletter->campaignType())[0]],
+                // O teste A/B do assunto (null sem segundo assunto).
+                'subjectB' => $newsletter->subject_b,
+                'abShare' => $newsletter->hasAbTest() ? $abTest->share($newsletter) : null,
+                'abWaitHours' => $newsletter->hasAbTest() ? $abTest->waitHours($newsletter) : null,
                 'editable' => $newsletter->isEditable(),
                 'scheduledAt' => LisbonTime::format($newsletter->scheduled_at),
                 'cancelledAt' => LisbonTime::format($newsletter->cancelled_at),
@@ -211,15 +218,37 @@ class NewsletterController extends Controller
                     ->count(),
             ],
             'stats' => $this->hasResults($newsletter) ? MarketingStats::campaign($newsletter) : null,
+            // Os dois assuntos, com os enviados, as pessoas que clicaram e a taxa de cada um.
+            'abTest' => $newsletter->hasAbTest() && $this->hasResults($newsletter) ? [
+                'subjectA' => $newsletter->subject,
+                'subjectB' => (string) $newsletter->subject_b,
+                'share' => $abTest->share($newsletter),
+                'waitHours' => $abTest->waitHours($newsletter),
+                ...$this->abResults($abTest, $newsletter),
+                'winner' => $newsletter->ab_winner,
+                'decidedAt' => LisbonTime::format($newsletter->ab_decided_at),
+            ] : null,
             'clickTracking' => $tracking->enabled(),
             ...$this->known($newsletter->sections),
         ]);
     }
 
-    /** Os numeros (cliques, compras) so fazem sentido depois de arrancar o envio. */
+    /**
+     * Os numeros das duas variantes, com a chave em minusculas.
+     *
+     * @return array{a: array{sent: int, clickers: int, rate: float}, b: array{sent: int, clickers: int, rate: float}}
+     */
+    private function abResults(AbTest $abTest, Newsletter $newsletter): array
+    {
+        $results = $abTest->results($newsletter);
+
+        return ['a' => $results[AbTest::VARIANT_A], 'b' => $results[AbTest::VARIANT_B]];
+    }
+
+    /** Os numeros (cliques, compras) so fazem sentido depois de arrancar o envio (a parada a meio inclusive). */
     private function hasResults(Newsletter $newsletter): bool
     {
-        return in_array($newsletter->status, [Newsletter::STATUS_SENDING, Newsletter::STATUS_SENT], true);
+        return $newsletter->hasResults();
     }
 
     /**
@@ -291,10 +320,11 @@ class NewsletterController extends Controller
     }
 
     /**
-     * Apaga-se um rascunho ou uma cancelada: nenhuma chegou a arrancar, por
-     * isso nao ha linhas de envio. Uma agendada cancela-se primeiro. O estado
-     * confirma-se no proprio DELETE: uma que o agendador arrancou entretanto
-     * fica.
+     * Apaga-se um rascunho ou uma cancelada que nunca arrancou (sem
+     * `started_at`): nao ha linhas de envio. Uma parada a meio (teste A/B)
+     * tem emails que sairam a sério, e fica com o historico. Uma agendada
+     * cancela-se primeiro. O estado confirma-se no proprio DELETE: uma que o
+     * agendador arrancou entretanto fica.
      */
     public function destroy(Request $request, Newsletter $newsletter): RedirectResponse
     {
@@ -302,7 +332,11 @@ class NewsletterController extends Controller
 
         $deleted = Newsletter::query()
             ->whereKey($newsletter->id)
-            ->whereIn('status', [Newsletter::STATUS_DRAFT, Newsletter::STATUS_CANCELLED])
+            ->where(fn ($query) => $query
+                ->where('status', Newsletter::STATUS_DRAFT)
+                ->orWhere(fn ($cancelled) => $cancelled
+                    ->where('status', Newsletter::STATUS_CANCELLED)
+                    ->whereNull('started_at')))
             ->delete();
 
         abort_unless($deleted === 1, 403);
@@ -430,14 +464,22 @@ class NewsletterController extends Controller
         return back();
     }
 
-    /** "Cancelar agendamento": so de uma agendada, antes de arrancar. */
+    /**
+     * "Cancelar agendamento": de uma agendada, antes de arrancar. Um teste A/B
+     * a sair tambem se cancela ("Parar o envio do resto"): o que ja saiu
+     * fica e o que esta na fila salta. Outras campanhas a sair nao param.
+     */
     public function cancel(Request $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
     {
         abort_unless($request->user()?->isAdmin() === true, 403);
 
+        $wasSending = $newsletter->status === Newsletter::STATUS_SENDING;
+
         $sender->cancel($newsletter);
 
-        $this->toast('Agendamento cancelado. A campanha já não sai.');
+        $this->toast($wasSending
+            ? 'Envio parado. O resto da audiência já não recebe a campanha.'
+            : 'Agendamento cancelado. A campanha já não sai.');
 
         return back();
     }

@@ -97,7 +97,8 @@ export default function NewsletterIndex({
             header: 'Enviados',
             className: 'tabular-nums',
             cell: (newsletter) =>
-                NOT_SENT.includes(newsletter.status)
+                NOT_SENT.includes(newsletter.status) &&
+                newsletter.startedAt === null
                     ? '—'
                     : `${newsletter.sentCount} / ${newsletter.recipientsCount}${newsletter.failedCount > 0 ? ` · ${newsletter.failedCount} falhados` : ''}`,
         },
@@ -131,15 +132,17 @@ export default function NewsletterIndex({
             className: 'text-right',
             cell: (newsletter) => (
                 <div className="flex justify-end gap-2">
-                    {DELETABLE.includes(newsletter.status) && (
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setDeleting(newsletter)}
-                        >
-                            Apagar
-                        </Button>
-                    )}
+                    {/* Uma parada a meio (com emails já enviados) fica com o histórico. */}
+                    {DELETABLE.includes(newsletter.status) &&
+                        newsletter.startedAt === null && (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setDeleting(newsletter)}
+                            >
+                                Apagar
+                            </Button>
+                        )}
                     <Button variant="outline" size="sm" asChild>
                         <Link href={edit(newsletter.id)}>
                             {['draft', 'scheduled'].includes(newsletter.status)

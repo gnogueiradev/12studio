@@ -155,8 +155,10 @@ export type NewsletterRow = {
     failedCount: number;
     unknownCount: number;
     createdAt: string | null;
+    /** Quando arrancou o envio; null numa que nunca arrancou (também a cancelada antes de sair). */
+    startedAt: string | null;
     finishedAt: string | null;
-    /** Cliques e compras; null enquanto não saiu (rascunho, agendada, cancelada). */
+    /** Cliques e compras; null enquanto não saiu (rascunho, agendada, cancelada antes de sair). */
     stats: MarketingStats | null;
 };
 
@@ -170,6 +172,12 @@ export type NewsletterDetail = {
     /** A língua da campanha; null vai a todos, em português. */
     locale: string | null;
     segment: CampaignSegment | null;
+    /** O segundo assunto do teste A/B; null sem teste. */
+    subjectB: string | null;
+    /** Quantos por cento recebem o teste (10 a 50); null sem teste. */
+    abShare: number | null;
+    /** Horas de espera pelos cliques (1 a 24); null sem teste. */
+    abWaitHours: number | null;
     /** Rascunho ou agendada. */
     editable: boolean;
     /** Em hora de Lisboa ("2026-12-12 10:00"). */
@@ -203,7 +211,40 @@ export type NewsletterFormData = {
     type: string;
     segment: CampaignSegment;
     locale: string | null;
+    /** O segundo assunto; vazio desfaz o teste A/B. */
+    subject_b: string;
+    ab_share: number | null;
+    ab_wait_hours: number | null;
 };
+
+/** Os números de uma variante do teste A/B. */
+export type AbVariantResults = {
+    /** Emails enviados. */
+    sent: number;
+    /** Pessoas distintas que clicaram. */
+    clickers: number;
+    /** Pessoas que clicaram a dividir pelos enviados, de 0 a 1. */
+    rate: number;
+};
+
+/** O teste A/B de uma campanha que já saiu (ou está a sair). */
+export type AbTestResults = {
+    subjectA: string;
+    subjectB: string;
+    share: number;
+    waitHours: number;
+    a: AbVariantResults;
+    b: AbVariantResults;
+    /** Só depois da decisão. */
+    winner: 'A' | 'B' | null;
+    /** Em hora de Lisboa ("2026-12-12 14:00"). */
+    decidedAt: string | null;
+};
+
+/** O valor por omissão da percentagem e das horas do teste A/B. */
+export const AB_DEFAULT_SHARE = 20;
+export const AB_DEFAULT_WAIT_HOURS = 4;
+export const AB_SHARES = [10, 20, 30, 40, 50] as const;
 
 /** Um modelo de newsletter guardado (EmailTemplate do tipo `blocks`). */
 export type NewsletterTemplateOption = { id: number; name: string };

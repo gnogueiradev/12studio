@@ -31,15 +31,23 @@ class CampaignTestSend
         $family = CampaignType::family($type);
         $shop = rtrim((string) config('app.url'), '/').'/';
 
-        Mail::to($admin->email)->send(new NewsletterMail(
-            self::SUBJECT_PREFIX.$campaign->subject,
-            (string) $campaign->preheader,
-            $rendered['html'],
-            $rendered['text'],
-            $family === EmailFamily::TRANSACTIONAL ? null : $shop,
-            $family === EmailFamily::MARKETING ? $shop : null,
-            $family,
-            CampaignType::kind($type),
-        ));
+        // Um teste A/B (segundo assunto) manda um email de cada assunto, para o
+        // admin ver os dois.
+        $subjects = $campaign->hasAbTest()
+            ? [self::SUBJECT_PREFIX.'[A] '.$campaign->subject, self::SUBJECT_PREFIX.'[B] '.$campaign->subject_b]
+            : [self::SUBJECT_PREFIX.$campaign->subject];
+
+        foreach ($subjects as $subject) {
+            Mail::to($admin->email)->send(new NewsletterMail(
+                $subject,
+                (string) $campaign->preheader,
+                $rendered['html'],
+                $rendered['text'],
+                $family === EmailFamily::TRANSACTIONAL ? null : $shop,
+                $family === EmailFamily::MARKETING ? $shop : null,
+                $family,
+                CampaignType::kind($type),
+            ));
+        }
     }
 }

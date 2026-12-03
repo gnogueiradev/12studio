@@ -409,3 +409,21 @@ No deploy não muda nada: não há migração e o agendador fica igual.
 50. **No telemóvel as colunas empilham.** Há programas de email que ignoram esse estilo (alguns Outlook, por exemplo). Nesses, as colunas ficam lado a lado também no telemóvel. Antes da primeira campanha a sério, manda um teste para ti e vê-o no telemóvel.
 51. **As campanhas sem colunas saem exatamente como até aqui:** o HTML é igual, byte a byte.
 52. **MCP:** o rascunho de campanha (`campaign_save_draft`) aceita o bloco `columns`.
+
+## Fase 11: testes A/B do assunto
+
+O deploy traz uma migração aditiva: colunas novas, todas anuláveis, em `newsletters` e em `outbound_emails`. O `php artisan migrate` trata dela e tem de correr antes de o código novo começar a enviar, como já acontece no deploy normal.
+
+53. **Segundo assunto (B)** no editor de campanhas. É opcional: sem ele, a campanha sai exatamente como até aqui.
+    - Para usar o B, a medição de cliques tem de estar ligada e a campanha tem de ter pelo menos 100 pessoas. Sem isso, o B é recusado ao gravar, ao agendar e ao enviar.
+    - Uma parte da audiência (10, 20, 30, 40 ou 50 %; por omissão 20 %) recebe metade o A e metade o B.
+    - Ao fim de 1 a 24 horas (por omissão 4) ganha o assunto com mais pessoas a clicar, em proporção dos enviados. Num empate, ou sem cliques, ganha o A.
+    - O resto da audiência recebe o vencedor e continua a respeitar as horas e o limite de envio.
+54. **Enquanto o teste espera, a campanha está "a enviar"**: as outras campanhas agendadas esperam pela vez delas. Com uma espera de 24 horas, uma campanha agendada para essa altura sai mais tarde.
+55. **"Parar o envio do resto":** uma campanha com teste A/B pode ser parada a meio. O que já saiu fica, e o resto não sai. As campanhas sem teste ficam como até aqui: só se cancelam antes de começar.
+56. **O envio de teste** de uma campanha A/B manda-te dois emails, um com cada assunto.
+57. **Resultados:** a página da campanha e o `campaign_get` do MCP mostram, para o A e para o B, quantos saíram, quantas pessoas clicaram, a taxa e o vencedor.
+58. **MCP:** o `campaign_save_draft` aceita `subject_b`, `ab_share` e `ab_wait_hours`. A confirmação do `campaign_schedule` muda se algum dos três mudar.
+59. **Os cliques de antivírus de email contam** para as duas taxas, como em todas as estatísticas de cliques. Com amostras pequenas, o vencedor pode ser ruído.
+60. **Uma campanha A/B parada a meio não se apaga.** Guarda o que saiu e os resultados. Só se apagam rascunhos e campanhas canceladas antes de arrancar.
+61. **Se a enviares perto da hora de parar**, poucos emails do teste saem antes da decisão. Nesse caso o vencedor escolhe-se quase sem dados e, sem cliques, ganha o A. O painel de envio avisa disto.

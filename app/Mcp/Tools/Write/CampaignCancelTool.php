@@ -4,6 +4,7 @@ namespace App\Mcp\Tools\Write;
 
 use App\Mcp\Tools\Concerns\HandlesCampaigns;
 use App\Mcp\Tools\WriteTool;
+use App\Models\Newsletter;
 use App\Models\User;
 use App\Newsletter\NewsletterSender;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -16,14 +17,16 @@ use Laravel\Mcp\Server\Attributes\Title;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
 /**
- * O "Cancelar agendamento" do backoffice (`NewsletterSender::cancel`), num so
- * passo: parar uma campanha antes de sair nunca manda um email a ninguem. So
- * uma agendada; a que ja esta a sair nao para. Uma cancelada nao volta a
- * agendar-se, por isso fica marcada como destrutiva.
+ * O "Cancelar agendamento" e o "Parar o envio do resto" do backoffice
+ * (`NewsletterSender::cancel`), num so passo. Uma agendada cancela-se antes
+ * de sair (nunca manda um email); um teste A/B a sair para-se a qualquer
+ * altura (o que ja saiu fica, o que esta na fila salta). Outra campanha a
+ * sair nao para. Uma cancelada nao volta a agendar-se, por isso fica marcada
+ * como destrutiva.
  */
 #[Name('campaign_cancel')]
-#[Title('Cancelar uma campanha agendada')]
-#[Description('Cancela uma campanha agendada, antes de começar a sair: já não sai. Só serve numa agendada (um rascunho não precisa; uma a sair ou já enviada não para). Uma cancelada não volta a agendar-se: para a mandar mais tarde, cria um rascunho novo com campaign_save_draft.')]
+#[Title('Cancelar uma campanha agendada ou parar um teste A/B a sair')]
+#[Description('Cancela uma campanha agendada, antes de começar a sair: já não sai. Serve numa agendada (um rascunho não precisa; uma já enviada não para) e num teste A/B do assunto que está a sair: aí para o envio do resto, o que ainda não saiu deixa de sair e o que já saiu fica. Uma campanha normal a sair não para. Uma cancelada não volta a agendar-se: para a mandar mais tarde, cria um rascunho novo com campaign_save_draft.')]
 #[IsDestructive]
 class CampaignCancelTool extends WriteTool
 {
@@ -57,7 +60,9 @@ class CampaignCancelTool extends WriteTool
         $this->changes = ['id' => $campaign->id, 'before' => $before, 'after' => ['status' => $campaign->status]];
 
         return Response::structured([
-            'message' => 'Agendamento cancelado. A campanha já não sai.',
+            'message' => $before['status'] === Newsletter::STATUS_SENDING
+                ? 'Envio parado. O resto da audiência já não recebe a campanha; o que já saiu fica.'
+                : 'Agendamento cancelado. A campanha já não sai.',
             'id' => $campaign->id,
             'status' => $campaign->status,
         ]);

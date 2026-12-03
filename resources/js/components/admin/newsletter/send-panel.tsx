@@ -282,6 +282,19 @@ export function SendPanel({
                         )}
                     </div>
 
+                    {newsletter.subjectB !== null && (
+                        <p className="text-sm text-muted-foreground">
+                            Teste A/B do assunto: {newsletter.abShare} % da
+                            audiência recebe o teste (metade com cada assunto);
+                            passadas {newsletter.abWaitHours} h, o resto recebe
+                            o que teve mais pessoas a clicar. O vencedor
+                            escolhe-se com os emails que já saíram até ao fim da
+                            espera: perto da hora de fecho saem poucos antes da
+                            decisão. Enquanto o teste corre, as outras campanhas
+                            esperam pela vez delas.
+                        </p>
+                    )}
+
                     <div className="flex flex-wrap gap-2">
                         <Button
                             type="button"
@@ -423,8 +436,12 @@ export function SendPanel({
     if (newsletter.status === 'cancelled') {
         return (
             <Panel
-                title="Cancelada"
-                description={`O agendamento foi cancelado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Não saiu nenhum email.`}
+                title={newsletter.startedAt === null ? 'Cancelada' : 'Parada'}
+                description={
+                    newsletter.startedAt !== null
+                        ? `Envio parado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Os emails que já tinham saído ficam; o resto não sai.`
+                        : `O agendamento foi cancelado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Não saiu nenhum email.`
+                }
             >
                 <p className="text-sm text-muted-foreground">
                     Para a enviar, guarda-a como modelo e começa uma nova a
@@ -495,6 +512,36 @@ export function SendPanel({
                     {newsletter.sendingHours.opens}h00 (horas de silêncio ou
                     limite diário).
                 </p>
+            )}
+            {sending && newsletter.subjectB !== null && (
+                <>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="mt-4"
+                        disabled={processing}
+                        onClick={() => setCancelling(true)}
+                    >
+                        <X />
+                        Parar o envio do resto
+                    </Button>
+                    <ConfirmDialog
+                        open={cancelling}
+                        onOpenChange={setCancelling}
+                        title="Parar o envio do resto?"
+                        description={
+                            <p>
+                                O que já saiu fica. O resto da audiência deixa
+                                de receber a campanha, que fica cancelada e não
+                                volta a sair.
+                            </p>
+                        }
+                        confirmLabel="Parar o envio do resto"
+                        destructive
+                        processing={processing}
+                        onConfirm={cancelSchedule}
+                    />
+                </>
             )}
             {delivery.failed > 0 && (
                 <Button

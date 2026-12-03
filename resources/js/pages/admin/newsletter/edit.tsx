@@ -1,11 +1,13 @@
 import { Head } from '@inertiajs/react';
 import { MarketingResults } from '@/components/admin/marketing-results';
+import { AbTestResultsPanel } from '@/components/admin/newsletter/ab-test-results';
 import { NewsletterEditor } from '@/components/admin/newsletter/newsletter-editor';
 import { PageHeader } from '@/components/admin/page-header';
 import { label } from '@/lib/options';
 import type { MarketingStats } from '@/types/marketing';
 import { CAMPAIGN_TYPES, NEWSLETTER_STATUSES } from '@/types/newsletter';
 import type {
+    AbTestResults,
     AudienceEstimate,
     CampaignLocaleOption,
     CampaignTypeOption,
@@ -30,6 +32,8 @@ type Props = {
     delivery: DeliveryCounts | null;
     /** Cliques e compras; null enquanto a campanha não saiu. */
     stats: MarketingStats | null;
+    /** O teste A/B do assunto, depois de a campanha arrancar; null sem teste. */
+    abTest: AbTestResults | null;
     clickTracking: boolean;
 };
 
@@ -44,6 +48,7 @@ export default function NewsletterEdit({
     knownMedia,
     delivery,
     stats,
+    abTest,
     clickTracking,
 }: Props) {
     return (
@@ -66,6 +71,7 @@ export default function NewsletterEdit({
                         />
                     </p>
                 )}
+                {abTest !== null && <AbTestResultsPanel test={abTest} />}
                 <NewsletterEditor
                     key={campaign.id}
                     newsletter={campaign}
@@ -77,6 +83,7 @@ export default function NewsletterEdit({
                     knownProducts={knownProducts}
                     knownMedia={knownMedia}
                     delivery={delivery}
+                    clickTracking={clickTracking}
                 />
             </div>
         </>

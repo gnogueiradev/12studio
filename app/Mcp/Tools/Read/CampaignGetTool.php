@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools\Read;
 
+use App\Campaigns\AbTest;
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignType;
@@ -31,7 +32,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('campaign_get')]
 #[Title('Ver uma campanha de email')]
-#[Description('Uma campanha: tipo, estado, língua ("locale": null é todas, em português), assunto, pré-cabeçalho, secções (o conteúdo, tal como campaign_save_draft o recebe), segmento, os segmentos e os blocos que o tipo aceita, as horas (de Lisboa) e, enquanto se pode mexer (rascunho ou agendada), "estimate": quantas pessoas recebem, quantas saltam (sem base, suprimidas) e a frase que o dono vê no backoffice. Se o segmento gravado deixou de servir, "estimate" é null e "audience_error" diz porquê. Depois de sair, "counts" tem os números do envio. "stats": pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos ("click_tracking": se a medição de cliques está ligada). "monthly_warning" (só no tipo newsletter): dias desde a última newsletter, se foram menos de 25. Nunca traz emails de destinatários.')]
+#[Description('Uma campanha: tipo, estado, língua ("locale": null é todas, em português), assunto, pré-cabeçalho, secções (o conteúdo, tal como campaign_save_draft o recebe), segmento, os segmentos e os blocos que o tipo aceita, as horas (de Lisboa) e, enquanto se pode mexer (rascunho ou agendada), "estimate": quantas pessoas recebem, quantas saltam (sem base, suprimidas) e a frase que o dono vê no backoffice. Se o segmento gravado deixou de servir, "estimate" é null e "audience_error" diz porquê. Depois de sair, "counts" tem os números do envio. "stats": pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos ("click_tracking": se a medição de cliques está ligada). Num teste A/B do assunto: "subject_b", "ab_share" (% que recebe o teste) e "ab_wait_hours", e depois de arrancar "ab_test" com os enviados, as pessoas que clicaram e a taxa de cada assunto ("a" e "b") e o vencedor ("winner", depois da decisão). "monthly_warning" (só no tipo newsletter): dias desde a última newsletter, se foram menos de 25. Nunca traz emails de destinatários.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class CampaignGetTool extends StudioTool
@@ -42,6 +43,7 @@ class CampaignGetTool extends StudioTool
         private CampaignAudience $audience,
         private NewsletterSender $sender,
         private ClickTracking $tracking,
+        private AbTest $abTest,
     ) {}
 
     public function schema(JsonSchema $schema): array
@@ -85,6 +87,10 @@ class CampaignGetTool extends StudioTool
             'editable' => $editable,
             'subject' => $campaign->subject,
             'preheader' => $campaign->preheader,
+            // O teste A/B do assunto: o segundo assunto, a percentagem e as horas.
+            'subject_b' => $campaign->subject_b,
+            'ab_share' => $campaign->hasAbTest() ? $this->abTest->share($campaign) : null,
+            'ab_wait_hours' => $campaign->hasAbTest() ? $this->abTest->waitHours($campaign) : null,
             'sections' => $campaign->sections,
             // Uma linha de antes dos segmentos vai a todos (o primeiro).
             'segment' => $campaign->segment ?? ['key' => CampaignType::segments($type)[0]],
@@ -99,8 +105,34 @@ class CampaignGetTool extends StudioTool
             'monthly_warning' => $editable ? $this->sender->monthlyWarning($campaign) : null,
             'counts' => $editable ? null : $campaign->deliveryCounts(),
             'stats' => MarketingStats::campaign($campaign),
+            'ab_test' => $this->abTestResults($campaign),
             'click_tracking' => $this->tracking->enabled(),
         ]);
+    }
+
+    /**
+     * Os dois assuntos com os enviados, as pessoas que clicaram e a taxa (de
+     * 0 a 1) de cada um, e o vencedor depois da decisao. So depois de a
+     * campanha arrancar; antes, ou sem segundo assunto, null.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function abTestResults(Newsletter $campaign): ?array
+    {
+        if (! $campaign->hasAbTest() || ! $campaign->hasResults()) {
+            return null;
+        }
+
+        $results = $this->abTest->results($campaign);
+
+        return [
+            'share' => $this->abTest->share($campaign),
+            'wait_hours' => $this->abTest->waitHours($campaign),
+            'a' => $results[AbTest::VARIANT_A],
+            'b' => $results[AbTest::VARIANT_B],
+            'winner' => $campaign->ab_winner,
+            'decided_at' => $this->lisbon($campaign->ab_decided_at),
+        ];
     }
 
     /**
