@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
 use App\Marketing\MarketingStats;
 use App\Marketing\SeasonalCalendar;
+use App\Marketing\ViewTracking;
 use App\Models\MarketingDate;
 use App\Models\Newsletter;
 use App\Support\LisbonTime;
@@ -31,7 +32,7 @@ class DashboardController extends Controller
 {
     public function __construct(private readonly Automations $automations) {}
 
-    public function index(AdminActionRequest $request, ClickTracking $tracking, SendingRules $rules, SeasonalCalendar $calendar): Response
+    public function index(AdminActionRequest $request, ClickTracking $tracking, ViewTracking $viewTracking, SendingRules $rules, SeasonalCalendar $calendar): Response
     {
         $now = CarbonImmutable::now();
         $thisMonth = $now->setTimezone((string) config('email.timezone'))->startOfMonth();
@@ -89,6 +90,7 @@ class DashboardController extends Controller
             ],
             'statsDays' => AutomationController::STATS_DAYS,
             'clickTracking' => $tracking->enabled(),
+            'viewTracking' => $viewTracking->enabled(),
             'canToggle' => $request->user()?->isOwner() === true,
             'sendingRules' => [
                 ...$rules->toArray(),
@@ -128,6 +130,26 @@ class DashboardController extends Controller
         } else {
             $tracking->disable();
             $this->toast('Medição de cliques desligada.');
+        }
+
+        return to_route('admin.marketing.dashboard');
+    }
+
+    /**
+     * Liga ou desliga o registo das visitas a produtos (o "Viu e não
+     * comprou"). Mexer nele não apaga nada: as visitas saem sozinhas aos 90
+     * dias.
+     */
+    public function viewTracking(AdminActionRequest $request, ViewTracking $tracking): RedirectResponse
+    {
+        $enabled = $request->validate(['enabled' => ['required', 'boolean']])['enabled'];
+
+        if ($enabled) {
+            $tracking->enable();
+            $this->toast('Registo de visitas a produtos ligado.');
+        } else {
+            $tracking->disable();
+            $this->toast('Registo de visitas a produtos desligado.');
         }
 
         return to_route('admin.marketing.dashboard');
