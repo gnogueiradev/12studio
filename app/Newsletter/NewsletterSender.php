@@ -411,7 +411,7 @@ class NewsletterSender
      */
     private function insertAbTestRows(Newsletter $campaign, array $row, CarbonImmutable $now): int
     {
-        $people = $this->audience->recipients($campaign)->values()->all();
+        $people = array_values($this->audience->recipients($campaign)->all());
 
         if ($people === []) {
             return 0;

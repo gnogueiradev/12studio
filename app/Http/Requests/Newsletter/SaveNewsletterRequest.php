@@ -131,8 +131,8 @@ class SaveNewsletterRequest extends AdminFormRequest
 
         return [
             'subject_b' => $subject,
-            'ab_share' => $this->filled('ab_share') ? (int) $this->validated('ab_share') : ($saved?->ab_share ?? AbTest::DEFAULT_SHARE),
-            'ab_wait_hours' => $this->filled('ab_wait_hours') ? (int) $this->validated('ab_wait_hours') : ($saved?->ab_wait_hours ?? AbTest::DEFAULT_WAIT_HOURS),
+            'ab_share' => $this->filled('ab_share') ? (int) $this->validated('ab_share') : ($saved->ab_share ?? AbTest::DEFAULT_SHARE),
+            'ab_wait_hours' => $this->filled('ab_wait_hours') ? (int) $this->validated('ab_wait_hours') : ($saved->ab_wait_hours ?? AbTest::DEFAULT_WAIT_HOURS),
         ];
     }
 }
