@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Campaigns\AbTest;
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignLanguage;
+use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignTestSend;
 use App\Campaigns\CampaignType;
