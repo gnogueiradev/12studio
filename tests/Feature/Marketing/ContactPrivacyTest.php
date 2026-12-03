@@ -20,6 +20,8 @@ use App\Models\NewsletterSubscription;
 use App\Models\NotifySubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
+use App\Models\Product;
+use App\Models\ProductView;
 use App\Models\PromoCode;
 use App\Models\PromoCodeRedemption;
 use App\Models\RepeatOffer;
@@ -118,7 +120,7 @@ class ContactPrivacyTest extends TestCase
 
         $this->assertSame([
             'email', 'account', 'newsletter', 'waitlist', 'customer_base', 'orders',
-            'offers', 'promo_codes', 'emails', 'automation_runs', 'stock_alerts', 'notes', 'suppression',
+            'offers', 'promo_codes', 'emails', 'automation_runs', 'stock_alerts', 'product_views', 'notes', 'suppression',
         ], array_keys($export));
 
         $this->assertSame('ana@exemplo.pt', $export['email']);
@@ -487,6 +489,35 @@ class ContactPrivacyTest extends TestCase
         $this->assertDatabaseMissing('automation_runs', ['email' => 'ana@exemplo.pt']);
         $this->assertDatabaseMissing('outbound_emails', ['email' => 'ana@exemplo.pt']);
         $this->assertModelExists($others);
+    }
+
+    public function test_product_views_are_exported_and_erased(): void
+    {
+        $ana = User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $bia = User::factory()->create(['email' => 'bia@exemplo.pt']);
+        $vase = Product::factory()->create(['name' => 'Vaso Ondas']);
+        $other = Product::factory()->create(['name' => 'Marcador']);
+        ProductView::query()->create(['user_id' => $ana->id, 'product_id' => $vase->id, 'views' => 3, 'first_viewed_at' => '2026-12-01 10:00:00', 'last_viewed_at' => '2026-12-03 11:00:00']);
+        ProductView::query()->create(['user_id' => $ana->id, 'product_id' => $other->id, 'views' => 1, 'first_viewed_at' => '2026-12-02 10:00:00', 'last_viewed_at' => '2026-12-02 10:00:00']);
+        $bias = ProductView::query()->create(['user_id' => $bia->id, 'product_id' => $vase->id, 'views' => 9, 'first_viewed_at' => '2026-12-01 10:00:00', 'last_viewed_at' => '2026-12-01 10:00:00']);
+
+        $export = $this->privacy()->export('Ana@Exemplo.pt');
+
+        // So o produto, as visitas e as datas, e so as dela.
+        $this->assertCount(2, $export['product_views']);
+        $this->assertSame(['product', 'views', 'first_viewed_at', 'last_viewed_at'], array_keys($export['product_views'][0]));
+        $this->assertSame('Vaso Ondas', $export['product_views'][0]['product']);
+        $this->assertSame(3, $export['product_views'][0]['views']);
+        $this->assertStringStartsWith('2026-12-01T10:00:00', (string) $export['product_views'][0]['first_viewed_at']);
+        $this->assertStringStartsWith('2026-12-03T11:00:00', (string) $export['product_views'][0]['last_viewed_at']);
+        $this->assertSame([], $this->privacy()->export('ninguem@exemplo.pt')['product_views']);
+
+        $this->privacy()->erase('ana@exemplo.pt');
+
+        // As visitas saem, a conta fica, e as de outra pessoa tambem.
+        $this->assertSame(0, ProductView::query()->where('user_id', $ana->id)->count());
+        $this->assertModelExists($ana);
+        $this->assertModelExists($bias);
     }
 
     public function test_staff_cannot_be_erased_here(): void

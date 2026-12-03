@@ -14,6 +14,7 @@ use App\Models\NewsletterSubscription;
 use App\Models\NotifySubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
+use App\Models\ProductView;
 use App\Models\PromoCode;
 use App\Models\RepeatOffer;
 use App\Models\StockAlert;
@@ -62,6 +63,7 @@ class ContactPrivacy
      *     emails: array<int, array<string, mixed>>,
      *     automation_runs: array<int, array<string, mixed>>,
      *     stock_alerts: array<int, array<string, mixed>>,
+     *     product_views: array<int, array<string, mixed>>,
      *     notes: array<int, array<string, mixed>>,
      *     suppression: string|null,
      * }
@@ -185,6 +187,19 @@ class ContactPrivacy
                     'created_at' => $this->date($alert->created_at),
                     'notified_at' => $this->date($alert->notified_at),
                 ])->values()->all(),
+            // So o produto, quantas vezes e quando (o registo das visitas, marketing.view_tracking).
+            'product_views' => ProductView::query()
+                ->whereIn('user_id', $this->byEmail(User::query()->customers(), $email)->select('id'))
+                ->with('product:id,name')
+                ->orderBy('first_viewed_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (ProductView $view): array => [
+                    'product' => $view->product->name,
+                    'views' => $view->views,
+                    'first_viewed_at' => $this->date($view->first_viewed_at),
+                    'last_viewed_at' => $this->date($view->last_viewed_at),
+                ])->values()->all(),
             'notes' => $this->byEmail(ContactNote::query(), $email)
                 ->with('author:id,name')
                 ->orderBy('created_at')
@@ -226,6 +241,10 @@ class ContactPrivacy
             $this->byEmail(NotifySubscription::query(), $email)->delete();
             $this->byEmail(ContactNote::query(), $email)->delete();
             $this->byEmail(StockAlert::query(), $email)->delete();
+            // As visitas a produtos da conta (a conta fica).
+            ProductView::query()
+                ->whereIn('user_id', $this->byEmail(User::query()->customers(), $email)->select('id'))
+                ->delete();
             // Os links com token antes das linhas a que pertencem.
             EmailLink::query()
                 ->whereIn('outbound_email_id', $this->byEmail(OutboundEmail::query(), $email)->select('id'))

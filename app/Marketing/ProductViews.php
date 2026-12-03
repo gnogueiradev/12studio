@@ -2,6 +2,7 @@
 
 namespace App\Marketing;
 
+use App\Email\Suppressions;
 use App\Models\Product;
 use App\Models\ProductView;
 use App\Models\User;
@@ -30,7 +31,13 @@ final class ProductViews
 
             $user = Auth::guard('customer')->user();
 
-            if (! $user instanceof User || $user->isStaff() || $user->isDisabled()) {
+            // Quem recusou ofertas (`marketing_opt_out_at`) ou pediu o
+            // apagamento (RGPD, a supressao `erasure`) nao fica com visitas.
+            if (! $user instanceof User
+                || $user->isStaff()
+                || $user->isDisabled()
+                || $user->marketing_opt_out_at !== null
+                || app(Suppressions::class)->erased((string) $user->email)) {
                 return;
             }
 

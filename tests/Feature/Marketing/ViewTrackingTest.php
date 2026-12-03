@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Marketing;
 
+use App\Email\Suppressions;
 use App\Marketing\ViewTracking;
+use App\Models\EmailSuppression;
 use App\Models\Product;
 use App\Models\ProductView;
 use App\Models\User;
@@ -133,6 +135,22 @@ class ViewTrackingTest extends TestCase
         $this->actingAs($production, 'customer')->get('/produtos/vaso-ondas')->assertOk();
         Auth::guard('customer')->forgetUser();
         $this->actingAs(User::factory()->create(), 'customer')->get('/produtos/nao-existe')->assertNotFound();
+
+        $this->assertSame(0, ProductView::query()->count());
+    }
+
+    public function test_a_customer_who_opted_out_or_was_erased_leaves_no_view(): void
+    {
+        app(ViewTracking::class)->enable();
+        $this->product();
+
+        $optedOut = User::factory()->create(['marketing_opt_out_at' => now()->subDay()]);
+        $this->actingAs($optedOut, 'customer')->get('/produtos/vaso-ondas')->assertOk();
+
+        $erased = User::factory()->create(['email' => 'apagada@exemplo.pt']);
+        app(Suppressions::class)->suppress('apagada@exemplo.pt', EmailSuppression::REASON_ERASURE);
+        Auth::guard('customer')->forgetUser();
+        $this->actingAs($erased, 'customer')->get('/produtos/vaso-ondas')->assertOk();
 
         $this->assertSame(0, ProductView::query()->count());
     }
