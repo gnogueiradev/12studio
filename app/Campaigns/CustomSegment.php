@@ -26,9 +26,9 @@ use Illuminate\Validation\ValidationException;
  * base continua fora da base, como em qualquer segmento. A avaliacao corre no
  * `CampaignAudience` (`keep`), o mesmo codigo da contagem e do envio.
  *
- * Tudo se compara pelo email normalizado. Uma compra e uma compra da loja
- * (`Purchases::shopOrders`): paga, nem cancelada nem reembolsada, da montra e
- * nao escrita no backoffice. Quem nunca comprou tem 0 compras, 0 gastos e
+ * Tudo se compara pelo email normalizado. Uma compra e a de sempre
+ * (`Purchases::validOrders`, a mesma do CRM e dos segmentos prontos): uma
+ * encomenda paga, de qualquer canal, nem cancelada nem reembolsada. Quem nunca comprou tem 0 compras, 0 gastos e
  * nenhuma "ultima compra" (nem "ha mais de N dias" nem "nos ultimos N dias"
  * a apanha). Uma conta e a de um cliente (nunca a equipa).
  *
@@ -338,7 +338,7 @@ final class CustomSegment
         $facts = ['orders' => [], 'categories' => [], 'products' => [], 'accounts' => [], 'subscriptions' => []];
 
         if (array_intersect($needs, [self::ORDERS_COUNT, self::TOTAL_SPENT, self::LAST_ORDER_DAYS]) !== []) {
-            $rows = Purchases::shopOrders()
+            $rows = Purchases::validOrders()
                 ->whereIn(DB::raw($expression), $emails)
                 ->selectRaw($expression.' as email, count(*) as orders_count, sum(total_cents) as spent, max(coalesce(paid_at, created_at)) as last_at')
                 ->groupByRaw($expression)
@@ -355,7 +355,7 @@ final class CustomSegment
         }
 
         if (array_intersect($needs, [self::BOUGHT_CATEGORY, self::NOT_BOUGHT_CATEGORY, self::BOUGHT_PRODUCT, self::NOT_BOUGHT_PRODUCT]) !== []) {
-            $orders = Purchases::shopOrders()
+            $orders = Purchases::validOrders()
                 ->whereIn(DB::raw($expression), $emails)
                 ->selectRaw('id, '.$expression.' as email')
                 ->toBase();

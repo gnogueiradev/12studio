@@ -323,28 +323,55 @@ class CustomSegmentTest extends TestCase
         $this->assertSame(['recipients' => 1, 'skipped' => ['suppressed' => 0, 'no_base' => 2]], $this->audience()->estimate($campaign));
     }
 
-    public function test_only_shop_orders_that_are_paid_count_as_purchases(): void
+    public function test_paid_orders_from_any_channel_count_but_cancelled_refunded_and_unpaid_do_not(): void
     {
         $lamps = Category::factory()->create();
         $staff = User::factory()->admin()->create();
 
-        $cases = [
+        $counts = [
             'loja@exemplo.pt' => [],
             'etsy@exemplo.pt' => ['sales_channel' => 'etsy'],
             'manual@exemplo.pt' => ['sales_channel' => 'manual'],
             'escrita@exemplo.pt' => ['created_by_user_id' => $staff->id],
+        ];
+        $doesNot = [
             'cancelada@exemplo.pt' => ['status' => 'cancelled'],
             'reembolsada@exemplo.pt' => ['status' => 'refunded'],
             'porpagar@exemplo.pt' => ['payment_status' => 'pending', 'status' => 'pending_payment'],
         ];
 
-        foreach ($cases as $email => $attributes) {
+        foreach ([...$counts, ...$doesNot] as $email => $attributes) {
             $this->subscription($email);
             $this->item($this->order($email, $attributes), $lamps);
         }
 
-        $this->assertSame(['loja@exemplo.pt'], $this->promo($this->custom([['field' => 'bought_category', 'value' => $lamps->id]])));
-        $this->assertSame(['loja@exemplo.pt'], $this->promo($this->custom([['field' => 'orders_count', 'op' => 'gte', 'value' => 1]])));
+        $expected = ['escrita@exemplo.pt', 'etsy@exemplo.pt', 'loja@exemplo.pt', 'manual@exemplo.pt'];
+
+        $this->assertSame($expected, $this->promo($this->custom([['field' => 'bought_category', 'value' => $lamps->id]])));
+        $this->assertSame($expected, $this->promo($this->custom([['field' => 'orders_count', 'op' => 'gte', 'value' => 1]])));
+    }
+
+    public function test_bought_category_gives_the_same_people_as_the_ready_category_segment(): void
+    {
+        $lamps = Category::factory()->create();
+        $staff = User::factory()->admin()->create();
+
+        foreach ([
+            'loja@exemplo.pt' => [],
+            'etsy@exemplo.pt' => ['sales_channel' => 'etsy'],
+            'escrita@exemplo.pt' => ['created_by_user_id' => $staff->id],
+            'cancelada@exemplo.pt' => ['status' => 'cancelled'],
+        ] as $email => $attributes) {
+            $this->subscription($email);
+            $this->item($this->order($email, $attributes), $lamps);
+        }
+
+        $this->subscription('nunca@exemplo.pt');
+
+        $this->assertSame(
+            $this->promo(['key' => CampaignSegment::CATEGORY, 'category_id' => $lamps->id]),
+            $this->promo($this->custom([['field' => 'bought_category', 'value' => $lamps->id]])),
+        );
     }
 
     public function test_a_field_that_does_not_serve_the_type_is_refused(): void
