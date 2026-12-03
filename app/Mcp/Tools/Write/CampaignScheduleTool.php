@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools\Write;
 
+use App\Campaigns\AbTest;
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignLanguage;
 use App\Mcp\CurrentToken;
@@ -45,7 +46,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
  */
 #[Name('campaign_schedule')]
 #[Title('Agendar uma campanha de email')]
-#[Description('Agenda uma campanha (rascunho ou já agendada, que muda de hora) para sair sozinha à hora escolhida. Não há "enviar agora" pelo MCP. Funciona em dois passos. 1) Sem "confirmacao": verifica as regras do backoffice (dentro das horas de envio do backoffice (por omissão entre as 9h00 e as 19h59 de Lisboa), pelo menos 10 minutos à frente, até 90 dias, e pelo menos uma pessoa a receber) e devolve a língua ("locale": null é todas, em português), o assunto ("subject"), o pré-cabeçalho ("preheader"), o conteúdo em texto ("text", na língua da campanha), a frase com quantas pessoas recebem e quando ("sentence"), a hora em Lisboa, o aviso de "1 email por mês" se a última newsletter saiu há pouco ("monthly_warning") e uma "confirmacao" — e NÃO agenda nada. Mostra ao dono o assunto, o conteúdo, a frase, a hora e o aviso, se houver, antes de lhe pedires o sim. 2) Só se o dono disser claramente que sim, repete a chamada com o mesmo id e scheduled_at e essa "confirmacao": aí agenda. A confirmação vale uma vez, durante 10 minutos; se entretanto o conteúdo, o segmento, o número de pessoas ou a hora mudarem, recusa e nada muda: pede de novo o primeiro passo. "scheduled_at" em ISO 8601 ("2026-12-12T10:00"); sem fuso é a hora de Lisboa. Gravar o rascunho depois (campaign_save_draft) tira-lhe a hora.')]
+#[Description('Agenda uma campanha (rascunho ou já agendada, que muda de hora) para sair sozinha à hora escolhida. Não há "enviar agora" pelo MCP. Funciona em dois passos. 1) Sem "confirmacao": verifica as regras do backoffice (dentro das horas de envio do backoffice (por omissão entre as 9h00 e as 19h59 de Lisboa), pelo menos 10 minutos à frente, até 90 dias, e pelo menos uma pessoa a receber) e devolve a língua ("locale": null é todas, em português), o assunto ("subject"), o pré-cabeçalho ("preheader"), num teste A/B do assunto o segundo assunto, a percentagem e as horas ("ab_test"; o teste precisa de pelo menos 100 pessoas e mudar o assunto B, a percentagem ou as horas invalida a confirmação), o conteúdo em texto ("text", na língua da campanha), a frase com quantas pessoas recebem e quando ("sentence"), a hora em Lisboa, o aviso de "1 email por mês" se a última newsletter saiu há pouco ("monthly_warning") e uma "confirmacao" — e NÃO agenda nada. Mostra ao dono o assunto, o conteúdo, a frase, a hora e o aviso, se houver, antes de lhe pedires o sim. 2) Só se o dono disser claramente que sim, repete a chamada com o mesmo id e scheduled_at e essa "confirmacao": aí agenda. A confirmação vale uma vez, durante 10 minutos; se entretanto o conteúdo, o segmento, o número de pessoas ou a hora mudarem, recusa e nada muda: pede de novo o primeiro passo. "scheduled_at" em ISO 8601 ("2026-12-12T10:00"); sem fuso é a hora de Lisboa. Gravar o rascunho depois (campaign_save_draft) tira-lhe a hora.')]
 #[IsDestructive(false)]
 class CampaignScheduleTool extends WriteTool
 {
@@ -65,6 +66,7 @@ class CampaignScheduleTool extends WriteTool
         private CampaignAudience $audience,
         private ConfirmationTokens $confirmations,
         private NewsletterRenderer $renderer,
+        private AbTest $abTest,
     ) {}
 
     public function schema(JsonSchema $schema): array
@@ -150,13 +152,23 @@ class CampaignScheduleTool extends WriteTool
         $expires = $this->confirmations->expiresAt();
         $token = $this->confirmations->issue(self::CONFIRMATION_PURPOSE, $fingerprint);
 
+        // Um teste A/B do assunto: o dono tem de o ver (os dois assuntos, a
+        // percentagem e as horas). Sem teste, a resposta e a de sempre.
+        $test = $campaign->hasAbTest() ? [
+            'subject_b' => (string) $campaign->subject_b,
+            'share' => $this->abTest->share($campaign),
+            'wait_hours' => $this->abTest->waitHours($campaign),
+        ] : null;
+
         return Response::structured([
-            'message' => 'Nada mudou. Antes de pedires o sim, mostra ao dono o assunto, o conteúdo ("text"), a frase, a hora e o aviso, se houver; só repete a chamada, com o mesmo id e scheduled_at e esta "confirmacao", se ele disser claramente que sim.',
+            'message' => 'Nada mudou. Antes de pedires o sim, mostra ao dono o assunto, o conteúdo ("text"), a frase, a hora e o aviso, se houver; só repete a chamada, com o mesmo id e scheduled_at e esta "confirmacao", se ele disser claramente que sim.'
+                .($test === null ? '' : " Esta campanha tem um teste A/B do assunto: {$test['share']} % da audiência recebe o teste (metade com o assunto A, metade com o B, \"ab_test.subject_b\") e, passadas {$test['wait_hours']} horas, o resto recebe o assunto com mais pessoas a clicar. Mostra ao dono os dois assuntos."),
             'id' => $campaign->id,
             'type' => $campaign->campaignType(),
             'locale' => CampaignLanguage::of($campaign),
             'subject' => $campaign->subject,
             'preheader' => $campaign->preheader,
+            ...($test === null ? [] : ['ab_test' => $test]),
             'text' => $this->bodyText($campaign),
             'scheduled_at' => $this->lisbon($at),
             'sentence' => $sentence,
@@ -281,7 +293,12 @@ class CampaignScheduleTool extends WriteTool
         ], JSON_THROW_ON_ERROR));
     }
 
-    /** O conteudo como esta gravado: tipo, lingua, assunto, pre-cabecalho, seccoes e segmento. */
+    /**
+     * O conteudo como esta gravado: tipo, lingua, assunto, pre-cabecalho,
+     * seccoes e segmento, e num teste A/B o segundo assunto, a percentagem e
+     * as horas (mudar o B invalida a confirmacao). Sem teste, o mesmo de
+     * sempre.
+     */
     private function contentHash(Newsletter $campaign): string
     {
         return hash('sha256', json_encode([
@@ -291,6 +308,11 @@ class CampaignScheduleTool extends WriteTool
             'preheader' => $campaign->preheader,
             'sections' => $campaign->sections,
             'segment' => $campaign->segment,
+            ...($campaign->hasAbTest() ? ['ab' => [
+                'subject_b' => $campaign->subject_b,
+                'share' => $this->abTest->share($campaign),
+                'wait_hours' => $this->abTest->waitHours($campaign),
+            ]] : []),
         ], JSON_THROW_ON_ERROR));
     }
 }
