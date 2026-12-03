@@ -22,6 +22,7 @@ final class CartQuoter
     public function __construct(
         private readonly OrderTotalsCalculator $totals,
         private readonly PromoCodeValidator $promoCodes,
+        private readonly LeadTime $leadTime,
     ) {}
 
     public function quote(Cart $cart, ?string $email = null): Quote
@@ -91,7 +92,13 @@ final class CartQuoter
             personalization: $personalization,
             mode: $check->mode,
             imageUrl: $product->primaryImage?->url,
-            leadDays: $check->mode === null ? null : ProductDetail::leadDays($product, $check->mode === 'in_stock' ? 'ready' : $check->mode),
+            // Pronto a enviar: o de sempre. Por encomenda: os pratos que esta
+            // quantidade ocupa (o produto ja veio com a variante, sem N+1).
+            leadDays: match ($check->mode) {
+                null => null,
+                'in_stock' => ProductDetail::READY_DAYS,
+                default => $this->leadTime->forVariant($variant, $item->qty),
+            },
             problem: $check->reason,
         );
     }

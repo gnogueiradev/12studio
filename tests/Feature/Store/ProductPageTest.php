@@ -124,6 +124,42 @@ class ProductPageTest extends TestCase
             ->where('product.variants.0.buy', self::OFF));
     }
 
+    /** Uma escultura por encomenda: 4 h por peça, 2 por prato, 1 dia de base. */
+    private function escultura(): Product
+    {
+        $product = Product::factory()->madeToOrder()->create([
+            'name' => 'Escultura',
+            'slug' => 'escultura',
+            'production_time_days' => 1,
+        ]);
+        Variant::factory()->for($product)->isDefault()->create(['printing_time_minutes' => 240, 'pieces_per_plate' => 2]);
+
+        return $product;
+    }
+
+    public function test_each_variant_carries_its_lead_per_quantity(): void
+    {
+        $this->fakeStripe();
+        $this->shopMode('on');
+        $this->escultura();
+
+        $this->get('/produtos/escultura')->assertInertia(fn (Assert $page) => $page
+            ->has('product.variants.0.leadByQty', 20)
+            ->where('product.variants.0.leadByQty.0', [1, 3])
+            ->where('product.variants.0.leadByQty.9', [5, 7])
+            ->where('product.leadDays', [1, 3]));
+    }
+
+    public function test_lead_per_quantity_is_hidden_when_the_shop_is_closed(): void
+    {
+        $this->fakeStripe();
+        $this->escultura();
+
+        $this->get('/produtos/escultura')->assertInertia(fn (Assert $page) => $page
+            ->where('storefront.shop', false)
+            ->where('product.variants.0.leadByQty', null));
+    }
+
     public function test_with_buying_off_the_page_carries_no_buying_data(): void
     {
         $this->fakeStripe();

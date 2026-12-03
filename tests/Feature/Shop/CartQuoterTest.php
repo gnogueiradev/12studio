@@ -96,6 +96,18 @@ class CartQuoterTest extends TestCase
         $this->assertTrue($line->variant->relationLoaded('material'));
     }
 
+    public function test_made_to_order_line_lead_follows_quantity(): void
+    {
+        // Esculturas: 4 h por peça, 2 por prato. Dez peças são cinco pratos,
+        // um por dia de 10 h.
+        $product = Product::factory()->madeToOrder()->create(['production_time_days' => 1]);
+        $variant = Variant::factory()->for($product)->create(['printing_time_minutes' => 240, 'pieces_per_plate' => 2]);
+        $cart = Cart::factory()->create();
+        CartItem::factory()->for($cart)->for($variant)->create(['qty' => 10]);
+
+        $this->assertSame([5, 7], $this->quote($cart)->lines[0]->leadDays);
+    }
+
     public function test_shipping_is_450_below_2500_and_free_from_there(): void
     {
         $below = $this->quote($this->cartWith(2400));

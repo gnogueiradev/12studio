@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\Variant;
 use App\Shop\Buyable;
+use App\Shop\LeadTime;
 use App\Support\LocalizedUrl;
 use App\Support\PriceRange;
 use Illuminate\Support\Collection;
@@ -60,9 +61,9 @@ final class ProductDetail
         // esta aqui.
         $forSale = $shop ? Buyable::forSale($variants) : [];
 
-        if ($shop) {
-            $variants->each(fn (Variant $variant) => $variant->setRelation('product', $product));
-        }
+        // O Buyable e o LeadTime leem o produto de cada variante: e este, sem
+        // ir a base de dados.
+        $variants->each(fn (Variant $variant) => $variant->setRelation('product', $product));
 
         // O "Avisa-me" so com a automacao ligada: desligada, nao se guardam
         // emails que nunca iam receber nada.
@@ -80,10 +81,10 @@ final class ProductDetail
             ],
             'price' => PriceRange::of($variants)->toArray(),
             'availability' => $availability,
-            'leadDays' => self::leadDays($product, $availability),
+            'leadDays' => $availability === 'ready' ? self::READY_DAYS : self::orderLead($product, $default),
             // Com encomenda, quem leva mais do que ha pronto espera pela
             // producao: a pagina avisa com este prazo. So a quem pode comprar.
-            'orderLeadDays' => $shop && $product->allow_backorder ? self::leadDays($product, 'made_to_order') : null,
+            'orderLeadDays' => $shop && $product->allow_backorder ? self::orderLead($product, $default) : null,
             'isCustom' => $product->isCustom(),
             'images' => self::images($product),
             'colors' => $variants->pluck('color')->filter()->unique('id')->sortBy('sort_order')->values()
@@ -110,6 +111,12 @@ final class ProductDetail
     private static function variant(Product $product, Variant $variant, bool $shop, bool $forSale, bool $alerts): array
     {
         $check = $shop ? Buyable::check($variant, 1, $forSale) : null;
+        // A tabela de prazos por quantidade, de 1 ao teto do carrinho: o
+        // seletor escolhe dela, sem fazer contas. So a quem pode comprar, e
+        // so onde ha producao — por encomenda, ou acima do stock com encomenda.
+        $leadByQty = $check !== null && $check->ok && ($product->fulfillment_mode === 'made_to_order' || $product->allow_backorder)
+            ? app(LeadTime::class)->byQuantity($variant, (int) config('shop.cart.max_qty'))
+            : null;
 
         return [
             'id' => $variant->id,
@@ -126,6 +133,7 @@ final class ProductDetail
                 'weight' => $variant->product_weight_grams,
             ], fn (?int $value): bool => $value !== null && $value > 0),
             'buy' => $check === null ? self::NOT_BUYING : self::buy($variant, $check),
+            'leadByQty' => $leadByQty,
             'notifyWhenBack' => $alerts && $check !== null && $check->reason === Buyable::SOLD_OUT,
         ];
     }
@@ -149,25 +157,23 @@ final class ProductDetail
     }
 
     /**
-     * O prazo que a montra promete: "1-2 dias" pronto a enviar; os dias de
-     * producao declarados no produto, por encomenda. Null quando nao ha
-     * nada declarado — melhor nao prometer do que prometer mal.
+     * O prazo de uma peca por encomenda: o da variante predefinida, com o
+     * LeadTime (igual aos dias de producao + 2 quando a variante nao tem os
+     * dados dos pratos). Sem variante a venda, os dias declarados no produto.
+     * Null quando nao ha nada declarado — melhor nao prometer do que
+     * prometer mal.
      *
      * @return array{int, int}|null
      */
-    public static function leadDays(Product $product, string $availability): ?array
+    private static function orderLead(Product $product, ?Variant $default): ?array
     {
-        if ($availability === 'ready') {
-            return self::READY_DAYS;
+        if ($default !== null) {
+            return app(LeadTime::class)->forVariant($default, 1);
         }
 
-        if ($product->production_time_days !== null && $product->production_time_days > 0) {
-            $days = $product->production_time_days;
+        $days = $product->production_time_days;
 
-            return [$days, $days + 2];
-        }
-
-        return null;
+        return $days !== null && $days > 0 ? [$days, $days + 2] : null;
     }
 
     /**
