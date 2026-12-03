@@ -91,12 +91,17 @@ class TemplatePreview
      * saem no formato dela (`MailFormat`, nos proprios emails). Os do
      * contacto ficam como estao.
      *
+     * `$layout`, nao nulo, e o layout proposto (ja limpo pelo
+     * `TemplateLayouts::clean`), so neste Mailable e sem gravar nada; null
+     * usa o gravado na lingua (ou o Blade de hoje, sem nenhum).
+     *
      * @param  array<string, string>  $overrides
+     * @param  list<array<string, mixed>>|null  $layout
      * @return PreviewResult
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
-    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT, array $overrides = [], string $locale = 'pt'): array
+    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT, array $overrides = [], string $locale = 'pt', ?array $layout = null): array
     {
         if (! array_key_exists($variant, self::variants($key))) {
             throw new InvalidArgumentException("O template {$key} não tem a variante {$variant}.");
@@ -206,6 +211,7 @@ class TemplatePreview
 
         $mail->inertLinks = true;
         $mail->templateOverrides = $overrides;
+        $mail->layoutOverride = $layout;
         $mail->locale($locale);
 
         return ['mail' => $mail, 'sample' => $sample];

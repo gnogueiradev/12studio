@@ -5,6 +5,7 @@ namespace App\Mail;
 use App\Automations\OptOutLink;
 use App\Email\EmailFamily;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\RendersTemplateLayout;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Order;
 use App\Services\BrandSettings;
@@ -20,7 +21,7 @@ use Illuminate\Mail\Mailables\Headers;
  */
 class CareTipsMail extends Mailable
 {
-    use DeclaresEmailFamily, UsesEmailTemplate;
+    use DeclaresEmailFamily, RendersTemplateLayout, UsesEmailTemplate;
 
     public function __construct(
         public Order $order,
@@ -56,15 +57,20 @@ class CareTipsMail extends Mailable
     {
         $prose = $this->templateProse('intro', 'outro');
 
-        return new Content(
-            markdown: 'mail.automations.care-tips',
-            with: [
-                'intro' => $prose['intro'],
-                'outro' => $prose['outro'],
-                'optOutFamily' => EmailFamily::CUSTOMER,
-                'optOutLink' => $this->link($this->optOutUrl),
-            ],
-        );
+        return $this->layoutContent('mail.automations.care-tips', [
+            'intro' => $prose['intro'],
+            'outro' => $prose['outro'],
+            'optOutFamily' => EmailFamily::CUSTOMER,
+            'optOutLink' => $this->link($this->optOutUrl),
+        ]);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    protected function layoutBlocks(): array
+    {
+        return [
+            'title' => ['title' => __('emails.automations.care_tips.title')],
+        ];
     }
 
     protected function templateKey(): string

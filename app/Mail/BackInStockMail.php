@@ -5,6 +5,7 @@ namespace App\Mail;
 use App\Email\EmailFamily;
 use App\Email\Locale\ProductNames;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\RendersTemplateLayout;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Variant;
 use App\Services\BrandSettings;
@@ -21,7 +22,7 @@ use Illuminate\Mail\Mailables\Envelope;
  */
 class BackInStockMail extends Mailable
 {
-    use DeclaresEmailFamily, UsesEmailTemplate;
+    use DeclaresEmailFamily, RendersTemplateLayout, UsesEmailTemplate;
 
     public function __construct(
         public Variant $variant,
@@ -49,14 +50,19 @@ class BackInStockMail extends Mailable
     {
         $prose = $this->templateProse('intro', 'outro');
 
-        return new Content(
-            markdown: 'mail.automations.back-in-stock',
-            with: [
-                'intro' => $prose['intro'],
-                'outro' => $prose['outro'],
-                'productLink' => $this->link($this->productUrl),
-            ],
-        );
+        return $this->layoutContent('mail.automations.back-in-stock', [
+            'intro' => $prose['intro'],
+            'outro' => $prose['outro'],
+            'productLink' => $this->link($this->productUrl),
+        ]);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    protected function layoutBlocks(): array
+    {
+        return [
+            'title' => ['title' => __('emails.automations.back_in_stock.title')],
+        ];
     }
 
     protected function templateKey(): string

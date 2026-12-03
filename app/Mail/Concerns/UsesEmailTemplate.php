@@ -37,6 +37,14 @@ trait UsesEmailTemplate
      */
     public array $templateOverrides = [];
 
+    /**
+     * So na pre-visualizacao de um layout por gravar: o layout proposto, por
+     * cima do gravado (`RendersTemplateLayout`). No envio fica null.
+     *
+     * @var list<array<string, mixed>>|null
+     */
+    public ?array $layoutOverride = null;
+
     /** A chave do `TemplateCatalog`. */
     abstract protected function templateKey(): string;
 
@@ -166,14 +174,26 @@ trait UsesEmailTemplate
      * desfaz as entidades no fim, por isso um `<b>` escrito pelo dono chega
      * ao texto tal como esta.
      *
+     * As seccoes de um layout (`entries`, do `RendersTemplateLayout`) levam o
+     * seu texto no lugar do HTML, escapado da mesma maneira.
+     *
      * @param  array<string, mixed>  $viewData
      * @return array<string, mixed>
      */
     private function textViewData(array $viewData): array
     {
-        return array_map(
+        $viewData = array_map(
             fn (mixed $value): mixed => $value instanceof TemplateProse ? e($value->plain) : $value,
             $viewData,
         );
+
+        if (isset($viewData['entries']) && is_array($viewData['entries'])) {
+            $viewData['entries'] = array_map(
+                fn (mixed $entry): mixed => is_array($entry) && isset($entry['text']) ? [...$entry, 'html' => e((string) $entry['text'])] : $entry,
+                $viewData['entries'],
+            );
+        }
+
+        return $viewData;
     }
 }

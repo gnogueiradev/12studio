@@ -6,6 +6,7 @@ use App\Automations\NewsletterWelcomeAutomation;
 use App\Automations\OptOutLink;
 use App\Email\EmailFamily;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\RendersTemplateLayout;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Services\BrandSettings;
 use Illuminate\Mail\Mailable;
@@ -22,7 +23,7 @@ use Illuminate\Mail\Mailables\Headers;
  */
 class NewsletterWelcomeMail extends Mailable
 {
-    use DeclaresEmailFamily, UsesEmailTemplate;
+    use DeclaresEmailFamily, RendersTemplateLayout, UsesEmailTemplate;
 
     /**
      * @param  list<array{name: string, url: string}>  $products  NewsletterWelcomeAutomation::products
@@ -69,24 +70,21 @@ class NewsletterWelcomeMail extends Mailable
     {
         $prose = $this->templateProse('intro', 'outro');
 
-        return new Content(
-            markdown: 'mail.automations.newsletter-welcome',
-            with: [
-                'intro' => $prose['intro'],
-                'outro' => $prose['outro'],
-                'showProducts' => $this->step === NewsletterWelcomeAutomation::STEP_BEST_SELLERS,
-                // Outros nomes: as propriedades publicas do Mailable passam a vista por cima do `with`.
-                'productLinks' => array_map(
-                    fn (array $product): array => ['name' => $product['name'], 'url' => $this->link($product['url'])],
-                    $this->products,
-                ),
-                'shopLink' => $this->link($this->shopUrl),
-                'optOutFamily' => EmailFamily::MARKETING,
-                'optOutLink' => $this->link($this->optOutUrl),
-                // Na pre-visualizacao fica inerte.
-                'preferencesLink' => $this->link($this->preferencesUrl ?? (string) config('app.url')),
-            ],
-        );
+        return $this->layoutContent('mail.automations.newsletter-welcome', [
+            'intro' => $prose['intro'],
+            'outro' => $prose['outro'],
+            'showProducts' => $this->step === NewsletterWelcomeAutomation::STEP_BEST_SELLERS,
+            // Outros nomes: as propriedades publicas do Mailable passam a vista por cima do `with`.
+            'productLinks' => array_map(
+                fn (array $product): array => ['name' => $product['name'], 'url' => $this->link($product['url'])],
+                $this->products,
+            ),
+            'shopLink' => $this->link($this->shopUrl),
+            'optOutFamily' => EmailFamily::MARKETING,
+            'optOutLink' => $this->link($this->optOutUrl),
+            // Na pre-visualizacao fica inerte.
+            'preferencesLink' => $this->link($this->preferencesUrl ?? (string) config('app.url')),
+        ]);
     }
 
     /**
@@ -102,6 +100,14 @@ class NewsletterWelcomeMail extends Mailable
         return (string) ($bestSellers
             ? __('emails.automations.newsletter_welcome.best_sellers')
             : __('emails.automations.newsletter_welcome.products'));
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    protected function layoutBlocks(): array
+    {
+        return [
+            'title' => ['title' => self::title($this->step === NewsletterWelcomeAutomation::STEP_BEST_SELLERS, $this->bestSellers)],
+        ];
     }
 
     protected function templateKey(): string

@@ -6,6 +6,7 @@ use App\Automations\OptOutLink;
 use App\Email\EmailFamily;
 use App\Email\Locale\ProductNames;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\RendersTemplateLayout;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Checkout;
 use App\Services\BrandSettings;
@@ -26,7 +27,7 @@ use Illuminate\Mail\Mailables\Headers;
  */
 class AbandonedPaymentMail extends Mailable
 {
-    use DeclaresEmailFamily, UsesEmailTemplate;
+    use DeclaresEmailFamily, RendersTemplateLayout, UsesEmailTemplate;
 
     /**
      * `customer` ou `marketing`, a da corrida. Com valor por omissao: ha quem
@@ -73,22 +74,27 @@ class AbandonedPaymentMail extends Mailable
     {
         $prose = $this->templateProse('intro', 'outro');
 
-        return new Content(
-            markdown: 'mail.automations.abandoned-payment',
-            with: [
-                'intro' => $prose['intro'],
-                'outro' => $prose['outro'],
-                'items' => $this->items(),
-                'recoverLink' => $this->link($this->recoverUrl),
-                // Outro nome: as propriedades publicas do Mailable passam a vista por cima do `with`.
-                'optOutFamily' => $this->family,
-                'optOutLink' => $this->link($this->optOutUrl),
-                // So o marketing escolhe temas; na pre-visualizacao fica inerte.
-                'preferencesLink' => $this->family === EmailFamily::MARKETING
-                    ? $this->link($this->preferencesUrl ?? (string) config('app.url'))
-                    : null,
-            ],
-        );
+        return $this->layoutContent('mail.automations.abandoned-payment', [
+            'intro' => $prose['intro'],
+            'outro' => $prose['outro'],
+            'items' => $this->items(),
+            'recoverLink' => $this->link($this->recoverUrl),
+            // Outro nome: as propriedades publicas do Mailable passam a vista por cima do `with`.
+            'optOutFamily' => $this->family,
+            'optOutLink' => $this->link($this->optOutUrl),
+            // So o marketing escolhe temas; na pre-visualizacao fica inerte.
+            'preferencesLink' => $this->family === EmailFamily::MARKETING
+                ? $this->link($this->preferencesUrl ?? (string) config('app.url'))
+                : null,
+        ]);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    protected function layoutBlocks(): array
+    {
+        return [
+            'title' => ['title' => __('emails.automations.abandoned_payment.title')],
+        ];
     }
 
     protected function templateKey(): string
