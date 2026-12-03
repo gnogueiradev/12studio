@@ -218,6 +218,11 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('marketing.templates.index');
         Route::get('marketing/templates/contactos', [Admin\Marketing\EmailTemplateController::class, 'contacts'])
             ->name('marketing.templates.contacts');
+        // O `preview_url` do template_save (MCP): a proposta por gravar, so
+        // de leitura. Antes de `{key}`; o token e o da confirmacao.
+        Route::get('marketing/templates/proposta/{token}', [Admin\Marketing\EmailTemplateController::class, 'proposal'])
+            ->where('token', '[A-Za-z0-9]{1,100}')
+            ->name('marketing.templates.proposal');
         // O interruptor "Emails na língua do cliente": só o dono o liga ou
         // desliga, com a password confirmada há pouco (como a medição de cliques).
         Route::post('marketing/templates/linguas', [Admin\Marketing\EmailTemplateController::class, 'languages'])

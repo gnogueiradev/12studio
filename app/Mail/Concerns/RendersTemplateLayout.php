@@ -15,9 +15,9 @@ use Illuminate\Mail\Mailables\Content;
  * blocos dinamicos (os partials `mail.automations.blocks.*`, os mesmos do
  * Blade de hoje), pela ordem gravada. Vai com o `UsesEmailTemplate`.
  *
- * Sem layout na lingua do envio (nem `layoutOverride`), sai o Blade de hoje,
- * tal e qual. O rodape, a saida da familia e o `back_in_stock.why` ficam
- * sempre fora do layout (a vista `mail.automations.layout` poe-nos no fim).
+ * Sem layout na lingua do envio (nem `layoutOverride`), ou com
+ * `withoutLayout`, sai o Blade de hoje, tal e qual. O rodape, a saida da
+ * familia e o `back_in_stock.why` ficam sempre fora do layout (a vista `mail.automations.layout` poe-nos no fim).
  *
  * Os blocos usam os links que o email ja da a vista (o `link()`, inerte na
  * pre-visualizacao). As seccoes levam os links absolutos que escreveram, como
@@ -72,7 +72,7 @@ trait RendersTemplateLayout
     {
         $key = $this->templateKey();
 
-        if (! TemplateLayouts::supports($key)) {
+        if (! TemplateLayouts::supports($key) || $this->withoutLayout) {
             return null;
         }
 

@@ -94,6 +94,9 @@ class TemplatePreview
      * `$layout`, nao nulo, e o layout proposto (ja limpo pelo
      * `TemplateLayouts::clean`), so neste Mailable e sem gravar nada; null
      * usa o gravado na lingua (ou o Blade de hoje, sem nenhum).
+     * `$withoutLayout` mostra o Blade de hoje mesmo com um layout gravado (a
+     * proposta de o tirar); ganha ao `$layout`. Um layout vazio nao serve
+     * para isso: seria um email sem corpo.
      *
      * @param  array<string, string>  $overrides
      * @param  list<array<string, mixed>>|null  $layout
@@ -101,7 +104,7 @@ class TemplatePreview
      *
      * @throws InvalidArgumentException uma chave ou uma variante que nao existe
      */
-    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT, array $overrides = [], string $locale = 'pt', ?array $layout = null): array
+    public function build(string $key, ?string $contactEmail, string $variant = self::VARIANT_DEFAULT, array $overrides = [], string $locale = 'pt', ?array $layout = null, bool $withoutLayout = false): array
     {
         if (! array_key_exists($variant, self::variants($key))) {
             throw new InvalidArgumentException("O template {$key} não tem a variante {$variant}.");
@@ -212,6 +215,7 @@ class TemplatePreview
         $mail->inertLinks = true;
         $mail->templateOverrides = $overrides;
         $mail->layoutOverride = $layout;
+        $mail->withoutLayout = $withoutLayout;
         $mail->locale($locale);
 
         return ['mail' => $mail, 'sample' => $sample];

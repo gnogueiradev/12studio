@@ -10,6 +10,7 @@ use App\Email\Templates\StaleTemplateException;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplateDefinition;
 use App\Email\Templates\TemplatePreview;
+use App\Email\Templates\TemplateProposals;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SaveEmailTemplateRequest;
 use App\Http\Requests\AdminActionRequest;
@@ -33,6 +34,9 @@ use Inertia\Response;
  * "Repor o original" e "Restaurar"), a pre-visualizacao, o "ver como" um
  * contacto e o envio de teste.
  *
+ * A pagina da proposta (`proposal`) e o `preview_url` do template_save (MCP):
+ * o email com o que o MCP propoe, por gravar, enquanto a confirmacao valer.
+ *
  * A pre-visualizacao e o teste usam o que esta gravado, com os links de sair,
  * confirmar e gerir trocados pelo endereco da loja (`TemplatePreview`). O
  * contacto do "ver como" chega pela `ContactKey`, nunca pelo email.
@@ -43,6 +47,9 @@ class EmailTemplateController extends Controller
 {
     /** Quantos contactos devolve a pesquisa do "ver como". */
     public const CONTACTS_LIMIT = 10;
+
+    /** A pagina de uma proposta que ja expirou, foi usada ou nunca existiu. */
+    public const PROPOSAL_GONE = 'Esta proposta já não está disponível. Pede ao Claude uma nova pré-visualização.';
 
     public function __construct(
         private readonly EmailTemplates $templates,
@@ -269,6 +276,49 @@ class EmailTemplateController extends Controller
             'X-Robots-Tag' => 'noindex, nofollow',
             'Cache-Control' => 'no-store, private',
             'X-Template-Sample' => $sample ? '1' : '0',
+            'X-Template-Subject' => rawurlencode((string) $mail->subject),
+        ]);
+    }
+
+    /**
+     * A proposta do template_save (MCP), por gravar: o email em HTML com os
+     * campos e o layout propostos e os dados de exemplo, enquanto a
+     * confirmacao valer. Sem `layout` na proposta, o layout gravado; com
+     * `layout: null`, o email de hoje (sem layout). Sem proposta, um 404 com
+     * o aviso (nunca outra coisa).
+     */
+    public function proposal(Request $request, string $token): HttpResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $headers = [
+            'X-Robots-Tag' => 'noindex, nofollow',
+            'Cache-Control' => 'no-store, private',
+        ];
+        $proposal = TemplateProposals::get($token);
+
+        if ($proposal === null || ! array_key_exists($proposal['key'], TemplateCatalog::all())) {
+            return response(
+                '<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><title>Proposta indisponível</title></head><body><p>'.e(self::PROPOSAL_GONE).'</p></body></html>',
+                404,
+                ['Content-Type' => 'text/html; charset=UTF-8', ...$headers],
+            );
+        }
+
+        ['mail' => $mail] = $this->previews->build(
+            $proposal['key'],
+            null,
+            TemplatePreview::VARIANT_DEFAULT,
+            $proposal['fields'],
+            $proposal['locale'],
+            $proposal['replace_layout'] ? $proposal['layout'] : null,
+            $proposal['replace_layout'] && $proposal['layout'] === null,
+        );
+
+        return response($mail->render(), 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            ...$headers,
+            'X-Template-Sample' => '1',
             'X-Template-Subject' => rawurlencode((string) $mail->subject),
         ]);
     }

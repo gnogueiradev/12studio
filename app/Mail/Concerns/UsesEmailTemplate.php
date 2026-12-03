@@ -45,6 +45,12 @@ trait UsesEmailTemplate
      */
     public ?array $layoutOverride = null;
 
+    /**
+     * So na pre-visualizacao de um pedido para tirar o layout: o Blade de
+     * hoje, mesmo com um layout gravado (ganha ao `layoutOverride`).
+     */
+    public bool $withoutLayout = false;
+
     /** A chave do `TemplateCatalog`. */
     abstract protected function templateKey(): string;
 

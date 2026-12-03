@@ -5,6 +5,9 @@ namespace Tests\Feature\Email\Templates;
 use App\Email\Locale\LocalizedEmails;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
+use App\Email\Templates\TemplateLayouts;
+use App\Email\Templates\TemplateProposals;
+use App\Http\Controllers\Admin\Marketing\EmailTemplateController;
 use App\Marketing\ContactKey;
 use App\Models\EmailTemplate;
 use App\Models\EmailTemplateRevision;
@@ -547,5 +550,65 @@ class TemplateAdminTest extends TestCase
             ->get(route('admin.marketing.templates.preview', ['key' => 'order_shipped', 'contacto' => $contact['key']]))
             ->assertOk()
             ->assertHeader('X-Template-Sample', '1');
+    }
+
+    /** A proposta do `template_save` (MCP): o `preview_url`, so para admins com sessao. */
+    private function proposal(string $token = 'ProPosta1234567890abcdefghijklmnopqrstuv'): string
+    {
+        TemplateProposals::put($token, [
+            'key' => 'abandoned_cart',
+            'locale' => 'pt',
+            'fields' => ['subject' => 'Assunto proposto'],
+            'layout' => TemplateLayouts::clean('abandoned_cart', [
+                ['type' => 'heading', 'text' => 'Layout proposto'],
+                ['type' => 'cart_items'],
+                ['type' => 'recover_button'],
+            ]),
+            'replace_layout' => true,
+        ]);
+
+        return route('admin.marketing.templates.proposal', $token);
+    }
+
+    public function test_the_proposal_page_shows_the_proposed_html_to_admins_only(): void
+    {
+        $url = $this->proposal();
+
+        $this->get($url)->assertRedirect('/login');
+
+        $this->actingAs($this->admin())->get($url)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'text/html; charset=UTF-8')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->assertHeader('X-Template-Subject', rawurlencode('Assunto proposto'))
+            ->assertSee('Layout proposto')
+            ->assertSee('Vaso Geométrico');
+
+        $this->actingAs(User::factory()->production()->create())->get($url)->assertForbidden();
+
+        // Ver nao grava nada.
+        $this->assertDatabaseCount('email_templates', 0);
+    }
+
+    public function test_a_gone_or_expired_proposal_is_a_404_with_a_message(): void
+    {
+        $admin = $this->admin();
+        $url = $this->proposal();
+
+        $this->travel(11)->minutes();
+
+        $this->actingAs($admin)->get($url)
+            ->assertNotFound()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSee('Esta proposta já não está disponível. Pede ao Claude uma nova pré-visualização.')
+            ->assertDontSee('Layout proposto');
+        $this->assertSame('Esta proposta já não está disponível. Pede ao Claude uma nova pré-visualização.', EmailTemplateController::PROPOSAL_GONE);
+
+        // Esquecida (o segundo passo do `template_save`), ou que nunca existiu.
+        $url = $this->proposal('OutraProposta1234567890abcdefghijklmnopq');
+        TemplateProposals::forget('OutraProposta1234567890abcdefghijklmnopq');
+        $this->actingAs($admin)->get($url)->assertNotFound()->assertSee(EmailTemplateController::PROPOSAL_GONE);
+        $this->actingAs($admin)->get(route('admin.marketing.templates.proposal', 'naoexiste'))->assertNotFound()->assertSee(EmailTemplateController::PROPOSAL_GONE);
     }
 }

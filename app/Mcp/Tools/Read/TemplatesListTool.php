@@ -17,7 +17,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('templates_list')]
 #[Title('Listar templates de email')]
-#[Description('Os emails que a loja envia e o dono pode editar (chave, nome, família, se já tem texto gravado em português e a versão do português, e em que línguas há texto gravado), mais os modelos de newsletter (id e nome). Para ver os campos e as variáveis de um, usa template_get.')]
+#[Description('Os emails que a loja envia e o dono pode editar (chave, nome, família, se já tem texto gravado em português e a versão do português, em que línguas há texto gravado, se tem layout próprio em português ("has_layout") e em que línguas o tem ("layout_locales")), mais os modelos de newsletter (id e nome). Para ver os campos e as variáveis de um, usa template_get.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class TemplatesListTool extends StudioTool
@@ -57,6 +57,14 @@ class TemplatesListTool extends StudioTool
                 'version' => $row->version ?? 0,
                 // As linguas com texto gravado (a lista inclui o portugues).
                 'saved_locales' => $savedLocales,
+                // O layout proprio: o do portugues e as linguas que o tem.
+                'has_layout' => is_array($content['layout'] ?? null),
+                'layout_locales' => $rows
+                    ->filter(fn (EmailTemplate $each): bool => is_array($each->content['layout'] ?? null))
+                    ->sortBy(fn (EmailTemplate $each): int => (int) array_search($each->locale, $order, true))
+                    ->pluck('locale')
+                    ->values()
+                    ->all(),
             ];
         }
 

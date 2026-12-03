@@ -45,6 +45,13 @@ class NewsletterSections
 
     public const TYPES = ['heading', 'text', 'image', 'button', 'products', 'coupon', 'divider', 'columns'];
 
+    /**
+     * A forma de cada seccao, para as descricoes das ferramentas do MCP (o
+     * `campaign_save_draft` e o layout do `template_save`). Nao fala em
+     * campanhas: serve aos dois.
+     */
+    public const SECTION_SHAPES = '{"type":"heading","text"}, {"type":"text","html"}, {"type":"image","media_id","alt"}, {"type":"button","label","url"} (url a começar por / ou https://), {"type":"products","product_ids":[1 a 6]}, {"type":"coupon","code","text"} (um código público válido), {"type":"divider"}, {"type":"columns","columns":[2 ou 3 colunas, cada uma com pelo menos "media_id" (imagem da biblioteca), "title" (até 80) ou "text" (até 400, com **negrito**); opcionais "alt" e o botão, que leva "button_label" (até 40) e "button_url" (/ ou https://), os dois]}';
+
     /** Um bloco que existe, mas que este tipo de campanha nao aceita. */
     public const BLOCK_NOT_FOR_TYPE = 'Este bloco não serve neste tipo de campanha.';
 
