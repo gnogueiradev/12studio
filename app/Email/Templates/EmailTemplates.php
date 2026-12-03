@@ -59,7 +59,7 @@ class EmailTemplates
     }
 
     /**
-     * @return array{fields: array<string, string>, saved: array<string, bool>, version: int}
+     * @return array{fields: array<string, string>, saved: array<string, bool>, version: int, layout: list<array<string, mixed>>|null}
      */
     public function state(string $key, string $locale = 'pt'): array
     {
@@ -74,7 +74,14 @@ class EmailTemplates
             $fields[$name] = $saved[$name] ? (string) $content[$name] : TemplateCatalog::defaultText($definition, $name, $locale);
         }
 
-        return ['fields' => $fields, 'saved' => $saved, 'version' => $template->version ?? 0];
+        $layout = $content['layout'] ?? null;
+
+        return [
+            'fields' => $fields,
+            'saved' => $saved,
+            'version' => $template->version ?? 0,
+            'layout' => is_array($layout) ? array_values($layout) : null,
+        ];
     }
 
     /**
@@ -82,22 +89,33 @@ class EmailTemplates
      * (gravados ou por omissao). Um campo vazio (ou null) fica gravado vazio. Sem nada a mudar
      * nao escreve: devolve o que esta gravado (versao 0, por gravar, se nada).
      *
+     * Com `$replaceLayout`, o `$layout` (ja limpo pelo `TemplateLayouts::clean`;
+     * null tira-o) entra na mesma versao que os campos. Sem ele, o layout
+     * gravado fica como esta.
+     *
      * @param  array<string, mixed>  $fields
+     * @param  list<array<string, mixed>>|null  $layout
      *
      * @throws ValidationException
      * @throws StaleTemplateException
      * @throws InvalidArgumentException uma lingua que o config nao conhece
      */
-    public function saveLayered(string $key, array $fields, int $expectedVersion, ?User $by, string $locale = 'pt'): EmailTemplate
+    public function saveLayered(string $key, array $fields, int $expectedVersion, ?User $by, string $locale = 'pt', ?array $layout = null, bool $replaceLayout = false): EmailTemplate
     {
         $this->assertKnownLocale($locale);
         $clean = $this->cleanLayered($key, $fields);
+
+        if ($replaceLayout && $layout !== null && ! TemplateLayouts::supports($key)) {
+            throw ValidationException::withMessages(['layout' => 'Este template não aceita layout.']);
+        }
+
         $current = $this->find($key, $locale);
         $content = $current->content ?? [];
+        $merged = $this->withLayout(array_merge($content, $clean), $layout, $replaceLayout);
 
-        // Nada muda (nenhum campo, ou os mesmos textos ja gravados): nem linha
-        // nova, nem revisao, nem versao.
-        if ($clean === [] || ($current !== null && array_merge($content, $clean) === $content)) {
+        // Nada muda (nenhum campo nem layout, ou os mesmos valores ja gravados):
+        // nem linha nova, nem revisao, nem versao.
+        if ($current === null ? ($clean === [] && ! ($replaceLayout && $layout !== null)) : $merged === $content) {
             return $current ?? (new EmailTemplate)->forceFill([
                 'key' => $key,
                 'locale' => $locale,
@@ -113,9 +131,31 @@ class EmailTemplates
             $locale,
             EmailTemplate::TYPE_LAYERED,
             $expectedVersion,
-            fn (?EmailTemplate $current): array => ['content' => array_merge($current->content ?? [], $clean)],
+            fn (?EmailTemplate $current): array => ['content' => $this->withLayout(array_merge($current->content ?? [], $clean), $layout, $replaceLayout)],
             $by,
         );
+    }
+
+    /**
+     * Poe o layout no conteudo, ou tira-o (null); sem `$replace` nao mexe.
+     *
+     * @param  array<string, mixed>  $content
+     * @param  list<array<string, mixed>>|null  $layout
+     * @return array<string, mixed>
+     */
+    private function withLayout(array $content, ?array $layout, bool $replace): array
+    {
+        if (! $replace) {
+            return $content;
+        }
+
+        if ($layout === null) {
+            unset($content['layout']);
+        } else {
+            $content['layout'] = $layout;
+        }
+
+        return $content;
     }
 
     /**
@@ -197,10 +237,20 @@ class EmailTemplates
             ];
         } else {
             $names = TemplateCatalog::get((string) $t->key)->fieldNames();
-            $attributes = ['content' => array_map(
+            $content = array_map(
                 fn (mixed $value): string => is_scalar($value) ? (string) $value : '',
                 array_intersect_key($r->content, array_flip($names)),
-            )];
+            );
+
+            // O layout vai com a revisao (de novo pelas regras); sem ele na
+            // revisao, o atual sai.
+            $layout = $r->content['layout'] ?? null;
+
+            if (is_array($layout) && TemplateLayouts::supports((string) $t->key)) {
+                $content['layout'] = TemplateLayouts::clean((string) $t->key, $layout);
+            }
+
+            $attributes = ['content' => $content];
         }
 
         return $this->write($t, $t->key, $t->locale, $t->type, $expectedVersion, fn (): array => $attributes, $by);
@@ -235,6 +285,45 @@ class EmailTemplates
             EmailTemplate::TYPE_LAYERED,
             $expectedVersion,
             fn (?EmailTemplate $current): array => ['content' => array_diff_key($current->content ?? [], $names)],
+            $by,
+        );
+    }
+
+    /**
+     * "Repor o layout", so nesta lingua: sai o layout e os textos ficam. Sem
+     * layout gravado nao cria versao.
+     *
+     * @throws StaleTemplateException
+     * @throws InvalidArgumentException uma lingua que o config nao conhece
+     */
+    public function resetLayout(string $key, int $expectedVersion, ?User $by, string $locale = 'pt'): void
+    {
+        $this->assertKnownLocale($locale);
+        $current = $this->find($key, $locale);
+
+        if ($expectedVersion === 0) {
+            if ($current !== null) {
+                throw new StaleTemplateException;
+            }
+
+            return;
+        }
+
+        if ($current === null || $current->version !== $expectedVersion) {
+            throw new StaleTemplateException;
+        }
+
+        if (! array_key_exists('layout', $current->content ?? [])) {
+            return;
+        }
+
+        $this->write(
+            null,
+            $key,
+            $locale,
+            EmailTemplate::TYPE_LAYERED,
+            $expectedVersion,
+            fn (?EmailTemplate $current): array => ['content' => array_diff_key($current->content ?? [], ['layout' => true])],
             $by,
         );
     }

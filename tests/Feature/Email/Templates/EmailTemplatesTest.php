@@ -6,6 +6,7 @@ use App\Email\EmailFamily;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
 use App\Email\Templates\TemplateCatalog;
+use App\Email\Templates\TemplateLayouts;
 use App\Models\EmailTemplate;
 use App\Models\EmailTemplateRevision;
 use App\Models\User;
@@ -52,6 +53,7 @@ class EmailTemplatesTest extends TestCase
             ],
             'saved' => ['subject' => false, 'intro' => false, 'outro' => false],
             'version' => 0,
+            'layout' => null,
         ], $templates->state('order_shipped'));
 
         $this->expectException(InvalidArgumentException::class);
@@ -276,6 +278,143 @@ class EmailTemplatesTest extends TestCase
         $this->assertSame(['intro' => 'X'], $restored->content);
         $this->assertSame("Obrigado,\n{{marca}}", $templates->value('order_shipped', 'outro'));
         $this->assertSame(3, EmailTemplateRevision::query()->count());
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function careLayout(string $heading = 'Olá'): array
+    {
+        return TemplateLayouts::clean('care_tips', [
+            ['type' => 'title'],
+            ['type' => 'heading', 'text' => $heading],
+            ['type' => 'intro'],
+            ['type' => 'outro'],
+        ]);
+    }
+
+    public function test_a_layout_is_saved_with_the_fields_in_one_version_and_read_back(): void
+    {
+        $templates = $this->templates();
+        $layout = $this->careLayout();
+
+        $saved = $templates->saveLayered('care_tips', ['intro' => 'Cuida bem'], 0, null, 'pt', $layout, true);
+
+        $this->assertSame(1, $saved->version);
+        $this->assertSame($layout, $saved->content['layout']);
+        $this->assertSame('Cuida bem', $saved->content['intro']);
+
+        $revision = $saved->revisions()->sole();
+        $this->assertSame($layout, $revision->content['layout']);
+        $this->assertSame('Cuida bem', $revision->content['intro']);
+
+        $state = $templates->state('care_tips');
+        $this->assertSame($layout, $state['layout']);
+        $this->assertSame(1, $state['version']);
+        $this->assertNull($templates->state('care_tips', 'en')['layout']);
+    }
+
+    public function test_saving_the_same_layout_again_creates_no_version(): void
+    {
+        $templates = $this->templates();
+        $templates->saveLayered('care_tips', [], 0, null, 'pt', $this->careLayout(), true);
+
+        $again = $templates->saveLayered('care_tips', [], 1, null, 'pt', $this->careLayout(), true);
+
+        $this->assertSame(1, $again->version);
+        $this->assertSame(1, EmailTemplateRevision::query()->count());
+
+        $changed = $templates->saveLayered('care_tips', [], 1, null, 'pt', $this->careLayout('Outro'), true);
+        $this->assertSame(2, $changed->version);
+    }
+
+    public function test_a_save_without_replace_layout_keeps_the_layout(): void
+    {
+        $templates = $this->templates();
+        $layout = $this->careLayout();
+        $templates->saveLayered('care_tips', [], 0, null, 'pt', $layout, true);
+
+        $saved = $templates->saveLayered('care_tips', ['intro' => 'Nova'], 1, null);
+
+        $this->assertSame($layout, $saved->content['layout']);
+        $this->assertSame('Nova', $saved->content['intro']);
+    }
+
+    public function test_replacing_with_null_removes_the_layout(): void
+    {
+        $templates = $this->templates();
+        $templates->saveLayered('care_tips', ['intro' => 'X'], 0, null, 'pt', $this->careLayout(), true);
+
+        $saved = $templates->saveLayered('care_tips', [], 1, null, 'pt', null, true);
+
+        $this->assertSame(2, $saved->version);
+        $this->assertArrayNotHasKey('layout', $saved->content);
+        $this->assertSame('X', $saved->content['intro']);
+        $this->assertNull($templates->state('care_tips')['layout']);
+    }
+
+    public function test_a_template_without_layout_support_refuses_one(): void
+    {
+        try {
+            $this->templates()->saveLayered('order_shipped', [], 0, null, 'pt', [['type' => 'divider']], true);
+            $this->fail('Devia recusar.');
+        } catch (ValidationException $e) {
+            $this->assertSame('Este template não aceita layout.', $e->errors()['layout'][0]);
+        }
+
+        $this->assertSame(0, EmailTemplate::query()->count());
+    }
+
+    public function test_reset_layout_removes_the_layout_and_keeps_the_texts(): void
+    {
+        $templates = $this->templates();
+        $templates->saveLayered('care_tips', ['intro' => 'Fica'], 0, null, 'pt', $this->careLayout(), true);
+
+        $templates->resetLayout('care_tips', 1, null);
+
+        $state = $templates->state('care_tips');
+        $this->assertNull($state['layout']);
+        $this->assertSame(2, $state['version']);
+        $this->assertSame('Fica', $state['fields']['intro']);
+        $this->assertSame(2, EmailTemplateRevision::query()->count());
+
+        // Sem layout, repor de novo nao cria versao.
+        $templates->resetLayout('care_tips', 2, null);
+        $this->assertSame(2, $templates->state('care_tips')['version']);
+    }
+
+    public function test_reset_layout_with_a_stale_version_is_refused(): void
+    {
+        $templates = $this->templates();
+        $templates->saveLayered('care_tips', [], 0, null, 'pt', $this->careLayout(), true);
+
+        foreach ([0, 2] as $version) {
+            try {
+                $templates->resetLayout('care_tips', $version, null);
+                $this->fail("Devia recusar: {$version}");
+            } catch (StaleTemplateException) {
+                $this->assertNotNull($templates->state('care_tips')['layout']);
+            }
+        }
+    }
+
+    public function test_restoring_a_revision_brings_its_layout_or_removes_the_current_one(): void
+    {
+        $templates = $this->templates();
+        $template = $templates->saveLayered('care_tips', ['intro' => 'Antes'], 0, null);
+        $withoutLayout = $template->revisions()->sole();
+        $layout = $this->careLayout();
+        $templates->saveLayered('care_tips', [], 1, null, 'pt', $layout, true);
+        $withLayout = $template->revisions()->where('version', 2)->sole();
+        $templates->saveLayered('care_tips', [], 2, null, 'pt', null, true);
+
+        // Revisao com layout: volta.
+        $restored = $templates->restore($template, $withLayout, 3, null);
+        $this->assertSame($layout, $restored->content['layout']);
+
+        // Revisao de antes do layout: o atual sai.
+        $restored = $templates->restore($template, $withoutLayout, 4, null);
+        $this->assertArrayNotHasKey('layout', $restored->content);
+        $this->assertSame('Antes', $restored->content['intro']);
+        $this->assertNull($templates->state('care_tips')['layout']);
     }
 
     public function test_restore_refuses_a_revision_of_another_template(): void
