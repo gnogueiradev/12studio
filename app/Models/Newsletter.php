@@ -36,6 +36,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $locale
  * @property CarbonImmutable|null $scheduled_at
  * @property CarbonImmutable|null $cancelled_at
+ * @property string|null $subject_b
+ * @property int|null $ab_share
+ * @property int|null $ab_wait_hours
+ * @property string|null $ab_winner
+ * @property CarbonImmutable|null $ab_decided_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
@@ -44,6 +49,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'recipients_count', 'sent_count', 'failed_count', 'unknown_count',
     'created_by', 'started_at', 'finished_at',
     'type', 'segment', 'locale', 'scheduled_at', 'cancelled_at',
+    'subject_b', 'ab_share', 'ab_wait_hours', 'ab_winner', 'ab_decided_at',
 ])]
 class Newsletter extends Model
 {
@@ -78,7 +84,16 @@ class Newsletter extends Model
             'segment' => 'array',
             'scheduled_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'ab_share' => 'integer',
+            'ab_wait_hours' => 'integer',
+            'ab_decided_at' => 'datetime',
         ];
+    }
+
+    /** O teste A/B do assunto existe quando ha um segundo assunto. */
+    public function hasAbTest(): bool
+    {
+        return filled($this->subject_b);
     }
 
     /** @return BelongsTo<User, $this> */
