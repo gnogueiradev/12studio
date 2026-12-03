@@ -10,6 +10,7 @@ use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignTestSend;
 use App\Campaigns\CampaignType;
 use App\Campaigns\CustomSegment;
+use App\Email\EmailFamily;
 use App\Email\SendingRules;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
@@ -591,11 +592,14 @@ class NewsletterController extends Controller
      * E as linguas que se podem escolher (`CampaignLanguage::options`; com a
      * da campanha gravada, mesmo que a loja a tenha desligado).
      *
-     * @return array{types: list<array{value: string, label: string, segments: list<string>, blocks: list<string>}>, categories: array<int, array{id: int, name: string}>, locales: list<array{value: string|null, label: string, disabled?: true}>}
+     * @return array{marketingTypes: list<string>, types: list<array{value: string, label: string, segments: list<string>, blocks: list<string>}>, categories: array<int, array{id: int, name: string}>, locales: list<array{value: string|null, label: string, disabled?: true}>}
      */
     private function campaignOptions(?string $savedLocale = null): array
     {
         return [
+            // Os tipos de marketing (o "a medida" tem neles mais duas condicoes).
+            // Fora de `types[]`, que tem um formato fixo.
+            'marketingTypes' => array_values(array_filter(CampaignType::ALL, fn (string $type): bool => CampaignType::family($type) === EmailFamily::MARKETING)),
             'types' => array_map(fn (string $type): array => [
                 'value' => $type,
                 'label' => CampaignType::label($type),

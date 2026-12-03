@@ -21,6 +21,8 @@ type Props = {
     /** O tipo e o assunto pedidos no URL (o calendário de datas): só pré-preenchem. */
     prefill: { type: string | null; subject: string | null };
     types: CampaignTypeOption[];
+    /** Os tipos de marketing (o "à medida" tem neles mais condições). */
+    marketingTypes: string[];
     categories: CategoryOption[];
     /** As línguas que se podem escolher. */
     locales: CampaignLocaleOption[];
@@ -35,6 +37,7 @@ export default function NewsletterCreate({
     fromTemplate,
     prefill,
     types,
+    marketingTypes,
     categories,
     locales,
     knownProducts,
@@ -106,6 +109,7 @@ export default function NewsletterCreate({
                               }
                     }
                     types={types}
+                    marketingTypes={marketingTypes}
                     categories={categories}
                     locales={locales}
                     knownProducts={knownProducts}

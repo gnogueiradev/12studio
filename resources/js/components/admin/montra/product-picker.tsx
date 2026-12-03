@@ -30,6 +30,8 @@ type Props = {
     known: Record<number, ProductOption>;
     onKnown: (product: ProductOption) => void;
     onChange: (ids: number[]) => void;
+    /** Sem a pega de arrastar nem o rodapé da grelha (uma escolha só, fora de uma grelha). */
+    compact?: boolean;
 };
 
 /**
@@ -44,6 +46,7 @@ export function ProductPicker({
     known,
     onKnown,
     onChange,
+    compact = false,
 }: Props) {
     const [query, setQuery] = useState('');
     const [results, setResults] = useState<ProductOption[]>([]);
@@ -161,6 +164,7 @@ export function ProductPicker({
                                 <SortableProduct
                                     key={productId}
                                     id={productId}
+                                    handle={!compact}
                                     product={known[productId]}
                                     onRemove={() =>
                                         onChange(
@@ -175,20 +179,24 @@ export function ProductPicker({
                     </SortableContext>
                 </DndContext>
             )}
-            <p className="text-xs text-muted-foreground">
-                {value.length} de {max}. Os que não estão à venda não aparecem
-                no site.
-            </p>
+            {!compact && (
+                <p className="text-xs text-muted-foreground">
+                    {value.length} de {max}. Os que não estão à venda não
+                    aparecem no site.
+                </p>
+            )}
         </div>
     );
 }
 
 function SortableProduct({
     id,
+    handle,
     product,
     onRemove,
 }: {
     id: number;
+    handle: boolean;
     product: ProductOption | undefined;
     onRemove: () => void;
 }) {
@@ -211,15 +219,17 @@ function SortableProduct({
             className="flex items-center gap-2 rounded-md border border-border/60 bg-card px-1.5 py-1 text-sm data-[dragging=true]:shadow-md"
             data-dragging={isDragging}
         >
-            <button
-                type="button"
-                className="cursor-grab touch-none rounded p-1 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                aria-label={`Mover ${product?.name ?? 'produto'}`}
-                {...attributes}
-                {...listeners}
-            >
-                <GripVertical className="size-4" />
-            </button>
+            {handle && (
+                <button
+                    type="button"
+                    className="cursor-grab touch-none rounded p-1 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    aria-label={`Mover ${product?.name ?? 'produto'}`}
+                    {...attributes}
+                    {...listeners}
+                >
+                    <GripVertical className="size-4" />
+                </button>
+            )}
             {product && <Thumb product={product} />}
             <span className="min-w-0 flex-1 truncate">
                 {product?.name ?? `Produto #${id}`}

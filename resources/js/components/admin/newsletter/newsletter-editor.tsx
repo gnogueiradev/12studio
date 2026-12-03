@@ -76,6 +76,8 @@ type Props = {
     };
     /** Os tipos de campanha, com os segmentos e os blocos de cada um. */
     types: CampaignTypeOption[];
+    /** Os tipos de marketing (o "à medida" tem neles mais condições). */
+    marketingTypes: string[];
     /** As categorias do segmento "Compraram de uma categoria". */
     categories: CategoryOption[];
     /** As línguas da campanha: todas (em português) e as que a loja tem ligadas. */
@@ -155,6 +157,7 @@ export function NewsletterEditor({
     newsletter,
     initial,
     types,
+    marketingTypes,
     categories,
     locales,
     knownProducts = {},
@@ -201,9 +204,7 @@ export function NewsletterEditor({
     const errors = form.errors as Record<string, string | undefined>;
 
     // O marketing tem mais duas condições no "à medida" (subscrição e tema).
-    const marketing = ['newsletter', 'launch', 'promo'].includes(
-        form.data.type,
-    );
+    const marketing = marketingTypes.includes(form.data.type);
 
     const changeType = (type: string) =>
         form.setData((data) => {
@@ -213,9 +214,9 @@ export function NewsletterEditor({
             // Num tipo de clientes as condições só de marketing caem; sem
             // nenhuma que sirva, volta ao primeiro segmento do tipo.
             if (segment.key === 'custom') {
-                const fields = segmentFields(
-                    ['newsletter', 'launch', 'promo'].includes(type),
-                ).map((field) => field.value);
+                const fields = segmentFields(marketingTypes.includes(type)).map(
+                    (field) => field.value,
+                );
                 const rules = (segment.rules ?? []).filter((rule) =>
                     fields.includes(rule.field),
                 );

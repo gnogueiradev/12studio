@@ -139,6 +139,11 @@ class CustomSegmentAdminTest extends TestCase
         $this->get(route('admin.newsletter.edit', $campaign))->assertInertia(function (Assert $page): void {
             $types = collect($page->toArray()['props']['types'])->keyBy('value');
 
+            $this->assertSame(
+                [CampaignType::NEWSLETTER, CampaignType::LAUNCH, CampaignType::PROMO],
+                $page->toArray()['props']['marketingTypes'],
+            );
+
             foreach ([CampaignType::NEWSLETTER, CampaignType::LAUNCH, CampaignType::PROMO, CampaignType::CUSTOMERS] as $type) {
                 $this->assertContains('custom', $types[$type]['segments']);
                 // O primeiro continua a ser o de omissao.

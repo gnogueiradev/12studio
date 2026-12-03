@@ -1,4 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { ProductPicker } from '@/components/admin/montra/product-picker';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -59,6 +60,9 @@ export function newCustomSegment(marketing: boolean): CampaignSegment {
     };
 }
 
+let ruleCounter = 0;
+const nextRuleId = () => `rule-${(ruleCounter += 1)}`;
+
 /**
  * O construtor do segmento "à medida": de 1 a 10 condições, combinadas com
  * "todas" ou "qualquer uma". Só filtra quem o tipo da campanha já alcança:
@@ -77,8 +81,15 @@ export function CustomSegmentBuilder({
     const fields = segmentFields(marketing);
     const match = segment.match ?? 'all';
 
-    const setRules = (next: SegmentRule[]) =>
+    // Um id estável por linha, só do ecrã (não se grava): tirar uma linha não
+    // troca o estado das outras. Se as condições mudaram por fora, refazem-se.
+    const [ids, setIds] = useState<string[]>(() => rules.map(nextRuleId));
+    const rowIds = ids.length === rules.length ? ids : rules.map(nextRuleId);
+
+    const setRules = (next: SegmentRule[], nextIds: string[] = rowIds) => {
+        setIds(nextIds);
         onChange({ ...segment, rules: next });
+    };
 
     const changeRule = (position: number, rule: SegmentRule) =>
         setRules(
@@ -115,7 +126,7 @@ export function CustomSegmentBuilder({
             <ul className="grid gap-2">
                 {rules.map((rule, position) => (
                     <RuleRow
-                        key={position}
+                        key={rowIds[position]}
                         position={position}
                         rule={rule}
                         fields={fields}
@@ -128,6 +139,9 @@ export function CustomSegmentBuilder({
                                 ? () =>
                                       setRules(
                                           rules.filter(
+                                              (_, at) => at !== position,
+                                          ),
+                                          rowIds.filter(
                                               (_, at) => at !== position,
                                           ),
                                       )
@@ -144,7 +158,12 @@ export function CustomSegmentBuilder({
                     variant="outline"
                     size="sm"
                     disabled={rules.length >= MAX_SEGMENT_RULES}
-                    onClick={() => setRules([...rules, newRule(fields[0])])}
+                    onClick={() =>
+                        setRules(
+                            [...rules, newRule(fields[0])],
+                            [...rowIds, nextRuleId()],
+                        )
+                    }
                 >
                     <Plus aria-hidden />
                     Juntar condição
@@ -326,6 +345,7 @@ function ValueInput({
                     id={id}
                     value={typeof rule.value === 'number' ? [rule.value] : []}
                     max={1}
+                    compact
                     known={knownProducts}
                     onKnown={onKnownProduct}
                     onChange={(ids) =>
