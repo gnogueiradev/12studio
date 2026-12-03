@@ -6,6 +6,7 @@ use App\Email\Suppressions;
 use App\Models\Product;
 use App\Models\ProductView;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,8 @@ use Throwable;
  * O registo das visitas a paginas de produto. So com o interruptor ligado
  * (`ViewTracking`) e so para um cliente com sessao (nunca convidados nem a
  * equipa); um so upsert, sem cookies, IP, browser nem sessao. Nunca estraga a
- * pagina: um erro vai ao relatorio so com a classe da excecao.
+ * pagina: corre depois da resposta (defer) e um erro vai ao relatorio so com
+ * a classe da excecao.
  */
 final class ProductViews
 {
@@ -24,8 +26,21 @@ final class ProductViews
 
     public function record(Request $request, Product $product): void
     {
+        if ($request->isMethod('HEAD')) {
+            return;
+        }
+
+        $at = now();
+        $productId = $product->id;
+
+        // Depois da resposta: a pagina nao espera pela escrita.
+        defer(fn () => $this->write($productId, $at));
+    }
+
+    private function write(int $productId, CarbonInterface $now): void
+    {
         try {
-            if ($request->isMethod('HEAD') || ! $this->tracking->enabled()) {
+            if (! $this->tracking->enabled()) {
                 return;
             }
 
@@ -41,12 +56,10 @@ final class ProductViews
                 return;
             }
 
-            $now = now();
-
             ProductView::query()->upsert(
                 [[
                     'user_id' => $user->id,
-                    'product_id' => $product->id,
+                    'product_id' => $productId,
                     'views' => 1,
                     'first_viewed_at' => $now,
                     'last_viewed_at' => $now,
@@ -54,7 +67,7 @@ final class ProductViews
                     'updated_at' => $now,
                 ]],
                 ['user_id', 'product_id'],
-                ['views' => DB::raw('"views" + 1'), 'last_viewed_at' => $now, 'updated_at' => $now],
+                ['views' => DB::raw('views + 1'), 'last_viewed_at' => $now, 'updated_at' => $now],
             );
         } catch (Throwable $exception) {
             // A excecao original pode trazer dados pessoais (a BD).

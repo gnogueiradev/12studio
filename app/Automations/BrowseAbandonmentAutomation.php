@@ -7,6 +7,7 @@ use App\Customers\CustomerBase;
 use App\Email\Locale\MailFormat;
 use App\Email\Locale\ProductNames;
 use App\Mail\BrowseAbandonmentMail;
+use App\Marketing\ViewTracking;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\Order;
@@ -37,6 +38,9 @@ use Illuminate\Support\Collection;
  * - no maximo um por pessoa a cada 30 dias. O sujeito e o utilizador e o
  *   passo e o dia (dias desde 1970): o indice unico das corridas deixa
  *   repetir depois dos 30 dias e o `due()` impede-o antes.
+ *
+ * So com o registo de visitas ligado (ViewTracking): desligado, nem se
+ * escolhem candidatos nem sai uma corrida ja agendada.
  *
  * A familia segue a regra D1(a) (`FamilyByLegalBase`). O email vai para o
  * endereco da conta, com o nome dela. A selecao dos candidatos le tudo em
@@ -94,6 +98,11 @@ class BrowseAbandonmentAutomation extends Automation
      */
     public function due(CarbonImmutable $now): array
     {
+        // Sem o registo ligado nao se manda nada (as visitas ficam e saem aos 90 dias).
+        if (! app(ViewTracking::class)->enabled()) {
+            return [];
+        }
+
         // Para cada pessoa, a primeira visita das que contam.
         $firstViews = ProductView::query()
             ->whereBetween('last_viewed_at', [$now->subHours(self::UNTIL_HOURS), $now->subHours(self::FROM_HOURS)])
@@ -157,6 +166,10 @@ class BrowseAbandonmentAutomation extends Automation
      */
     public function stillApplies(AutomationRun $run): bool
     {
+        if (! app(ViewTracking::class)->enabled()) {
+            return false;
+        }
+
         $user = self::eligibleUsers()->find($run->subject_id);
 
         if (! $user instanceof User || PromoCode::normalizeEmail($user->email) !== $run->email) {

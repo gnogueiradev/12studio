@@ -155,6 +155,17 @@ class ViewTrackingTest extends TestCase
         $this->assertSame(0, ProductView::query()->count());
     }
 
+    public function test_a_disabled_account_leaves_no_view(): void
+    {
+        app(ViewTracking::class)->enable();
+        $this->product();
+        $disabled = User::factory()->disabled()->create();
+
+        $this->actingAs($disabled, 'customer')->get('/produtos/vaso-ondas');
+
+        $this->assertSame(0, ProductView::query()->count());
+    }
+
     public function test_a_head_request_is_not_recorded(): void
     {
         app(ViewTracking::class)->enable();

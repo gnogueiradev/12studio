@@ -195,7 +195,8 @@ class ContactPrivacy
                 ->orderBy('id')
                 ->get()
                 ->map(fn (ProductView $view): array => [
-                    'product' => $view->product->name,
+                    // Um produto apagado de vez (nao deve acontecer): o id, nunca um erro.
+                    'product' => data_get($view, 'product.name') ?? '#'.$view->product_id,
                     'views' => $view->views,
                     'first_viewed_at' => $this->date($view->first_viewed_at),
                     'last_viewed_at' => $this->date($view->last_viewed_at),

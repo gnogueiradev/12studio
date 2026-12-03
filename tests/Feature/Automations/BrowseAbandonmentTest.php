@@ -12,6 +12,8 @@ use App\Email\Locale\LocalizedEmails;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplatePreview;
 use App\Mail\BrowseAbandonmentMail;
+use App\Marketing\ViewTracking;
+use App\Models\Automation as AutomationState;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\CartItem;
@@ -56,6 +58,7 @@ class BrowseAbandonmentTest extends TestCase
         $this->fixMailEnvironment();
         Mail::fake();
         $this->automations()->enable(BrowseAbandonmentAutomation::KEY, null);
+        app(ViewTracking::class)->enable();
     }
 
     private function automations(): Automations
@@ -147,8 +150,8 @@ class BrowseAbandonmentTest extends TestCase
         $this->assertSame(NewsletterTopics::REMINDERS, $this->automation()->topicFor(EmailFamily::MARKETING));
         $this->assertNull($this->automation()->topicFor(EmailFamily::CUSTOMER));
 
-        // Sem ninguem a ligar, nasce desligada e o varrimento nao a toca.
-        $this->automations()->disable(BrowseAbandonmentAutomation::KEY, null);
+        // Sem ninguem a ligar: o estado (que o setUp ligou) apaga-se e nasce desligada.
+        AutomationState::query()->where('key', BrowseAbandonmentAutomation::KEY)->delete();
         $this->assertFalse($this->automations()->enabled(BrowseAbandonmentAutomation::KEY));
     }
 
@@ -369,6 +372,44 @@ class BrowseAbandonmentTest extends TestCase
         $this->visit($user, $noVariant);
 
         $this->assertSame([], $this->dueIds());
+    }
+
+    public function test_with_view_tracking_off_nothing_is_due_or_sent(): void
+    {
+        $user = $this->viewer('ana@exemplo.pt');
+        $this->assertSame([$user->id], $this->dueIds());
+
+        // Desligado o registo, a automacao nao manda nada, mesmo ligada.
+        app(ViewTracking::class)->disable();
+        $this->assertSame([], $this->dueIds());
+        $this->assertSame(0, $this->automations()->scanOne(BrowseAbandonmentAutomation::KEY, CarbonImmutable::now()));
+        $this->deliver();
+        Mail::assertNothingOutgoing();
+
+        // Uma corrida ja agendada tambem nao sai.
+        app(ViewTracking::class)->enable();
+        $this->assertSame(1, $this->automations()->scanOne(BrowseAbandonmentAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->sole();
+        $this->assertTrue($this->automation()->stillApplies($run));
+        app(ViewTracking::class)->disable();
+        $this->assertFalse($this->automation()->stillApplies($run));
+        $this->deliver();
+        Mail::assertNothingOutgoing();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, OutboundEmail::query()->sole()->status);
+        // As visitas ficam: saem aos 90 dias, nao ao desligar.
+        $this->assertSame(1, ProductView::query()->count());
+    }
+
+    public function test_an_opted_out_customer_with_a_reminders_subscription_gets_nothing(): void
+    {
+        $user = $this->viewer('ana@exemplo.pt');
+        $user->forceFill(['marketing_opt_out_at' => now()->subDay()])->save();
+        NewsletterSubscription::factory()->withTopics([NewsletterTopics::REMINDERS])->create(['email' => 'ana@exemplo.pt']);
+
+        $this->assertSame([], $this->dueIds());
+        $this->assertSame(0, $this->automations()->scanOne(BrowseAbandonmentAutomation::KEY, CarbonImmutable::now()));
+        $this->deliver();
+        Mail::assertNothingOutgoing();
     }
 
     public function test_family_follows_d1a_and_without_base_no_email(): void

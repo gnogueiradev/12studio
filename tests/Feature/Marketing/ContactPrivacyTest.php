@@ -520,6 +520,19 @@ class ContactPrivacyTest extends TestCase
         $this->assertModelExists($bias);
     }
 
+    public function test_the_export_survives_a_soft_deleted_product(): void
+    {
+        $ana = User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $gone = Product::factory()->create(['name' => 'Vaso Antigo']);
+        ProductView::query()->create(['user_id' => $ana->id, 'product_id' => $gone->id, 'views' => 2, 'first_viewed_at' => '2026-12-01 10:00:00', 'last_viewed_at' => '2026-12-02 10:00:00']);
+        $gone->delete();
+
+        $export = $this->privacy()->export('ana@exemplo.pt');
+
+        $this->assertCount(1, $export['product_views']);
+        $this->assertSame('Vaso Antigo', $export['product_views'][0]['product']);
+    }
+
     public function test_staff_cannot_be_erased_here(): void
     {
         User::factory()->admin()->create(['email' => 'rita@exemplo.pt']);

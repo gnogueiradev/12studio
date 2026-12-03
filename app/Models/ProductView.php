@@ -24,7 +24,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read User $user
- * @property-read Product $product
+ * @property-read Product|null $product
  */
 #[Fillable(['user_id', 'product_id', 'views', 'first_viewed_at', 'last_viewed_at'])]
 class ProductView extends Model
@@ -54,10 +54,15 @@ class ProductView extends Model
         return $this->belongsTo(User::class);
     }
 
-    /** @return BelongsTo<Product, $this> */
+    /**
+     * Com os apagados: os produtos apagam-se por SoftDeletes, o cascade nunca
+     * corre, e as visitas ficam (o exportar da ficha de contacto, por exemplo).
+     *
+     * @return BelongsTo<Product, $this>
+     */
     public function product(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        return $this->belongsTo(Product::class)->withTrashed();
     }
 
     /**
