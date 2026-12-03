@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Conversation;
 use App\Services\BrandSettings;
 use App\Services\SettingService;
+use App\Services\ThemeSettings;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -13,6 +14,7 @@ class HandleInertiaRequests extends Middleware
     public function __construct(
         private SettingService $settings,
         private BrandSettings $brand,
+        private ThemeSettings $theme,
     ) {}
 
     /**
@@ -47,8 +49,10 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             // Nome da loja e frase do rodape, das definicoes. Nada no
             // frontend escreve "12studio" a mao: a mesma instalacao vai
-            // servir mais do que uma loja.
-            'brand' => $this->brand->toArray(),
+            // servir mais do que uma loja. O logotipo e o do tema (URL
+            // relativo, ou null): o BrandSettings::toArray() fica so com o que
+            // o formulario da marca edita.
+            'brand' => [...$this->brand->toArray(), 'logo' => $this->theme->logoUrl()],
             'auth' => [
                 // Campos escolhidos a mao, e nao o modelo inteiro.
                 //

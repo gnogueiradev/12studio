@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Setting\UpdateBrandSettingsRequest;
+use App\Http\Requests\Setting\UpdateLogoRequest;
 use App\Http\Requests\Setting\UpdatePricingSettingsRequest;
 use App\Http\Requests\Setting\UpdateSettingsRequest;
 use App\Models\Setting;
 use App\Services\BrandSettings;
 use App\Services\PricingSettings;
 use App\Services\SettingService;
+use App\Services\ThemeSettings;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -30,12 +33,22 @@ class SettingController extends Controller
         private SettingService $settings,
         private PricingSettings $pricing,
         private BrandSettings $brand,
+        private ThemeSettings $theme,
     ) {}
 
-    /** Definicoes -> Geral: a identidade da loja e a moeda. */
-    public function index(): Response
+    /**
+     * Definicoes -> Geral: a identidade da loja e a moeda. E o logotipo, que
+     * e o do tema da montra, so para o dono (como o Tema).
+     */
+    public function index(Request $request): Response
     {
-        return $this->page('admin/definicoes/index');
+        return $this->page('admin/definicoes/index')->with([
+            'logo' => [
+                'id' => $this->theme->values()['logo'],
+                'url' => $this->theme->logoUrl(),
+            ],
+            'canEditLogo' => $request->user()?->isOwner() ?? false,
+        ]);
     }
 
     /** Definicoes -> Precos e producao: os parametros da calculadora. */
@@ -56,7 +69,9 @@ class SettingController extends Controller
             ],
             'currencies' => $this->currencyOptions(),
             'pricing' => $this->pricing->toForm(),
-            'brand' => $this->brand->toArray(),
+            // Com o logotipo, como o `brand` partilhado: o Inertia junta as
+            // props so ao primeiro nivel, e este tapa aquele por inteiro.
+            'brand' => [...$this->brand->toArray(), 'logo' => $this->theme->logoUrl()],
         ]);
     }
 
@@ -115,6 +130,21 @@ class SettingController extends Controller
         $this->settings->setMany($this->brand->fromForm($request->validated()));
 
         $this->toast('Identidade da loja atualizada.');
+
+        return to_route('admin.definicoes.index');
+    }
+
+    /**
+     * O logotipo, gravado no tema da montra sem mexer no resto dele: as
+     * Definicoes e o Tema mostram sempre o mesmo.
+     */
+    public function updateLogo(UpdateLogoRequest $request): RedirectResponse
+    {
+        $logo = $request->validated('logo');
+
+        $this->settings->set(ThemeSettings::KEY, $this->theme->withLogo($logo === null ? null : (int) $logo));
+
+        $this->toast('Logotipo atualizado.');
 
         return to_route('admin.definicoes.index');
     }

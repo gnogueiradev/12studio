@@ -72,6 +72,9 @@ class ThemeSettings
 
     public const DEFAULT_FONT = 'instrument-sans';
 
+    /** A altura do logotipo no cabecalho dos emails, em px. */
+    public const EMAIL_LOGO_HEIGHT = 48;
+
     public function __construct(
         private SettingService $settings,
     ) {}
@@ -180,6 +183,54 @@ class ThemeSettings
         return $this->mediaUrl($this->values()['logo']);
     }
 
+    /**
+     * O logotipo para o cabecalho dos emails, ou null (fica o nome em texto).
+     * So PNG e JPG — o Outlook do computador nao mostra webp, e uma imagem
+     * partida e pior do que o nome. O URL e absoluto: o disco `public` da-os
+     * relativos, e num email nao ha site a que se agarrarem.
+     */
+    public function emailLogoUrl(): ?string
+    {
+        return $this->emailLogo()['url'] ?? null;
+    }
+
+    /**
+     * O logotipo do cabecalho dos emails: o URL e a largura para 48px de
+     * altura. A largura vai num atributo HTML porque o Outlook do computador
+     * ignora o tamanho posto so em CSS; sem medidas conhecidas, fica null e
+     * vale so o CSS.
+     *
+     * @return array{url: string, width: int|null, height: int}|null
+     */
+    public function emailLogo(): ?array
+    {
+        $id = $this->values()['logo'];
+
+        if ($id === null) {
+            return null;
+        }
+
+        $media = Media::query()
+            ->whereKey($id)
+            ->whereIn('mime', ['image/png', 'image/jpeg'])
+            ->first(['path', 'width', 'height']);
+
+        if ($media === null) {
+            return null;
+        }
+
+        $url = Storage::disk('public')->url($media->path);
+        $width = (int) $media->width > 0 && (int) $media->height > 0
+            ? (int) round(self::EMAIL_LOGO_HEIGHT * (int) $media->width / (int) $media->height)
+            : null;
+
+        return [
+            'url' => str_starts_with($url, '/') ? rtrim((string) config('app.url'), '/').$url : $url,
+            'width' => $width,
+            'height' => self::EMAIL_LOGO_HEIGHT,
+        ];
+    }
+
     public function faviconUrl(): ?string
     {
         return $this->mediaUrl($this->values()['favicon']);
@@ -223,6 +274,35 @@ class ThemeSettings
             'logo' => isset($form['logo']) ? (int) $form['logo'] : null,
             'favicon' => isset($form['favicon']) ? (int) $form['favicon'] : null,
         ];
+    }
+
+    /**
+     * O tema gravado com outro logotipo, e mais nada mudado — para as
+     * Definicoes. Parte do que esta gravado e nao de values(): gravar values()
+     * fixava as cores de origem, e o tema passava a contar como mudado.
+     *
+     * @return array<string, mixed>
+     */
+    public function withLogo(?int $mediaId): array
+    {
+        return ['logo' => $mediaId] + $this->saved();
+    }
+
+    /**
+     * O que o "Repor tema original" guarda: o logotipo e o favicon, que nao
+     * sao cores nem letras (e o logotipo tambem se escolhe nas Definicoes).
+     * Vazio quando nao ha nenhum dos dois.
+     *
+     * @return array{logo?: int, favicon?: int}
+     */
+    public function brandAssets(): array
+    {
+        $values = $this->values();
+
+        return array_filter(
+            ['logo' => $values['logo'], 'favicon' => $values['favicon']],
+            fn (?int $id): bool => $id !== null,
+        );
     }
 
     /**

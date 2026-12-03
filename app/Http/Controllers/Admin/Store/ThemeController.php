@@ -81,7 +81,16 @@ class ThemeController extends Controller
     {
         abort_unless(request()->user()?->isOwner(), 403);
 
-        $this->settings->forget(ThemeSettings::KEY);
+        // As cores e as letras voltam as de origem; o logotipo e o favicon
+        // ficam (o logotipo tambem se escolhe nas Definicoes, e repor o tema
+        // nao e apaga-lo).
+        $keep = $this->theme->brandAssets();
+
+        if ($keep === []) {
+            $this->settings->forget(ThemeSettings::KEY);
+        } else {
+            $this->settings->set(ThemeSettings::KEY, $keep);
+        }
 
         $this->toast('Tema reposto como de origem.');
 

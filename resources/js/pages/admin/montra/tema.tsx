@@ -430,7 +430,7 @@ export default function ThemePage({
                 open={confirmReset}
                 onOpenChange={setConfirmReset}
                 title="Repor o tema original?"
-                description="As cores, as letras, os cantos, o logotipo e o favicon voltam aos de origem."
+                description="As cores, as letras e os cantos voltam aos de origem. O logotipo e o favicon ficam."
                 confirmLabel="Repor"
                 onConfirm={() =>
                     router.delete(reset().url, {

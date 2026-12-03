@@ -1,3 +1,4 @@
+import { ImageField } from '@/components/admin/montra/media-picker';
 import { Panel } from '@/components/admin/panel';
 import InputError from '@/components/input-error';
 import { Input } from '@/components/ui/input';
@@ -14,6 +15,16 @@ type Props = {
     data: BrandForm;
     errors: Partial<Record<keyof BrandForm, string>>;
     onChange: (key: keyof BrandForm, value: string) => void;
+    /**
+     * O logotipo (o do tema da montra). Só o dono o muda: para os outros, o
+     * campo não aparece.
+     */
+    logo?: {
+        value: number | null;
+        preview: string | null;
+        error?: string;
+        onChange: (id: number | null, src: string | null) => void;
+    };
 };
 
 /**
@@ -24,7 +35,13 @@ type Props = {
  * Só os campos: o formulário é o da página Geral, que grava a identidade e a
  * moeda com uma só barra de guardar.
  */
-export function BrandSettingsPanel({ brand, data, errors, onChange }: Props) {
+export function BrandSettingsPanel({
+    brand,
+    data,
+    errors,
+    onChange,
+    logo,
+}: Props) {
     const year = new Date().getFullYear();
 
     return (
@@ -59,6 +76,23 @@ export function BrandSettingsPanel({ brand, data, errors, onChange }: Props) {
                     <InputError message={errors.tagline} />
                 </div>
             </div>
+
+            {logo && (
+                <div className="mt-4 grid gap-2">
+                    <Label htmlFor="brand_logo">Logotipo</Label>
+                    <ImageField
+                        id="brand_logo"
+                        value={logo.value}
+                        preview={logo.preview}
+                        onChange={logo.onChange}
+                    />
+                    <p className="text-sm text-muted-foreground">
+                        Aparece na montra, no backoffice e nos emails. Para os
+                        emails, usa PNG ou JPG.
+                    </p>
+                    <InputError message={logo.error} />
+                </div>
+            )}
 
             <p className="mt-4 text-sm text-muted-foreground">
                 No rodapé: © {year} {data.name || brand.name}

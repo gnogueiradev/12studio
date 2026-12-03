@@ -12,8 +12,11 @@ declare module 'react' {
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
-            /** Nome da loja e frase do rodapé, das definições. */
-            brand: { name: string; tagline: string };
+            /**
+             * Nome da loja e frase do rodapé, das definições; o logotipo do
+             * tema (URL relativo), ou null — fica o "12".
+             */
+            brand: { name: string; tagline: string; logo: string | null };
             auth: Auth;
             sidebarOpen: boolean;
             /** Código ISO vindo das definições (EUR por omissão). */

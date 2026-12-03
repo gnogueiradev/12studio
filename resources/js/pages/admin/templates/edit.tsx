@@ -807,10 +807,17 @@ function PreviewPanel({
                 </pre>
             ) : (
                 <div className="overflow-x-auto rounded-md border border-border/60 bg-secondary/40 p-3">
+                    {/*
+                     * `allow-same-origin` e nada mais: sem ele o email fica
+                     * numa origem opaca, o `img-src 'self'` do CSP já não lhe
+                     * reconhece o site, e o logotipo do cabeçalho aparecia
+                     * partido — só aqui, não no email. Sem `allow-scripts`,
+                     * nada no email corre.
+                     */}
                     <iframe
                         title="Pré-visualização do email"
                         srcDoc={result.body}
-                        sandbox=""
+                        sandbox="allow-same-origin"
                         className="mx-auto block h-[70vh] max-w-full rounded-md border border-border/60 bg-background"
                         style={{ width: mode === 'mobile' ? 375 : 600 }}
                     />
