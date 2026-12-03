@@ -9,6 +9,7 @@ use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignTestSend;
 use App\Campaigns\CampaignType;
+use App\Campaigns\CustomSegment;
 use App\Email\SendingRules;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
@@ -230,7 +231,7 @@ class NewsletterController extends Controller
                 'decidedAt' => LisbonTime::format($newsletter->ab_decided_at),
             ] : null,
             'clickTracking' => $tracking->enabled(),
-            ...$this->known($newsletter->sections),
+            ...$this->known($newsletter->sections, $newsletter->segment),
         ]);
     }
 
@@ -506,18 +507,23 @@ class NewsletterController extends Controller
     }
 
     /**
-     * Os produtos e as imagens que as seccoes ja escolheram, para o editor os
-     * mostrar sem os ir buscar.
+     * Os produtos e as imagens que as seccoes ja escolheram (e os produtos
+     * das condicoes de um segmento "a medida"), para o editor os mostrar sem
+     * os ir buscar.
      *
      * @param  array<mixed>  $sections
+     * @param  array<string, mixed>|null  $segment
      * @return array{knownProducts: array<int|string, array<string, mixed>>, knownMedia: array<int|string, array<string, mixed>>}
      */
-    private function known(array $sections): array
+    private function known(array $sections, ?array $segment = null): array
     {
         $sections = collect($sections)->filter(fn (mixed $section): bool => is_array($section));
         $productIds = $sections
             ->where('type', 'products')
             ->flatMap(fn (array $section): array => (array) ($section['product_ids'] ?? []))
+            ->merge(collect((array) ($segment['rules'] ?? []))
+                ->filter(fn (mixed $rule): bool => is_array($rule) && in_array($rule['field'] ?? null, [CustomSegment::BOUGHT_PRODUCT, CustomSegment::NOT_BOUGHT_PRODUCT], true))
+                ->pluck('value'))
             ->all();
         $columnMediaIds = $sections
             ->where('type', 'columns')

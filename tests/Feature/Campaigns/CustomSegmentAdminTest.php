@@ -149,6 +149,19 @@ class CustomSegmentAdminTest extends TestCase
         });
     }
 
+    public function test_the_edit_page_knows_the_products_a_custom_segment_picked(): void
+    {
+        $product = Product::factory()->create(['name' => 'Candeeiro Lua']);
+        $campaign = Newsletter::factory()->create([
+            'type' => CampaignType::PROMO,
+            'segment' => ['key' => 'custom', 'match' => 'all', 'rules' => [['field' => 'not_bought_product', 'value' => $product->id]]],
+        ]);
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->get(route('admin.newsletter.edit', $campaign))->assertInertia(fn (Assert $page) => $page
+            ->where("knownProducts.{$product->id}.name", 'Candeeiro Lua'));
+    }
+
     public function test_the_edit_page_shows_the_sentence_of_a_saved_custom_segment(): void
     {
         $category = $this->shop();

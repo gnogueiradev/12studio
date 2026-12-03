@@ -327,7 +327,7 @@ final class CustomSegment
      * condicoes pedem): as compras (contagem, gasto, ultima), o que se
      * comprou, as contas e as inscricoes.
      *
-     * @param  list<Person>  $batch
+     * @param  array<int, Person>  $batch
      * @param  list<string>  $needs  os campos usados
      * @return array{orders: array<string, array{count: int, spent: int, last: string|null}>, categories: array<string, array<int, true>>, products: array<string, array<int, true>>, accounts: array<string, true>, subscriptions: array<int, NewsletterSubscription>}
      */
