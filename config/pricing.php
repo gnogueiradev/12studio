@@ -135,6 +135,12 @@ return [
     // Cada troca manual de filamento e ficar a espera da pausa e trocar a bobine.
     'labor_minutes_per_color_change' => 5,
 
+    // Quantas horas as impressoras imprimem num dia util. Com as pecas por
+    // prato de cada variante, faz o prazo das encomendas grandes: os pratos
+    // arrumam-se em dias destas horas (App\Shop\LeadTime). Prudente para uma
+    // impressora com trocas de prato a mao.
+    'print_hours_per_day' => 10,
+
     // O valor da hora de DESIGN, a parte da mao de obra: modelar nao e
     // rebarbar. Cobra-se uma vez por trabalho e so no preco Premium.
     'design_rate_micros_per_hour' => 15_000_000,
