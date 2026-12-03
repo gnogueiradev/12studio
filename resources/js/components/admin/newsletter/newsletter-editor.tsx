@@ -8,6 +8,11 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
+import {
+    CustomSegmentBuilder,
+    newCustomSegment,
+    segmentFields,
+} from '@/components/admin/newsletter/custom-segment-builder';
 import { SectionEditor } from '@/components/admin/newsletter/section-editor';
 import { SendPanel } from '@/components/admin/newsletter/send-panel';
 import { Panel } from '@/components/admin/panel';
@@ -71,6 +76,8 @@ type Props = {
     };
     /** Os tipos de campanha, com os segmentos e os blocos de cada um. */
     types: CampaignTypeOption[];
+    /** Os tipos de marketing (o "à medida" tem neles mais condições). */
+    marketingTypes: string[];
     /** As categorias do segmento "Compraram de uma categoria". */
     categories: CategoryOption[];
     /** As línguas da campanha: todas (em português) e as que a loja tem ligadas. */
@@ -150,6 +157,7 @@ export function NewsletterEditor({
     newsletter,
     initial,
     types,
+    marketingTypes,
     categories,
     locales,
     knownProducts = {},
@@ -195,22 +203,45 @@ export function NewsletterEditor({
 
     const errors = form.errors as Record<string, string | undefined>;
 
+    // O marketing tem mais duas condições no "à medida" (subscrição e tema).
+    const marketing = marketingTypes.includes(form.data.type);
+
     const changeType = (type: string) =>
-        form.setData((data) => ({
-            ...data,
-            type,
-            segment: segmentFor(
-                types.find((option) => option.value === type),
-                data.segment,
-            ),
-        }));
+        form.setData((data) => {
+            const option = types.find((candidate) => candidate.value === type);
+            const segment = segmentFor(option, data.segment);
+
+            // Num tipo de clientes as condições só de marketing caem; sem
+            // nenhuma que sirva, volta ao primeiro segmento do tipo.
+            if (segment.key === 'custom') {
+                const fields = segmentFields(marketingTypes.includes(type)).map(
+                    (field) => field.value,
+                );
+                const rules = (segment.rules ?? []).filter((rule) =>
+                    fields.includes(rule.field),
+                );
+
+                return {
+                    ...data,
+                    type,
+                    segment:
+                        rules.length > 0
+                            ? { ...segment, rules }
+                            : { key: option?.segments[0] ?? 'all' },
+                };
+            }
+
+            return { ...data, type, segment };
+        });
 
     const changeSegment = (key: string) =>
         form.setData(
             'segment',
             key === 'category'
                 ? { key, category_id: form.data.segment.category_id ?? null }
-                : { key },
+                : key === 'custom'
+                  ? newCustomSegment(marketing)
+                  : { key },
         );
 
     const setSections = (sections: NewsletterSection[]) =>
@@ -486,6 +517,24 @@ export function NewsletterEditor({
                                 </p>
                                 <InputError message={errors.locale} />
                             </div>
+                            {form.data.segment.key === 'custom' && (
+                                <CustomSegmentBuilder
+                                    segment={form.data.segment}
+                                    onChange={(segment) =>
+                                        form.setData('segment', segment)
+                                    }
+                                    marketing={marketing}
+                                    categories={categories}
+                                    knownProducts={products}
+                                    onKnownProduct={(product: ProductOption) =>
+                                        setProducts((current) => ({
+                                            ...current,
+                                            [product.id]: product,
+                                        }))
+                                    }
+                                    errors={errors}
+                                />
+                            )}
                             {form.data.segment.key === 'category' && (
                                 <div className="grid gap-1.5 sm:col-span-2">
                                     <Label htmlFor="campaign-category">

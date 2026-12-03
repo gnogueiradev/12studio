@@ -106,14 +106,116 @@ export const CAMPAIGN_SEGMENTS = [
     { value: 'category', label: 'Compraram de uma categoria' },
     { value: 'inactive_90', label: 'Sem comprar há mais de 90 dias' },
     { value: 'open_orders', label: 'Com uma encomenda paga por enviar' },
+    { value: 'custom', label: 'À medida' },
 ] as const;
+
+/** O máximo de condições de um segmento "à medida" (`CustomSegment::MAX_RULES`). */
+export const MAX_SEGMENT_RULES = 10;
+
+/** O que o valor de uma condição é, para escolher o campo certo. */
+export type SegmentValueKind =
+    'category' | 'product' | 'count' | 'euros' | 'days' | 'bool' | 'topic';
+
+export type SegmentFieldOption = {
+    value: string;
+    label: string;
+    kind: SegmentValueKind;
+    /** Comparações, se a condição as tem. */
+    ops?: { value: string; label: string }[];
+    /** Só nos tipos de marketing. */
+    marketing?: boolean;
+};
+
+const COMPARE_OPS = [
+    { value: 'gte', label: 'pelo menos' },
+    { value: 'lte', label: 'no máximo' },
+];
+
+const WINDOW_OPS = [
+    { value: 'within', label: 'nos últimos (dias)' },
+    { value: 'before', label: 'há mais de (dias)' },
+];
+
+/** As condições do "à medida" (`App\Campaigns\CustomSegment`). */
+export const SEGMENT_FIELDS: SegmentFieldOption[] = [
+    {
+        value: 'bought_category',
+        label: 'Comprou da categoria',
+        kind: 'category',
+    },
+    {
+        value: 'not_bought_category',
+        label: 'Nunca comprou da categoria',
+        kind: 'category',
+    },
+    { value: 'bought_product', label: 'Comprou o produto', kind: 'product' },
+    {
+        value: 'not_bought_product',
+        label: 'Nunca comprou o produto',
+        kind: 'product',
+    },
+    {
+        value: 'orders_count',
+        label: 'Número de compras',
+        kind: 'count',
+        ops: COMPARE_OPS,
+    },
+    {
+        value: 'total_spent',
+        label: 'Total gasto (€)',
+        kind: 'euros',
+        ops: COMPARE_OPS,
+    },
+    {
+        value: 'last_order_days',
+        label: 'Última compra',
+        kind: 'days',
+        ops: WINDOW_OPS,
+    },
+    { value: 'has_account', label: 'Tem conta', kind: 'bool' },
+    {
+        value: 'subscribed_days',
+        label: 'Subscreveu',
+        kind: 'days',
+        marketing: true,
+        ops: WINDOW_OPS,
+    },
+    {
+        value: 'topic',
+        label: 'Aceita o tema',
+        kind: 'topic',
+        marketing: true,
+    },
+];
+
+/** Os temas de marketing (`App\Newsletter\NewsletterTopics`). */
+export const SEGMENT_TOPICS = [
+    { value: 'monthly', label: 'Resumo mensal' },
+    { value: 'news', label: 'Novidades' },
+    { value: 'promos', label: 'Promoções' },
+    { value: 'reminders', label: 'Lembretes de compras' },
+];
 
 /** O aviso fixo do tipo `customers` (Lei 41/2004, art. 13.º-A n.º 3). */
 export const CUSTOMERS_NOTICE =
     'Só produtos análogos ao que estas pessoas compraram (é a regra que deixa escrever-lhes sem consentimento).';
 
+/** Uma condição do segmento "à medida". O valor é nulo enquanto não se escolhe. */
+export type SegmentRule = {
+    field: string;
+    op?: string;
+    value: number | boolean | string | null;
+};
+
 /** Um segmento como se grava em `newsletters.segment`. */
-export type CampaignSegment = { key: string; category_id?: number | null };
+export type CampaignSegment = {
+    key: string;
+    category_id?: number | null;
+    /** Só no `custom`: "todas" ou "qualquer uma". */
+    match?: 'all' | 'any';
+    /** Só no `custom`: de 1 a 10 condições. */
+    rules?: SegmentRule[];
+};
 
 /** Um tipo, com o que se pode escolher nele (`NewsletterController::campaignOptions`). */
 export type CampaignTypeOption = {

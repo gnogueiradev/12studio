@@ -66,7 +66,19 @@ function audienceQuery(
                 ? null
                 : key === 'category'
                   ? { key, category_id: segment?.category_id ?? null }
-                  : { key },
+                  : key === 'custom'
+                    ? {
+                          key,
+                          match: segment?.match ?? 'all',
+                          // Um objeto por posição: o URL não leva uma lista de objetos.
+                          rules: Object.fromEntries(
+                              (segment?.rules ?? []).map((rule, at) => [
+                                  at,
+                                  rule,
+                              ]),
+                          ),
+                      }
+                    : { key },
     });
 }
 

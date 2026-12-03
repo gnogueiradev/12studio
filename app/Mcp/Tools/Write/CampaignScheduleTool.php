@@ -99,7 +99,7 @@ class CampaignScheduleTool extends WriteTool
         // servir da erro aqui).
         $this->sender->ensureCanSchedule($campaign, $at);
         $estimate = $this->audience->estimate($campaign);
-        $sentence = $this->audience->sentence($estimate, $at, CampaignLanguage::of($campaign));
+        $sentence = $this->audience->sentence($estimate, $at, CampaignLanguage::of($campaign), $campaign->segment);
         $warning = $this->sender->monthlyWarning($campaign);
         $content = $this->contentHash($campaign);
         $fingerprint = $this->fingerprint($campaign, $estimate['recipients'], $at, $content, $warning !== null, $user);

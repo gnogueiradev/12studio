@@ -32,7 +32,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('campaign_get')]
 #[Title('Ver uma campanha de email')]
-#[Description('Uma campanha: tipo, estado, língua ("locale": null é todas, em português), assunto, pré-cabeçalho, secções (o conteúdo, tal como campaign_save_draft o recebe), segmento, os segmentos e os blocos que o tipo aceita, as horas (de Lisboa) e, enquanto se pode mexer (rascunho ou agendada), "estimate": quantas pessoas recebem, quantas saltam (sem base, suprimidas) e a frase que o dono vê no backoffice. Se o segmento gravado deixou de servir, "estimate" é null e "audience_error" diz porquê. Depois de sair, "counts" tem os números do envio. "stats": pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos ("click_tracking": se a medição de cliques está ligada). Num teste A/B do assunto: "subject_b", "ab_share" (% que recebe o teste) e "ab_wait_hours", e depois de arrancar "ab_test" com os enviados, as pessoas que clicaram e a taxa de cada assunto ("a" e "b") e o vencedor ("winner", depois da decisão). "monthly_warning" (só no tipo newsletter): dias desde a última newsletter, se foram menos de 25. Nunca traz emails de destinatários.')]
+#[Description('Uma campanha: tipo, estado, língua ("locale": null é todas, em português), assunto, pré-cabeçalho, secções (o conteúdo, tal como campaign_save_draft o recebe), segmento ("segment") e, num segmento "à medida", a frase que o descreve ("segment_sentence"), os segmentos prontos e os blocos que o tipo aceita ("custom_segment_allowed": se aceita também o segmento "à medida"), as horas (de Lisboa) e, enquanto se pode mexer (rascunho ou agendada), "estimate": quantas pessoas recebem, quantas saltam (sem base, suprimidas) e a frase que o dono vê no backoffice. Se o segmento gravado deixou de servir, "estimate" é null e "audience_error" diz porquê. Depois de sair, "counts" tem os números do envio. "stats": pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos ("click_tracking": se a medição de cliques está ligada). Num teste A/B do assunto: "subject_b", "ab_share" (% que recebe o teste) e "ab_wait_hours", e depois de arrancar "ab_test" com os enviados, as pessoas que clicaram e a taxa de cada assunto ("a" e "b") e o vencedor ("winner", depois da decisão). "monthly_warning" (só no tipo newsletter): dias desde a última newsletter, se foram menos de 25. Nunca traz emails de destinatários.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class CampaignGetTool extends StudioTool
@@ -95,6 +95,9 @@ class CampaignGetTool extends StudioTool
             // Uma linha de antes dos segmentos vai a todos (o primeiro).
             'segment' => $campaign->segment ?? ['key' => CampaignType::segments($type)[0]],
             'allowed_segments' => CampaignType::segments($type),
+            // O segmento "a medida" (fora de `allowed_segments`): se o tipo o aceita e o que o gravado pede, em portugues.
+            'custom_segment_allowed' => CampaignType::allowsCustom($type),
+            'segment_sentence' => $this->audience->describe($campaign->segment),
             'allowed_blocks' => CampaignType::blocks($type),
             'scheduled_at' => $this->lisbon($campaign->scheduled_at),
             'cancelled_at' => $this->lisbon($campaign->cancelled_at),
@@ -147,6 +150,6 @@ class CampaignGetTool extends StudioTool
         $estimate = $this->audience->estimate($campaign);
         $at = $campaign->status === Newsletter::STATUS_SCHEDULED ? $campaign->scheduled_at?->toImmutable() : null;
 
-        return [...$estimate, 'sentence' => $this->audience->sentence($estimate, $at, CampaignLanguage::of($campaign))];
+        return [...$estimate, 'sentence' => $this->audience->sentence($estimate, $at, CampaignLanguage::of($campaign), $campaign->segment)];
     }
 }

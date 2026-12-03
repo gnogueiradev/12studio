@@ -21,6 +21,8 @@ import type {
 type Props = {
     campaign: NewsletterDetail;
     types: CampaignTypeOption[];
+    /** Os tipos de marketing (o "à medida" tem neles mais condições). */
+    marketingTypes: string[];
     categories: CategoryOption[];
     /** As línguas que se podem escolher. */
     locales: CampaignLocaleOption[];
@@ -40,6 +42,7 @@ type Props = {
 export default function NewsletterEdit({
     campaign,
     types,
+    marketingTypes,
     categories,
     locales,
     audience,
@@ -76,6 +79,7 @@ export default function NewsletterEdit({
                     key={campaign.id}
                     newsletter={campaign}
                     types={types}
+                    marketingTypes={marketingTypes}
                     categories={categories}
                     locales={locales}
                     audience={audience}

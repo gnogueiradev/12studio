@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Admin;
 use App\Campaigns\AbTest;
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignLanguage;
+use App\Campaigns\CampaignSegment;
 use App\Campaigns\CampaignTarget;
 use App\Campaigns\CampaignTestSend;
 use App\Campaigns\CampaignType;
+use App\Campaigns\CustomSegment;
+use App\Email\EmailFamily;
 use App\Email\SendingRules;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
@@ -229,7 +232,7 @@ class NewsletterController extends Controller
                 'decidedAt' => LisbonTime::format($newsletter->ab_decided_at),
             ] : null,
             'clickTracking' => $tracking->enabled(),
-            ...$this->known($newsletter->sections),
+            ...$this->known($newsletter->sections, $newsletter->segment),
         ]);
     }
 
@@ -459,6 +462,7 @@ class NewsletterController extends Controller
             $audience->estimate($newsletter),
             $newsletter->scheduled_at?->toImmutable(),
             CampaignLanguage::of($newsletter),
+            $newsletter->segment,
         ));
 
         return back();
@@ -504,18 +508,23 @@ class NewsletterController extends Controller
     }
 
     /**
-     * Os produtos e as imagens que as seccoes ja escolheram, para o editor os
-     * mostrar sem os ir buscar.
+     * Os produtos e as imagens que as seccoes ja escolheram (e os produtos
+     * das condicoes de um segmento "a medida"), para o editor os mostrar sem
+     * os ir buscar.
      *
      * @param  array<mixed>  $sections
+     * @param  array<string, mixed>|null  $segment
      * @return array{knownProducts: array<int|string, array<string, mixed>>, knownMedia: array<int|string, array<string, mixed>>}
      */
-    private function known(array $sections): array
+    private function known(array $sections, ?array $segment = null): array
     {
         $sections = collect($sections)->filter(fn (mixed $section): bool => is_array($section));
         $productIds = $sections
             ->where('type', 'products')
             ->flatMap(fn (array $section): array => (array) ($section['product_ids'] ?? []))
+            ->merge(collect((array) ($segment['rules'] ?? []))
+                ->filter(fn (mixed $rule): bool => is_array($rule) && in_array($rule['field'] ?? null, [CustomSegment::BOUGHT_PRODUCT, CustomSegment::NOT_BOUGHT_PRODUCT], true))
+                ->pluck('value'))
             ->all();
         $columnMediaIds = $sections
             ->where('type', 'columns')
@@ -573,7 +582,7 @@ class NewsletterController extends Controller
         $estimate = $audience->estimate($campaign);
         $at = $campaign->status === Newsletter::STATUS_SCHEDULED ? $campaign->scheduled_at?->toImmutable() : null;
 
-        return [...$estimate, 'sentence' => $audience->sentence($estimate, $at, CampaignLanguage::of($campaign))];
+        return [...$estimate, 'sentence' => $audience->sentence($estimate, $at, CampaignLanguage::of($campaign), $campaign->segment)];
     }
 
     /**
@@ -583,15 +592,19 @@ class NewsletterController extends Controller
      * E as linguas que se podem escolher (`CampaignLanguage::options`; com a
      * da campanha gravada, mesmo que a loja a tenha desligado).
      *
-     * @return array{types: list<array{value: string, label: string, segments: list<string>, blocks: list<string>}>, categories: array<int, array{id: int, name: string}>, locales: list<array{value: string|null, label: string, disabled?: true}>}
+     * @return array{marketingTypes: list<string>, types: list<array{value: string, label: string, segments: list<string>, blocks: list<string>}>, categories: array<int, array{id: int, name: string}>, locales: list<array{value: string|null, label: string, disabled?: true}>}
      */
     private function campaignOptions(?string $savedLocale = null): array
     {
         return [
+            // Os tipos de marketing (o "a medida" tem neles mais duas condicoes).
+            // Fora de `types[]`, que tem um formato fixo.
+            'marketingTypes' => array_values(array_filter(CampaignType::ALL, fn (string $type): bool => CampaignType::family($type) === EmailFamily::MARKETING)),
             'types' => array_map(fn (string $type): array => [
                 'value' => $type,
                 'label' => CampaignType::label($type),
-                'segments' => CampaignType::segments($type),
+                // Mais o "a medida", onde o tipo o aceita (fica fora de `segments()`).
+                'segments' => [...CampaignType::segments($type), ...(CampaignType::allowsCustom($type) ? [CampaignSegment::CUSTOM] : [])],
                 'blocks' => CampaignType::blocks($type),
             ], CampaignType::ALL),
             'categories' => Category::query()

@@ -115,6 +115,15 @@ final class CampaignType
     }
 
     /**
+     * O segmento livre ("a medida") serve este tipo? So onde ha uma populacao
+     * base a filtrar (marketing e clientes); o aviso de servico nao.
+     */
+    public static function allowsCustom(string $type): bool
+    {
+        return self::family($type) !== EmailFamily::TRANSACTIONAL;
+    }
+
+    /**
      * Os blocos do editor que este tipo aceita, pela ordem de
      * `NewsletterSections::TYPES`.
      *
