@@ -1,9 +1,8 @@
 {{--
     A proposta do template_save (MCP), por gravar. O email vai num iframe
-    `sandbox="allow-same-origin"`, como no editor: sem scripts, nada no email
-    corre; sem a origem, o `img-src 'self'` do CSP nao reconhecia o site e as
-    imagens (logotipo, fotos) apareciam partidas so aqui. A faixa diz o que e.
-    Tudo escapado: o `srcdoc` leva o HTML do email como texto de um atributo.
+    `sandbox=""` (sem scripts nem a origem do backoffice), como no editor; a
+    faixa diz o que e. Tudo escapado: o `srcdoc` leva o HTML do email como
+    texto de um atributo.
 --}}
 <!DOCTYPE html>
 <html lang="pt">
@@ -21,6 +20,6 @@
 </head>
 <body>
     <p class="proposal-banner" role="status">Proposta por gravar — {{ $name }} · {{ $language }} · Assunto: {{ $subject }}</p>
-    <iframe class="proposal-frame" title="Email proposto" sandbox="allow-same-origin" srcdoc="{{ $html }}"></iframe>
+    <iframe class="proposal-frame" title="Email proposto" sandbox="" srcdoc="{{ $html }}"></iframe>
 </body>
 </html>
