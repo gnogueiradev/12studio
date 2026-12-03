@@ -1,6 +1,11 @@
 {{-- O layout do Laravel, com o nome da loja das definicoes (e nao o APP_NAME) e o rodape no idioma do email. --}}
 @inject('brand', 'App\Services\BrandSettings')
 <x-mail::layout>
+@isset($head)
+<x-slot:head>
+{!! $head !!}
+</x-slot:head>
+@endisset
 {{-- Header --}}
 <x-slot:header>
 <x-mail::header :url="config('app.url')">

@@ -16,6 +16,7 @@ use App\Mcp\Tools\Write\CampaignSaveDraftTool;
 use App\Mcp\Tools\Write\CampaignScheduleTool;
 use App\Mcp\Tools\Write\CampaignSendTestTool;
 use App\Models\EmailLink;
+use App\Models\Media;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -169,6 +170,32 @@ class CampaignToolsTest extends TestCase
         $campaign->refresh();
         $this->assertSame(Newsletter::STATUS_DRAFT, $campaign->status);
         $this->assertNull($campaign->scheduled_at);
+    }
+
+    public function test_mcp_campaign_save_draft_keeps_a_columns_block_and_names_the_path_of_a_bad_one(): void
+    {
+        $media = Media::factory()->create();
+        $columns = [
+            ['media_id' => $media->id, 'alt' => 'Vaso', 'title' => 'Vasos', 'text' => 'Feitos **à mão**.', 'button_label' => 'Ver', 'button_url' => '/produtos'],
+            ['title' => 'Copos'],
+        ];
+
+        $this->writer()->tool(CampaignSaveDraftTool::class, [
+            'subject' => 'Colunas',
+            'sections' => [['type' => 'heading', 'text' => 'Olá'], ['type' => 'columns', 'columns' => $columns]],
+        ])->assertOk();
+
+        $saved = Newsletter::query()->sole()->sections[1];
+        $this->assertSame('columns', $saved['type']);
+        $this->assertCount(2, $saved['columns']);
+        $this->assertSame('/produtos', $saved['columns'][0]['button_url']);
+        $this->assertSame('Feitos **à mão**.', $saved['columns'][0]['text']);
+
+        $this->writer()->tool(CampaignSaveDraftTool::class, [
+            'subject' => 'Colunas',
+            'sections' => [['type' => 'columns', 'columns' => [['title' => 'A'], ['title' => 'B', 'button_label' => 'Ver', 'button_url' => 'http://exemplo.pt']]]],
+        ])->assertHasErrors(['Coluna 2: O endereço tem de começar por / (uma página da loja) ou por https://.']);
+
     }
 
     public function test_mcp_campaign_save_draft_rejects_a_language_the_shop_does_not_have(): void

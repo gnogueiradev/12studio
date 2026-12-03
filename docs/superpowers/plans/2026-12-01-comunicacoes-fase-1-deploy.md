@@ -397,3 +397,15 @@ No deploy há uma migração aditiva: a tabela nova `marketing_dates`, para as t
     - Qualquer admin pode fazê-lo, sem password, porque nada disto manda emails.
     - Uma data a 29 de fevereiro aparece a 28 nos anos que não são bissextos.
 48. **MCP:** a ferramenta de leitura `marketing_calendar` dá as mesmas datas (por omissão, 90 dias a partir de hoje, até 365).
+
+## Fase 10: bloco de colunas
+
+No deploy não muda nada: não há migração e o agendador fica igual.
+
+49. **Bloco "Colunas"** no editor de campanhas e newsletters: 2 ou 3 colunas lado a lado, cada uma com imagem (da biblioteca de imagens, como o bloco de imagem), título, texto e botão.
+    - Serve nos mesmos tipos de campanha que o bloco de imagem.
+    - No texto da coluna, `**assim**` sai a negrito.
+    - O botão precisa de etiqueta e de link.
+50. **No telemóvel as colunas empilham.** Há programas de email que ignoram esse estilo (alguns Outlook, por exemplo). Nesses, as colunas ficam lado a lado também no telemóvel. Antes da primeira campanha a sério, manda um teste para ti e vê-o no telemóvel.
+51. **As campanhas sem colunas saem exatamente como até aqui:** o HTML é igual, byte a byte.
+52. **MCP:** o rascunho de campanha (`campaign_save_draft`) aceita o bloco `columns`.
