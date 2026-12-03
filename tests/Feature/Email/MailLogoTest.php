@@ -56,6 +56,32 @@ class MailLogoTest extends TestCase
         $this->assertStringNotContainsString('class="logo"', $header);
     }
 
+    /**
+     * O Outlook do computador nao respeita o tamanho de uma imagem posto so
+     * em CSS: sem os atributos, um logotipo de 1200px rebentava o email.
+     */
+    public function test_logo_carries_html_dimensions_for_outlook(): void
+    {
+        $media = Media::factory()->create(['mime' => 'image/png', 'path' => 'media/x.png', 'width' => 480, 'height' => 120]);
+        $this->logo($media->id);
+
+        $header = $this->header();
+
+        $this->assertStringContainsString('width="192"', $header);
+        $this->assertStringContainsString('height="48"', $header);
+    }
+
+    public function test_logo_without_known_dimensions_keeps_only_the_css_size(): void
+    {
+        $media = Media::factory()->create(['mime' => 'image/png', 'path' => 'media/x.png', 'width' => null, 'height' => null]);
+        $this->logo($media->id);
+
+        $header = $this->header();
+
+        $this->assertStringContainsString('/storage/media/x.png"', $header);
+        $this->assertStringNotContainsString('width="', $header);
+    }
+
     public function test_jpeg_logo_goes_in_the_header(): void
     {
         $media = Media::factory()->create(['mime' => 'image/jpeg', 'path' => 'media/x.jpg']);

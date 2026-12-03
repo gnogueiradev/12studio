@@ -10,8 +10,8 @@
 {{-- Header: o logotipo do tema (so PNG/JPG), senao o nome. Sem class="logo": o CSS do mail forca-a a 75x75. --}}
 <x-slot:header>
 <x-mail::header :url="config('app.url')">
-@if ($logo = $theme->emailLogoUrl())
-<img src="{{ $logo }}" alt="{{ $brand->name() }}" style="height:48px;max-height:48px;width:auto;border:0">
+@if ($logo = $theme->emailLogo())
+<img src="{{ $logo['url'] }}" alt="{{ $brand->name() }}"@if ($logo['width']) width="{{ $logo['width'] }}"@endif height="{{ $logo['height'] }}" style="height:{{ $logo['height'] }}px;max-height:{{ $logo['height'] }}px;width:auto;border:0">
 @else
 {{ $brand->name() }}
 @endif

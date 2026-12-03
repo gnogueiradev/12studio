@@ -72,6 +72,9 @@ class ThemeSettings
 
     public const DEFAULT_FONT = 'instrument-sans';
 
+    /** A altura do logotipo no cabecalho dos emails, em px. */
+    public const EMAIL_LOGO_HEIGHT = 48;
+
     public function __construct(
         private SettingService $settings,
     ) {}
@@ -188,26 +191,44 @@ class ThemeSettings
      */
     public function emailLogoUrl(): ?string
     {
+        return $this->emailLogo()['url'] ?? null;
+    }
+
+    /**
+     * O logotipo do cabecalho dos emails: o URL e a largura para 48px de
+     * altura. A largura vai num atributo HTML porque o Outlook do computador
+     * ignora o tamanho posto so em CSS; sem medidas conhecidas, fica null e
+     * vale so o CSS.
+     *
+     * @return array{url: string, width: int|null, height: int}|null
+     */
+    public function emailLogo(): ?array
+    {
         $id = $this->values()['logo'];
 
         if ($id === null) {
             return null;
         }
 
-        $path = Media::query()
+        $media = Media::query()
             ->whereKey($id)
             ->whereIn('mime', ['image/png', 'image/jpeg'])
-            ->value('path');
+            ->first(['path', 'width', 'height']);
 
-        if (! is_string($path)) {
+        if ($media === null) {
             return null;
         }
 
-        $url = Storage::disk('public')->url($path);
+        $url = Storage::disk('public')->url($media->path);
+        $width = (int) $media->width > 0 && (int) $media->height > 0
+            ? (int) round(self::EMAIL_LOGO_HEIGHT * (int) $media->width / (int) $media->height)
+            : null;
 
-        return str_starts_with($url, '/')
-            ? rtrim((string) config('app.url'), '/').$url
-            : $url;
+        return [
+            'url' => str_starts_with($url, '/') ? rtrim((string) config('app.url'), '/').$url : $url,
+            'width' => $width,
+            'height' => self::EMAIL_LOGO_HEIGHT,
+        ];
     }
 
     public function faviconUrl(): ?string
