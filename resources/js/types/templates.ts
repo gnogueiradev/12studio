@@ -58,6 +58,8 @@ export type TemplateRevision = {
     version: number;
     createdAt: string | null;
     author: string | null;
+    /** O layout desta versão difere do da anterior. */
+    layoutChanged: boolean;
 };
 
 export type TemplateVariant = {

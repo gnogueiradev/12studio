@@ -23,6 +23,7 @@ import {
     test,
     update,
 } from '@/routes/admin/marketing/templates';
+import { reset as resetLayout } from '@/routes/admin/marketing/templates/layout';
 import { EMAIL_FAMILIES } from '@/types/marketing';
 import { MAX_LINE, MAX_TEXT } from '@/types/templates';
 import type {
@@ -43,6 +44,8 @@ type Props = {
     saved: Record<string, boolean>;
     version: number;
     revisions: TemplateRevision[];
+    /** Esta língua tem um layout próprio, feito pelo Claude. */
+    hasLayout: boolean;
     variants: TemplateVariant[];
 };
 
@@ -50,7 +53,10 @@ type Mode = 'desktop' | 'mobile' | 'text';
 
 /** Os pedidos sem corpo que levam a versão que se leu. */
 type Pending =
-    { kind: 'reset' } | { kind: 'restore'; revision: TemplateRevision } | null;
+    | { kind: 'reset' }
+    | { kind: 'layout' }
+    | { kind: 'restore'; revision: TemplateRevision }
+    | null;
 
 /**
  * Editar um template: os campos à esquerda, a pré-visualização à direita.
@@ -164,6 +170,7 @@ function TemplateForm({
     saved,
     version,
     revisions,
+    hasLayout,
     variant,
     contact,
 }: Props & { variant: string; contact: TemplateContactOption | null }) {
@@ -233,10 +240,12 @@ function TemplateForm({
         const url =
             pending.kind === 'reset'
                 ? reset(template.key).url
-                : restore({
-                      key: template.key,
-                      revision: pending.revision.id,
-                  }).url;
+                : pending.kind === 'layout'
+                  ? resetLayout(template.key).url
+                  : restore({
+                        key: template.key,
+                        revision: pending.revision.id,
+                    }).url;
 
         setBusy('pending');
         router.post(
@@ -298,6 +307,27 @@ function TemplateForm({
                     className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
                 >
                     {errors.version ?? errors.revision}
+                </div>
+            )}
+
+            {hasLayout && (
+                <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/50 p-4 text-sm"
+                >
+                    <p className="min-w-0">
+                        Este email tem um layout próprio, feito pelo Claude. Os
+                        textos abaixo continuam a valer dentro dele.
+                    </p>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy !== null || form.processing}
+                        onClick={() => setPending({ kind: 'layout' })}
+                    >
+                        Repor layout original
+                    </Button>
                 </div>
             )}
 
@@ -451,6 +481,11 @@ function TemplateForm({
                                         {revision.author ?? 'sem autor'}
                                         {position === 0 && ' · atual'}
                                     </span>
+                                    {revision.layoutChanged && (
+                                        <span className="ml-2 rounded-full border border-border bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
+                                            layout
+                                        </span>
+                                    )}
                                 </span>
                                 {position > 0 && (
                                     <Button
@@ -487,17 +522,23 @@ function TemplateForm({
                 title={
                     pending?.kind === 'restore'
                         ? 'Restaurar esta versão?'
-                        : 'Repor o original?'
+                        : pending?.kind === 'layout'
+                          ? 'Repor o layout original?'
+                          : 'Repor o original?'
                 }
                 description={
                     pending?.kind === 'restore'
                         ? `O texto volta ao que estava em ${pending.revision.createdAt ?? '—'}. Fica uma versão nova, e esta continua na lista.`
-                        : 'O assunto, a introdução e o fecho voltam ao texto original da loja. As versões gravadas continuam na lista.'
+                        : pending?.kind === 'layout'
+                          ? 'O email volta ao aspeto de origem. Os textos ficam como estão.'
+                          : 'O assunto, a introdução e o fecho voltam ao texto original da loja. As versões gravadas continuam na lista.'
                 }
                 confirmLabel={
                     pending?.kind === 'restore' ? 'Restaurar' : 'Repor'
                 }
-                destructive={pending?.kind === 'reset'}
+                destructive={
+                    pending?.kind === 'reset' || pending?.kind === 'layout'
+                }
                 processing={busy === 'pending'}
                 onConfirm={confirmPending}
             />

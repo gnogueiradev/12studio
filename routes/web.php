@@ -237,6 +237,10 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::post('marketing/templates/{key}/repor', [Admin\Marketing\EmailTemplateController::class, 'reset'])
             ->where('key', '[a-z0-9_]+')
             ->name('marketing.templates.reset');
+        // So o layout (feito pelo Claude, via MCP): os textos ficam.
+        Route::post('marketing/templates/{key}/layout/repor', [Admin\Marketing\EmailTemplateController::class, 'resetLayout'])
+            ->where('key', '[a-z0-9_]+')
+            ->name('marketing.templates.layout.reset');
         Route::post('marketing/templates/{key}/revisoes/{revision}', [Admin\Marketing\EmailTemplateController::class, 'restore'])
             ->where('key', '[a-z0-9_]+')
             ->whereNumber('revision')

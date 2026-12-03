@@ -186,23 +186,46 @@ class EmailTemplateController extends Controller
             'values' => $state['fields'],
             'saved' => $state['saved'],
             'version' => $state['version'],
-            'revisions' => $template === null ? [] : $template->revisions()
-                ->with('user:id,name')
-                ->get()
-                ->map(fn (EmailTemplateRevision $revision): array => [
-                    'id' => $revision->id,
-                    'version' => $revision->version,
-                    'createdAt' => $revision->created_at?->format('Y-m-d H:i'),
-                    // Null quando a conta saiu, ou quando foi o MCP sem conta.
-                    'author' => $revision->user?->name,
-                ])
-                ->all(),
+            'hasLayout' => $state['layout'] !== null,
+            'revisions' => $this->revisionRows($template),
             'variants' => array_map(
                 fn (string $value, string $label): array => ['value' => $value, 'label' => $label],
                 array_keys(TemplatePreview::variants($key)),
                 array_values(TemplatePreview::variants($key)),
             ),
         ]);
+    }
+
+    /**
+     * As revisoes, da mais nova para a mais antiga. `layoutChanged`: o layout
+     * desta versao difere do da anterior (a seguinte na lista); a mais antiga
+     * compara-se com "sem layout".
+     *
+     * @return list<array{id: int, version: int, createdAt: string|null, author: string|null, layoutChanged: bool}>
+     */
+    private function revisionRows(?EmailTemplate $template): array
+    {
+        if ($template === null) {
+            return [];
+        }
+
+        $revisions = $template->revisions()->with('user:id,name')->get()->values();
+        $rows = [];
+
+        foreach ($revisions as $position => $revision) {
+            $before = $revisions->get($position + 1)?->content['layout'] ?? null;
+
+            $rows[] = [
+                'id' => $revision->id,
+                'version' => $revision->version,
+                'createdAt' => $revision->created_at?->format('Y-m-d H:i'),
+                // Null quando a conta saiu, ou quando foi o MCP sem conta.
+                'author' => $revision->user?->name,
+                'layoutChanged' => ($revision->content['layout'] ?? null) !== $before,
+            ];
+        }
+
+        return $rows;
     }
 
     public function update(SaveEmailTemplateRequest $request, string $key): RedirectResponse
@@ -236,6 +259,19 @@ class EmailTemplateController extends Controller
         return back();
     }
 
+    /** "Repor o layout original": sai o layout desta lingua e os textos ficam. */
+    public function resetLayout(SaveEmailTemplateRequest $request, string $key): RedirectResponse
+    {
+        $this->definition($key);
+        $locale = $this->locale($request);
+
+        $this->guardStale(fn () => $this->templates->resetLayout($key, $request->expectedVersion(), $request->user(), $locale));
+
+        $this->toast('Layout reposto.');
+
+        return back();
+    }
+
     public function restore(SaveEmailTemplateRequest $request, string $key, int $revision): RedirectResponse
     {
         $this->definition($key);
@@ -247,7 +283,22 @@ class EmailTemplateController extends Controller
         $chosen = EmailTemplateRevision::query()->find($revision)
             ?? throw ValidationException::withMessages(['revision' => 'Esta versão já não existe.']);
 
-        $this->guardStale(fn () => $this->templates->restore($template, $chosen, $request->expectedVersion(), $request->user(), $locale));
+        try {
+            $this->guardStale(fn () => $this->templates->restore($template, $chosen, $request->expectedVersion(), $request->user(), $locale));
+        } catch (ValidationException $e) {
+            // O layout da revisao ja nao passa nas regras (um cupao que
+            // saiu, uma imagem apagada): uma mensagem so, no sitio que o
+            // editor ja mostra.
+            $message = collect($e->errors())->first(fn (array $messages, string $field): bool => str_starts_with($field, 'layout.'));
+
+            if ($message === null) {
+                throw $e;
+            }
+
+            throw ValidationException::withMessages([
+                'revision' => 'Esta versão tem um layout que já não é válido: '.$message[0],
+            ]);
+        }
 
         $this->toast('Versão restaurada.');
 
