@@ -272,68 +272,69 @@
 }
 
 .dark {
-    /* Mais escuro que o #332F2B da paleta de proposito: assim os cartoes
-       podem ser #2A2624 e ler-se como elevacao em vez de se fundirem com o
-       fundo. */
-    --background: #211e1c;
-    --foreground: #faf8f5;
+    /*
+     * Revisto em 2026-12: o escuro anterior (#211E1C com cartoes #2A2624)
+     * deixava fundo e cartoes quase iguais, e o botao principal em creme
+     * solido encandeava. Agora ha tres degraus de luz bem distintos (fundo
+     * #161412, cartao #1F1C19, camada elevada #282420), o texto e creme em
+     * vez de quase branco, e a cor de acao e o dourado da marca com texto
+     * escuro (7.83:1).
+     */
+    --background: #161412;
+    --foreground: #f2ede6;
 
-    --card: #2a2624;
-    --card-foreground: #faf8f5;
-    --popover: #2a2624;
-    --popover-foreground: #faf8f5;
+    --card: #1f1c19;
+    --card-foreground: #f2ede6;
+    --popover: #282420;
+    --popover-foreground: #f2ede6;
 
-    --primary: #faf8f5;
-    --primary-foreground: #332f2b;
-    --primary-hover: #ddd6cd;
+    --primary: #c6a77b;
+    --primary-foreground: #1a1714;
+    /* Clareia no hover, como o creme fazia: 9.39:1 com o texto escuro. */
+    --primary-hover: #d4b88f;
 
-    --secondary: #332f2b;
-    --secondary-foreground: #faf8f5;
-    --secondary-hover: #413b36;
+    --secondary: #2a2622;
+    --secondary-foreground: #f2ede6;
+    --secondary-hover: #38332e;
 
-    --muted: #332f2b;
-    /* Taupe e nao o #756D65 do modo claro: contra este fundo o cinzento-quente
-       da 2.0:1 e o texto de apoio ficava ilegivel. O taupe da 5.77:1. */
-    --muted-foreground: #a99582;
+    --muted: #2a2622;
+    /* Taupe aclarado: 7.58:1 sobre o fundo, 7.00:1 sobre o cartao e
+       6.20:1 sobre --muted (o #A99582 anterior ficava nos 5.8:1). */
+    --muted-foreground: #b0a596;
 
-    --accent: #332f2b;
-    --accent-foreground: #faf8f5;
+    --accent: #2a2622;
+    --accent-foreground: #f2ede6;
 
-    --border: #413b36;
-    /* Mesma razao do modo claro: #413B36 dava 1.50:1 sobre o fundo. Este tom
-       da 4.11:1 sobre o fundo, 3.72:1 sobre --card e 3.29:1 sobre --muted.
-       Os preenchimentos que usavam --input a 30%/50% (select, textarea,
-       tabs) passaram para --secondary-hover, que e o #413B36 de sempre. */
-    --input: #877d73;
-    /* Aqui o dourado da marca ja da 7.27:1 e nao precisa de ser escurecido. */
+    --border: #3a3430;
+    /* O contorno identifica o campo (WCAG 1.4.11): 3.96:1 sobre o fundo,
+       3.66:1 sobre o cartao e 3.24:1 sobre --muted. */
+    --input: #7d7369;
+    /* O dourado da marca ja da 8.06:1 sobre o fundo. */
     --ring: #c6a77b;
 
     --gold: #c6a77b;
-    --gold-foreground: #211e1c;
+    --gold-foreground: #1a1714;
     --brand-taupe: #a99582;
 
-    /* #D4705E sobre --card (#2A2624) dava 4.48:1 e falhava AA por 0.02. Este
-       tom mais quente da 5.05:1 sobre o cartao, 5.59:1 sobre o fundo, e o
-       texto --destructive-foreground (#211E1C) por cima continua a dar
-       5.59:1. */
+    /* 6.19:1 sobre o fundo, 5.72:1 sobre o cartao. */
     --destructive: #dc7b69;
-    --destructive-foreground: #211e1c;
-    --destructive-soft: #3a2320;
-    --destructive-soft-foreground: #e6a99c;
+    --destructive-foreground: #161412;
+    --destructive-soft: #36201c;
+    --destructive-soft-foreground: #eba79a;
 
     --success: #8fae7f;
-    --success-foreground: #211e1c;
-    --success-soft: #26301f;
+    --success-foreground: #161412;
+    --success-soft: #1f2a1b;
     --success-soft-foreground: #a9c599;
 
     --warning: #d9a84e;
-    --warning-foreground: #211e1c;
-    --warning-soft: #38290f;
+    --warning-foreground: #161412;
+    --warning-soft: #33260f;
     --warning-soft-foreground: #e3be73;
 
     --info: #9fc0c9;
-    --info-foreground: #211e1c;
-    --info-soft: #1f2e33;
+    --info-foreground: #161412;
+    --info-soft: #1b282d;
     --info-soft-foreground: #a9c9d2;
 
     --chart-1: #c6a77b;
@@ -342,13 +343,14 @@
     --chart-4: #ddd6cd;
     --chart-5: #6e6259;
 
-    --sidebar: #2a2624;
-    --sidebar-foreground: #faf8f5;
-    --sidebar-primary: #faf8f5;
-    --sidebar-primary-foreground: #332f2b;
-    --sidebar-accent: #413b36;
-    --sidebar-accent-foreground: #faf8f5;
-    --sidebar-border: #413b36;
+    /* Entre o fundo e o cartao: a barra lateral recua, o conteudo avanca. */
+    --sidebar: #1a1816;
+    --sidebar-foreground: #f2ede6;
+    --sidebar-primary: #c6a77b;
+    --sidebar-primary-foreground: #1a1714;
+    --sidebar-accent: #2a2622;
+    --sidebar-accent-foreground: #f2ede6;
+    --sidebar-border: #3a3430;
     --sidebar-ring: #c6a77b;
 }
 

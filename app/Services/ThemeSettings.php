@@ -37,10 +37,10 @@ class ThemeSettings
             'gold' => '#c6a77b',
         ],
         'dark' => [
-            'background' => '#211e1c',
-            'foreground' => '#faf8f5',
-            'primary' => '#faf8f5',
-            'accent' => '#332f2b',
+            'background' => '#161412',
+            'foreground' => '#f2ede6',
+            'primary' => '#c6a77b',
+            'accent' => '#2a2622',
             'gold' => '#c6a77b',
         ],
     ];
