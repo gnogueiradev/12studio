@@ -56,41 +56,65 @@ class NewsletterSections
      */
     public static function clean(array $sections, string $type = CampaignType::NEWSLETTER): array
     {
-        $allowed = CampaignType::blocks($type);
+        return self::cleanAllowed(
+            $sections,
+            CampaignType::blocks($type),
+            'sections',
+            'Uma newsletter tem no máximo '.self::MAX_SECTIONS.' secções.',
+            self::BLOCK_NOT_FOR_TYPE,
+        );
+    }
 
+    /**
+     * A mesma validacao com a lista de tipos dada (os layouts dos templates
+     * das automacoes usam-na com o caminho `layout`). Os erros levam o
+     * caminho "{$path}.N.campo"; as mensagens do caminho `layout` nao falam
+     * de campanhas nem de newsletters.
+     *
+     * @param  array<mixed>  $sections
+     * @param  list<string>  $allowed
+     * @return array<int, array<string, mixed>>
+     *
+     * @throws ValidationException
+     */
+    public static function cleanAllowed(
+        array $sections,
+        array $allowed,
+        string $path = 'layout',
+        string $tooMany = 'Um layout tem no máximo 30 secções.',
+        string $notAllowed = 'Este bloco não serve neste template.',
+    ): array {
         if (count($sections) > self::MAX_SECTIONS) {
-            throw ValidationException::withMessages([
-                'sections' => 'Uma newsletter tem no máximo '.self::MAX_SECTIONS.' secções.',
-            ]);
+            throw ValidationException::withMessages([$path => $tooMany]);
         }
 
         $errors = [];
         $clean = [];
 
         foreach (array_values($sections) as $index => $section) {
-            $path = "sections.{$index}";
+            $at = "{$path}.{$index}";
 
             if (! is_array($section) || ! in_array($section['type'] ?? null, self::TYPES, true)) {
-                $errors["{$path}.type"] = 'Este tipo de secção não existe.';
+                $errors["{$at}.type"] = 'Este tipo de secção não existe.';
 
                 continue;
             }
 
             if (! in_array($section['type'], $allowed, true)) {
-                $errors["{$path}.type"] = self::BLOCK_NOT_FOR_TYPE;
+                $errors["{$at}.type"] = $notAllowed;
 
                 continue;
             }
 
             $clean[] = match ($section['type']) {
-                'heading' => self::heading($section, $path, $errors),
+                'heading' => self::heading($section, $at, $errors),
                 'text' => self::text($section),
-                'image' => self::image($section, $path, $errors),
-                'button' => self::button($section, $path, $errors),
-                'products' => self::products($section, $path, $errors),
-                'coupon' => self::coupon($section, $path, $errors),
+                'image' => self::image($section, $at, $errors),
+                'button' => self::button($section, $at, $errors),
+                'products' => self::products($section, $at, $errors),
+                'coupon' => self::coupon($section, $at, $errors),
                 'divider' => ['type' => 'divider'],
-                'columns' => self::columns($section, $path, $errors),
+                'columns' => self::columns($section, $at, $errors),
             };
         }
 
@@ -332,7 +356,11 @@ class NewsletterSections
             $check = app(PromoCodeValidator::class)->forEveryone($code);
 
             if (! $check->valid) {
-                $errors["{$path}.code"] = (string) $check->message;
+                $message = (string) $check->message;
+                // O aviso do codigo pessoal fala da newsletter; num layout nao serve.
+                $errors["{$path}.code"] = str_starts_with($path, 'layout.') && preg_match('/newsletter|campanha/i', $message) === 1
+                    ? 'Este código é pessoal: só servem códigos públicos.'
+                    : $message;
             }
         }
 
