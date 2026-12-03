@@ -1,0 +1,20 @@
+12studio: https://loja.test
+
+# Your cart has been saved
+
+Hi Ana Silva, we’ve saved your cart. Whenever you’re ready, just come back:
+
+- **Vaso Geométrico** — Grande × 2
+- **Marcador de livro** × 1
+
+Back to your cart: https://loja.test/carrinho/retomar/abc123
+
+Prices and stock are today’s: you’ll confirm everything before you pay.
+
+Thank you,
+12studio
+
+You’re receiving this email because you agreed to receive news from us.
+[Choose your topics](https://loja.test/preferencias/xyz789) or, if you’d rather not receive emails like this, [unsubscribe here](https://loja.test/sair/xyz789).
+
+© ANO 12studio. All rights reserved.

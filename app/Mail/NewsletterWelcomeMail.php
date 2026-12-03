@@ -89,6 +89,21 @@ class NewsletterWelcomeMail extends Mailable
         );
     }
 
+    /**
+     * O titulo de hoje: a historia no passo 1; no 2, os mais vendidos (ou as
+     * pecas, quando sao as mais recentes). Na lingua em que o email se monta.
+     */
+    public static function title(bool $showProducts, bool $bestSellers): string
+    {
+        if (! $showProducts) {
+            return (string) __('emails.automations.newsletter_welcome.story');
+        }
+
+        return (string) ($bestSellers
+            ? __('emails.automations.newsletter_welcome.best_sellers')
+            : __('emails.automations.newsletter_welcome.products'));
+    }
+
     protected function templateKey(): string
     {
         return $this->step === NewsletterWelcomeAutomation::STEP_BEST_SELLERS ? 'newsletter_welcome_2' : 'newsletter_welcome_1';

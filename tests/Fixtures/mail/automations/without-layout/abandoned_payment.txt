@@ -1,0 +1,21 @@
+12studio: https://loja.test
+
+# Ficou uma compra a meio
+
+Começaste uma compra na 12studio e o pagamento não chegou ao fim. Guardámos o que escolheste:
+
+- **Vaso Geométrico** — Grande × 2
+- **Marcador de livro** × 1
+
+Voltar ao carrinho: https://loja.test/carrinho/retomar/abc123
+
+Os preços e o stock são os de hoje: confirmas tudo antes de pagar.
+
+Se tiveres alguma dúvida, responde a este email.
+
+Obrigado,
+12studio
+
+Recebes este email porque compraste na loja. Se não quiseres receber mais emails destes, [sai aqui](https://loja.test/sair/xyz789).
+
+© ANO 12studio. Todos os direitos reservados.
