@@ -268,10 +268,74 @@ class NewsletterSender
             ->update(['status' => Newsletter::STATUS_CANCELLED, 'cancelled_at' => $now, 'updated_at' => $now]);
 
         if ($cancelled !== 1) {
-            throw ValidationException::withMessages(['newsletter' => self::ONLY_SCHEDULED_CANCELS]);
+            // Um teste A/B a sair para-se a qualquer altura; as outras nao.
+            if (! $this->stopAbTest($newsletter, $now)) {
+                throw ValidationException::withMessages(['newsletter' => self::ONLY_SCHEDULED_CANCELS]);
+            }
         }
 
         $newsletter->refresh();
+    }
+
+    /**
+     * "Parar o envio do resto" de um teste A/B a sair, antes ou depois da
+     * decisao: numa transacao, a campanha passa a cancelada (primeiro, para
+     * nem o `sendBatch` nem a decisao a voltarem a tocar) e todas as linhas
+     * ainda na fila saltam, com `REASON_CAMPAIGN_STOPPED`, numa so instrucao.
+     * O que ja saiu e os numeros ficam. Devolve false se nao e um teste A/B a
+     * sair.
+     */
+    private function stopAbTest(Newsletter $newsletter, CarbonImmutable $now): bool
+    {
+        return DB::transaction(function () use ($newsletter, $now): bool {
+            $stopped = Newsletter::query()
+                ->whereKey($newsletter->id)
+                ->where('status', Newsletter::STATUS_SENDING)
+                ->whereNotNull('subject_b')
+                ->where('subject_b', '!=', '')
+                ->update(['status' => Newsletter::STATUS_CANCELLED, 'cancelled_at' => $now, 'updated_at' => $now]);
+
+            if ($stopped !== 1) {
+                return false;
+            }
+
+            OutboundEmail::query()
+                ->where('source_type', OutboundEmail::SOURCE_NEWSLETTER)
+                ->where('source_id', $newsletter->id)
+                ->where('status', OutboundEmail::STATUS_QUEUED)
+                ->update([
+                    'status' => OutboundEmail::STATUS_SKIPPED,
+                    'skip_reason' => GateDecision::REASON_CAMPAIGN_STOPPED,
+                    'updated_at' => $now,
+                ]);
+
+            // Os numeros do que saiu, como no fim de um envio normal.
+            $counts = $newsletter->deliveryCounts();
+
+            Newsletter::query()->whereKey($newsletter->id)->update([
+                'sent_count' => $counts['sent'],
+                'failed_count' => $counts['failed'],
+                'unknown_count' => $counts['unknown'],
+            ]);
+
+            return true;
+        });
+    }
+
+    /**
+     * Num teste A/B, uma linha reservada que o envio ja nao devia mandar: a
+     * campanha foi parada depois de o `sendBatch` a escolher. Sem teste, null
+     * (o caminho de sempre, sem consultas a mais).
+     */
+    private function stoppedReason(Newsletter $newsletter): ?string
+    {
+        if (! $newsletter->hasAbTest()) {
+            return null;
+        }
+
+        $sending = Newsletter::query()->whereKey($newsletter->id)->where('status', Newsletter::STATUS_SENDING)->exists();
+
+        return $sending ? null : GateDecision::REASON_CAMPAIGN_STOPPED;
     }
 
     /**
@@ -486,7 +550,7 @@ class NewsletterSender
             // pelo proximo minuto.
             $handled = $this->delivery->deliverAll(
                 $ids,
-                fn (OutboundEmail $row): ?string => $this->skipReason($row),
+                fn (OutboundEmail $row): ?string => $this->stoppedReason($newsletter) ?? $this->skipReason($row),
                 fn (OutboundEmail $row): NewsletterMail => $this->mailFor($newsletter, $row),
                 'Newsletter',
             );

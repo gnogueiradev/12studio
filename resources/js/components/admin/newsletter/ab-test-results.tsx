@@ -67,7 +67,7 @@ export function AbTestResultsPanel({ test }: Props) {
                     ? `${test.share} % da audiência recebe o teste; passadas ${test.waitHours} h escolhe-se o assunto com mais pessoas a clicar e o resto da audiência recebe esse.`
                     : `Decidido${
                           test.decidedAt === null ? '' : ` a ${test.decidedAt}`
-                      }: o resto da audiência recebeu o assunto ${test.winner}.`
+                      }: o resto da audiência recebe o assunto ${test.winner}.`
             }
         >
             <div className="grid gap-3 sm:grid-cols-2">

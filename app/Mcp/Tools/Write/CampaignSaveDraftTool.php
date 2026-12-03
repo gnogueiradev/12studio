@@ -71,7 +71,7 @@ class CampaignSaveDraftTool extends WriteTool
             ])->description('A quem vai. Sem ele fica o gravado, se o tipo não mudou; senão o primeiro do tipo.'),
             'locale' => $schema->string()->nullable()->description('A língua da campanha: uma que a loja tenha ligada (pt, es, en, fr), e então só vai a quem tem essa língua e sai toda nela; null para todos, em português. Sem ele fica a gravada (numa nova, null).'),
             'subject_b' => $schema->string()->nullable()->description('O segundo assunto (até 150 caracteres): liga o teste A/B do assunto. Vazio ou null desfaz o teste. Só com a medição de cliques ligada. Sem ele fica o gravado.'),
-            'ab_share' => $schema->integer()->min(10)->max(50)->nullable()->description('A percentagem da audiência que recebe o teste: 10, 20, 30, 40 ou 50 (por omissão 20). Sem ele fica a gravada.'),
+            'ab_share' => $schema->integer()->enum([10, 20, 30, 40, 50])->nullable()->description('A percentagem da audiência que recebe o teste: 10, 20, 30, 40 ou 50 (por omissão 20). Sem ele fica a gravada.'),
             'ab_wait_hours' => $schema->integer()->min(1)->max(24)->nullable()->description('As horas de espera pelos cliques antes de decidir o vencedor: 1 a 24 (por omissão 4). Sem ele ficam as gravadas.'),
         ];
     }

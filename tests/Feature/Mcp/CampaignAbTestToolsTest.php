@@ -8,6 +8,7 @@ use App\Email\EmailFamily;
 use App\Email\Tracking\ClickTracking;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\CampaignGetTool;
+use App\Mcp\Tools\Write\CampaignCancelTool;
 use App\Mcp\Tools\Write\CampaignSaveDraftTool;
 use App\Mcp\Tools\Write\CampaignScheduleTool;
 use App\Models\EmailLink;
@@ -239,6 +240,33 @@ class CampaignAbTestToolsTest extends TestCase
         ])->assertOk();
 
         $this->assertSame(Newsletter::STATUS_SCHEDULED, $campaign->refresh()->status);
+    }
+
+    public function test_cancel_stops_a_test_that_is_sending_but_not_a_plain_campaign(): void
+    {
+        $campaign = $this->abCampaign(['status' => Newsletter::STATUS_SENDING, 'started_at' => now()]);
+        foreach ([OutboundEmail::STATUS_SENT, OutboundEmail::STATUS_QUEUED, OutboundEmail::STATUS_QUEUED] as $n => $status) {
+            OutboundEmail::factory()->create([
+                'email' => "x{$n}@exemplo.pt",
+                'family' => EmailFamily::MARKETING,
+                'source_type' => OutboundEmail::SOURCE_NEWSLETTER,
+                'source_id' => $campaign->id,
+                'status' => $status,
+                'variant' => $n === 0 ? 'A' : null,
+            ]);
+        }
+
+        $this->writer()->tool(CampaignCancelTool::class, ['id' => $campaign->id])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('status', Newsletter::STATUS_CANCELLED)->etc());
+
+        $this->assertSame(1, $campaign->deliveries()->where('status', OutboundEmail::STATUS_SENT)->count());
+        $this->assertSame(2, $campaign->deliveries()->where('status', OutboundEmail::STATUS_SKIPPED)->count());
+        $this->assertSame(0, $campaign->deliveries()->where('status', OutboundEmail::STATUS_QUEUED)->count());
+
+        $plain = Newsletter::factory()->create(['status' => Newsletter::STATUS_SENDING]);
+        $this->writer()->tool(CampaignCancelTool::class, ['id' => $plain->id])->assertHasErrors();
+        $this->assertSame(Newsletter::STATUS_SENDING, $plain->refresh()->status);
     }
 
     public function test_campaign_get_shows_the_test_and_its_results(): void

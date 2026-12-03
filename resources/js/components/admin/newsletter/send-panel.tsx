@@ -287,7 +287,8 @@ export function SendPanel({
                             Teste A/B do assunto: {newsletter.abShare} % da
                             audiência recebe o teste (metade com cada assunto);
                             passadas {newsletter.abWaitHours} h, o resto recebe
-                            o que teve mais pessoas a clicar.
+                            o que teve mais pessoas a clicar. Enquanto o teste
+                            corre, as outras campanhas esperam pela vez delas.
                         </p>
                     )}
 
@@ -433,7 +434,11 @@ export function SendPanel({
         return (
             <Panel
                 title="Cancelada"
-                description={`O agendamento foi cancelado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Não saiu nenhum email.`}
+                description={
+                    delivery !== null && delivery.sent > 0
+                        ? `O envio foi parado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Os ${delivery.sent} emails que já tinham saído ficam; o resto não sai.`
+                        : `O agendamento foi cancelado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Não saiu nenhum email.`
+                }
             >
                 <p className="text-sm text-muted-foreground">
                     Para a enviar, guarda-a como modelo e começa uma nova a
@@ -504,6 +509,36 @@ export function SendPanel({
                     {newsletter.sendingHours.opens}h00 (horas de silêncio ou
                     limite diário).
                 </p>
+            )}
+            {sending && newsletter.subjectB !== null && (
+                <>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="mt-4"
+                        disabled={processing}
+                        onClick={() => setCancelling(true)}
+                    >
+                        <X />
+                        Parar o envio do resto
+                    </Button>
+                    <ConfirmDialog
+                        open={cancelling}
+                        onOpenChange={setCancelling}
+                        title="Parar o envio do resto?"
+                        description={
+                            <p>
+                                O que já saiu fica. O resto da audiência deixa
+                                de receber a campanha, que fica cancelada e não
+                                volta a sair.
+                            </p>
+                        }
+                        confirmLabel="Parar o envio do resto"
+                        destructive
+                        processing={processing}
+                        onConfirm={cancelSchedule}
+                    />
+                </>
             )}
             {delivery.failed > 0 && (
                 <Button

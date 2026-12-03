@@ -53,6 +53,9 @@ final readonly class GateDecision
     /** Sem base legal para o mandar (nem cliente, nem inscrito): a corrida fica, sem email. */
     public const REASON_NO_BASE = 'no_base';
 
+    /** O envio do resto de um teste A/B foi parado (`NewsletterSender::cancel`) antes de a linha sair. */
+    public const REASON_CAMPAIGN_STOPPED = 'campaign_stopped';
+
     private function __construct(
         public string $action,
         public ?string $reason = null,

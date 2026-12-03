@@ -5,7 +5,9 @@ namespace Tests\Feature\Campaigns;
 use App\Campaigns\AbTest;
 use App\Campaigns\CampaignType;
 use App\Email\EmailFamily;
+use App\Email\GateDecision;
 use App\Email\Tracking\ClickTracking;
+use App\Mail\NewsletterMail;
 use App\Models\EmailLink;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
@@ -448,7 +450,7 @@ class SubjectAbTestTest extends TestCase
         $this->assertEquals($decidedAt, $campaign->ab_decided_at);
     }
 
-    public function test_it_does_not_decide_before_the_wait_is_over_nor_with_test_emails_still_pending(): void
+    public function test_it_does_not_decide_before_the_wait_is_over_but_decides_with_test_emails_still_pending(): void
     {
         $campaign = $this->sendingWithRows(10, 10, 1, 5);
 
@@ -457,17 +459,55 @@ class SubjectAbTestTest extends TestCase
         $this->assertSame(0, $this->abTest()->decideDue(now()));
         $this->assertNull($campaign->refresh()->ab_winner);
 
-        // Passadas, mas um email do teste ainda espera (a noite, o limite diario).
+        // Passadas, com um email do teste ainda por sair (a noite, o limite
+        // diario): decide na mesma, com o que ja foi enviado.
         $campaign->forceFill(['started_at' => now()->subHours(5)])->save();
         $pending = $campaign->deliveries()->where('variant', 'A')->first();
         $pending->forceFill(['status' => OutboundEmail::STATUS_QUEUED, 'sent_at' => null])->save();
-        $this->assertSame(0, $this->abTest()->decideDue(now()));
-        $this->assertNull($campaign->refresh()->ab_winner);
-
-        // Acabou o teste: decide.
-        $pending->forceFill(['status' => OutboundEmail::STATUS_SENT, 'sent_at' => now()])->save();
         $this->assertSame(1, $this->abTest()->decideDue(now()));
-        $this->assertSame('B', $campaign->refresh()->ab_winner);
+        $campaign->refresh();
+        $this->assertSame('B', $campaign->ab_winner);
+
+        // A taxa e a do momento da decisao: 1 em 9 enviados (A) contra 5 em 10 (B).
+        $this->assertSame(9, $this->abTest()->results($campaign)['A']['sent']);
+    }
+
+    public function test_a_test_email_deferred_by_the_gate_does_not_delay_the_decision_and_leaves_with_its_own_variant(): void
+    {
+        $this->subscribers(100);
+        $campaign = $this->abCampaign(['ab_share' => 50]);
+        $this->sender()->start($campaign);
+
+        // Um email do teste (B) adiado pelo gate para amanha.
+        $late = $campaign->deliveries()->where('variant', 'B')->orderBy('id')->first();
+        $late->forceFill(['next_attempt_at' => CarbonImmutable::parse('2026-12-03 09:00:00')])->save();
+        $this->sender()->sendBatch(500);
+        $this->transport->sent = [];
+
+        // Os cliques do teste: so o A.
+        foreach ($campaign->deliveries()->where('variant', 'A')->limit(3)->get() as $row) {
+            EmailLink::factory()->create(['outbound_email_id' => $row->id, 'clicks' => 1]);
+        }
+
+        // As 14:00 decide, sem esperar por ele, e o resto sai com o vencedor.
+        CarbonImmutable::setTestNow('2026-12-02 14:00:00');
+        $this->sender()->sendBatch(500);
+
+        $campaign->refresh();
+        $this->assertSame('A', $campaign->ab_winner);
+        $this->assertSame(['Assunto A' => 50], array_count_values($this->subjectsSent()));
+        $this->assertSame(OutboundEmail::STATUS_QUEUED, $late->refresh()->status);
+        $this->assertSame(Newsletter::STATUS_SENDING, $campaign->status);
+
+        // Amanha sai, com o assunto da sua variante (B), nao o do vencedor.
+        $this->transport->sent = [];
+        CarbonImmutable::setTestNow('2026-12-03 09:00:00');
+        $this->sender()->sendBatch(500);
+
+        $this->assertSame(['Assunto B' => 1], array_count_values($this->subjectsSent()));
+        $this->assertSame('B', $late->refresh()->variant);
+        $this->assertSame(OutboundEmail::STATUS_SENT, $late->status);
+        $this->assertSame(Newsletter::STATUS_SENT, $campaign->refresh()->status);
     }
 
     public function test_the_campaign_page_shows_the_test_with_each_subject_and_the_winner(): void
@@ -516,12 +556,11 @@ class SubjectAbTestTest extends TestCase
         $this->sender()->sendBatch(500);
         $this->assertCount(50, $this->transport->sent);
 
-        // Passam 4 horas, mas um email do teste ficou por sair: sem decisao,
-        // o resto adia-se (nem salta, nem sai com o assunto A).
-        $test = $campaign->deliveries()->whereNotNull('variant')->first();
-        $test->forceFill(['status' => OutboundEmail::STATUS_QUEUED, 'next_attempt_at' => now()->addDay(), 'sent_at' => null])->save();
+        // A vez do resto chega antes da decisao (11:00, a decisao e as 14:00):
+        // adia-se (nem salta, nem sai com o assunto A).
+        $campaign->deliveries()->whereNull('variant')->update(['next_attempt_at' => '2026-12-02 11:00:00']);
         $this->transport->sent = [];
-        CarbonImmutable::setTestNow('2026-12-02 15:00:00');
+        CarbonImmutable::setTestNow('2026-12-02 12:00:00');
 
         $this->sender()->sendBatch(500);
 
@@ -590,7 +629,7 @@ class SubjectAbTestTest extends TestCase
 
     // --- Cancelar --------------------------------------------------------
 
-    public function test_cancelling_a_scheduled_test_leaves_nothing_behind_and_one_that_is_sending_is_not_stopped(): void
+    public function test_cancelling_a_scheduled_test_leaves_nothing_behind(): void
     {
         $this->subscribers(100);
         $campaign = $this->abCampaign(['ab_share' => 50]);
@@ -601,18 +640,107 @@ class SubjectAbTestTest extends TestCase
         $campaign->refresh();
         $this->assertSame(Newsletter::STATUS_CANCELLED, $campaign->status);
         $this->assertSame(0, OutboundEmail::query()->count());
+    }
 
-        // Como hoje: uma que ja esta a sair nao se cancela.
-        $running = $this->abCampaign(['ab_share' => 50]);
-        $this->sender()->start($running);
+    public function test_stopping_a_test_midway_skips_everything_queued_and_keeps_what_was_sent(): void
+    {
+        $this->subscribers(100);
+        $campaign = $this->abCampaign(['ab_share' => 50]);
+        $this->sender()->start($campaign);
+        $this->sender()->sendBatch(500);
+        $this->assertCount(50, $this->transport->sent);
+        $this->transport->sent = [];
+
+        $this->sender()->cancel($campaign);
+
+        $campaign->refresh();
+        $this->assertSame(Newsletter::STATUS_CANCELLED, $campaign->status);
+        $this->assertNotNull($campaign->cancelled_at);
+        $this->assertSame(0, $campaign->deliveries()->where('status', OutboundEmail::STATUS_QUEUED)->count());
+        $this->assertSame(50, $campaign->deliveries()->where('status', OutboundEmail::STATUS_SENT)->count());
+        $skipped = $campaign->deliveries()->where('status', OutboundEmail::STATUS_SKIPPED)->get();
+        $this->assertCount(50, $skipped);
+        $this->assertSame([GateDecision::REASON_CAMPAIGN_STOPPED], $skipped->pluck('skip_reason')->unique()->values()->all());
+        $this->assertSame(50, $campaign->sent_count);
+
+        // Nem passada a espera nem com o resto a vez: nao decide e nao sai nada.
+        CarbonImmutable::setTestNow('2026-12-02 15:00:00');
+        $this->sender()->sendBatch(500);
+        $this->assertSame([], $this->transport->sent);
+        $this->assertNull($campaign->refresh()->ab_winner);
+        $this->assertSame(50, $campaign->deliveries()->where('status', OutboundEmail::STATUS_SENT)->count());
+    }
+
+    public function test_stopping_a_test_after_the_decision_also_works_and_a_row_already_claimed_does_not_leave(): void
+    {
+        $this->subscribers(100);
+        $campaign = $this->abCampaign(['ab_share' => 50]);
+        $this->sender()->start($campaign);
+        $this->sender()->sendBatch(500);
+        $this->transport->sent = [];
+
+        // Decidida, com o resto ainda por sair.
+        CarbonImmutable::setTestNow('2026-12-02 14:00:00');
+        $this->assertSame(1, $this->abTest()->decideDue(now()));
+        $this->assertNotNull($campaign->refresh()->ab_winner);
+
+        // O envio estava a meio: uma linha ja reservada (`sending`) quando se para.
+        $claimed = $campaign->deliveries()->whereNull('variant')->orderBy('id')->first();
+        $claimed->forceFill(['status' => OutboundEmail::STATUS_SENDING, 'reserved_at' => now()])->save();
+        $this->sender()->cancel($campaign);
+
+        $this->assertSame(0, $campaign->deliveries()->where('status', OutboundEmail::STATUS_QUEUED)->count());
+
+        // O `sendBatch` nao manda nada desta campanha (nem a reservada: o
+        // `deliver` volta a ver o estado e salta-a).
+        $deliver = new \ReflectionMethod($this->sender(), 'stoppedReason');
+        $this->assertSame(GateDecision::REASON_CAMPAIGN_STOPPED, $deliver->invoke($this->sender(), $campaign->refresh()));
+        $this->sender()->sendBatch(500);
+        $this->assertSame([], $this->transport->sent);
+    }
+
+    public function test_a_campaign_without_a_test_that_is_sending_is_still_not_stopped(): void
+    {
+        $this->subscribers(100);
+        $campaign = Newsletter::factory()->create(['type' => CampaignType::PROMO]);
+        $this->sender()->start($campaign);
+
         try {
-            $this->sender()->cancel($running);
+            $this->sender()->cancel($campaign);
             $this->fail('Devia recusar.');
         } catch (ValidationException) {
             // esperado
         }
-        $this->assertSame(Newsletter::STATUS_SENDING, $running->refresh()->status);
-        $this->assertSame(100, $running->deliveries()->where('status', OutboundEmail::STATUS_QUEUED)->count());
+
+        $this->assertSame(Newsletter::STATUS_SENDING, $campaign->refresh()->status);
+        $this->assertSame(100, $campaign->deliveries()->where('status', OutboundEmail::STATUS_QUEUED)->count());
+    }
+
+    public function test_the_admin_stops_a_test_that_is_sending_through_the_same_route(): void
+    {
+        $this->subscribers(100);
+        $campaign = $this->abCampaign(['ab_share' => 50]);
+        $this->sender()->start($campaign);
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs(User::factory()->create())->post(route('admin.newsletter.cancel', $campaign))->assertRedirect();
+        $this->assertSame(Newsletter::STATUS_SENDING, $campaign->refresh()->status);
+
+        $this->actingAs($admin)->post(route('admin.newsletter.cancel', $campaign))->assertSessionHasNoErrors();
+        $this->assertSame(Newsletter::STATUS_CANCELLED, $campaign->refresh()->status);
+    }
+
+    public function test_the_test_send_of_a_test_campaign_sends_one_email_per_subject(): void
+    {
+        Mail::fake();
+        $campaign = $this->abCampaign();
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)->post(route('admin.newsletter.test', $campaign))->assertSessionHasNoErrors();
+
+        Mail::assertSent(NewsletterMail::class, 2);
+        Mail::assertSent(NewsletterMail::class, fn (NewsletterMail $mail): bool => $mail->subject === '[Teste] [A] Assunto A');
+        Mail::assertSent(NewsletterMail::class, fn (NewsletterMail $mail): bool => $mail->subject === '[Teste] [B] Assunto B');
     }
 
     public function test_a_scheduled_test_starts_through_the_scheduler_with_the_split(): void

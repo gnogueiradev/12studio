@@ -463,9 +463,13 @@ class NewsletterController extends Controller
     {
         abort_unless($request->user()?->isAdmin() === true, 403);
 
+        $wasSending = $newsletter->status === Newsletter::STATUS_SENDING;
+
         $sender->cancel($newsletter);
 
-        $this->toast('Agendamento cancelado. A campanha já não sai.');
+        $this->toast($wasSending
+            ? 'Envio parado. O resto da audiência já não recebe a campanha.'
+            : 'Agendamento cancelado. A campanha já não sai.');
 
         return back();
     }

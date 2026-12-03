@@ -113,9 +113,13 @@ class AbTest
 
         // Pelo email e nao pela ordem de chegada: a mesma gente da sempre a
         // mesma ordem. O empate (um email repetido) desfaz-se pelo proprio email.
-        usort($recipients, function (array $a, array $b) use ($seed): int {
-            return [hash('sha256', $seed.'|'.$a['email']), $a['email']] <=> [hash('sha256', $seed.'|'.$b['email']), $b['email']];
-        });
+        // A chave calcula-se uma vez por pessoa (decorar, ordenar, desfazer).
+        $keyed = array_map(
+            fn (array $recipient): array => [hash('sha256', $seed.'|'.$recipient['email']), $recipient['email'], $recipient],
+            $recipients,
+        );
+        usort($keyed, fn (array $a, array $b): int => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
+        $recipients = array_map(fn (array $item): array => $item[2], $keyed);
 
         $group = $this->groupSize(count($recipients), $this->share($newsletter));
         $assigned = [];
@@ -202,9 +206,9 @@ class AbTest
     }
 
     /**
-     * Decide esta campanha, se ja pode: a espera acabou e ja nao ha emails do
-     * teste por sair (na fila ou a sair: com a noite ou o limite diario no
-     * caminho, decidir cedo seria decidir sem cliques). So grava uma vez: o
+     * Decide esta campanha se a espera acabou, com o que ja foi enviado nesse
+     * momento (um email do teste adiado pelo gate nao atrasa a decisao, e sai
+     * depois com a sua propria variante). So grava uma vez: o
      * UPDATE condicionado (`ab_decided_at` nulo) deixa passar uma corrida, e
      * quem chega depois nao muda o vencedor. Devolve true se foi esta
      * chamada que decidiu.
@@ -220,17 +224,6 @@ class AbTest
             || $campaign->ab_decided_at !== null
             || $campaign->started_at === null
             || $campaign->started_at->addHours($this->waitHours($campaign))->greaterThan($now)) {
-            return false;
-        }
-
-        $pending = OutboundEmail::query()
-            ->where('source_type', OutboundEmail::SOURCE_NEWSLETTER)
-            ->where('source_id', $campaign->id)
-            ->whereIn('variant', [self::VARIANT_A, self::VARIANT_B])
-            ->whereIn('status', [OutboundEmail::STATUS_QUEUED, OutboundEmail::STATUS_SENDING])
-            ->exists();
-
-        if ($pending) {
             return false;
         }
 
