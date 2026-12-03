@@ -180,6 +180,36 @@ class ThemeSettings
         return $this->mediaUrl($this->values()['logo']);
     }
 
+    /**
+     * O logotipo para o cabecalho dos emails, ou null (fica o nome em texto).
+     * So PNG e JPG — o Outlook do computador nao mostra webp, e uma imagem
+     * partida e pior do que o nome. O URL e absoluto: o disco `public` da-os
+     * relativos, e num email nao ha site a que se agarrarem.
+     */
+    public function emailLogoUrl(): ?string
+    {
+        $id = $this->values()['logo'];
+
+        if ($id === null) {
+            return null;
+        }
+
+        $path = Media::query()
+            ->whereKey($id)
+            ->whereIn('mime', ['image/png', 'image/jpeg'])
+            ->value('path');
+
+        if (! is_string($path)) {
+            return null;
+        }
+
+        $url = Storage::disk('public')->url($path);
+
+        return str_starts_with($url, '/')
+            ? rtrim((string) config('app.url'), '/').$url
+            : $url;
+    }
+
     public function faviconUrl(): ?string
     {
         return $this->mediaUrl($this->values()['favicon']);
