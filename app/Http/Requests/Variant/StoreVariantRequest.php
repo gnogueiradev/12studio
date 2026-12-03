@@ -61,6 +61,10 @@ class StoreVariantRequest extends FormRequest
              * Tecto de 999h59: acima disso e engano, nao uma peca.
              */
             'printing_time_minutes' => ['nullable', 'integer', 'min:0', 'max:59999'],
+            // Quantas pecas cabem num prato: com o tempo por peca, faz o prazo
+            // crescer com a quantidade (App\Shop\LeadTime). Vazio = o prazo de
+            // sempre; zero nao e um prato.
+            'pieces_per_plate' => ['nullable', 'integer', 'min:1', 'max:500'],
             'printer_profile_id' => ['nullable', 'integer', Rule::exists('printer_profiles', 'id')],
             'packaging_cost' => ['nullable', 'numeric', 'min:0', 'max:9999.99'],
             'components_cost' => ['nullable', 'numeric', 'min:0', 'max:9999.99'],
@@ -173,6 +177,7 @@ class StoreVariantRequest extends FormRequest
             'wholesale_price' => 'preço de revenda',
             'filament_weight_grams' => 'gramagem',
             'printing_time_minutes' => 'tempo de impressão',
+            'pieces_per_plate' => 'peças por prato',
             'printer_profile_id' => 'impressora',
             'packaging_cost' => 'embalagem',
             'components_cost' => 'componentes',

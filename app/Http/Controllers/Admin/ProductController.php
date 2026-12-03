@@ -411,6 +411,7 @@ class ProductController extends Controller
                         : Money::toDecimal($variant->wholesale_price_cents),
                     'filamentWeightGrams' => $variant->filament_weight_grams,
                     'printingTimeMinutes' => $variant->printing_time_minutes,
+                    'piecesPerPlate' => $variant->pieces_per_plate,
                     'printerProfileId' => $variant->printer_profile_id,
                     'packagingCost' => $variant->packaging_cost_cents === null
                         ? null

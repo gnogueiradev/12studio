@@ -8,8 +8,8 @@ use App\Support\VariantSizes;
 use Illuminate\Validation\Validator;
 
 /**
- * A aba "Producao" do produto: o tempo de impressao e a gramagem de cada
- * TAMANHO, a escrever de uma vez em todas as variantes desse tamanho.
+ * A aba "Producao" do produto: o tempo de impressao, a gramagem e as pecas
+ * por prato de cada TAMANHO, a escrever de uma vez em todas as variantes desse tamanho.
  *
  * Um par por tamanho e nao um por variante: entre as cores e os materiais de
  * um tamanho o tempo de maquina e o plastico gasto nao mudam — a peca e a
@@ -36,11 +36,14 @@ class UpdateVariantProductionRequest extends AdminFormRequest
     {
         return [
             'sizes' => ['required', 'array', 'min:1', 'max:50'],
-            'sizes.*' => ['array:size_label,hours,minutes,weight_grams'],
+            'sizes.*' => ['array:size_label,hours,minutes,weight_grams,pieces_per_plate'],
             'sizes.*.size_label' => ['present', 'nullable', 'string', 'max:60'],
             'sizes.*.hours' => ['nullable', 'integer', 'min:0', 'max:999'],
             'sizes.*.minutes' => ['nullable', 'integer', 'min:0', 'max:59'],
             'sizes.*.weight_grams' => ['nullable', 'integer', 'min:0', 'max:99999'],
+            // Quantas pecas cabem num prato: faz o prazo crescer com a
+            // quantidade. Zero nao e um prato; vazio limpa.
+            'sizes.*.pieces_per_plate' => ['nullable', 'integer', 'min:1', 'max:500'],
         ];
     }
 
@@ -54,6 +57,7 @@ class UpdateVariantProductionRequest extends AdminFormRequest
             'sizes.*.hours' => 'horas',
             'sizes.*.minutes' => 'minutos',
             'sizes.*.weight_grams' => 'gramagem',
+            'sizes.*.pieces_per_plate' => 'peças por prato',
         ];
     }
 
@@ -114,13 +118,15 @@ class UpdateVariantProductionRequest extends AdminFormRequest
 
     /**
      * Ja traduzido para o que a base de dados guarda: minutos totais e gramas,
-     * ou null quando o campo veio vazio, tamanho a tamanho.
+     * ou null quando o campo veio vazio, tamanho a tamanho. As pecas por prato
+     * so vao quando o pedido as traz: um tamanho que nao as manda fica com as
+     * que tem.
      *
-     * @return list<array{size_label: string|null, values: array{printing_time_minutes: int|null, filament_weight_grams: int|null}}>
+     * @return list<array{size_label: string|null, values: array{printing_time_minutes: int|null, filament_weight_grams: int|null, pieces_per_plate?: int|null}}>
      */
     public function sizes(): array
     {
-        /** @var array<int, array{size_label?: string|null, hours?: int|string|null, minutes?: int|string|null, weight_grams?: int|string|null}> $sizes */
+        /** @var array<int, array{size_label?: string|null, hours?: int|string|null, minutes?: int|string|null, weight_grams?: int|string|null, pieces_per_plate?: int|string|null}> $sizes */
         $sizes = (array) $this->validated('sizes');
 
         return array_values(array_map(fn (array $size): array => [
@@ -130,8 +136,8 @@ class UpdateVariantProductionRequest extends AdminFormRequest
     }
 
     /**
-     * @param  array{hours?: int|string|null, minutes?: int|string|null, weight_grams?: int|string|null}  $size
-     * @return array{printing_time_minutes: int|null, filament_weight_grams: int|null}
+     * @param  array{hours?: int|string|null, minutes?: int|string|null, weight_grams?: int|string|null, pieces_per_plate?: int|string|null}  $size
+     * @return array{printing_time_minutes: int|null, filament_weight_grams: int|null, pieces_per_plate?: int|null}
      */
     private static function production(array $size): array
     {
@@ -146,9 +152,15 @@ class UpdateVariantProductionRequest extends AdminFormRequest
 
         $grams = $size['weight_grams'] ?? null;
 
-        return [
+        $values = [
             'printing_time_minutes' => $totalMinutes,
             'filament_weight_grams' => $grams === null ? null : (int) $grams,
         ];
+
+        if (array_key_exists('pieces_per_plate', $size)) {
+            $values['pieces_per_plate'] = $size['pieces_per_plate'] === null ? null : (int) $size['pieces_per_plate'];
+        }
+
+        return $values;
     }
 }

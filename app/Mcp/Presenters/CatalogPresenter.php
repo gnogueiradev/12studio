@@ -125,6 +125,7 @@ final class CatalogPresenter
             'production' => [
                 'filament_weight_grams' => $variant->filament_weight_grams,
                 'printing_time_minutes' => $variant->printing_time_minutes,
+                'pieces_per_plate' => $variant->pieces_per_plate,
                 'active_labor_minutes' => $variant->active_labor_minutes,
                 'printer_profile_id' => $variant->printer_profile_id,
                 'components_cost' => McpFormat::moneyOrNull($variant->components_cost_cents),

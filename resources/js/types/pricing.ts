@@ -323,6 +323,8 @@ export type PricingSettingsForm = {
     wholesale_share_percent: string;
     wholesale_floor_percent: string;
     filament_reference_tolerance_percent: string;
+    /** A capacidade com que o prazo das encomendas arruma os pratos: 1 a 24. */
+    print_hours_per_day: number;
 };
 
 /** Onde cai um preço escolhido face aos três níveis. */

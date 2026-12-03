@@ -291,6 +291,28 @@ export function PricingSettingsPanel({ pricing }: Props) {
 
                     <fieldset className="border-t border-border/60 pt-6">
                         <legend className="text-sm font-medium">
+                            Prazo de entrega
+                        </legend>
+                        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                            <Field
+                                id="print_hours_per_day"
+                                label="Horas de impressão por dia"
+                                hint="Quantas horas as impressoras imprimem num dia útil. Faz o prazo das encomendas grandes."
+                                step="1"
+                                value={String(data.print_hours_per_day)}
+                                error={errors.print_hours_per_day}
+                                onChange={(value) =>
+                                    change(
+                                        'print_hours_per_day',
+                                        Number(value || 0),
+                                    )
+                                }
+                            />
+                        </div>
+                    </fieldset>
+
+                    <fieldset className="border-t border-border/60 pt-6">
+                        <legend className="text-sm font-medium">
                             Orçamentos
                         </legend>
                         <p className="mt-1 mb-3 text-sm text-muted-foreground">

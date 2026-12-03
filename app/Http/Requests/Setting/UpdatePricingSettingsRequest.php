@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Setting;
 
+use App\Services\PricingSettings;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -129,6 +130,10 @@ class UpdatePricingSettingsRequest extends FormRequest
             // O chao da revenda, em % do custo com IVA: 130 = 1,3x.
             'wholesale_floor_percent' => ['required', 'numeric', 'min:0', 'max:1000'],
             'filament_reference_tolerance_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            // A capacidade com que o prazo das encomendas arruma os pratos em
+            // dias (App\Shop\LeadTime). Horas inteiras: um dia util nao tem mais
+            // de 24.
+            'print_hours_per_day' => ['required', 'integer', 'min:'.PricingSettings::PRINT_HOURS_PER_DAY_MIN, 'max:'.PricingSettings::PRINT_HOURS_PER_DAY_MAX],
         ];
     }
 
@@ -162,6 +167,7 @@ class UpdatePricingSettingsRequest extends FormRequest
             'wholesale_share_percent' => 'revenda em % do Recomendado',
             'wholesale_floor_percent' => 'revenda mínima em % do custo',
             'filament_reference_tolerance_percent' => 'tolerância do filamento',
+            'print_hours_per_day' => 'horas de impressão por dia',
         ];
     }
 }

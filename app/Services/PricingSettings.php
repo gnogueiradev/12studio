@@ -376,6 +376,7 @@ class PricingSettings
             self::KEY_WHOLESALE_SHARE_OF_RECOMMENDED_BP => Rate::fromPercent((string) $form['wholesale_share_percent']),
             self::KEY_WHOLESALE_FLOOR_MARKUP_BP => Rate::fromPercent((string) $form['wholesale_floor_percent']),
             self::KEY_FILAMENT_REFERENCE_TOLERANCE_BP => Rate::fromPercent((string) $form['filament_reference_tolerance_percent']),
+            self::KEY_PRINT_HOURS_PER_DAY => (int) $form['print_hours_per_day'],
 
             self::KEY_ELECTRICITY_PRICE_MICROS_PER_KWH => Micros::fromDecimal((string) $form['electricity_price']),
             self::KEY_LABOR_RATE_MICROS_PER_HOUR => Micros::fromDecimal((string) $form['labor_rate']),

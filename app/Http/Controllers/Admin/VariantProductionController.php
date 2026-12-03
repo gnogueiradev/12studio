@@ -29,8 +29,8 @@ class VariantProductionController extends Controller
         $count = $this->production->updateProduction($product, $request->sizes());
 
         $this->toast($count === 1
-            ? 'Tempo e gramagem guardados na variante.'
-            : "Tempo e gramagem guardados nas {$count} variantes.");
+            ? 'Dados de produção guardados na variante.'
+            : "Dados de produção guardados nas {$count} variantes.");
 
         return back();
     }

@@ -271,6 +271,21 @@ class PricingSettingsTest extends TestCase
             );
     }
 
+    public function test_the_admin_can_change_the_print_hours_per_day(): void
+    {
+        $this->actingAs($this->admin)
+            ->patch(route('admin.definicoes.precos'), [...$this->validPayload(), 'print_hours_per_day' => 16])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(16, app(PricingSettings::class)->printHoursPerDay());
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.definicoes.precos'), [...$this->validPayload(), 'print_hours_per_day' => 25])
+            ->assertSessionHasErrors(['print_hours_per_day']);
+
+        $this->assertSame(16, app(PricingSettings::class)->printHoursPerDay());
+    }
+
     public function test_non_admins_cannot_change_the_pricing(): void
     {
         $this->actingAs(User::factory()->production()->create())
