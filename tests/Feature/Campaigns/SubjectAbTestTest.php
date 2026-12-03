@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use Inertia\Testing\AssertableInertia as Assert;
 use Symfony\Component\Mime\Email;
 use Tests\Feature\Alerts\FakesDiscord;
 use Tests\Feature\Newsletter\ScriptedTransport;
@@ -467,6 +468,42 @@ class SubjectAbTestTest extends TestCase
         $pending->forceFill(['status' => OutboundEmail::STATUS_SENT, 'sent_at' => now()])->save();
         $this->assertSame(1, $this->abTest()->decideDue(now()));
         $this->assertSame('B', $campaign->refresh()->ab_winner);
+    }
+
+    public function test_the_campaign_page_shows_the_test_with_each_subject_and_the_winner(): void
+    {
+        $campaign = $this->sendingWithRows(10, 20, 2, 6);
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)->get(route('admin.newsletter.edit', $campaign))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('campaign.subjectB', 'Assunto B')
+                ->where('campaign.abShare', 20)
+                ->where('campaign.abWaitHours', 4)
+                ->where('abTest.subjectA', 'Assunto A')
+                ->where('abTest.subjectB', 'Assunto B')
+                ->where('abTest.a', ['sent' => 10, 'clickers' => 2, 'rate' => 0.2])
+                ->where('abTest.b', ['sent' => 20, 'clickers' => 6, 'rate' => 0.3])
+                ->where('abTest.winner', null)
+                ->where('abTest.decidedAt', null)
+                ->etc());
+
+        $this->abTest()->decide($campaign, now());
+
+        $this->actingAs($admin)->get(route('admin.newsletter.edit', $campaign))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('abTest.winner', 'B')
+                ->where('abTest.decidedAt', '2026-12-02 10:00')
+                ->etc());
+
+        // Sem segundo assunto, nada disto.
+        $plain = Newsletter::factory()->create();
+        $this->actingAs($admin)->get(route('admin.newsletter.edit', $plain))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('campaign.subjectB', null)
+                ->where('campaign.abShare', null)
+                ->where('abTest', null)
+                ->etc());
     }
 
     // --- O resto ---------------------------------------------------------

@@ -282,6 +282,15 @@ export function SendPanel({
                         )}
                     </div>
 
+                    {newsletter.subjectB !== null && (
+                        <p className="text-sm text-muted-foreground">
+                            Teste A/B do assunto: {newsletter.abShare} % da
+                            audiência recebe o teste (metade com cada assunto);
+                            passadas {newsletter.abWaitHours} h, o resto recebe
+                            o que teve mais pessoas a clicar.
+                        </p>
+                    )}
+
                     <div className="flex flex-wrap gap-2">
                         <Button
                             type="button"

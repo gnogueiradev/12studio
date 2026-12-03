@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Campaigns\AbTest;
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignTarget;
@@ -102,7 +103,7 @@ class NewsletterController extends Controller
      * (`?modelo=<id>`). Um id que nao e de um modelo ignora-se: comeca em
      * branco, como sem ele.
      */
-    public function create(Request $request): Response
+    public function create(Request $request, ClickTracking $tracking): Response
     {
         $id = filter_var($request->query('modelo'), FILTER_VALIDATE_INT);
         $template = $id === false ? null : EmailTemplate::query()
@@ -127,6 +128,7 @@ class NewsletterController extends Controller
             ],
             // `?type=promo&subject=...` (o calendario de datas): so pre-preenche.
             'prefill' => $this->prefill($request),
+            'clickTracking' => $tracking->enabled(),
             ...$this->campaignOptions(),
             ...$this->known($sections),
         ]);
@@ -163,7 +165,7 @@ class NewsletterController extends Controller
         return to_route('admin.newsletter.edit', $newsletter);
     }
 
-    public function edit(Newsletter $newsletter, CampaignAudience $audience, ClickTracking $tracking, SendingRules $rules): Response
+    public function edit(Newsletter $newsletter, CampaignAudience $audience, ClickTracking $tracking, SendingRules $rules, AbTest $abTest): Response
     {
         $estimate = null;
         $audienceError = null;
@@ -190,6 +192,10 @@ class NewsletterController extends Controller
                 'locale' => CampaignLanguage::of($newsletter),
                 // Uma linha de antes dos segmentos vai a todos (o primeiro).
                 'segment' => $newsletter->segment ?? ['key' => CampaignType::segments($newsletter->campaignType())[0]],
+                // O teste A/B do assunto (null sem segundo assunto).
+                'subjectB' => $newsletter->subject_b,
+                'abShare' => $newsletter->hasAbTest() ? $abTest->share($newsletter) : null,
+                'abWaitHours' => $newsletter->hasAbTest() ? $abTest->waitHours($newsletter) : null,
                 'editable' => $newsletter->isEditable(),
                 'scheduledAt' => LisbonTime::format($newsletter->scheduled_at),
                 'cancelledAt' => LisbonTime::format($newsletter->cancelled_at),
@@ -211,9 +217,31 @@ class NewsletterController extends Controller
                     ->count(),
             ],
             'stats' => $this->hasResults($newsletter) ? MarketingStats::campaign($newsletter) : null,
+            // Os dois assuntos, com os enviados, as pessoas que clicaram e a taxa de cada um.
+            'abTest' => $newsletter->hasAbTest() && $this->hasResults($newsletter) ? [
+                'subjectA' => $newsletter->subject,
+                'subjectB' => (string) $newsletter->subject_b,
+                'share' => $abTest->share($newsletter),
+                'waitHours' => $abTest->waitHours($newsletter),
+                ...$this->abResults($abTest, $newsletter),
+                'winner' => $newsletter->ab_winner,
+                'decidedAt' => LisbonTime::format($newsletter->ab_decided_at),
+            ] : null,
             'clickTracking' => $tracking->enabled(),
             ...$this->known($newsletter->sections),
         ]);
+    }
+
+    /**
+     * Os numeros das duas variantes, com a chave em minusculas.
+     *
+     * @return array{a: array{sent: int, clickers: int, rate: float}, b: array{sent: int, clickers: int, rate: float}}
+     */
+    private function abResults(AbTest $abTest, Newsletter $newsletter): array
+    {
+        $results = $abTest->results($newsletter);
+
+        return ['a' => $results[AbTest::VARIANT_A], 'b' => $results[AbTest::VARIANT_B]];
     }
 
     /** Os numeros (cliques, compras) so fazem sentido depois de arrancar o envio. */

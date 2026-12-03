@@ -34,6 +34,9 @@ import {
     update,
 } from '@/routes/admin/newsletter';
 import {
+    AB_DEFAULT_SHARE,
+    AB_DEFAULT_WAIT_HOURS,
+    AB_SHARES,
     CAMPAIGN_SEGMENTS,
     CAMPAIGN_TYPES,
     CUSTOMERS_NOTICE,
@@ -79,6 +82,8 @@ type Props = {
     audienceError?: string | null;
     /** Só depois de "Enviar": os emails por estado. */
     delivery?: DeliveryCounts | null;
+    /** A medição de cliques (o teste A/B de dois assuntos precisa dela). */
+    clickTracking?: boolean;
 };
 
 /** O valor do "Todas, em português": o Select não aceita null nem vazio. */
@@ -152,6 +157,7 @@ export function NewsletterEditor({
     audience = null,
     audienceError = null,
     delivery = null,
+    clickTracking = false,
 }: Props) {
     const editable = newsletter?.editable ?? true;
     const start = newsletter ?? initial;
@@ -166,6 +172,9 @@ export function NewsletterEditor({
             newsletter?.segment,
         ),
         locale: newsletter?.locale ?? null,
+        subject_b: newsletter?.subjectB ?? '',
+        ab_share: newsletter?.abShare ?? null,
+        ab_wait_hours: newsletter?.abWaitHours ?? null,
     });
     const typeOption = types.find((type) => type.value === form.data.type);
     const blocks = SECTION_TYPES.filter(
@@ -560,6 +569,114 @@ export function NewsletterEditor({
                             />
                             <InputError message={errors.subject} />
                         </div>
+                        {(editable || form.data.subject_b !== '') && (
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="subject-b">
+                                    Assunto B (teste A/B, opcional)
+                                </Label>
+                                <Input
+                                    id="subject-b"
+                                    value={form.data.subject_b}
+                                    maxLength={150}
+                                    disabled={
+                                        !clickTracking &&
+                                        form.data.subject_b === ''
+                                    }
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'subject_b',
+                                            event.target.value,
+                                        )
+                                    }
+                                />
+                                {!clickTracking && (
+                                    <p className="text-xs text-muted-foreground">
+                                        Liga a medição de cliques para testar
+                                        dois assuntos.
+                                    </p>
+                                )}
+                                <InputError message={errors.subject_b} />
+                                {form.data.subject_b !== '' && (
+                                    <div className="grid gap-4 sm:grid-cols-2">
+                                        <div className="grid gap-1.5">
+                                            <Label htmlFor="ab-share">
+                                                Quem recebe o teste
+                                            </Label>
+                                            <Select
+                                                value={String(
+                                                    form.data.ab_share ??
+                                                        AB_DEFAULT_SHARE,
+                                                )}
+                                                onValueChange={(value) =>
+                                                    form.setData(
+                                                        'ab_share',
+                                                        Number(value),
+                                                    )
+                                                }
+                                            >
+                                                <SelectTrigger id="ab-share">
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {AB_SHARES.map((share) => (
+                                                        <SelectItem
+                                                            key={share}
+                                                            value={String(
+                                                                share,
+                                                            )}
+                                                        >
+                                                            {share} % da
+                                                            audiência
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                            <InputError
+                                                message={errors.ab_share}
+                                            />
+                                        </div>
+                                        <div className="grid gap-1.5">
+                                            <Label htmlFor="ab-wait-hours">
+                                                Horas de espera pelos cliques
+                                            </Label>
+                                            <Input
+                                                id="ab-wait-hours"
+                                                type="number"
+                                                min={1}
+                                                max={24}
+                                                value={
+                                                    form.data.ab_wait_hours ??
+                                                    AB_DEFAULT_WAIT_HOURS
+                                                }
+                                                onChange={(event) =>
+                                                    form.setData(
+                                                        'ab_wait_hours',
+                                                        event.target.value ===
+                                                            ''
+                                                            ? null
+                                                            : Number(
+                                                                  event.target
+                                                                      .value,
+                                                              ),
+                                                    )
+                                                }
+                                            />
+                                            <InputError
+                                                message={errors.ab_wait_hours}
+                                            />
+                                        </div>
+                                        <p className="text-xs text-muted-foreground sm:col-span-2">
+                                            Metade do grupo do teste recebe o
+                                            assunto A e metade o B. Passadas as
+                                            horas, o resto da audiência recebe o
+                                            que teve mais pessoas a clicar (em
+                                            proporção). Precisa de pelo menos
+                                            100 pessoas.
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                         <div className="grid gap-1.5">
                             <Label htmlFor="preheader">
                                 Pré-cabeçalho (a frase a seguir ao assunto na
