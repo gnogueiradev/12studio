@@ -26,6 +26,7 @@ type SizeFormRow = {
     hours: string;
     minutes: string;
     weight_grams: string;
+    pieces_per_plate: string;
 };
 
 type ProductionFormData = {
@@ -46,13 +47,16 @@ const toRow = (group: SizeProduction): SizeFormRow => ({
         group.filamentWeightGrams === null
             ? ''
             : String(group.filamentWeightGrams),
+    pieces_per_plate:
+        group.piecesPerPlate === null ? '' : String(group.piecesPerPlate),
 });
 
 const sameRow = (row: SizeFormRow, other: SizeFormRow | undefined) =>
     other !== undefined &&
     row.hours === other.hours &&
     row.minutes === other.minutes &&
-    row.weight_grams === other.weight_grams;
+    row.weight_grams === other.weight_grams &&
+    row.pieces_per_plate === other.pieces_per_plate;
 
 /**
  * A aba "Produção" do produto: o tempo de impressão e a gramagem de cada
@@ -114,7 +118,7 @@ export function VariantProductionTable({ editing }: Props) {
 
     const setField = (
         index: number,
-        field: 'hours' | 'minutes' | 'weight_grams',
+        field: 'hours' | 'minutes' | 'weight_grams' | 'pieces_per_plate',
         value: string,
     ) =>
         setData(
@@ -284,6 +288,29 @@ export function VariantProductionTable({ editing }: Props) {
                                     placeholder="0"
                                 />
                             </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor={`${id}-${index}-plate`}>
+                                    Peças por prato
+                                </Label>
+                                <Input
+                                    id={`${id}-${index}-plate`}
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={1}
+                                    max={500}
+                                    className="w-24"
+                                    value={row.pieces_per_plate}
+                                    onChange={(event) =>
+                                        setField(
+                                            index,
+                                            'pieces_per_plate',
+                                            event.target.value,
+                                        )
+                                    }
+                                    placeholder="—"
+                                    aria-describedby={`${id}-${index}-plate-hint`}
+                                />
+                            </div>
                             {group.mixed && (
                                 <span className="text-xs text-warning">
                                     As variantes deste tamanho têm valores
@@ -298,9 +325,19 @@ export function VariantProductionTable({ editing }: Props) {
                                 errorFor(index, 'size_label') ??
                                 errorFor(index, 'hours') ??
                                 errorFor(index, 'minutes') ??
-                                errorFor(index, 'weight_grams')
+                                errorFor(index, 'weight_grams') ??
+                                errorFor(index, 'pieces_per_plate')
                             }
                         />
+                        <p
+                            id={`${id}-${index}-plate-hint`}
+                            className="text-xs text-muted-foreground"
+                        >
+                            Peças por prato: quantas cabem de uma vez na
+                            impressora. Com o tempo por peça, faz o prazo da
+                            montra crescer com a quantidade. Vazio = o prazo de
+                            sempre.
+                        </p>
 
                         <VariantPriceTable variants={group.variants} />
                     </fieldset>

@@ -553,6 +553,33 @@ export default function VariantForm({
                     </fieldset>
 
                     <div className="grid gap-2">
+                        <Label htmlFor="pieces_per_plate">
+                            Peças por prato
+                        </Label>
+                        <Input
+                            id="pieces_per_plate"
+                            type="number"
+                            min={1}
+                            max={500}
+                            value={data.pieces_per_plate ?? ''}
+                            onChange={(event) =>
+                                setData(
+                                    'pieces_per_plate',
+                                    event.target.value === ''
+                                        ? null
+                                        : Number(event.target.value),
+                                )
+                            }
+                            placeholder="Opcional"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                            Quantas cabem num prato da impressora. Faz o prazo
+                            da montra crescer com a quantidade.
+                        </p>
+                        <InputError message={errors.pieces_per_plate} />
+                    </div>
+
+                    <div className="grid gap-2">
                         <Label htmlFor="active_labor_minutes">
                             Trabalho ativo (min)
                         </Label>

@@ -195,6 +195,12 @@ export type ProductVariantData = {
     };
     /** Esgotada, de um produto de stock sem encomenda: o "Avisa-me quando voltar". */
     notifyWhenBack: boolean;
+    /**
+     * O prazo [min, max] de cada quantidade, no índice `qtd - 1`, feito no
+     * servidor (LeadTime). Só a quem pode comprar e onde há produção; null
+     * de resto. O seletor escolhe daqui, nunca faz a conta.
+     */
+    leadByQty: ([number, number] | null)[] | null;
 };
 
 export type ProductImageData = ResponsiveImageData & {

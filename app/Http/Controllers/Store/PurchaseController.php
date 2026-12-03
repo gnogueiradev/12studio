@@ -10,6 +10,7 @@ use App\Models\NewsletterSubscription;
 use App\Models\PromoCode;
 use App\Models\Variant;
 use App\Newsletter\Subscriptions;
+use App\Shop\LeadTime;
 use App\Store\ProductDetail;
 use App\Store\Seo;
 use App\Stripe\MultibancoReference;
@@ -35,6 +36,7 @@ class PurchaseController extends Controller
     public function __construct(
         private CustomerLoginLinks $links,
         private Subscriptions $newsletter,
+        private LeadTime $leadTime,
     ) {}
 
     public function show(Request $request, string $token): Response
@@ -193,9 +195,10 @@ class PurchaseController extends Controller
     }
 
     /**
-     * O prazo mais longo entre as linhas: o das pecas em stock, ou os dias de
-     * producao declarados no produto das feitas por encomenda. Null quando
-     * nenhuma linha promete nada.
+     * O prazo mais longo entre o das pecas em stock e o das feitas por
+     * encomenda. As por encomenda vao todas juntas ao LeadTime: os pratos de
+     * todas as linhas arrumam-se nos mesmos dias, que a impressora e uma.
+     * Null quando nenhuma linha promete nada.
      *
      * @return array{int, int}|null
      */
@@ -208,20 +211,24 @@ class PurchaseController extends Controller
         ));
         $variants = Variant::query()->with('product')->whereIn('id', $variantIds)->get()->keyBy('id');
 
-        $longest = null;
+        $ready = false;
+        $toMake = [];
 
         foreach ($lines as $line) {
-            $days = match ($line['fulfillment_mode'] ?? null) {
-                'in_stock' => ProductDetail::READY_DAYS,
-                'made_to_order' => ($product = $variants->get($line['variant_id'] ?? 0)?->product) === null
-                    ? null
-                    : ProductDetail::leadDays($product, 'made_to_order'),
-                default => null,
-            };
+            $mode = $line['fulfillment_mode'] ?? null;
 
-            if ($days !== null && ($longest === null || $days[1] > $longest[1])) {
-                $longest = $days;
+            if ($mode === 'in_stock') {
+                $ready = true;
+            } elseif ($mode === 'made_to_order' && ($variant = $variants->get($line['variant_id'] ?? 0)) !== null) {
+                $toMake[] = ['variant' => $variant, 'qty' => (int) ($line['qty'] ?? 1)];
             }
+        }
+
+        $made = $toMake === [] ? null : $this->leadTime->forLines($toMake);
+        $longest = $ready ? ProductDetail::READY_DAYS : null;
+
+        if ($made !== null && ($longest === null || $made[1] > $longest[1])) {
+            $longest = $made;
         }
 
         return $longest;

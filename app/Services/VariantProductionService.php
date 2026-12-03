@@ -35,7 +35,7 @@ class VariantProductionService
      * SQLite nao sabe fazer com acentos. O pedido ja garantiu que cada tamanho
      * e do produto e aparece uma vez.
      *
-     * @param  list<array{size_label: string|null, values: array{printing_time_minutes: int|null, filament_weight_grams: int|null}}>  $sizes
+     * @param  list<array{size_label: string|null, values: array{printing_time_minutes: int|null, filament_weight_grams: int|null, pieces_per_plate?: int|null}}>  $sizes
      * @return int Quantas variantes ficaram com os valores.
      */
     public function updateProduction(Product $product, array $sizes): int

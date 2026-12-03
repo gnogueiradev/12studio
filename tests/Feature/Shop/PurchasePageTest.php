@@ -186,6 +186,32 @@ class PurchasePageTest extends TestCase
         $this->open($checkout)->assertInertia(fn (Assert $page) => $page->where('purchase.leadDays', [5, 7]));
     }
 
+    public function test_lead_packs_plates_of_all_lines_together(): void
+    {
+        // Duas linhas de duas esculturas (4 h por peça, 2 por prato): um prato
+        // de 8 h cada, que não cabem os dois num dia de 10 h.
+        $product = Product::factory()->madeToOrder()->create(['production_time_days' => 1]);
+        $one = Variant::factory()->for($product)->create(['printing_time_minutes' => 240, 'pieces_per_plate' => 2]);
+        $two = Variant::factory()->for($product)->create(['printing_time_minutes' => 240, 'pieces_per_plate' => 2]);
+
+        $order = Order::factory()->paid()->create();
+        $line = fn (Variant $variant): array => [
+            'variant_id' => $variant->id,
+            'product_name' => 'Escultura',
+            'variant_label' => null,
+            'qty' => 2,
+            'line_total_cents' => 1000,
+            'fulfillment_mode' => 'made_to_order',
+        ];
+        $checkout = $this->checkout([
+            'order_id' => $order->id,
+            'status' => 'completed',
+            'items_snapshot' => [$line($one), $line($two)],
+        ]);
+
+        $this->open($checkout)->assertInertia(fn (Assert $page) => $page->where('purchase.leadDays', [2, 4]));
+    }
+
     public function test_an_unknown_token_is_not_found(): void
     {
         $this->get('/compra/'.str_repeat('a', 64))->assertNotFound();

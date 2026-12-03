@@ -1,10 +1,14 @@
 import type { VariantRow } from '@/types/catalog';
 
-/** O tempo de impressão e a gramagem da peça — os mesmos para todas as variantes. */
+/**
+ * O tempo de impressão, a gramagem e as peças por prato da peça — os mesmos
+ * para todas as variantes de um tamanho.
+ */
 export type ProductProduction = {
     /** Total em minutos: "1h30" são 90, nunca 1,30. */
     printingTimeMinutes: number | null;
     filamentWeightGrams: number | null;
+    piecesPerPlate: number | null;
 };
 
 /**
@@ -21,6 +25,7 @@ export function productProduction(variants: VariantRow[]): ProductProduction {
     return {
         printingTimeMinutes: reference?.printingTimeMinutes ?? null,
         filamentWeightGrams: reference?.filamentWeightGrams ?? null,
+        piecesPerPlate: reference?.piecesPerPlate ?? null,
     };
 }
 
@@ -34,7 +39,11 @@ export function newVariantProduction(
     variants: VariantRow[],
 ): ProductProduction {
     return productionBySize(variants).length > 1
-        ? { printingTimeMinutes: null, filamentWeightGrams: null }
+        ? {
+              printingTimeMinutes: null,
+              filamentWeightGrams: null,
+              piecesPerPlate: null,
+          }
         : productProduction(variants);
 }
 
@@ -53,7 +62,8 @@ export type SizeProduction = ProductProduction & {
     sizeLabel: string | null;
     variants: VariantRow[];
     /**
-     * As variantes deste tamanho não concordam no tempo ou na gramagem —
+     * As variantes deste tamanho não concordam no tempo, na gramagem ou nas
+     * peças por prato —
      * dados de antes de a aba ser por tamanho. Guardar iguala-as.
      */
     mixed: boolean;
@@ -78,6 +88,7 @@ export function productionBySize(variants: VariantRow[]): SizeProduction[] {
                 variants: [variant],
                 printingTimeMinutes: variant.printingTimeMinutes,
                 filamentWeightGrams: variant.filamentWeightGrams,
+                piecesPerPlate: variant.piecesPerPlate,
                 mixed: false,
             });
 
@@ -87,7 +98,8 @@ export function productionBySize(variants: VariantRow[]): SizeProduction[] {
         group.variants.push(variant);
         group.mixed ||=
             variant.printingTimeMinutes !== group.printingTimeMinutes ||
-            variant.filamentWeightGrams !== group.filamentWeightGrams;
+            variant.filamentWeightGrams !== group.filamentWeightGrams ||
+            variant.piecesPerPlate !== group.piecesPerPlate;
     }
 
     return [...groups.values()];

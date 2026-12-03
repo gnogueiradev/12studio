@@ -516,6 +516,63 @@ class VariantProductionTest extends TestCase
      *
      * @return array{size_label: string|null, hours: int|null, minutes: int|null, weight_grams: int|null}
      */
+    /**
+     * As peças que cabem num prato vão para todas as variantes do tamanho,
+     * como o tempo; um tamanho que não as manda fica como estava.
+     */
+    public function test_pieces_per_plate_reach_every_variant_of_the_size(): void
+    {
+        $small = Variant::factory()->for($this->product)->create(['size_label' => '10cm']);
+        $smallBlack = Variant::factory()->for($this->product)->create(['size_label' => '10cm']);
+        $big = Variant::factory()->for($this->product)->create(['size_label' => '20cm', 'pieces_per_plate' => 1]);
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.produtos.variantes.producao', $this->product), ['sizes' => [
+                [...self::sizeRow('10cm', 1, 0, 20), 'pieces_per_plate' => 4],
+                self::sizeRow('20cm', 3, 0, 80),
+            ]])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(4, $small->refresh()->pieces_per_plate);
+        $this->assertSame(4, $smallBlack->refresh()->pieces_per_plate);
+        $this->assertSame(1, $big->refresh()->pieces_per_plate);
+    }
+
+    public function test_an_empty_pieces_per_plate_clears_it(): void
+    {
+        $variant = Variant::factory()->for($this->product)->create(['pieces_per_plate' => 4]);
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.produtos.variantes.producao', $this->product), ['sizes' => [
+                [...self::sizeRow(null, 1, 0, 20), 'pieces_per_plate' => null],
+            ]])
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull($variant->refresh()->pieces_per_plate);
+    }
+
+    public function test_zero_pieces_per_plate_is_refused(): void
+    {
+        $variant = Variant::factory()->for($this->product)->create(['pieces_per_plate' => 4]);
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.produtos.variantes.producao', $this->product), ['sizes' => [
+                [...self::sizeRow(null, 1, 0, 20), 'pieces_per_plate' => 0],
+            ]])
+            ->assertSessionHasErrors(['sizes.0.pieces_per_plate']);
+
+        $this->assertSame(4, $variant->refresh()->pieces_per_plate);
+    }
+
+    public function test_the_edit_page_sends_the_pieces_per_plate(): void
+    {
+        Variant::factory()->for($this->product)->create(['pieces_per_plate' => 6]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.produtos.edit', $this->product))
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('editing.variants.0.piecesPerPlate', 6));
+    }
+
     private static function sizeRow(?string $label, ?int $hours, ?int $minutes, ?int $grams): array
     {
         return ['size_label' => $label, 'hours' => $hours, 'minutes' => $minutes, 'weight_grams' => $grams];

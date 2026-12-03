@@ -62,6 +62,13 @@ class PricingSettings
 
     public const KEY_FILAMENT_REFERENCE_TOLERANCE_BP = 'pricing.filament_reference_tolerance_bp';
 
+    public const KEY_PRINT_HOURS_PER_DAY = 'pricing.print_hours_per_day';
+
+    /** Os limites das horas de impressao por dia: um dia util nao tem mais de 24. */
+    public const PRINT_HOURS_PER_DAY_MIN = 1;
+
+    public const PRINT_HOURS_PER_DAY_MAX = 24;
+
     /**
      * Os tres niveis de preco e as duas chaves de cada um: lucro por hora de
      * impressora (micros) e lucro minimo por trabalho (centimos). Um mapa e nao
@@ -105,6 +112,7 @@ class PricingSettings
         self::KEY_WHOLESALE_SHARE_OF_RECOMMENDED_BP,
         self::KEY_WHOLESALE_FLOOR_MARKUP_BP,
         self::KEY_FILAMENT_REFERENCE_TOLERANCE_BP,
+        self::KEY_PRINT_HOURS_PER_DAY,
         'pricing.tier_minimum_profit_micros_per_hour',
         'pricing.tier_minimum_job_profit_cents',
         'pricing.tier_recommended_profit_micros_per_hour',
@@ -234,6 +242,22 @@ class PricingSettings
     }
 
     /**
+     * Quantas horas as impressoras imprimem num dia util: a capacidade com que
+     * o LeadTime arruma os pratos em dias. Um valor gravado fora de 1-24, ou
+     * que nao seja inteiro, nao vira um prazo absurdo: volta ao config (10).
+     */
+    public function printHoursPerDay(): int
+    {
+        $value = $this->settings->get(self::KEY_PRINT_HOURS_PER_DAY);
+
+        if (is_int($value) && $value >= self::PRINT_HOURS_PER_DAY_MIN && $value <= self::PRINT_HOURS_PER_DAY_MAX) {
+            return $value;
+        }
+
+        return (int) config('pricing.print_hours_per_day');
+    }
+
+    /**
      * A maquina imaginaria, para quando nao ha nenhuma impressora ativa.
      *
      * Nao sao definicoes e nao aparecem no formulario: leem o config direto.
@@ -294,6 +318,7 @@ class PricingSettings
      *     wholesale_share_percent: string,
      *     wholesale_floor_percent: string,
      *     filament_reference_tolerance_percent: string,
+     *     print_hours_per_day: int,
      * }
      */
     public function toForm(): array
@@ -312,6 +337,7 @@ class PricingSettings
             'wholesale_share_percent' => Rate::toPercent($this->wholesaleShareOfRecommendedBp()),
             'wholesale_floor_percent' => Rate::toPercent($this->wholesaleFloorMarkupBp()),
             'filament_reference_tolerance_percent' => Rate::toPercent($this->filamentReferenceToleranceBp()),
+            'print_hours_per_day' => $this->printHoursPerDay(),
 
             'electricity_price' => Micros::toDecimal($this->electricityPriceMicrosPerKwh()),
             'labor_rate' => Micros::toDecimal($this->laborRateMicrosPerHour(), 2),
@@ -350,6 +376,7 @@ class PricingSettings
             self::KEY_WHOLESALE_SHARE_OF_RECOMMENDED_BP => Rate::fromPercent((string) $form['wholesale_share_percent']),
             self::KEY_WHOLESALE_FLOOR_MARKUP_BP => Rate::fromPercent((string) $form['wholesale_floor_percent']),
             self::KEY_FILAMENT_REFERENCE_TOLERANCE_BP => Rate::fromPercent((string) $form['filament_reference_tolerance_percent']),
+            self::KEY_PRINT_HOURS_PER_DAY => (int) $form['print_hours_per_day'],
 
             self::KEY_ELECTRICITY_PRICE_MICROS_PER_KWH => Micros::fromDecimal((string) $form['electricity_price']),
             self::KEY_LABOR_RATE_MICROS_PER_HOUR => Micros::fromDecimal((string) $form['labor_rate']),

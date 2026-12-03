@@ -352,6 +352,8 @@ export type VariantRow = {
     filamentWeightGrams: number | null;
     /** Total em minutos: "1h30" são 90, nunca 1,30. */
     printingTimeMinutes: number | null;
+    /** Quantas cabem num prato da impressora; null = o prazo de sempre. */
+    piecesPerPlate: number | null;
     /** Null = a impressora predefinida. */
     printerProfileId: number | null;
     /** Decimais em euros; saco, caixa, etiqueta. */
@@ -391,6 +393,7 @@ export type VariantFormData = {
     wholesale_price: string;
     filament_weight_grams: number | null;
     printing_time_minutes: number | null;
+    pieces_per_plate: number | null;
     printer_profile_id: number | null;
     packaging_cost: string;
     components_cost: string;

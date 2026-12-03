@@ -56,6 +56,24 @@ export function BuyBox({
     // encomenda (Buyable): diz-se antes de adicionar, não depois.
     const beyondReady =
         variant.buy.mode === 'in_stock' && quantity > variant.buy.ready;
+    // O prazo desta quantidade, da tabela do servidor. Acima do stock vale o
+    // dela (a linha passa toda a encomenda); sem tabela, o da página.
+    const lead = variant.leadByQty?.[quantity - 1] ?? null;
+    const beyondLead = lead ?? product.orderLeadDays;
+    // Por encomenda: só quando o prazo desta variante, nesta quantidade, não
+    // é o que o bloco da página já diz (o da variante predefinida, com uma
+    // peça). Cresce com os pratos que a quantidade ocupa, e uma variante
+    // maior pode já ter outro prazo com uma peça só. Sem dados dos pratos é
+    // igual ao da página, e nada aparece.
+    const pageLead = product.leadDays;
+    const leadForQty =
+        variant.buy.mode === 'made_to_order' &&
+        lead !== null &&
+        (pageLead === null ||
+            lead[0] !== pageLead[0] ||
+            lead[1] !== pageLead[1])
+            ? lead
+            : null;
     const fields = product.personalization?.fields ?? [];
     const surcharge = product.personalization?.surcharge ?? null;
 
@@ -210,16 +228,22 @@ export function BuyBox({
                         aria-live="polite"
                         className={cn(
                             'text-sm text-muted-foreground',
-                            !beyondReady && 'sr-only',
+                            !beyondReady && !leadForQty && 'sr-only',
                         )}
                     >
                         {beyondReady &&
                             t.choice('cart.beyond_ready', variant.buy.ready)}
                         {beyondReady &&
-                            product.orderLeadDays &&
+                            beyondLead &&
                             ` ${t('detail.lead.made_to_order', {
-                                min: product.orderLeadDays[0],
-                                max: product.orderLeadDays[1],
+                                min: beyondLead[0],
+                                max: beyondLead[1],
+                            })}.`}
+                        {leadForQty &&
+                            `${t.choice('detail.lead.for_quantity', quantity, {
+                                qty: quantity,
+                                min: leadForQty[0],
+                                max: leadForQty[1],
                             })}.`}
                     </p>
                     <InputError message={errors.qty} />

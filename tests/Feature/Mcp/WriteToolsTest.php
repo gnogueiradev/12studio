@@ -416,6 +416,25 @@ class WriteToolsTest extends TestCase
         $this->assertSame(1990, $variant->price_cents);
     }
 
+    public function test_variant_update_saves_the_pieces_per_plate_and_product_get_shows_them(): void
+    {
+        $variant = $this->variant();
+
+        $this->writer()->tool(VariantUpdateTool::class, ['variant_id' => $variant->id, 'pieces_per_plate' => 6])
+            ->assertOk();
+
+        $this->assertSame(6, $variant->refresh()->pieces_per_plate);
+
+        $this->writer()->tool(ProductGetTool::class, ['id' => $variant->product_id])
+            ->assertOk()
+            ->assertSee('"pieces_per_plate":6', false);
+
+        $this->writer()->tool(VariantUpdateTool::class, ['variant_id' => $variant->id, 'pieces_per_plate' => 0])
+            ->assertHasErrors();
+
+        $this->assertSame(6, $variant->refresh()->pieces_per_plate);
+    }
+
     public function test_variant_create_checks_the_color_exists_in_the_material(): void
     {
         $product = Product::factory()->create();

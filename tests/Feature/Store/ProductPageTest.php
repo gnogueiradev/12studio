@@ -124,6 +124,79 @@ class ProductPageTest extends TestCase
             ->where('product.variants.0.buy', self::OFF));
     }
 
+    /** Uma escultura por encomenda: 4 h por peça, 2 por prato, 1 dia de base. */
+    private function escultura(): Product
+    {
+        $product = Product::factory()->madeToOrder()->create([
+            'name' => 'Escultura',
+            'slug' => 'escultura',
+            'production_time_days' => 1,
+        ]);
+        Variant::factory()->for($product)->isDefault()->create(['printing_time_minutes' => 240, 'pieces_per_plate' => 2]);
+
+        return $product;
+    }
+
+    public function test_each_variant_carries_its_lead_per_quantity(): void
+    {
+        $this->fakeStripe();
+        $this->shopMode('on');
+        $this->escultura();
+
+        $this->get('/produtos/escultura')->assertInertia(fn (Assert $page) => $page
+            ->has('product.variants.0.leadByQty', 20)
+            ->where('product.variants.0.leadByQty.0', [1, 3])
+            ->where('product.variants.0.leadByQty.9', [5, 7])
+            ->where('product.leadDays', [1, 3]));
+    }
+
+    public function test_beyond_the_stock_the_lead_is_that_of_the_whole_quantity(): void
+    {
+        // Pronta a enviar, com encomenda: acima das 3 em stock a linha passa
+        // toda a encomenda, e o aviso do seletor lê o prazo dessa quantidade.
+        $this->fakeStripe();
+        $this->shopMode('on');
+        $product = Product::factory()->create([
+            'slug' => 'escultura',
+            'production_time_days' => 1,
+            'allow_backorder' => true,
+        ]);
+        Variant::factory()->for($product)->isDefault()->create(['stock' => 3, 'printing_time_minutes' => 240, 'pieces_per_plate' => 2]);
+
+        $this->get('/produtos/escultura')->assertInertia(fn (Assert $page) => $page
+            ->where('product.variants.0.buy.ready', 3)
+            ->where('product.variants.0.leadByQty.3', [2, 4])
+            ->where('product.variants.0.leadByQty.9', [5, 7])
+            ->where('product.orderLeadDays', [1, 3]));
+    }
+
+    public function test_a_bigger_variant_carries_its_own_lead_for_one_piece(): void
+    {
+        // A página diz o prazo da predefinida (S: 1 h, 4 por prato). O XL
+        // leva 12 h numa peça só, mais do que um dia de 10 h: o seletor tem de
+        // receber o prazo dele já com uma peça, como o carrinho o vai dizer.
+        $this->fakeStripe();
+        $this->shopMode('on');
+        $product = Product::factory()->madeToOrder()->create(['slug' => 'escultura', 'production_time_days' => 3]);
+        Variant::factory()->for($product)->isDefault()->create(['size_label' => 'S', 'printing_time_minutes' => 60, 'pieces_per_plate' => 4]);
+        Variant::factory()->for($product)->create(['size_label' => 'XL', 'printing_time_minutes' => 720, 'pieces_per_plate' => 1]);
+
+        $this->get('/produtos/escultura')->assertInertia(fn (Assert $page) => $page
+            ->where('product.leadDays', [3, 5])
+            ->where('product.variants.0.leadByQty.0', [3, 5])
+            ->where('product.variants.1.leadByQty.0', [4, 6]));
+    }
+
+    public function test_lead_per_quantity_is_hidden_when_the_shop_is_closed(): void
+    {
+        $this->fakeStripe();
+        $this->escultura();
+
+        $this->get('/produtos/escultura')->assertInertia(fn (Assert $page) => $page
+            ->where('storefront.shop', false)
+            ->where('product.variants.0.leadByQty', null));
+    }
+
     public function test_with_buying_off_the_page_carries_no_buying_data(): void
     {
         $this->fakeStripe();

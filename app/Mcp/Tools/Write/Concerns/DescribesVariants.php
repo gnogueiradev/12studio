@@ -19,7 +19,7 @@ trait DescribesVariants
     protected const VARIANT_FIELDS = [
         'sku', 'color_id', 'material_id', 'size_label',
         'normal_price', 'sale_price', 'wholesale_price',
-        'filament_weight_grams', 'printing_time_minutes', 'printer_profile_id',
+        'filament_weight_grams', 'printing_time_minutes', 'pieces_per_plate', 'printer_profile_id',
         'packaging_cost', 'components_cost', 'active_labor_minutes',
         'low_stock_threshold', 'is_default', 'active',
     ];
@@ -39,6 +39,7 @@ trait DescribesVariants
             'wholesale_price' => $schema->string()->description('Preço de revenda, não acima do preço de venda. "" tira-o.'),
             'filament_weight_grams' => $schema->integer()->min(0)->max(99999)->description('Gramas de filamento por peça.'),
             'printing_time_minutes' => $schema->integer()->min(0)->max(59999)->description('Minutos de impressão por peça.'),
+            'pieces_per_plate' => $schema->integer()->min(1)->max(500)->description('Quantas peças desta variante cabem num prato da impressora. Faz o prazo crescer com a quantidade.'),
             'printer_profile_id' => $schema->integer()->description('Impressora (vazio = a predefinida).'),
             'packaging_cost' => $schema->string()->description('Custo de embalagem em euros.'),
             'components_cost' => $schema->string()->description('Custo de componentes (ímanes, argolas…) em euros.'),
@@ -67,6 +68,7 @@ trait DescribesVariants
             'wholesale_price' => $this->decimalOrNull($variant->wholesale_price_cents),
             'filament_weight_grams' => $variant->filament_weight_grams,
             'printing_time_minutes' => $variant->printing_time_minutes,
+            'pieces_per_plate' => $variant->pieces_per_plate,
             'printer_profile_id' => $variant->printer_profile_id,
             'packaging_cost' => $this->decimalOrNull($variant->packaging_cost_cents),
             'components_cost' => $this->decimalOrNull($variant->components_cost_cents),
