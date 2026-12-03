@@ -60,10 +60,20 @@ export function BuyBox({
     // dela (a linha passa toda a encomenda); sem tabela, o da página.
     const lead = variant.leadByQty?.[quantity - 1] ?? null;
     const beyondLead = lead ?? product.orderLeadDays;
-    // Por encomenda, com mais de uma peça: o prazo pode crescer com os
-    // pratos que a quantidade ocupa. Com uma, o bloco da página já o diz.
+    // Por encomenda: só quando o prazo desta variante, nesta quantidade, não
+    // é o que o bloco da página já diz (o da variante predefinida, com uma
+    // peça). Cresce com os pratos que a quantidade ocupa, e uma variante
+    // maior pode já ter outro prazo com uma peça só. Sem dados dos pratos é
+    // igual ao da página, e nada aparece.
+    const pageLead = product.leadDays;
     const leadForQty =
-        variant.buy.mode === 'made_to_order' && quantity > 1 ? lead : null;
+        variant.buy.mode === 'made_to_order' &&
+        lead !== null &&
+        (pageLead === null ||
+            lead[0] !== pageLead[0] ||
+            lead[1] !== pageLead[1])
+            ? lead
+            : null;
     const fields = product.personalization?.fields ?? [];
     const surcharge = product.personalization?.surcharge ?? null;
 
@@ -230,7 +240,7 @@ export function BuyBox({
                                 max: beyondLead[1],
                             })}.`}
                         {leadForQty &&
-                            `${t('detail.lead.for_quantity', {
+                            `${t.choice('detail.lead.for_quantity', quantity, {
                                 qty: quantity,
                                 min: leadForQty[0],
                                 max: leadForQty[1],

@@ -170,6 +170,23 @@ class ProductPageTest extends TestCase
             ->where('product.orderLeadDays', [1, 3]));
     }
 
+    public function test_a_bigger_variant_carries_its_own_lead_for_one_piece(): void
+    {
+        // A página diz o prazo da predefinida (S: 1 h, 4 por prato). O XL
+        // leva 12 h numa peça só, mais do que um dia de 10 h: o seletor tem de
+        // receber o prazo dele já com uma peça, como o carrinho o vai dizer.
+        $this->fakeStripe();
+        $this->shopMode('on');
+        $product = Product::factory()->madeToOrder()->create(['slug' => 'escultura', 'production_time_days' => 3]);
+        Variant::factory()->for($product)->isDefault()->create(['size_label' => 'S', 'printing_time_minutes' => 60, 'pieces_per_plate' => 4]);
+        Variant::factory()->for($product)->create(['size_label' => 'XL', 'printing_time_minutes' => 720, 'pieces_per_plate' => 1]);
+
+        $this->get('/produtos/escultura')->assertInertia(fn (Assert $page) => $page
+            ->where('product.leadDays', [3, 5])
+            ->where('product.variants.0.leadByQty.0', [3, 5])
+            ->where('product.variants.1.leadByQty.0', [4, 6]));
+    }
+
     public function test_lead_per_quantity_is_hidden_when_the_shop_is_closed(): void
     {
         $this->fakeStripe();

@@ -117,7 +117,7 @@ return [
         'lead' => [
             'ready' => 'Envío en :min–:max días laborables',
             'made_to_order' => 'Se fabrica en :min–:max días laborables',
-            'for_quantity' => 'Para :qty piezas: se fabrica en :min–:max días laborables',
+            'for_quantity' => '{1} Para 1 pieza: se fabrica en :min–:max días laborables|[2,*] Para :qty piezas: se fabrica en :min–:max días laborables',
         ],
         'personalizable' => 'Personalizable: :fields',
         'surcharge' => '+ :price por la personalización',

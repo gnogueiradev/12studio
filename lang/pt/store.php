@@ -124,7 +124,7 @@ return [
         'lead' => [
             'ready' => 'Envio em :min–:max dias úteis',
             'made_to_order' => 'Produzido em :min–:max dias úteis',
-            'for_quantity' => 'Para :qty peças: produzido em :min–:max dias úteis',
+            'for_quantity' => '{1} Para 1 peça: produzido em :min–:max dias úteis|[2,*] Para :qty peças: produzido em :min–:max dias úteis',
         ],
         'personalizable' => 'Personalizável: :fields',
         'surcharge' => '+ :price pela personalização',
