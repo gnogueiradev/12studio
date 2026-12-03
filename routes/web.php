@@ -326,6 +326,10 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('definicoes.precos');
         Route::patch('definicoes/marca', [Admin\SettingController::class, 'updateBrand'])
             ->name('definicoes.marca');
+        // O logotipo e o do tema da montra: so o dono, como o Tema.
+        Route::patch('definicoes/logotipo', [Admin\SettingController::class, 'updateLogo'])
+            ->middleware('owner')
+            ->name('definicoes.logotipo');
         Route::get('definicoes/producao', [Admin\SettingController::class, 'production'])
             ->name('definicoes.producao');
 

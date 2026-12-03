@@ -96,4 +96,38 @@ class ThemeSettingsTest extends TestCase
 
         $this->get(route('home'))->assertSee('<style id="store-theme">', false);
     }
+
+    /**
+     * O logotipo tambem se escolhe nas Definicoes, e "repor o tema" quer dizer
+     * as cores e as letras: apagar o logotipo de caminho surpreendia o dono.
+     */
+    public function test_reset_keeps_logo_and_favicon(): void
+    {
+        $this->saveTheme([
+            'light' => ['primary' => '#112233'],
+            'radius' => 'round',
+            'logo' => 5,
+            'favicon' => 6,
+        ]);
+
+        $this->actingAs(User::factory()->owner()->create())
+            ->delete(route('admin.montra.tema.reset'))
+            ->assertRedirect(route('admin.montra.tema.edit'));
+
+        $theme = app(ThemeSettings::class);
+        $this->assertFalse($theme->isCustom());
+        $this->assertSame(ThemeSettings::DEFAULTS['light'], $theme->values()['light']);
+        $this->assertSame(5, $theme->values()['logo']);
+        $this->assertSame(6, $theme->values()['favicon']);
+    }
+
+    public function test_reset_without_logo_or_favicon_forgets_the_theme(): void
+    {
+        $this->saveTheme(['radius' => 'round']);
+
+        $this->actingAs(User::factory()->owner()->create())
+            ->delete(route('admin.montra.tema.reset'));
+
+        $this->assertNull(app(SettingService::class)->get(ThemeSettings::KEY));
+    }
 }

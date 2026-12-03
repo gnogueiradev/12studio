@@ -76,6 +76,86 @@ class BrandSettingsTest extends TestCase
             ->where('brand.logo', null));
     }
 
+    public function test_owner_sets_the_logo_from_settings(): void
+    {
+        $media = Media::factory()->create();
+
+        $this->actingAs(User::factory()->owner()->create())
+            ->patch(route('admin.definicoes.logotipo'), ['logo' => $media->id])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('admin.definicoes.index'));
+
+        $theme = app(ThemeSettings::class);
+        $this->assertSame($media->id, $theme->values()['logo']);
+        // So o logotipo: o tema continua o de origem, e a montra nao passa a
+        // levar um <style> com as cores de sempre fixadas.
+        $this->assertSame(ThemeSettings::DEFAULTS['light'], $theme->values()['light']);
+        $this->assertFalse($theme->isCustom());
+        $this->assertSame(['logo' => $media->id], app(SettingService::class)->get(ThemeSettings::KEY));
+    }
+
+    public function test_logo_from_settings_keeps_the_saved_theme(): void
+    {
+        app(SettingService::class)->set(ThemeSettings::KEY, ['light' => ['primary' => '#112233'], 'favicon' => 7]);
+        $media = Media::factory()->create();
+
+        $this->actingAs(User::factory()->owner()->create())
+            ->patch(route('admin.definicoes.logotipo'), ['logo' => $media->id])
+            ->assertSessionHasNoErrors();
+
+        $values = app(ThemeSettings::class)->values();
+        $this->assertSame('#112233', $values['light']['primary']);
+        $this->assertSame(7, $values['favicon']);
+        $this->assertSame($media->id, $values['logo']);
+    }
+
+    public function test_admin_who_is_not_owner_cannot_set_the_logo(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $media = Media::factory()->create();
+
+        $this->actingAs($admin)
+            ->patch(route('admin.definicoes.logotipo'), ['logo' => $media->id])
+            ->assertForbidden();
+
+        $this->assertNull(app(ThemeSettings::class)->values()['logo']);
+
+        $this->actingAs($admin)
+            ->get(route('admin.definicoes.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('canEditLogo', false));
+    }
+
+    public function test_the_settings_page_shows_the_logo_to_the_owner(): void
+    {
+        $media = Media::factory()->create(['path' => 'media/x.png']);
+        app(SettingService::class)->set(ThemeSettings::KEY, ['logo' => $media->id]);
+
+        $this->actingAs(User::factory()->owner()->create())
+            ->get(route('admin.definicoes.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canEditLogo', true)
+                ->where('logo', ['id' => $media->id, 'url' => '/storage/media/x.png']));
+    }
+
+    public function test_logo_can_be_removed(): void
+    {
+        $media = Media::factory()->create();
+        app(SettingService::class)->set(ThemeSettings::KEY, ['logo' => $media->id]);
+
+        $this->actingAs(User::factory()->owner()->create())
+            ->patch(route('admin.definicoes.logotipo'), ['logo' => null])
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull(app(ThemeSettings::class)->values()['logo']);
+    }
+
+    public function test_the_logo_must_be_an_existing_media(): void
+    {
+        $this->actingAs(User::factory()->owner()->create())
+            ->patch(route('admin.definicoes.logotipo'), ['logo' => 999])
+            ->assertSessionHasErrors('logo');
+    }
+
     public function test_the_html_title_uses_the_brand(): void
     {
         $this->rename('Oficina do Rui');

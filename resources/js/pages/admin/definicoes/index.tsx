@@ -16,13 +16,17 @@ import {
 import { useUnsavedChanges } from '@/hooks/use-unsaved-changes';
 import { formatCentsIn } from '@/lib/money';
 import type { Option } from '@/lib/options';
-import { index, marca, update } from '@/routes/admin/definicoes';
+import { index, logotipo, marca, update } from '@/routes/admin/definicoes';
 
 type Props = {
     settings: { currency: string };
     currencies: Option[];
     /** Com o `logo`, como o `brand` partilhado que esta prop tapa. */
     brand: BrandForm & { logo: string | null };
+    /** O logotipo do tema da montra: o id na biblioteca e o URL. */
+    logo: { id: number | null; url: string | null };
+    /** Só o dono muda o logotipo (como o Tema). */
+    canEditLogo: boolean;
 };
 
 /** Só o que o formulário da marca edita: o logotipo tem o seu. */
@@ -32,6 +36,14 @@ const brandFields = ({ name, tagline }: BrandForm): BrandForm => ({
 });
 
 /**
+ * Um pedido da barra de guardar. Chama `next` só quando acabou bem — o
+ * seguinte começa depois de este fechar de vez (começado no onSuccess,
+ * cancelava a visita que ainda está a fechar), e um erro pára a cadeia: o
+ * que falta fica por guardar.
+ */
+type SaveStep = (next: () => void) => void;
+
+/**
  * O preço de exemplo da pré-visualização. Um valor com cêntimos e com
  * separador de milhares nenhum: chega para se ver o símbolo mudar de lado
  * (24,90 € → 24,90 £) sem distrair com um número grande.
@@ -39,13 +51,24 @@ const brandFields = ({ name, tagline }: BrandForm): BrandForm => ({
 const EXAMPLE_CENTS = 2490;
 
 /**
- * Definições → Geral: a identidade da loja e a moeda. Um formulário e uma
- * barra de guardar, mas dois pedidos — cada parte tem a sua rota e a sua
- * validação (ver SettingController) —, e só o da parte que mudou.
+ * Definições → Geral: a identidade da loja, o logotipo e a moeda. Um
+ * formulário e uma barra de guardar, mas um pedido por parte — cada uma tem a
+ * sua rota e a sua validação (ver SettingController) —, e só o das partes que
+ * mudaram.
  */
-export default function SettingsIndex({ settings, currencies, brand }: Props) {
+export default function SettingsIndex({
+    settings,
+    currencies,
+    brand,
+    logo,
+    canEditLogo,
+}: Props) {
     const brandForm = useForm<BrandForm>(brandFields(brand));
+    const logoForm = useForm<{ logo: number | null }>({ logo: logo.id });
     const currencyForm = useForm({ currency: settings.currency });
+
+    /** A miniatura do logotipo escolhido, gravado ou ainda não. */
+    const [logoSrc, setLogoSrc] = useState(logo.url);
 
     /**
      * O texto da última gravação bem-sucedida, ou null. O toast do servidor
@@ -61,44 +84,15 @@ export default function SettingsIndex({ settings, currencies, brand }: Props) {
     const brandDirty =
         brandForm.data.name !== brand.name ||
         brandForm.data.tagline !== brand.tagline;
+    const logoDirty = canEditLogo && logoForm.data.logo !== logo.id;
     const currencyDirty = currencyForm.data.currency !== settings.currency;
-    const dirty = brandDirty || currencyDirty;
-    const processing = brandForm.processing || currencyForm.processing;
+    const dirty = brandDirty || logoDirty || currencyDirty;
+    const processing =
+        brandForm.processing || logoForm.processing || currencyForm.processing;
 
     useUnsavedChanges(dirty);
 
-    const saveCurrency = () => {
-        const currency = currencyForm.data.currency;
-
-        currencyForm.patch(update().url, {
-            preserveScroll: true,
-            onSuccess: (page) => {
-                const fresh = {
-                    currency: (page.props as unknown as Props).settings
-                        .currency,
-                };
-
-                currencyForm.setData(fresh);
-                currencyForm.setDefaults(fresh);
-                setSaved(
-                    `Guardado. A loja passa a mostrar ${formatCentsIn(EXAMPLE_CENTS, currency)}.`,
-                );
-                // O prefetch da barra lateral guardou as páginas com as props
-                // de antes de gravar.
-                router.flushAll();
-            },
-        });
-    };
-
-    const submit = (event: React.FormEvent) => {
-        event.preventDefault();
-
-        if (!brandDirty) {
-            saveCurrency();
-
-            return;
-        }
-
+    const saveBrand: SaveStep = (next) => {
         let ok = false;
 
         brandForm.patch(marca().url, {
@@ -111,26 +105,83 @@ export default function SettingsIndex({ settings, currencies, brand }: Props) {
                 ok = true;
                 brandForm.setData(fresh);
                 brandForm.setDefaults(fresh);
+                // O prefetch da barra lateral guardou as páginas com as props
+                // de antes de gravar.
                 router.flushAll();
-
-                if (!currencyDirty) {
-                    setSaved('Guardado.');
-                }
             },
-            // A moeda só depois de a identidade acabar de vez: começado no
-            // onSuccess, o segundo pedido cancelava a visita que ainda está a
-            // fechar. Se a identidade falhar, a moeda fica por guardar.
-            onFinish: () => {
-                if (ok && currencyDirty) {
-                    saveCurrency();
-                }
-            },
+            onFinish: () => ok && next(),
         });
+    };
+
+    const saveLogo: SaveStep = (next) => {
+        let ok = false;
+
+        logoForm.patch(logotipo().url, {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const fresh = (page.props as unknown as Props).logo;
+
+                ok = true;
+                logoForm.setData({ logo: fresh.id });
+                logoForm.setDefaults({ logo: fresh.id });
+                setLogoSrc(fresh.url);
+                router.flushAll();
+            },
+            onFinish: () => ok && next(),
+        });
+    };
+
+    const saveCurrency: SaveStep = (next) => {
+        const currency = currencyForm.data.currency;
+        let ok = false;
+
+        currencyForm.patch(update().url, {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const fresh = {
+                    currency: (page.props as unknown as Props).settings
+                        .currency,
+                };
+
+                ok = true;
+                currencyForm.setData(fresh);
+                currencyForm.setDefaults(fresh);
+                setSaved(
+                    `Guardado. A loja passa a mostrar ${formatCentsIn(EXAMPLE_CENTS, currency)}.`,
+                );
+                router.flushAll();
+            },
+            onFinish: () => ok && next(),
+        });
+    };
+
+    const submit = (event: React.FormEvent) => {
+        event.preventDefault();
+
+        const steps = [
+            brandDirty && saveBrand,
+            logoDirty && saveLogo,
+            currencyDirty && saveCurrency,
+        ].filter((step): step is SaveStep => step !== false);
+
+        const run = (i: number) => {
+            if (i < steps.length) {
+                steps[i](() => run(i + 1));
+            } else if (!currencyDirty) {
+                // Com a moeda, a linha é a dela, que diz como fica o preço.
+                setSaved('Guardado.');
+            }
+        };
+
+        run(0);
     };
 
     const discard = () => {
         brandForm.setData(brandFields(brand));
         brandForm.clearErrors();
+        logoForm.setData({ logo: logo.id });
+        logoForm.clearErrors();
+        setLogoSrc(logo.url);
         currencyForm.setData({ currency: settings.currency });
         currencyForm.clearErrors();
     };
@@ -159,6 +210,20 @@ export default function SettingsIndex({ settings, currencies, brand }: Props) {
                                 [key]: value,
                             }));
                         }}
+                        logo={
+                            canEditLogo
+                                ? {
+                                      value: logoForm.data.logo,
+                                      preview: logoSrc,
+                                      error: logoForm.errors.logo,
+                                      onChange: (id, src) => {
+                                          setSaved(null);
+                                          logoForm.setData('logo', id);
+                                          setLogoSrc(src);
+                                      },
+                                  }
+                                : undefined
+                        }
                     />
 
                     <Panel

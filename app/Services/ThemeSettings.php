@@ -256,6 +256,35 @@ class ThemeSettings
     }
 
     /**
+     * O tema gravado com outro logotipo, e mais nada mudado — para as
+     * Definicoes. Parte do que esta gravado e nao de values(): gravar values()
+     * fixava as cores de origem, e o tema passava a contar como mudado.
+     *
+     * @return array<string, mixed>
+     */
+    public function withLogo(?int $mediaId): array
+    {
+        return ['logo' => $mediaId] + $this->saved();
+    }
+
+    /**
+     * O que o "Repor tema original" guarda: o logotipo e o favicon, que nao
+     * sao cores nem letras (e o logotipo tambem se escolhe nas Definicoes).
+     * Vazio quando nao ha nenhum dos dois.
+     *
+     * @return array{logo?: int, favicon?: int}
+     */
+    public function brandAssets(): array
+    {
+        $values = $this->values();
+
+        return array_filter(
+            ['logo' => $values['logo'], 'favicon' => $values['favicon']],
+            fn (?int $id): bool => $id !== null,
+        );
+    }
+
+    /**
      * As opcoes de letra para o editor.
      *
      * @return array<int, array{value: string, label: string, headingOnly: bool}>
