@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import AppLogoIcon from '@/components/app-logo-icon';
+import BrandMark from '@/components/brand-mark';
 import { home } from '@/routes';
 import type { AuthLayoutProps } from '@/types';
 
@@ -8,7 +8,7 @@ export default function AuthSplitLayout({
     title,
     description,
 }: AuthLayoutProps) {
-    const { name } = usePage().props.brand;
+    const { name, logo } = usePage().props.brand;
 
     return (
         <div className="relative grid h-dvh flex-col items-center justify-center px-8 sm:px-0 lg:max-w-none lg:grid-cols-2 lg:px-0">
@@ -18,8 +18,12 @@ export default function AuthSplitLayout({
                     href={home()}
                     className="relative z-20 flex items-center text-lg font-medium"
                 >
-                    <AppLogoIcon className="mr-2 size-8 fill-current text-primary-foreground" />
-                    {name}
+                    <BrandMark
+                        className="h-8"
+                        iconClassName="mr-2 size-8 fill-current text-primary-foreground"
+                    />
+                    {/* O logotipo já traz o nome: repeti-lo ao lado era dizê-lo duas vezes. */}
+                    {!logo && name}
                 </Link>
             </div>
             <div className="w-full lg:p-8">
@@ -28,7 +32,10 @@ export default function AuthSplitLayout({
                         href={home()}
                         className="relative z-20 flex items-center justify-center lg:hidden"
                     >
-                        <AppLogoIcon className="h-10 fill-current text-foreground sm:h-12" />
+                        <BrandMark
+                            className="h-10 sm:h-12"
+                            iconClassName="h-10 fill-current text-foreground sm:h-12"
+                        />
                     </Link>
                     <div className="flex flex-col items-start gap-2 text-left sm:items-center sm:text-center">
                         <h1 className="text-xl font-medium">{title}</h1>

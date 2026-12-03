@@ -10,6 +10,7 @@ use App\Models\Setting;
 use App\Services\BrandSettings;
 use App\Services\PricingSettings;
 use App\Services\SettingService;
+use App\Services\ThemeSettings;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -30,6 +31,7 @@ class SettingController extends Controller
         private SettingService $settings,
         private PricingSettings $pricing,
         private BrandSettings $brand,
+        private ThemeSettings $theme,
     ) {}
 
     /** Definicoes -> Geral: a identidade da loja e a moeda. */
@@ -56,7 +58,9 @@ class SettingController extends Controller
             ],
             'currencies' => $this->currencyOptions(),
             'pricing' => $this->pricing->toForm(),
-            'brand' => $this->brand->toArray(),
+            // Com o logotipo, como o `brand` partilhado: o Inertia junta as
+            // props so ao primeiro nivel, e este tapa aquele por inteiro.
+            'brand' => [...$this->brand->toArray(), 'logo' => $this->theme->logoUrl()],
         ]);
     }
 

@@ -4,10 +4,13 @@ namespace Tests\Feature\Admin;
 
 use App\Mail\OrderShippedMail;
 use App\Mail\StaffAccountChangedMail;
+use App\Models\Media;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\ApiKeyService;
 use App\Services\BrandSettings;
+use App\Services\SettingService;
+use App\Services\ThemeSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -50,6 +53,29 @@ class BrandSettingsTest extends TestCase
             ->missing('name'));
     }
 
+    public function test_shared_brand_has_no_logo_by_default(): void
+    {
+        $this->get(route('home'))->assertInertia(fn (Assert $page) => $page
+            ->where('brand.logo', null));
+    }
+
+    public function test_shared_brand_carries_the_theme_logo_url(): void
+    {
+        $media = Media::factory()->create(['path' => 'media/x.png', 'mime' => 'image/png']);
+        app(SettingService::class)->set(ThemeSettings::KEY, ['logo' => $media->id]);
+
+        $this->get(route('home'))->assertInertia(fn (Assert $page) => $page
+            ->where('brand.logo', '/storage/media/x.png'));
+    }
+
+    public function test_shared_brand_logo_is_null_when_its_media_is_gone(): void
+    {
+        app(SettingService::class)->set(ThemeSettings::KEY, ['logo' => 999]);
+
+        $this->get(route('home'))->assertInertia(fn (Assert $page) => $page
+            ->where('brand.logo', null));
+    }
+
     public function test_the_html_title_uses_the_brand(): void
     {
         $this->rename('Oficina do Rui');
@@ -62,7 +88,24 @@ class BrandSettingsTest extends TestCase
         $this->rename('Oficina do Rui', 'peças em PETG');
 
         $this->get(route('admin.definicoes.index'))->assertInertia(fn (Assert $page) => $page
-            ->where('brand', ['name' => 'Oficina do Rui', 'tagline' => 'peças em PETG']));
+            ->where('brand', ['name' => 'Oficina do Rui', 'tagline' => 'peças em PETG', 'logo' => null]));
+    }
+
+    /**
+     * O Inertia junta as props partilhadas e as da pagina so ao primeiro
+     * nivel: o `brand` das Definicoes tapa o partilhado, e sem o logotipo a
+     * barra lateral mostrava o "12" justamente onde ele se escolhe.
+     */
+    public function test_the_settings_pages_keep_the_logo_in_the_brand(): void
+    {
+        $media = Media::factory()->create(['path' => 'media/x.png']);
+        app(SettingService::class)->set(ThemeSettings::KEY, ['logo' => $media->id]);
+        $this->actingAs(User::factory()->admin()->create());
+
+        foreach (['admin.definicoes.index', 'admin.definicoes.producao'] as $route) {
+            $this->get(route($route))->assertInertia(fn (Assert $page) => $page
+                ->where('brand.logo', '/storage/media/x.png'));
+        }
     }
 
     public function test_the_name_is_trimmed_and_the_tagline_may_be_empty(): void

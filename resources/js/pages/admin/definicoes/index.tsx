@@ -21,8 +21,15 @@ import { index, marca, update } from '@/routes/admin/definicoes';
 type Props = {
     settings: { currency: string };
     currencies: Option[];
-    brand: BrandForm;
+    /** Com o `logo`, como o `brand` partilhado que esta prop tapa. */
+    brand: BrandForm & { logo: string | null };
 };
+
+/** Só o que o formulário da marca edita: o logotipo tem o seu. */
+const brandFields = ({ name, tagline }: BrandForm): BrandForm => ({
+    name,
+    tagline,
+});
 
 /**
  * O preço de exemplo da pré-visualização. Um valor com cêntimos e com
@@ -37,7 +44,7 @@ const EXAMPLE_CENTS = 2490;
  * validação (ver SettingController) —, e só o da parte que mudou.
  */
 export default function SettingsIndex({ settings, currencies, brand }: Props) {
-    const brandForm = useForm<BrandForm>({ ...brand });
+    const brandForm = useForm<BrandForm>(brandFields(brand));
     const currencyForm = useForm({ currency: settings.currency });
 
     /**
@@ -97,7 +104,9 @@ export default function SettingsIndex({ settings, currencies, brand }: Props) {
         brandForm.patch(marca().url, {
             preserveScroll: true,
             onSuccess: (page) => {
-                const fresh = { ...(page.props as unknown as Props).brand };
+                const fresh = brandFields(
+                    (page.props as unknown as Props).brand,
+                );
 
                 ok = true;
                 brandForm.setData(fresh);
@@ -120,7 +129,7 @@ export default function SettingsIndex({ settings, currencies, brand }: Props) {
     };
 
     const discard = () => {
-        brandForm.setData({ ...brand });
+        brandForm.setData(brandFields(brand));
         brandForm.clearErrors();
         currencyForm.setData({ currency: settings.currency });
         currencyForm.clearErrors();
