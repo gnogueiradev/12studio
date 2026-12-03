@@ -4,6 +4,7 @@ namespace App\Newsletter;
 
 use App\Alerts\SystemAlerts;
 use App\Automations\OptOutLink;
+use App\Campaigns\AbTest;
 use App\Campaigns\CampaignAudience;
 use App\Campaigns\CampaignLanguage;
 use App\Campaigns\CampaignSegment;
@@ -49,6 +50,10 @@ use RuntimeException;
  * - Depois de reservado, cada email passa pelo `OutboxGate` e pelo que a
  *   familia da linha pede (`skipReason`): salta (com o `skip_reason`) ou
  *   espera ate `next_attempt_at` sem gastar tentativas.
+ * - Um teste A/B do assunto (`AbTest`, `subject_b`): o `begin` divide a
+ *   audiencia (o grupo do teste sai ja, metade com cada assunto; o resto
+ *   espera) e o `sendBatch` decide o vencedor passadas as horas de espera
+ *   (so uma vez) e so entao deixa sair o resto, com o assunto vencedor.
  * - `retryFailed` repoe as que falharam de vez, e so essas.
  *
  * Nenhum erro de envio sobe nem vai ao report(); so os erros a montar a
@@ -85,6 +90,7 @@ class NewsletterSender
         private OutboxDelivery $delivery,
         private CampaignAudience $audience,
         private SendingRules $rules,
+        private AbTest $abTest,
     ) {}
 
     /** A mensagem da janela de agendar, com as horas em vigor. */
@@ -107,6 +113,8 @@ class NewsletterSender
         if ($this->anotherIsSending($newsletter)) {
             throw ValidationException::withMessages(['newsletter' => self::ANOTHER_SENDING]);
         }
+
+        $this->ensureAbTestFits($newsletter);
     }
 
     /**
@@ -145,6 +153,24 @@ class NewsletterSender
         if ($this->audience->estimate($newsletter)['recipients'] === 0) {
             throw ValidationException::withMessages(['newsletter' => self::NO_RECIPIENTS]);
         }
+
+        $this->ensureAbTestFits($newsletter);
+    }
+
+    /**
+     * Um teste A/B (segundo assunto) pede a medicao de cliques ligada e
+     * `AbTest::MIN_RECIPIENTS` pessoas pelo menos, estimadas agora. Uma
+     * campanha sem segundo assunto nem pergunta (nem estima).
+     *
+     * @throws ValidationException
+     */
+    private function ensureAbTestFits(Newsletter $newsletter): void
+    {
+        if (! $newsletter->hasAbTest()) {
+            return;
+        }
+
+        $this->abTest->ensureReady($newsletter, $this->audience->estimate($newsletter)['recipients']);
     }
 
     /**
@@ -332,17 +358,22 @@ class NewsletterSender
             ];
 
             $recipients = 0;
-            $this->audience->recipients($campaign)
-                ->chunk(500)
-                ->each(function (LazyCollection $chunk) use ($row, &$recipients): void {
-                    OutboundEmail::query()->insert($chunk->map(fn (array $recipient): array => [
-                        ...$row,
-                        'email' => $recipient['email'],
-                        'newsletter_subscription_id' => $recipient['subscription_id'],
-                    ])->values()->all());
 
-                    $recipients += $chunk->count();
-                });
+            if ($campaign->hasAbTest()) {
+                $recipients = $this->insertAbTestRows($campaign, $row, $now);
+            } else {
+                $this->audience->recipients($campaign)
+                    ->chunk(500)
+                    ->each(function (LazyCollection $chunk) use ($row, &$recipients): void {
+                        OutboundEmail::query()->insert($chunk->map(fn (array $recipient): array => [
+                            ...$row,
+                            'email' => $recipient['email'],
+                            'newsletter_subscription_id' => $recipient['subscription_id'],
+                        ])->values()->all());
+
+                        $recipients += $chunk->count();
+                    });
+            }
 
             // Ninguem a quem enviar: desfaz-se tudo (o claim incluido).
             if ($recipients === 0) {
@@ -366,6 +397,45 @@ class NewsletterSender
     }
 
     /**
+     * As linhas de um teste A/B (`AbTest`): os destinatarios baralham-se pelo
+     * id da campanha e o grupo do teste sai ja, metade com cada assunto (a
+     * `variant`); as restantes ficam sem variante e so podem sair a partir de
+     * arranque + `ab_wait_hours` (`next_attempt_at`), e depois de haver
+     * vencedor (`sendBatch`). Os mesmos blocos de 500 insercoes do envio
+     * normal: nunca uma consulta por pessoa. Devolve quantas linhas escreveu
+     * (0 se ninguem recebe); gente a menos para o teste desfaz tudo.
+     *
+     * @param  array<string, mixed>  $row
+     *
+     * @throws ValidationException
+     */
+    private function insertAbTestRows(Newsletter $campaign, array $row, CarbonImmutable $now): int
+    {
+        $people = $this->audience->recipients($campaign)->values()->all();
+
+        if ($people === []) {
+            return 0;
+        }
+
+        // Com a medicao desligada entretanto, ou gente a menos: nada sai.
+        $this->abTest->ensureReady($campaign, count($people));
+
+        $restFrom = $now->addHours($this->abTest->waitHours($campaign));
+
+        foreach (array_chunk($this->abTest->assign($campaign, $people), 500) as $chunk) {
+            OutboundEmail::query()->insert(array_map(fn (array $item): array => [
+                ...$row,
+                'email' => $item['recipient']['email'],
+                'newsletter_subscription_id' => $item['recipient']['subscription_id'],
+                'variant' => $item['variant'],
+                'next_attempt_at' => $item['variant'] === null ? $restFrom : null,
+            ], $chunk));
+        }
+
+        return count($people);
+    }
+
+    /**
      * Uma corrida do scheduler. Nunca lanca por causa de um email.
      *
      * Trata uma campanha por corrida: um aviso de servico a sair primeiro
@@ -379,6 +449,10 @@ class NewsletterSender
     public function sendBatch(?int $limit = null): int
     {
         $this->delivery->markStaleAsUnknown();
+
+        // Os testes A/B cuja espera acabou decidem o vencedor, antes de se
+        // escolher o que sai (so decide uma corrida: `AbTest::decide`).
+        $this->abTest->decideDue(CarbonImmutable::now());
 
         $newsletter = Newsletter::query()
             ->where('status', Newsletter::STATUS_SENDING)
@@ -399,6 +473,9 @@ class NewsletterSender
             $ids = $newsletter->deliveries()
                 ->where('status', OutboundEmail::STATUS_QUEUED)
                 ->where(fn ($query) => $query->whereNull('next_attempt_at')->orWhere('next_attempt_at', '<=', now()))
+                // Num teste A/B sem vencedor, as linhas do resto (sem variante)
+                // adiam-se: nem saltam, nem saem com o assunto A.
+                ->when($newsletter->hasAbTest() && $newsletter->ab_decided_at === null, fn ($query) => $query->whereNotNull('variant'))
                 ->orderBy('id')
                 ->limit($limit)
                 ->pluck('id')
@@ -537,7 +614,8 @@ class NewsletterSender
         $locale = CampaignLanguage::offered(CampaignLanguage::clean($row->locale)) ?? CampaignLanguage::renderable($newsletter);
 
         $mail = new NewsletterMail(
-            $newsletter->subject,
+            // Num teste A/B, o da variante da linha (ou o do vencedor, no resto).
+            $this->abTest->subjectFor($newsletter, $row),
             (string) $newsletter->preheader,
             (string) $newsletter->html,
             (string) $newsletter->text,
