@@ -427,3 +427,27 @@ O deploy traz uma migração aditiva: colunas novas, todas anuláveis, em `newsl
 59. **Os cliques de antivírus de email contam** para as duas taxas, como em todas as estatísticas de cliques. Com amostras pequenas, o vencedor pode ser ruído.
 60. **Uma campanha A/B parada a meio não se apaga.** Guarda o que saiu e os resultados. Só se apagam rascunhos e campanhas canceladas antes de arrancar.
 61. **Se a enviares perto da hora de parar**, poucos emails do teste saem antes da decisão. Nesse caso o vencedor escolhe-se quase sem dados e, sem cliques, ganha o A. O painel de envio avisa disto.
+
+## Fase 12: segmentos à medida
+
+O deploy não tem migração: o segmento fica na coluna `segment` que já existe. O agendador também não muda.
+
+62. **Segmento "À medida"** no editor de campanhas. Pode ter de 1 a 10 condições, combinadas com "todas" ou "qualquer uma". As condições disponíveis são:
+    - comprou, ou não comprou, de uma categoria ou um produto;
+    - número de compras;
+    - total gasto;
+    - há quanto tempo foi a última compra;
+    - tem conta;
+    - há quanto tempo se inscreveu (só marketing);
+    - tema (só marketing).
+63. **Nunca alarga a audiência.** O segmento filtra sempre dentro da população normal do tipo de campanha:
+    - nas campanhas de marketing, só inscritos confirmados com o tema certo;
+    - nas campanhas de clientes, só a base de clientes.
+
+    Um comprador que não se inscreveu nunca entra numa campanha de marketing.
+64. **"Compra"** quer dizer o mesmo que no CRM e nos segmentos prontos: uma encomenda paga, de qualquer canal (montra, Etsy, manual), que não foi cancelada nem reembolsada.
+65. **A contagem de destinatários do editor** sai do mesmo código que o envio. O número que vês é o número que sai, menos os suprimidos e os que mudam entretanto.
+66. **MCP:**
+    - o `campaign_save_draft` aceita o segmento `custom`, com as mesmas regras;
+    - o `campaign_get` mostra-o com a frase em português;
+    - a confirmação do `campaign_schedule` muda se mudar alguma condição.
