@@ -83,6 +83,11 @@ return [
         'abandoned_payment' => [
             'title' => 'Un achat est resté en suspens',
         ],
+        'browse_abandonment' => [
+            'title' => 'Les pièces que tu as regardées',
+            'button' => 'Voir dans la boutique',
+            'from_price' => 'à partir de :price',
+        ],
         'back_in_stock' => [
             'title' => 'De retour en stock',
             'button' => 'Voir la pièce',
@@ -217,6 +222,11 @@ return [
         'abandoned_cart' => [
             'subject' => 'Tu as laissé des pièces dans ton panier {{marca}}',
             'intro' => 'Bonjour {{nome}}, nous avons gardé ton panier. Quand tu veux, il suffit de revenir :',
+            'outro' => "Merci,\n{{marca}}",
+        ],
+        'browse_abandonment' => [
+            'subject' => 'Tu y penses encore ?',
+            'intro' => 'Bonjour {{nome}}, nous avons vu que tu regardais ces pièces. Elles sont là pour quand tu voudras revenir.',
             'outro' => "Merci,\n{{marca}}",
         ],
         'care_tips' => [

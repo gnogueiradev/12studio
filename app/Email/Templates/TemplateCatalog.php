@@ -168,6 +168,20 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // As pecas que o cliente viu (imagem, nome, preco), o botao para a
+            // loja e a saida da familia ficam fixos no Blade. Sem desconto.
+            new TemplateDefinition(
+                key: 'browse_abandonment',
+                family: EmailFamily::CUSTOMER,
+                label: 'Viu e não comprou',
+                fields: self::layeredFields(),
+                variables: $customer + ['marca' => $order['marca']],
+                defaults: [
+                    'subject' => 'Ainda a pensar nisto?',
+                    'intro' => 'Olá {{nome}}, vimos que estiveste a ver estas peças. Ficam aqui para quando quiseres voltar.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
             // Depois do envio. O nome e o da conta (o cliente da base). A
             // saida das ofertas fica fixa no Blade; na opiniao, tambem o botao
             // (so com o link gravado na automacao) ou a linha de recurso.

@@ -451,3 +451,22 @@ O deploy não tem migração: o segmento fica na coluna `segment` que já existe
     - o `campaign_save_draft` aceita o segmento `custom`, com as mesmas regras;
     - o `campaign_get` mostra-o com a frase em português;
     - a confirmação do `campaign_schedule` muda se mudar alguma condição.
+
+## Fase 13: "Viu e não comprou"
+
+No deploy há uma migração aditiva: a tabela nova `product_views`. O `php artisan migrate` trata dela. O `model:prune` que já está agendado passa a limpar também esta tabela, sem mais nada a configurar.
+
+67. **Registo de visitas a produtos** (Marketing → Painel, interruptor "Visitas a produtos"). **Nasce desligado.** Só tu o ligas, com a password.
+    - Quando está ligado, guarda que produto um cliente viu, quantas vezes e quando.
+    - Só regista clientes com conta e sessão iniciada. Não regista visitantes, equipa, contas desativadas, nem quem recusou ofertas ou pediu para ser apagado.
+    - Não usa cookies, nem IP, nem browser.
+    - As visitas apagam-se ao fim de 90 dias sem uma nova.
+68. **Antes de ligar o registo, a política de privacidade tem de falar das visitas a produtos.** As páginas legais continuam por gravar.
+69. **Automação "Viu e não comprou"** (Marketing → Automações). **Nasce desligada.** Precisa também do registo de visitas ligado; se desligares o registo, deixa de mandar.
+    - A quem manda: quem viu produtos entre 24 e 72 horas atrás, não comprou desde a primeira dessas visitas e não tem carrinho com coisas nas últimas 72 horas (esse caso é do carrinho abandonado).
+    - O que manda: um email com até 3 desses produtos que ainda estejam à venda, sem desconto.
+    - Frequência: no máximo um a cada 30 dias por pessoa.
+    - Quem recusou ofertas não o recebe, mesmo que esteja inscrito na newsletter com lembretes.
+70. **Desligar o registo não apaga as visitas já guardadas.** Caducam sozinhas ao fim de 90 dias.
+71. **Ficha de contacto:** o exportar inclui as visitas (produto, número de visitas e datas). O apagar da pessoa apaga-as.
+72. **Antes de ligar, revê o texto** (Marketing → Templates, "Viu e não comprou") e as traduções em espanhol, inglês e francês.

@@ -1,0 +1,22 @@
+12studio: https://loja.test
+
+# Peças que viste
+
+Olá Ana Silva, vimos que estiveste a ver estas peças. Ficam aqui para quando quiseres voltar.
+
+[![Vaso Geométrico](https://loja.test/storage/products/vaso.jpg)](https://loja.test/produtos/vaso-geometrico)
+
+**[Vaso Geométrico](https://loja.test/produtos/vaso-geometrico)**
+desde 15,90 €
+
+**[Marcador de livro](https://loja.test/produtos/marcador)**
+desde 4,50 €
+
+Ver na loja: https://loja.test
+
+Obrigado,
+12studio
+
+Recebes este email porque compraste na loja. Se não quiseres receber mais emails destes, [sai aqui](https://loja.test/ofertas/sair/exemplo).
+
+© ANO 12studio. Todos os direitos reservados.

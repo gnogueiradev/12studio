@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Store;
 
 use App\Http\Controllers\Controller;
+use App\Marketing\ProductViews;
 use App\Models\Product;
 use App\PageBuilder\Pages;
 use App\Services\BrandSettings;
@@ -34,6 +35,12 @@ class ProductController extends Controller
         }
 
         abort_if($product === null, 404);
+
+        // So a pagina a venda e aberta de verdade (nem o rascunho do admin
+        // nem a pre-visualizacao do construtor); nunca falha a pagina.
+        if (! $preview && $request->attributes->get(StorePage::PREVIEW) !== true) {
+            app(ProductViews::class)->record($request, $product);
+        }
 
         $locale = app()->getLocale();
         // Os dados de compra so para quem pode comprar. A pre-visualizacao do

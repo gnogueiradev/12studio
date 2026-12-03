@@ -149,6 +149,10 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::post('marketing/medicao', [Admin\Marketing\DashboardController::class, 'tracking'])
             ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
             ->name('marketing.tracking');
+        // O registo das visitas a produtos (o "Viu e nao comprou"): igual.
+        Route::post('marketing/visitas', [Admin\Marketing\DashboardController::class, 'viewTracking'])
+            ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
+            ->name('marketing.view-tracking');
         Route::post('marketing/regras-de-envio', [Admin\Marketing\DashboardController::class, 'rules'])
             ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
             ->name('marketing.rules');

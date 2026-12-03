@@ -17,7 +17,11 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
-import { rules as rulesRoute, tracking } from '@/routes/admin/marketing';
+import {
+    rules as rulesRoute,
+    tracking,
+    viewTracking as viewTrackingRoute,
+} from '@/routes/admin/marketing';
 import { index as automationsIndex } from '@/routes/admin/marketing/automations';
 import { edit as editCampaign } from '@/routes/admin/newsletter';
 import type {
@@ -34,6 +38,7 @@ type Props = {
     calendar: MarketingCalendar;
     statsDays: number;
     clickTracking: boolean;
+    viewTracking: boolean;
     /** Só o dono liga ou desliga a medição e muda as regras de envio. */
     canToggle: boolean;
     sendingRules: SendingRulesProps;
@@ -81,6 +86,7 @@ export default function MarketingDashboard({
     calendar,
     statsDays,
     clickTracking,
+    viewTracking,
     canToggle,
     sendingRules,
 }: Props) {
@@ -94,6 +100,11 @@ export default function MarketingDashboard({
                 />
 
                 <TrackingSwitch enabled={clickTracking} canToggle={canToggle} />
+
+                <ViewTrackingSwitch
+                    enabled={viewTracking}
+                    canToggle={canToggle}
+                />
 
                 <SendingRulesPanel rules={sendingRules} canToggle={canToggle} />
 
@@ -286,6 +297,60 @@ function TrackingSwitch({
                 ) : (
                     <p className="text-xs text-muted-foreground">
                         Só o dono a pode mudar.
+                    </p>
+                )}
+            </div>
+        </Panel>
+    );
+}
+
+/**
+ * O interruptor do registo das visitas a produtos (o "Viu e não comprou").
+ * Só o dono o muda (o servidor pede-lhe a password); os outros veem o estado.
+ */
+function ViewTrackingSwitch({
+    enabled,
+    canToggle,
+}: {
+    enabled: boolean;
+    canToggle: boolean;
+}) {
+    const [busy, setBusy] = useState(false);
+
+    const toggle = () => {
+        setBusy(true);
+        router.post(
+            viewTrackingRoute().url,
+            { enabled: !enabled },
+            { preserveScroll: true, onFinish: () => setBusy(false) },
+        );
+    };
+
+    return (
+        <Panel
+            title="Visitas a produtos"
+            description="Liga só depois de a política de privacidade falar das visitas a produtos."
+            aside={enabled ? 'Ligado' : 'Desligado'}
+        >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground">
+                    {enabled
+                        ? 'Guardamos que produtos viu cada cliente com sessão iniciada, quantas vezes e quando. Sem cookies, sem endereço IP e sem convidados. Saem aos 90 dias.'
+                        : 'Desligado, não se regista nenhuma visita. As já registadas saem aos 90 dias. Serve ao lembrete "Viu e não comprou".'}
+                </p>
+                {canToggle ? (
+                    <Button
+                        size="sm"
+                        variant={enabled ? 'outline' : 'default'}
+                        disabled={busy}
+                        onClick={toggle}
+                    >
+                        {busy && <Spinner />}
+                        {enabled ? 'Desligar' : 'Ligar'}
+                    </Button>
+                ) : (
+                    <p className="text-xs text-muted-foreground">
+                        Só o dono o pode mudar.
                     </p>
                 )}
             </div>
