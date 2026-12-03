@@ -133,6 +133,17 @@ class Newsletter extends Model
             ->where('scheduled_at', '<=', $now->setTimezone((string) config('app.timezone')));
     }
 
+    /**
+     * Ja ha numeros (cliques, compras, o teste A/B): a que esta a sair, a que
+     * saiu, e a que se parou a meio (cancelada, mas com `started_at`; uma
+     * cancelada antes de arrancar nunca saiu).
+     */
+    public function hasResults(): bool
+    {
+        return in_array($this->status, [self::STATUS_SENDING, self::STATUS_SENT], true)
+            || ($this->status === self::STATUS_CANCELLED && $this->started_at !== null);
+    }
+
     /** Um rascunho ou uma agendada (que ainda nao arrancou). */
     public function isEditable(): bool
     {

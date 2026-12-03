@@ -119,7 +119,7 @@ class CampaignGetTool extends StudioTool
      */
     private function abTestResults(Newsletter $campaign): ?array
     {
-        if (! $campaign->hasAbTest() || ! in_array($campaign->status, [Newsletter::STATUS_SENDING, Newsletter::STATUS_SENT], true)) {
+        if (! $campaign->hasAbTest() || ! $campaign->hasResults()) {
             return null;
         }
 

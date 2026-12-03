@@ -79,6 +79,7 @@ class NewsletterController extends Controller
                     'failedCount' => $live['failed'] ?? $newsletter->failed_count,
                     'unknownCount' => $live['unknown'] ?? $newsletter->unknown_count,
                     'createdAt' => $newsletter->created_at?->format('Y-m-d H:i'),
+                    'startedAt' => $newsletter->started_at?->format('Y-m-d H:i'),
                     'finishedAt' => $newsletter->finished_at?->format('Y-m-d H:i'),
                     'stats' => $stats[$newsletter->id] ?? null,
                 ];
@@ -244,10 +245,10 @@ class NewsletterController extends Controller
         return ['a' => $results[AbTest::VARIANT_A], 'b' => $results[AbTest::VARIANT_B]];
     }
 
-    /** Os numeros (cliques, compras) so fazem sentido depois de arrancar o envio. */
+    /** Os numeros (cliques, compras) so fazem sentido depois de arrancar o envio (a parada a meio inclusive). */
     private function hasResults(Newsletter $newsletter): bool
     {
-        return in_array($newsletter->status, [Newsletter::STATUS_SENDING, Newsletter::STATUS_SENT], true);
+        return $newsletter->hasResults();
     }
 
     /**
@@ -319,10 +320,11 @@ class NewsletterController extends Controller
     }
 
     /**
-     * Apaga-se um rascunho ou uma cancelada: nenhuma chegou a arrancar, por
-     * isso nao ha linhas de envio. Uma agendada cancela-se primeiro. O estado
-     * confirma-se no proprio DELETE: uma que o agendador arrancou entretanto
-     * fica.
+     * Apaga-se um rascunho ou uma cancelada que nunca arrancou (sem
+     * `started_at`): nao ha linhas de envio. Uma parada a meio (teste A/B)
+     * tem emails que sairam a sério, e fica com o historico. Uma agendada
+     * cancela-se primeiro. O estado confirma-se no proprio DELETE: uma que o
+     * agendador arrancou entretanto fica.
      */
     public function destroy(Request $request, Newsletter $newsletter): RedirectResponse
     {
@@ -330,7 +332,11 @@ class NewsletterController extends Controller
 
         $deleted = Newsletter::query()
             ->whereKey($newsletter->id)
-            ->whereIn('status', [Newsletter::STATUS_DRAFT, Newsletter::STATUS_CANCELLED])
+            ->where(fn ($query) => $query
+                ->where('status', Newsletter::STATUS_DRAFT)
+                ->orWhere(fn ($cancelled) => $cancelled
+                    ->where('status', Newsletter::STATUS_CANCELLED)
+                    ->whereNull('started_at')))
             ->delete();
 
         abort_unless($deleted === 1, 403);
@@ -458,7 +464,11 @@ class NewsletterController extends Controller
         return back();
     }
 
-    /** "Cancelar agendamento": so de uma agendada, antes de arrancar. */
+    /**
+     * "Cancelar agendamento": de uma agendada, antes de arrancar. Um teste A/B
+     * a sair tambem se cancela ("Parar o envio do resto"): o que ja saiu
+     * fica e o que esta na fila salta. Outras campanhas a sair nao param.
+     */
     public function cancel(Request $request, Newsletter $newsletter, NewsletterSender $sender): RedirectResponse
     {
         abort_unless($request->user()?->isAdmin() === true, 403);

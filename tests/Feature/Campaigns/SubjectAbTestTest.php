@@ -671,7 +671,7 @@ class SubjectAbTestTest extends TestCase
         $this->assertSame(50, $campaign->deliveries()->where('status', OutboundEmail::STATUS_SENT)->count());
     }
 
-    public function test_stopping_a_test_after_the_decision_also_works_and_a_row_already_claimed_does_not_leave(): void
+    public function test_stopping_a_test_while_the_rest_is_going_out_lets_nothing_else_leave(): void
     {
         $this->subscribers(100);
         $campaign = $this->abCampaign(['ab_share' => 50]);
@@ -679,24 +679,88 @@ class SubjectAbTestTest extends TestCase
         $this->sender()->sendBatch(500);
         $this->transport->sent = [];
 
-        // Decidida, com o resto ainda por sair.
+        // Decidida, com o resto por sair.
         CarbonImmutable::setTestNow('2026-12-02 14:00:00');
         $this->assertSame(1, $this->abTest()->decideDue(now()));
-        $this->assertNotNull($campaign->refresh()->ab_winner);
 
-        // O envio estava a meio: uma linha ja reservada (`sending`) quando se para.
-        $claimed = $campaign->deliveries()->whereNull('variant')->orderBy('id')->first();
-        $claimed->forceFill(['status' => OutboundEmail::STATUS_SENDING, 'reserved_at' => now()])->save();
-        $this->sender()->cancel($campaign);
+        // Para-se de dentro do primeiro envio: o resto do lote ja escolhido
+        // encontra as linhas saltadas e nao sai.
+        $this->transport->beforeSend = fn () => $this->sender()->cancel($campaign);
+        $this->sender()->sendBatch(500);
 
+        $this->assertCount(1, $this->transport->sent);
+        $campaign->refresh();
+        $this->assertSame(Newsletter::STATUS_CANCELLED, $campaign->status);
         $this->assertSame(0, $campaign->deliveries()->where('status', OutboundEmail::STATUS_QUEUED)->count());
+        $this->assertSame(49, $campaign->deliveries()->where('skip_reason', GateDecision::REASON_CAMPAIGN_STOPPED)->count());
 
-        // O `sendBatch` nao manda nada desta campanha (nem a reservada: o
-        // `deliver` volta a ver o estado e salta-a).
-        $deliver = new \ReflectionMethod($this->sender(), 'stoppedReason');
-        $this->assertSame(GateDecision::REASON_CAMPAIGN_STOPPED, $deliver->invoke($this->sender(), $campaign->refresh()));
+        $this->transport->sent = [];
         $this->sender()->sendBatch(500);
         $this->assertSame([], $this->transport->sent);
+    }
+
+    public function test_a_stopped_campaign_cannot_be_deleted_but_a_cancelled_one_that_never_started_can(): void
+    {
+        $this->subscribers(100);
+        $admin = User::factory()->admin()->create();
+        $stopped = $this->abCampaign(['ab_share' => 50]);
+        $this->sender()->start($stopped);
+        $this->sender()->sendBatch(500);
+        $this->sender()->cancel($stopped);
+
+        $this->actingAs($admin)->delete(route('admin.newsletter.destroy', $stopped))->assertForbidden();
+        $this->assertSame(1, Newsletter::query()->whereKey($stopped->id)->count());
+        $this->assertSame(100, $stopped->deliveries()->count());
+
+        $never = Newsletter::factory()->create(['status' => Newsletter::STATUS_CANCELLED, 'cancelled_at' => now()]);
+        $this->actingAs($admin)->delete(route('admin.newsletter.destroy', $never))->assertRedirect(route('admin.newsletter.index'));
+        $this->assertSame(0, Newsletter::query()->whereKey($never->id)->count());
+    }
+
+    public function test_a_stopped_campaign_keeps_its_results_in_the_page_and_the_list(): void
+    {
+        $this->subscribers(100);
+        $admin = User::factory()->admin()->create();
+        $campaign = $this->abCampaign(['ab_share' => 50]);
+        $this->sender()->start($campaign);
+        $this->sender()->sendBatch(500);
+        $row = $campaign->deliveries()->where('variant', 'B')->first();
+        EmailLink::factory()->create(['outbound_email_id' => $row->id, 'clicks' => 2]);
+        $this->sender()->cancel($campaign);
+
+        $this->actingAs($admin)->get(route('admin.newsletter.edit', $campaign))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('stats.clickers', 1)
+                ->where('abTest.a.sent', 25)
+                ->where('abTest.b.clickers', 1)
+                ->where('abTest.winner', null)
+                ->where('delivery.sent', 50)
+                ->etc());
+
+        $this->actingAs($admin)->get(route('admin.newsletter.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('newsletters.0.stats.clickers', 1)
+                ->whereNot('newsletters.0.startedAt', null)
+                ->etc());
+    }
+
+    public function test_retrying_failed_emails_does_nothing_on_a_stopped_campaign(): void
+    {
+        $this->subscribers(100);
+        $campaign = $this->abCampaign(['ab_share' => 50]);
+        $this->sender()->start($campaign);
+        $campaign->deliveries()->whereNotNull('variant')->limit(2)->update(['status' => OutboundEmail::STATUS_FAILED]);
+        $this->sender()->cancel($campaign);
+
+        try {
+            $this->sender()->retryFailed($campaign);
+            $this->fail('Devia recusar.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('parada', $exception->errors()['newsletter'][0]);
+        }
+
+        $this->assertSame(2, $campaign->deliveries()->where('status', OutboundEmail::STATUS_FAILED)->count());
+        $this->assertSame(Newsletter::STATUS_CANCELLED, $campaign->refresh()->status);
     }
 
     public function test_a_campaign_without_a_test_that_is_sending_is_still_not_stopped(): void

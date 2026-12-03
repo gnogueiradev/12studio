@@ -155,8 +155,10 @@ export type NewsletterRow = {
     failedCount: number;
     unknownCount: number;
     createdAt: string | null;
+    /** Quando arrancou o envio; null numa que nunca arrancou (também a cancelada antes de sair). */
+    startedAt: string | null;
     finishedAt: string | null;
-    /** Cliques e compras; null enquanto não saiu (rascunho, agendada, cancelada). */
+    /** Cliques e compras; null enquanto não saiu (rascunho, agendada, cancelada antes de sair). */
     stats: MarketingStats | null;
 };
 

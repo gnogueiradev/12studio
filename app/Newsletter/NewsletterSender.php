@@ -70,6 +70,8 @@ class NewsletterSender
     /** Ver `OutboxDelivery::mailerSendsOnce`. */
     private const MAILER_UNFIT = 'O serviço de email não está configurado para as campanhas (MAIL_MAILER=%s). Escolhe um servidor de email no .env antes de enviar.';
 
+    private const STOPPED_NO_RETRY = 'Esta campanha foi parada: já não sai, nem os falhados se repetem.';
+
     private const ONLY_SCHEDULED_CANCELS = 'Só se cancela uma campanha agendada, antes de começar a sair.';
 
     /** Agendar ou arrancar uma campanha que hoje nao chega a ninguem. */
@@ -569,6 +571,11 @@ class NewsletterSender
      */
     public function retryFailed(Newsletter $newsletter): int
     {
+        // Uma parada a meio (cancelada) nao volta a sair.
+        if (! in_array($newsletter->status, [Newsletter::STATUS_SENDING, Newsletter::STATUS_SENT], true)) {
+            throw ValidationException::withMessages(['newsletter' => self::STOPPED_NO_RETRY]);
+        }
+
         return DB::transaction(function () use ($newsletter): int {
             if ($this->anotherIsSending($newsletter)) {
                 throw ValidationException::withMessages(['newsletter' => self::ANOTHER_SENDING]);

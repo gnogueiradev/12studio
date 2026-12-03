@@ -849,9 +849,10 @@ export function NewsletterEditor({
                                 </Button>
                             </>
                         )}
-                        {/* Só as que nunca arrancaram; uma agendada cancela-se primeiro. */}
+                        {/* Só as que nunca arrancaram; uma agendada cancela-se primeiro, e uma parada a meio fica com o histórico. */}
                         {(newsletter?.status === 'draft' ||
-                            newsletter?.status === 'cancelled') && (
+                            (newsletter?.status === 'cancelled' &&
+                                newsletter.startedAt === null)) && (
                             <Button
                                 type="button"
                                 variant="ghost"

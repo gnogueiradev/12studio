@@ -264,6 +264,16 @@ class CampaignAbTestToolsTest extends TestCase
         $this->assertSame(2, $campaign->deliveries()->where('status', OutboundEmail::STATUS_SKIPPED)->count());
         $this->assertSame(0, $campaign->deliveries()->where('status', OutboundEmail::STATUS_QUEUED)->count());
 
+        // Parada, continua a mostrar os resultados do que saiu.
+        $this->writer()->tool(CampaignGetTool::class, ['id' => $campaign->id])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('status', Newsletter::STATUS_CANCELLED)
+                ->where('ab_test.a.sent', 1)
+                ->where('counts.sent', 1)
+                ->has('stats.clickers')
+                ->etc());
+
         $plain = Newsletter::factory()->create(['status' => Newsletter::STATUS_SENDING]);
         $this->writer()->tool(CampaignCancelTool::class, ['id' => $plain->id])->assertHasErrors();
         $this->assertSame(Newsletter::STATUS_SENDING, $plain->refresh()->status);

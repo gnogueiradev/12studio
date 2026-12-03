@@ -287,8 +287,11 @@ export function SendPanel({
                             Teste A/B do assunto: {newsletter.abShare} % da
                             audiência recebe o teste (metade com cada assunto);
                             passadas {newsletter.abWaitHours} h, o resto recebe
-                            o que teve mais pessoas a clicar. Enquanto o teste
-                            corre, as outras campanhas esperam pela vez delas.
+                            o que teve mais pessoas a clicar. O vencedor
+                            escolhe-se com os emails que já saíram até ao fim da
+                            espera: perto da hora de fecho saem poucos antes da
+                            decisão. Enquanto o teste corre, as outras campanhas
+                            esperam pela vez delas.
                         </p>
                     )}
 
@@ -433,10 +436,10 @@ export function SendPanel({
     if (newsletter.status === 'cancelled') {
         return (
             <Panel
-                title="Cancelada"
+                title={newsletter.startedAt === null ? 'Cancelada' : 'Parada'}
                 description={
-                    delivery !== null && delivery.sent > 0
-                        ? `O envio foi parado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Os ${delivery.sent} emails que já tinham saído ficam; o resto não sai.`
+                    newsletter.startedAt !== null
+                        ? `Envio parado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Os emails que já tinham saído ficam; o resto não sai.`
                         : `O agendamento foi cancelado em ${newsletter.cancelledAt ?? '—'} (hora de Lisboa). Não saiu nenhum email.`
                 }
             >
