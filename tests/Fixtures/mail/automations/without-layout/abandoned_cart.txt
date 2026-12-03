@@ -1,0 +1,20 @@
+12studio: https://loja.test
+
+# O teu carrinho ficou guardado
+
+Olá Ana Silva, guardámos o teu carrinho. Quando quiseres, é só voltar:
+
+- **Vaso Geométrico** — Grande × 2
+- **Marcador de livro** × 1
+
+Voltar ao carrinho: https://loja.test/carrinho/retomar/abc123
+
+Os preços e o stock são os de hoje: confirmas tudo antes de pagar.
+
+Obrigado,
+12studio
+
+Recebes este email porque aceitaste receber novidades.
+[Escolher os temas](https://loja.test/preferencias/xyz789) ou, se não quiseres receber mais emails destes, [sai aqui](https://loja.test/sair/xyz789).
+
+© ANO 12studio. Todos os direitos reservados.

@@ -1,0 +1,19 @@
+12studio: https://loja.test
+
+# A nossa história
+
+Olá, obrigado por confirmares a inscrição.
+
+A 12studio faz peças em impressão 3D, impressas por nós, camada a camada. É por aqui que te vamos contando as novidades da loja.
+
+Ver a loja: https://loja.test/?origem=email
+
+Se quiseres dizer olá, responde a este email.
+
+Obrigado,
+12studio
+
+Recebes este email porque aceitaste receber novidades.
+[Escolher os temas](https://loja.test/preferencias/xyz789) ou, se não quiseres receber mais emails destes, [sai aqui](https://loja.test/sair/xyz789).
+
+© ANO 12studio. Todos os direitos reservados.

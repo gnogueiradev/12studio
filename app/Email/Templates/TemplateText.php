@@ -130,6 +130,31 @@ final class TemplateText
     }
 
     /**
+     * So as variaveis, com os mesmos recursos: o resto do texto fica como
+     * esta (sem paragrafos, sem negrito, sem escape, com as linhas). E o que
+     * as seccoes de um layout recebem. Com `$escape`, cada valor entra
+     * escapado (o texto de uma seccao `text` ja e HTML); sem ele entra tal
+     * como e, que o renderizador escapa depois. Um valor nunca parte linhas.
+     *
+     * @param  array<string, string>  $values
+     * @param  array<string, string>  $fallbacks
+     */
+    public static function variables(string $text, array $values, array $fallbacks, bool $escape = false): string
+    {
+        [$text, $tokens] = self::tokenize($text);
+
+        return self::substitute(
+            $text,
+            $tokens,
+            // Sem voltar a escapar entidades: o recurso escrito numa seccao
+            // `text` ja vem em HTML (`&amp;`).
+            fn (string $value): string => $escape ? e(self::oneLine($value), false) : self::oneLine($value),
+            $values,
+            $fallbacks,
+        );
+    }
+
+    /**
      * Troca as variaveis por marcadores e normaliza as quebras de linha.
      *
      * @return array{0: string, 1: list<array{name: string, fallback: string|null}>}

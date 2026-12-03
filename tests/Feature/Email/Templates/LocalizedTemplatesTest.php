@@ -57,6 +57,7 @@ class LocalizedTemplatesTest extends TestCase
             ],
             'saved' => ['subject' => false, 'intro' => false, 'outro' => false],
             'version' => 0,
+            'layout' => null,
         ], $templates->state('order_shipped', 'en'));
 
         // O portugues continua a vir do catalogo, com ou sem a lingua dita.

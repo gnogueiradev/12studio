@@ -5,11 +5,15 @@ namespace Tests\Feature\Email\Templates;
 use App\Email\Locale\LocalizedEmails;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\StaleTemplateException;
+use App\Email\Templates\TemplateLayouts;
+use App\Email\Templates\TemplateProposals;
+use App\Http\Controllers\Admin\Marketing\EmailTemplateController;
 use App\Marketing\ContactKey;
 use App\Models\EmailTemplate;
 use App\Models\EmailTemplateRevision;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
+use App\Models\PromoCode;
 use App\Models\User;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
@@ -66,6 +70,7 @@ class TemplateAdminTest extends TestCase
             ['get', route('admin.marketing.templates.edit', 'order_shipped'), []],
             ['put', route('admin.marketing.templates.update', 'order_shipped'), ['version' => 1, 'subject' => 'Depois']],
             ['post', route('admin.marketing.templates.reset', 'order_shipped'), ['version' => 1]],
+            ['post', route('admin.marketing.templates.layout.reset', 'order_shipped'), ['version' => 1]],
             ['post', route('admin.marketing.templates.restore', ['key' => 'order_shipped', 'revision' => $revision->id]), ['version' => 1]],
             ['get', route('admin.marketing.templates.preview', 'order_shipped'), []],
             ['post', route('admin.marketing.templates.test', 'order_shipped'), []],
@@ -547,5 +552,264 @@ class TemplateAdminTest extends TestCase
             ->get(route('admin.marketing.templates.preview', ['key' => 'order_shipped', 'contacto' => $contact['key']]))
             ->assertOk()
             ->assertHeader('X-Template-Sample', '1');
+    }
+
+    /** A proposta do `template_save` (MCP): o `preview_url`, so para admins com sessao. */
+    private function proposal(string $token = 'ProPosta1234567890abcdefghijklmnopqrstuv', string $subject = 'Assunto proposto'): string
+    {
+        TemplateProposals::put($token, [
+            'key' => 'abandoned_cart',
+            'locale' => 'pt',
+            'fields' => ['subject' => $subject],
+            'layout' => TemplateLayouts::clean('abandoned_cart', [
+                ['type' => 'heading', 'text' => 'Layout proposto'],
+                ['type' => 'cart_items'],
+                ['type' => 'recover_button'],
+            ]),
+            'replace_layout' => true,
+        ]);
+
+        return route('admin.marketing.templates.proposal', $token);
+    }
+
+    public function test_the_proposal_page_shows_the_proposed_html_to_admins_only(): void
+    {
+        $url = $this->proposal();
+
+        $this->get($url)->assertRedirect('/login');
+
+        $admin = $this->admin();
+        $response = $this->actingAs($admin)->get($url)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'text/html; charset=UTF-8')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertHeader('X-Template-Subject', rawurlencode('Assunto proposto'))
+            // A faixa diz o que e; o email vai num iframe sem scripts.
+            ->assertSee('Proposta por gravar — Carrinho abandonado · Português · Assunto: Assunto proposto')
+            ->assertSee('<iframe class="proposal-frame" title="Email proposto" sandbox="" srcdoc="', false)
+            ->assertSee('Layout proposto')
+            ->assertSee('Vaso Geométrico');
+
+        // O HTML do email so existe escapado, dentro do `srcdoc`.
+        $html = (string) $response->getContent();
+        preg_match('/srcdoc="([^"]*)"/', $html, $srcdoc);
+        $this->assertNotEmpty($srcdoc[1] ?? '');
+        $this->assertStringNotContainsString('<table', $html);
+        $email = html_entity_decode($srcdoc[1], ENT_QUOTES | ENT_HTML5);
+        $this->assertStringContainsString('<table', $email);
+        $this->assertStringContainsString('Layout proposto', $email);
+
+        $this->actingAs(User::factory()->production()->create())->get($url)->assertForbidden();
+
+        // Ver nao grava nada.
+        $this->assertDatabaseCount('email_templates', 0);
+    }
+
+    public function test_a_gone_or_expired_proposal_is_a_404_with_a_message(): void
+    {
+        $admin = $this->admin();
+        $url = $this->proposal();
+
+        $this->travel(11)->minutes();
+
+        $this->actingAs($admin)->get($url)
+            ->assertNotFound()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertSee('Esta proposta já não está disponível. Pede ao Claude uma nova pré-visualização.')
+            ->assertDontSee('Layout proposto')
+            ->assertDontSee('<iframe', false);
+        $this->assertSame('Esta proposta já não está disponível. Pede ao Claude uma nova pré-visualização.', EmailTemplateController::PROPOSAL_GONE);
+
+        // Esquecida (o segundo passo do `template_save`), ou que nunca existiu.
+        $url = $this->proposal('OutraProposta1234567890abcdefghijklmnopq');
+        TemplateProposals::forget('OutraProposta1234567890abcdefghijklmnopq');
+        $this->actingAs($admin)->get($url)->assertNotFound()->assertSee(EmailTemplateController::PROPOSAL_GONE);
+        $this->actingAs($admin)->get(route('admin.marketing.templates.proposal', 'naoexiste'))->assertNotFound()->assertSee(EmailTemplateController::PROPOSAL_GONE);
+    }
+
+    public function test_the_proposal_banner_escapes_the_subject(): void
+    {
+        $url = $this->proposal(subject: 'Olá <img src=x onerror=alert(1)> "aspas"');
+
+        $this->actingAs($this->admin())->get($url)
+            ->assertOk()
+            ->assertSee('Assunto: Olá <img src=x onerror=alert(1)> "aspas"')
+            ->assertDontSee('<img src=x', false);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function careLayout(string $heading = 'Olá'): array
+    {
+        return TemplateLayouts::clean('care_tips', [
+            ['type' => 'title'],
+            ['type' => 'heading', 'text' => $heading],
+            ['type' => 'intro'],
+            ['type' => 'outro'],
+        ]);
+    }
+
+    public function test_the_editor_says_whether_the_template_has_its_own_layout(): void
+    {
+        $admin = $this->admin();
+        $edit = route('admin.marketing.templates.edit', 'care_tips');
+
+        $this->actingAs($admin)->get($edit)
+            ->assertInertia(fn (Assert $page) => $page->where('hasLayout', false));
+
+        $templates = app(EmailTemplates::class);
+        $templates->saveLayered('care_tips', ['intro' => 'Antes'], 0, null);
+        $templates->saveLayered('care_tips', [], 1, null, 'pt', $this->careLayout(), true);
+        $templates->saveLayered('care_tips', ['intro' => 'Depois'], 2, null);
+        $templates->saveLayered('care_tips', [], 3, null, 'pt', $this->careLayout('Outro'), true);
+        $templates->saveLayered('care_tips', [], 4, null, 'pt', null, true);
+
+        // Sem layout agora: `hasLayout` e falso e as revisoes dizem onde ele mudou
+        // (da mais nova para a mais antiga: sem, mudou, igual, mudou, sem).
+        $this->actingAs($admin)->get($edit)
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('hasLayout', false)
+                ->where('revisions.0.layoutChanged', true)
+                ->where('revisions.1.layoutChanged', true)
+                ->where('revisions.2.layoutChanged', false)
+                ->where('revisions.3.layoutChanged', true)
+                ->where('revisions.4.layoutChanged', false));
+
+        $templates->saveLayered('care_tips', [], 5, null, 'pt', $this->careLayout(), true);
+
+        $this->actingAs($admin)->get($edit)
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('hasLayout', true)
+                ->where('revisions.0.layoutChanged', true));
+
+        // Cada lingua tem o seu layout: o ingles nao tem.
+        $this->actingAs($admin)->get(route('admin.marketing.templates.edit', ['key' => 'care_tips', 'locale' => 'en']))
+            ->assertInertia(fn (Assert $page) => $page->where('hasLayout', false));
+    }
+
+    public function test_reset_layout_removes_the_layout_keeps_the_texts_and_shows_the_toast(): void
+    {
+        $admin = $this->admin();
+        $edit = route('admin.marketing.templates.edit', 'care_tips');
+        $templates = app(EmailTemplates::class);
+        $templates->saveLayered('care_tips', ['intro' => 'Fica'], 0, null, 'pt', $this->careLayout(), true);
+        $url = route('admin.marketing.templates.layout.reset', 'care_tips');
+
+        // Versao antiga: o erro de versao de sempre, e o layout fica.
+        $this->actingAs($admin)->from($edit)
+            ->post($url, ['version' => 0])
+            ->assertRedirect($edit)
+            ->assertSessionHasErrors(['version' => StaleTemplateException::MESSAGE]);
+        $this->assertNotNull($templates->state('care_tips')['layout']);
+
+        $this->actingAs($admin)->from($edit)
+            ->post($url, ['version' => 1])
+            ->assertRedirect($edit)
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('inertia.flash_data.toast.message', 'Layout reposto.');
+
+        $state = $templates->state('care_tips');
+        $this->assertNull($state['layout']);
+        $this->assertSame('Fica', $state['fields']['intro']);
+        $this->assertSame(2, $state['version']);
+
+        // Sem layout, repor de novo nao cria versao.
+        $this->actingAs($admin)->from($edit)
+            ->post($url, ['version' => 2])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(2, $templates->state('care_tips')['version']);
+
+        // Uma chave fora do catalogo e um 404.
+        $this->actingAs($admin)->post(route('admin.marketing.templates.layout.reset', 'nao_existe'), ['version' => 0])->assertNotFound();
+    }
+
+    public function test_restoring_a_revision_whose_layout_is_no_longer_valid_shows_one_readable_error(): void
+    {
+        $admin = $this->admin();
+        $edit = route('admin.marketing.templates.edit', 'win_back');
+        $templates = app(EmailTemplates::class);
+        $code = PromoCode::factory()->create(['code' => 'VOLTA10', 'expires_at' => now()->addWeek()]);
+
+        $layout = TemplateLayouts::clean('win_back', [
+            ['type' => 'intro'],
+            ['type' => 'coupon', 'code' => 'VOLTA10'],
+        ]);
+        $templates->saveLayered('win_back', [], 0, null, 'pt', $layout, true);
+        $withCoupon = EmailTemplate::query()->where('key', 'win_back')->sole()->revisions()->sole();
+        $templates->saveLayered('win_back', [], 1, null, 'pt', null, true);
+
+        // O cupao ja nao serve.
+        $code->update(['expires_at' => now()->subDay()]);
+
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.restore', ['key' => 'win_back', 'revision' => $withCoupon->id]), ['version' => 2])
+            ->assertRedirect($edit)
+            ->assertSessionHasErrors('revision')
+            ->assertSessionDoesntHaveErrors('layout.1.code');
+
+        $this->assertStringStartsWith(
+            'Esta versão tem um layout que já não é válido: ',
+            (string) session('errors')->first('revision'),
+        );
+        $this->assertNull($templates->state('win_back')['layout']);
+        $this->assertSame(2, $templates->state('win_back')['version']);
+    }
+
+    public function test_restoring_a_revision_whose_layout_lacks_a_required_block_shows_one_readable_error(): void
+    {
+        $admin = $this->admin();
+        $edit = route('admin.marketing.templates.edit', 'abandoned_cart');
+        $templates = app(EmailTemplates::class);
+
+        $templates->saveLayered('abandoned_cart', [], 0, null, 'pt', TemplateLayouts::default('abandoned_cart'), true);
+        // Uma revisao antiga (ou mexida a mao) sem o botao para retomar.
+        $broken = EmailTemplate::query()->where('key', 'abandoned_cart')->sole()->revisions()->sole();
+        $broken->update(['content' => ['layout' => [['type' => 'title'], ['type' => 'cart_items']]]]);
+        $templates->saveLayered('abandoned_cart', [], 1, null, 'pt', null, true);
+
+        $this->actingAs($admin)->from($edit)
+            ->post(route('admin.marketing.templates.restore', ['key' => 'abandoned_cart', 'revision' => $broken->id]), ['version' => 2])
+            ->assertRedirect($edit)
+            ->assertSessionHasErrors('revision')
+            ->assertSessionDoesntHaveErrors('layout');
+
+        $this->assertSame(
+            'Esta versão tem um layout que já não é válido: Falta o bloco obrigatório «Botão para retomar a compra».',
+            (string) session('errors')->first('revision'),
+        );
+        $this->assertNull($templates->state('abandoned_cart')['layout']);
+        $this->assertSame(2, $templates->state('abandoned_cart')['version']);
+    }
+
+    public function test_the_list_counts_a_layout_as_a_change_and_marks_it(): void
+    {
+        $admin = $this->admin();
+        $templates = fn (): Collection => collect($this->actingAs($admin)->get(route('admin.marketing.templates.index'))->viewData('page')['props']['templates'])->keyBy('key');
+
+        $this->assertFalse($templates()['care_tips']['changed']);
+        $this->assertFalse($templates()['care_tips']['hasLayout']);
+
+        // So o layout, em ingles: conta como alterado, com a lingua e a marca.
+        app(EmailTemplates::class)->saveLayered('care_tips', [], 0, $admin, 'en', $this->careLayout(), true);
+
+        $row = $templates()['care_tips'];
+        $this->assertTrue($row['changed']);
+        $this->assertTrue($row['hasLayout']);
+        $this->assertSame(['en'], $row['languages']);
+        $this->assertSame('Rita Admin', $row['changedBy']);
+        $this->assertFalse($templates()['win_back']['hasLayout']);
+
+        // So texto: alterado, sem a marca do layout.
+        app(EmailTemplates::class)->saveLayered('win_back', ['intro' => 'Olá'], 0, $admin);
+        $this->assertTrue($templates()['win_back']['changed']);
+        $this->assertFalse($templates()['win_back']['hasLayout']);
+
+        // Layout reposto: volta a ser o original.
+        app(EmailTemplates::class)->resetLayout('care_tips', 1, $admin, 'en');
+        $this->assertFalse($templates()['care_tips']['changed']);
+        $this->assertFalse($templates()['care_tips']['hasLayout']);
     }
 }

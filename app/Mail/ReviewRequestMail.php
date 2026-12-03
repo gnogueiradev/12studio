@@ -6,6 +6,7 @@ use App\Automations\OptOutLink;
 use App\Automations\ReviewRequestAutomation;
 use App\Email\EmailFamily;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\RendersTemplateLayout;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Order;
 use App\Services\BrandSettings;
@@ -21,7 +22,7 @@ use Illuminate\Mail\Mailables\Headers;
  */
 class ReviewRequestMail extends Mailable
 {
-    use DeclaresEmailFamily, UsesEmailTemplate;
+    use DeclaresEmailFamily, RendersTemplateLayout, UsesEmailTemplate;
 
     public function __construct(
         public Order $order,
@@ -58,16 +59,21 @@ class ReviewRequestMail extends Mailable
         $prose = $this->templateProse('intro', 'outro');
         $reviewUrl = ReviewRequestAutomation::reviewUrl();
 
-        return new Content(
-            markdown: 'mail.automations.review-request',
-            with: [
-                'intro' => $prose['intro'],
-                'outro' => $prose['outro'],
-                'reviewLink' => $reviewUrl === null ? null : $this->link($reviewUrl),
-                'optOutFamily' => EmailFamily::CUSTOMER,
-                'optOutLink' => $this->link($this->optOutUrl),
-            ],
-        );
+        return $this->layoutContent('mail.automations.review-request', [
+            'intro' => $prose['intro'],
+            'outro' => $prose['outro'],
+            'reviewLink' => $reviewUrl === null ? null : $this->link($reviewUrl),
+            'optOutFamily' => EmailFamily::CUSTOMER,
+            'optOutLink' => $this->link($this->optOutUrl),
+        ]);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    protected function layoutBlocks(): array
+    {
+        return [
+            'title' => ['title' => __('emails.automations.review_request.title')],
+        ];
     }
 
     protected function templateKey(): string

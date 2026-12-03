@@ -5,6 +5,7 @@ namespace App\Mail;
 use App\Automations\OptOutLink;
 use App\Email\EmailFamily;
 use App\Mail\Concerns\DeclaresEmailFamily;
+use App\Mail\Concerns\RendersTemplateLayout;
 use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\User;
 use App\Services\BrandSettings;
@@ -21,7 +22,7 @@ use Illuminate\Mail\Mailables\Headers;
  */
 class FirstOrderAnniversaryMail extends Mailable
 {
-    use DeclaresEmailFamily, UsesEmailTemplate;
+    use DeclaresEmailFamily, RendersTemplateLayout, UsesEmailTemplate;
 
     public function __construct(
         public User $user,
@@ -60,16 +61,21 @@ class FirstOrderAnniversaryMail extends Mailable
     {
         $prose = $this->templateProse('intro', 'outro');
 
-        return new Content(
-            markdown: 'mail.automations.first-order-anniversary',
-            with: [
-                'intro' => $prose['intro'],
-                'outro' => $prose['outro'],
-                'shopLink' => $this->link($this->shopUrl),
-                'optOutFamily' => EmailFamily::CUSTOMER,
-                'optOutLink' => $this->link($this->optOutUrl),
-            ],
-        );
+        return $this->layoutContent('mail.automations.first-order-anniversary', [
+            'intro' => $prose['intro'],
+            'outro' => $prose['outro'],
+            'shopLink' => $this->link($this->shopUrl),
+            'optOutFamily' => EmailFamily::CUSTOMER,
+            'optOutLink' => $this->link($this->optOutUrl),
+        ]);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    protected function layoutBlocks(): array
+    {
+        return [
+            'title' => ['title' => __('emails.automations.first_order_anniversary.title')],
+        ];
     }
 
     protected function templateKey(): string

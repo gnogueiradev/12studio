@@ -1,0 +1,14 @@
+12studio: https://loja.test
+
+# Há novidades na loja
+
+Olá Ana Silva, já há algum tempo que não passas pela 12studio. Entretanto chegaram peças novas à loja.
+
+Ver a loja: https://loja.test/?origem=email
+
+Obrigado,
+12studio
+
+Recebes este email porque compraste na loja. Se não quiseres receber mais emails destes, [sai aqui](https://loja.test/sair/xyz789).
+
+© ANO 12studio. Todos os direitos reservados.
