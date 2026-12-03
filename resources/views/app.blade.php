@@ -47,7 +47,7 @@
             }
 
             html.dark {
-                background-color: #211E1C;
+                background-color: #161412;
             }
         </style>
 

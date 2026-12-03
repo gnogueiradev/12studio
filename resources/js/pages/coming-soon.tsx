@@ -13,7 +13,7 @@ import { notify } from '@/routes';
  * e um rodape de paginas legais que ainda nao existem so fazem ruido aqui.
  *
  * Escura para toda a gente, independentemente do tema do visitante — e por
- * isso que a raiz leva `dark`. A paleta do desenho (#211E1C, #C6A77B, #A99582)
+ * isso que a raiz leva `dark`. A paleta do desenho (#161412, #C6A77B, #B0A596)
  * e exactamente o bloco `.dark` do app.css, por isso nao ha aqui uma unica cor
  * literal: dentro deste escopo os tokens da marca ja resolvem nos valores
  * certos, e o teste-guarda de tests/Unit/DesignTokensTest.php continua limpo.

@@ -111,7 +111,7 @@ export function contrastRatio(a: string, b: string): number {
  */
 export const THEME_BACKGROUNDS = {
     light: '#FAF8F5',
-    dark: '#211E1C',
+    dark: '#161412',
 } as const;
 
 /** Abaixo disto um tom deixa de se distinguir do fundo (WCAG 1.4.11). */
