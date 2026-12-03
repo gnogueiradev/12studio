@@ -588,7 +588,7 @@ class TemplateAdminTest extends TestCase
             ->assertHeader('X-Template-Subject', rawurlencode('Assunto proposto'))
             // A faixa diz o que e; o email vai num iframe sem scripts.
             ->assertSee('Proposta por gravar — Carrinho abandonado · Português · Assunto: Assunto proposto')
-            ->assertSee('<iframe class="proposal-frame" title="Email proposto" sandbox="" srcdoc="', false)
+            ->assertSee('<iframe class="proposal-frame" title="Email proposto" sandbox="allow-same-origin" srcdoc="', false)
             ->assertSee('Layout proposto')
             ->assertSee('Vaso Geométrico');
 
