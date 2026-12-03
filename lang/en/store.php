@@ -117,6 +117,7 @@ return [
         'lead' => [
             'ready' => 'Ships in :min–:max working days',
             'made_to_order' => 'Made in :min–:max working days',
+            'for_quantity' => 'For :qty pieces: made in :min–:max working days',
         ],
         'personalizable' => 'Personalisable: :fields',
         'surcharge' => '+ :price for personalisation',

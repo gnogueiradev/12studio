@@ -150,6 +150,26 @@ class ProductPageTest extends TestCase
             ->where('product.leadDays', [1, 3]));
     }
 
+    public function test_beyond_the_stock_the_lead_is_that_of_the_whole_quantity(): void
+    {
+        // Pronta a enviar, com encomenda: acima das 3 em stock a linha passa
+        // toda a encomenda, e o aviso do seletor lê o prazo dessa quantidade.
+        $this->fakeStripe();
+        $this->shopMode('on');
+        $product = Product::factory()->create([
+            'slug' => 'escultura',
+            'production_time_days' => 1,
+            'allow_backorder' => true,
+        ]);
+        Variant::factory()->for($product)->isDefault()->create(['stock' => 3, 'printing_time_minutes' => 240, 'pieces_per_plate' => 2]);
+
+        $this->get('/produtos/escultura')->assertInertia(fn (Assert $page) => $page
+            ->where('product.variants.0.buy.ready', 3)
+            ->where('product.variants.0.leadByQty.3', [2, 4])
+            ->where('product.variants.0.leadByQty.9', [5, 7])
+            ->where('product.orderLeadDays', [1, 3]));
+    }
+
     public function test_lead_per_quantity_is_hidden_when_the_shop_is_closed(): void
     {
         $this->fakeStripe();

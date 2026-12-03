@@ -117,6 +117,7 @@ return [
         'lead' => [
             'ready' => 'Expédié sous :min–:max jours ouvrés',
             'made_to_order' => 'Fabriqué en :min–:max jours ouvrés',
+            'for_quantity' => 'Pour :qty pièces : fabriqué en :min–:max jours ouvrés',
         ],
         'personalizable' => 'Personnalisable : :fields',
         'surcharge' => '+ :price pour la personnalisation',
