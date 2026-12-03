@@ -27,6 +27,21 @@ final class Purchases
     }
 
     /**
+     * As compras da loja: as `validOrders` que nasceram da montra (canal
+     * `website`, e nao escritas no backoffice), a mesma regra do
+     * `Attribution::eligible` e do `MailLocale::forOrder`. E o que conta no
+     * segmento "a medida" (uma compra no Etsy ou a mao nao e uma compra da loja).
+     *
+     * @return Builder<Order>
+     */
+    public static function shopOrders(): Builder
+    {
+        return self::validOrders()
+            ->where('sales_channel', 'website')
+            ->whereNull('created_by_user_id');
+    }
+
+    /**
      * O email normalizado, em SQL, para juntar encomendas, inscricoes e
      * contas. O `lower()` do SQLite so trata ASCII (o limite descrito nos
      * `Contacts`).

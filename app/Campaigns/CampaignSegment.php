@@ -27,6 +27,9 @@ final class CampaignSegment
     /** O aviso de servico: quem tem uma encomenda paga ainda por enviar. */
     public const OPEN_ORDERS = 'open_orders';
 
+    /** O segmento livre: condicoes combinadas, dentro da populacao do tipo (`CustomSegment`). */
+    public const CUSTOM = 'custom';
+
     public const INACTIVE_DAYS = 90;
 
     public const UNKNOWN_SEGMENT = 'Escolhe um segmento deste tipo de campanha.';
@@ -37,10 +40,12 @@ final class CampaignSegment
      * O segmento limpo para este tipo. Null e o primeiro segmento do tipo; uma
      * chave que o tipo nao aceita da erro em `segment.key`; `category` exige o
      * `category_id` de uma categoria que existe (erro em
-     * `segment.category_id`). So fica o que a chave usa.
+     * `segment.category_id`). So fica o que a chave usa. `custom` (so nos
+     * tipos que o aceitam, `CampaignType::allowsCustom`) vai para o
+     * `CustomSegment`, que valida as condicoes.
      *
      * @param  array<array-key, mixed>|null  $segment
-     * @return array{key: string, category_id?: int}
+     * @return array{key: string, category_id?: int}|array{key: string, match: string, rules: list<array{field: string, op?: string, value: int|bool|string}>}
      *
      * @throws ValidationException
      */
@@ -53,6 +58,10 @@ final class CampaignSegment
         }
 
         $key = $segment['key'] ?? null;
+
+        if ($key === self::CUSTOM && CampaignType::allowsCustom($type)) {
+            return CustomSegment::clean($type, $segment);
+        }
 
         if (! is_string($key) || ! in_array($key, $allowed, true)) {
             throw ValidationException::withMessages(['segment.key' => self::UNKNOWN_SEGMENT]);

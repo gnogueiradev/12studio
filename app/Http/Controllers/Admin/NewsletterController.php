@@ -459,6 +459,7 @@ class NewsletterController extends Controller
             $audience->estimate($newsletter),
             $newsletter->scheduled_at?->toImmutable(),
             CampaignLanguage::of($newsletter),
+            $newsletter->segment,
         ));
 
         return back();
@@ -573,7 +574,7 @@ class NewsletterController extends Controller
         $estimate = $audience->estimate($campaign);
         $at = $campaign->status === Newsletter::STATUS_SCHEDULED ? $campaign->scheduled_at?->toImmutable() : null;
 
-        return [...$estimate, 'sentence' => $audience->sentence($estimate, $at, CampaignLanguage::of($campaign))];
+        return [...$estimate, 'sentence' => $audience->sentence($estimate, $at, CampaignLanguage::of($campaign), $campaign->segment)];
     }
 
     /**
@@ -591,7 +592,8 @@ class NewsletterController extends Controller
             'types' => array_map(fn (string $type): array => [
                 'value' => $type,
                 'label' => CampaignType::label($type),
-                'segments' => CampaignType::segments($type),
+                // Mais o "a medida", onde o tipo o aceita (fica fora de `segments()`).
+                'segments' => [...CampaignType::segments($type), ...(CampaignType::allowsCustom($type) ? [CampaignSegment::CUSTOM] : [])],
                 'blocks' => CampaignType::blocks($type),
             ], CampaignType::ALL),
             'categories' => Category::query()

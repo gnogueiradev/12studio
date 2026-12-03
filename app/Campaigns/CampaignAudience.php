@@ -61,6 +61,10 @@ use Illuminate\Validation\ValidationException;
  * omissao). As linguas leem-se em lotes (duas consultas por 500 pessoas), nunca
  * uma a uma. Sem lingua nao se le nada: vai a todos, como sempre.
  *
+ * O segmento "a medida" (`CustomSegment`) parte da populacao de `all` do tipo
+ * (marketing: inscricoes confirmadas; clientes: a mesma de `all`) e so a
+ * filtra, por lotes de 500: a base, o tema e a supressao ficam como estao.
+ *
  * Um segmento gravado que deixou de servir (uma categoria apagada, um tipo
  * mudado) da `ValidationException`, nunca cai em silencio para "todos".
  *
@@ -142,9 +146,14 @@ class CampaignAudience
      * Sem hora diz "agora"; sem saltos acaba antes do ponto e virgula. A hora e o dia sao os de Lisboa (`email.timezone`), em
      * portugues. Nunca leva um email.
      *
+     * Com um segmento "a medida" (`$segment`), a frase acaba com o que ele
+     * pede: "... agora. A medida: compraram Candeeiros e gastaram pelo menos
+     * 50 €." Os segmentos prontos nao mudam a frase.
+     *
      * @param  array{recipients: int, skipped: array{suppressed: int, no_base: int}}  $estimate
+     * @param  array<array-key, mixed>|null  $segment
      */
-    public function sentence(array $estimate, ?CarbonImmutable $at, ?string $language = null): string
+    public function sentence(array $estimate, ?CarbonImmutable $at, ?string $language = null, ?array $segment = null): string
     {
         $recipients = $estimate['recipients'];
         $noBase = $estimate['skipped']['no_base'];
@@ -174,7 +183,21 @@ class CampaignAudience
             $sentence .= '; '.($skipped === 1 ? '1 salta' : "{$skipped} saltam").' ('.implode(', ', $parts).')';
         }
 
-        return $sentence.'.';
+        $sentence .= '.';
+
+        $custom = $this->describe($segment);
+
+        return $custom === null ? $sentence : $sentence.' '.$custom.'.';
+    }
+
+    /**
+     * O que o segmento "a medida" pede, em portugues; null num segmento pronto.
+     *
+     * @param  array<array-key, mixed>|null  $segment
+     */
+    public function describe(?array $segment): ?string
+    {
+        return ($segment['key'] ?? null) === CampaignSegment::CUSTOM ? CustomSegment::describe($segment) : null;
     }
 
     /**
@@ -194,7 +217,7 @@ class CampaignAudience
      * O segmento aplicado, cada email uma vez, com a inscricao (so marketing)
      * e se esta na base do tipo.
      *
-     * @param  array{key: string, category_id?: int}  $segment
+     * @param  array<array-key, mixed>  $segment
      * @return Generator<int, Person>
      */
     private function population(string $type, array $segment, ?string $language = null): Generator
@@ -207,12 +230,27 @@ class CampaignAudience
     /**
      * O segmento aplicado, de qualquer lingua.
      *
-     * @param  array{key: string, category_id?: int}  $segment
+     * @param  array<array-key, mixed>  $segment
      * @return Generator<int, Person>
      */
     private function everyone(string $type, array $segment): Generator
     {
         $family = CampaignType::family($type);
+
+        // O segmento livre filtra a populacao base do tipo (a de `all`) e
+        // nunca a alarga: a base e o tema continuam a ser os do tipo.
+        if ($segment['key'] === CampaignSegment::CUSTOM && $family !== EmailFamily::TRANSACTIONAL) {
+            $everyone = ['key' => CampaignSegment::ALL];
+
+            yield from CustomSegment::keep(
+                $family === EmailFamily::MARKETING
+                    ? $this->subscribers((string) CampaignType::topic($type), $everyone)
+                    : $this->customers($everyone),
+                $segment,
+            );
+
+            return;
+        }
 
         if ($family === EmailFamily::MARKETING) {
             yield from $this->subscribers((string) CampaignType::topic($type), $segment);
@@ -305,7 +343,7 @@ class CampaignAudience
      * As inscricoes confirmadas no segmento; na base as que aceitam o tema.
      * Duas inscricoes com o mesmo email normalizado: fica a mais antiga.
      *
-     * @param  array{key: string, category_id?: int}  $segment
+     * @param  array<array-key, mixed>  $segment
      * @return Generator<int, Person>
      */
     private function subscribers(string $topic, array $segment): Generator
@@ -341,7 +379,7 @@ class CampaignAudience
     /**
      * Os compradores no segmento; na base os emails da `CustomerBase`.
      *
-     * @param  array{key: string, category_id?: int}  $segment
+     * @param  array<array-key, mixed>  $segment
      * @return Generator<int, Person>
      */
     private function customers(array $segment): Generator

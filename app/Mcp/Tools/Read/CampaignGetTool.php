@@ -147,6 +147,6 @@ class CampaignGetTool extends StudioTool
         $estimate = $this->audience->estimate($campaign);
         $at = $campaign->status === Newsletter::STATUS_SCHEDULED ? $campaign->scheduled_at?->toImmutable() : null;
 
-        return [...$estimate, 'sentence' => $this->audience->sentence($estimate, $at, CampaignLanguage::of($campaign))];
+        return [...$estimate, 'sentence' => $this->audience->sentence($estimate, $at, CampaignLanguage::of($campaign), $campaign->segment)];
     }
 }
