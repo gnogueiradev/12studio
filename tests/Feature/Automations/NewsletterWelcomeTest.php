@@ -500,8 +500,8 @@ class NewsletterWelcomeTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.marketing.automations.index'))
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('automations.12.key', NewsletterWelcomeAutomation::KEY)
-                ->where('automations.12.enabled', false)
+            ->assertInertia(fn (Assert $page) => $page->where('automations.13.key', NewsletterWelcomeAutomation::KEY)
+                ->where('automations.13.enabled', false)
                 ->etc());
 
         $html = (string) $this->actingAs($admin)->get(route('admin.marketing.templates.preview', ['key' => 'newsletter_welcome_1']))

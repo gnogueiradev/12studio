@@ -90,6 +90,11 @@ return [
         'abandoned_payment' => [
             'title' => 'Ficou uma compra a meio',
         ],
+        'browse_abandonment' => [
+            'title' => 'Peças que viste',
+            'button' => 'Ver na loja',
+            'from_price' => 'desde :price',
+        ],
         'back_in_stock' => [
             'title' => 'Voltou ao stock',
             'button' => 'Ver a peça',

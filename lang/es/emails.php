@@ -83,6 +83,11 @@ return [
         'abandoned_payment' => [
             'title' => 'Se ha quedado una compra a medias',
         ],
+        'browse_abandonment' => [
+            'title' => 'Piezas que viste',
+            'button' => 'Ver en la tienda',
+            'from_price' => 'desde :price',
+        ],
         'back_in_stock' => [
             'title' => 'Ha vuelto al stock',
             'button' => 'Ver la pieza',
@@ -217,6 +222,11 @@ return [
         'abandoned_cart' => [
             'subject' => 'Te has dejado piezas en el carrito de {{marca}}',
             'intro' => 'Hola, {{nome}}. Hemos guardado tu carrito. Cuando quieras, solo tienes que volver:',
+            'outro' => "Gracias,\n{{marca}}",
+        ],
+        'browse_abandonment' => [
+            'subject' => '¿Todavía lo estás pensando?',
+            'intro' => 'Hola {{nome}}, vimos que estuviste mirando estas piezas. Aquí quedan para cuando quieras volver.',
             'outro' => "Gracias,\n{{marca}}",
         ],
         'care_tips' => [

@@ -83,6 +83,11 @@ return [
         'abandoned_payment' => [
             'title' => 'A purchase was left unfinished',
         ],
+        'browse_abandonment' => [
+            'title' => 'Pieces you looked at',
+            'button' => 'View in the shop',
+            'from_price' => 'from :price',
+        ],
         'back_in_stock' => [
             'title' => 'Back in stock',
             'button' => 'View the piece',
@@ -217,6 +222,11 @@ return [
         'abandoned_cart' => [
             'subject' => 'You left some pieces in your {{marca}} cart',
             'intro' => 'Hi {{nome}}, we’ve saved your cart. Whenever you’re ready, just come back:',
+            'outro' => "Thank you,\n{{marca}}",
+        ],
+        'browse_abandonment' => [
+            'subject' => 'Still thinking about it?',
+            'intro' => 'Hi {{nome}}, we noticed you were looking at these pieces. They’re here for whenever you want to come back.',
             'outro' => "Thank you,\n{{marca}}",
         ],
         'care_tips' => [

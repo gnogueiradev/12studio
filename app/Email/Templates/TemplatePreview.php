@@ -4,10 +4,12 @@ namespace App\Email\Templates;
 
 use App\Automations\NewsletterWelcomeAutomation;
 use App\Email\EmailFamily;
+use App\Email\Locale\MailFormat;
 use App\Email\Locale\MailLocale;
 use App\Mail\AbandonedCartMail;
 use App\Mail\AbandonedPaymentMail;
 use App\Mail\BackInStockMail;
+use App\Mail\BrowseAbandonmentMail;
 use App\Mail\CareTipsMail;
 use App\Mail\FirstOrderAnniversaryMail;
 use App\Mail\MultibancoExpiringMail;
@@ -55,7 +57,7 @@ use InvalidArgumentException;
  * (`@phpstan-import-type`) em vez de copiar a lista: com duas copias, um
  * Mailable novo no catalogo entrava so numa e o PHPStan partia na outra.
  *
- * @phpstan-type PreviewMail AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail|FirstOrderAnniversaryMail
+ * @phpstan-type PreviewMail AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|BrowseAbandonmentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail|FirstOrderAnniversaryMail
  * @phpstan-type PreviewResult array{mail: PreviewMail, sample: bool}
  */
 class TemplatePreview
@@ -157,6 +159,17 @@ class TemplatePreview
                 [
                     ['name' => 'Vaso Geométrico', 'label' => 'Grande', 'qty' => 2],
                     ['name' => 'Marcador de livro', 'label' => null, 'qty' => 1],
+                ],
+                EmailFamily::CUSTOMER,
+                $shop,
+                $shop,
+            ), true],
+            // So dados de exemplo (sem imagens): o botao e a saida sao so a loja.
+            'browse_abandonment' => [new BrowseAbandonmentMail(
+                (new User)->forceFill(['name' => 'Ana Silva', 'email' => 'cliente@exemplo.pt']),
+                [
+                    ['name' => 'Vaso Geométrico', 'url' => $shop, 'image' => null, 'price' => MailFormat::money(1290, $locale)],
+                    ['name' => 'Marcador de livro', 'url' => $shop, 'image' => null, 'price' => MailFormat::money(450, $locale)],
                 ],
                 EmailFamily::CUSTOMER,
                 $shop,

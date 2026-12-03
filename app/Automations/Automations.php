@@ -42,6 +42,7 @@ class Automations
         MultibancoExpiringAutomation::class,
         AbandonedPaymentAutomation::class,
         AbandonedCartAutomation::class,
+        BrowseAbandonmentAutomation::class,
         CareTipsAutomation::class,
         ReviewRequestAutomation::class,
         WinBackAutomation::class,
