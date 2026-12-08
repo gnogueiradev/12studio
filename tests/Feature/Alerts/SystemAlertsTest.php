@@ -35,8 +35,8 @@ class SystemAlertsTest extends TestCase
 
         $this->fakeDiscord();
 
-        // storage/ proprio por teste: o batimento e os backups sao ficheiros.
-        $this->storage = sys_get_temp_dir().'/12studio-alerts-'.uniqid();
+        // O batimento e os backups precisam de um diretorio unico mesmo entre processos.
+        $this->storage = sys_get_temp_dir().'/12studio-alerts-'.Str::uuid();
         File::ensureDirectoryExists($this->storage.'/framework');
         File::ensureDirectoryExists($this->storage.'/backups');
         $this->app->useStoragePath($this->storage);

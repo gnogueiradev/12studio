@@ -17,6 +17,7 @@ import {
     Settings,
     ShoppingBag,
     ShoppingCart,
+    Star,
     Store,
     Tags,
     TicketPercent,
@@ -101,6 +102,12 @@ const backofficeNavGroups: NavGroup[] = [
                 href: '/admin/produtos',
                 match: '/admin/produtos',
                 icon: Package,
+            },
+            {
+                title: 'Avaliações',
+                href: '/admin/avaliacoes',
+                match: '/admin/avaliacoes',
+                icon: Star,
             },
             {
                 // Os dois eixos de organização, lado a lado. O ícone `Tags`

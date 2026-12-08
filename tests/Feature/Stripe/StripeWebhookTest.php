@@ -6,11 +6,13 @@ use App\Mail\OrderPaymentReceivedMail;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\WebhookEvent;
+use App\Stripe\StripeEvents;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -109,6 +111,25 @@ class StripeWebhookTest extends TestCase
         $this->assertSame(1, WebhookEvent::query()->count());
         $this->assertNotNull(WebhookEvent::query()->first()?->processed_at);
         $this->assertSame(1, $order->statusHistories()->where('note', 'like', '%Pago pelo link%')->count());
+    }
+
+    public function test_a_failed_delivery_can_be_processed_on_retry(): void
+    {
+        $order = $this->order();
+        $this->stripePaymentIntent('pi_123');
+        $event = $this->event('checkout.session.completed', $this->checkoutSession($order));
+
+        $this->mock(StripeEvents::class)->shouldReceive('handle')->once()->with($event)
+            ->andThrow(new RuntimeException('Falha temporaria no processamento.'));
+        $this->send($event)->assertInternalServerError();
+        $this->assertNull(WebhookEvent::query()->find($event['id']));
+        $this->assertSame('pending', $order->refresh()->payment_status);
+
+        $this->app->forgetInstance(StripeEvents::class);
+
+        $this->send($event)->assertNoContent();
+        $this->assertNotNull(WebhookEvent::query()->find($event['id'])?->processed_at);
+        $this->assertSame('paid', $order->refresh()->payment_status);
     }
 
     public function test_a_wrong_signature_or_an_old_one_is_refused(): void
@@ -216,6 +237,26 @@ class StripeWebhookTest extends TestCase
         $this->assertSame('partially_refunded', $partial->refresh()->payment_status);
         $this->assertSame('refunded', $full->refresh()->payment_status);
         $this->assertSame('refunded', $full->status);
+    }
+
+    public function test_delayed_events_do_not_reverse_refunds(): void
+    {
+        $order = $this->order();
+        $session = $this->checkoutSession($order);
+        $this->stripePaymentIntent('pi_123');
+        $this->send($this->event('checkout.session.completed', $session))->assertNoContent();
+
+        $charge = ['payment_intent' => 'pi_123', 'amount' => 3000];
+        $this->send($this->event('charge.refunded', [...$charge, 'amount_refunded' => 1000]))->assertNoContent();
+        $this->send($this->event('checkout.session.async_payment_succeeded', $session))->assertNoContent();
+        $this->assertSame('partially_refunded', $order->refresh()->payment_status);
+
+        $this->send($this->event('charge.refunded', [...$charge, 'amount_refunded' => 3000]))->assertNoContent();
+        $this->send($this->event('charge.refunded', [...$charge, 'amount_refunded' => 2000]))->assertNoContent();
+        $this->send($this->event('checkout.session.completed', $session))->assertNoContent();
+
+        $this->assertSame('refunded', $order->refresh()->payment_status);
+        $this->assertSame('refunded', $order->status);
     }
 
     public function test_when_stripe_does_not_answer_the_order_is_paid_anyway(): void

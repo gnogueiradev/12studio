@@ -16,6 +16,7 @@ import { fold } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import { index as coresIndex } from '@/routes/admin/cores';
 import { destroy, index, restaurar } from '@/routes/admin/materiais';
+import { index as spools } from '@/routes/admin/materiais/bobines';
 import type { MaterialRow, MaterialStats } from '@/types/catalog';
 import { MATERIAL_STATES } from '@/types/catalog';
 
@@ -215,6 +216,9 @@ export default function MaterialsIndex({ materials, stats, families }: Props) {
                 >
                     <Button variant="outline" asChild>
                         <Link href={coresIndex()}>Cores</Link>
+                    </Button>
+                    <Button variant="outline" asChild>
+                        <Link href={spools()}>Bobines</Link>
                     </Button>
                     <Button onClick={() => setCreating(true)}>
                         Novo material

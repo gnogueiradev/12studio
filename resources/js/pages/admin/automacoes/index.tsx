@@ -344,7 +344,7 @@ function Figure({ title, value }: { title: string; value: number | null }) {
     );
 }
 
-/** O link onde se deixa a opinião (o Google, por exemplo). Opcional. */
+/** Link externo para encomendas sem produtos do catálogo ou sem entrega registada. */
 function ReviewUrlForm({
     automationKey,
     url,
@@ -374,7 +374,7 @@ function ReviewUrlForm({
     return (
         <form onSubmit={submit} className="flex flex-col gap-2">
             <Label htmlFor={`${automationKey}-url`}>
-                Link para deixar a opinião (opcional)
+                Link externo de opinião (opcional)
             </Label>
             <div className="flex flex-wrap gap-2">
                 <Input
@@ -399,8 +399,9 @@ function ReviewUrlForm({
                 </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-                Com o link, o email leva o botão "Deixar a minha opinião"; sem
-                ele, pede para responder ao email.
+                Aplica-se a encomendas sem produtos do catálogo ou sem entrega
+                registada. Se ficar vazio, o convite pede uma resposta por
+                email.
             </p>
             <InputError message={form.errors.url} />
         </form>

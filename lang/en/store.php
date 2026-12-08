@@ -169,6 +169,20 @@ return [
         'title' => 'Video',
     ],
 
+    'reviews' => [
+        'title' => 'Reviews',
+        'invite' => 'Review this purchase',
+        'verified' => 'Verified purchase',
+        'rating' => 'Rating',
+        'select' => 'Select',
+        'comment' => 'Comment (optional)',
+        'submit' => 'Submit review',
+        'received' => 'Review received. Thank you for your feedback!',
+        'unavailable' => 'There are no products from this purchase available to review.',
+        'previous' => 'Previous',
+        'next' => 'Next',
+    ],
+
     'preview' => [
         'draft' => 'Draft — this page is not published yet. Only you can see it.',
         'closed' => 'Shop closed — only you can see this. Visitors see the “coming soon” page.',

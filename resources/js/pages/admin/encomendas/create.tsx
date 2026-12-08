@@ -1,8 +1,9 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { CustomerPicker } from '@/components/admin/customer-picker';
 import { FormTab } from '@/components/admin/form-tab';
 import { ManualOrderItems } from '@/components/admin/manual-order-items';
+import { OrderQuotePanel } from '@/components/admin/order-quote-panel';
 import { PageHeader } from '@/components/admin/page-header';
 import { Panel } from '@/components/admin/panel';
 import InputError from '@/components/input-error';
@@ -147,14 +148,24 @@ export default function OrdersCreate({
     paymentMethods,
     draft,
 }: Props) {
-    const { data, setData, post, put, transform, processing, errors } =
-        useForm<ManualOrderFormData>({
-            // O spread por cima do BLANK protege de um rascunho antigo a que
-            // falte um campo que o formulário entretanto ganhou.
-            ...BLANK,
-            ...draft?.payload,
-            draft_id: draft?.id ?? null,
-        });
+    const quoteError = usePage().props.errors.quote;
+    const {
+        data,
+        setData,
+        post,
+        put,
+        transform,
+        processing,
+        errors,
+        isDirty,
+        setDefaults,
+    } = useForm<ManualOrderFormData>({
+        // O spread por cima do BLANK protege de um rascunho antigo a que
+        // falte um campo que o formulário entretanto ganhou.
+        ...BLANK,
+        ...draft?.payload,
+        draft_id: draft?.id ?? null,
+    });
 
     const manual = data.sales_channel === MANUAL;
 
@@ -365,12 +376,18 @@ export default function OrdersCreate({
         clean();
 
         if (draft === undefined) {
-            post(storeDraft().url, { preserveScroll: true });
+            post(storeDraft().url, {
+                preserveScroll: true,
+                onSuccess: () => setDefaults(),
+            });
 
             return;
         }
 
-        put(updateDraft(draft.id).url, { preserveScroll: true });
+        put(updateDraft(draft.id).url, {
+            preserveScroll: true,
+            onSuccess: () => setDefaults(),
+        });
     };
 
     return (
@@ -392,6 +409,13 @@ export default function OrdersCreate({
                      * e um campo com esse peso não pode estar escondido atrás de
                      * um separador fechado.
                      */}
+                    {draft && (
+                        <OrderQuotePanel
+                            draft={draft}
+                            dirty={isDirty}
+                            error={quoteError}
+                        />
+                    )}
                     <Panel title="Canal">
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="grid gap-2">
@@ -1107,7 +1131,11 @@ export default function OrdersCreate({
                     <Button
                         type="submit"
                         className="rounded-full"
-                        disabled={processing}
+                        disabled={
+                            processing ||
+                            draft?.quote?.status === 'pending' ||
+                            draft?.quote?.status === 'expired'
+                        }
                     >
                         {processing && <Spinner />}
                         Criar encomenda

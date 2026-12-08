@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LoginGateController;
 use App\Http\Controllers\NotifyController;
 use App\Http\Controllers\PaymentLinkController;
+use App\Http\Controllers\Store\OrderQuoteController;
 use App\Http\Controllers\Store\SitemapController;
 use Illuminate\Support\Facades\Route;
 
@@ -30,6 +31,13 @@ Route::post('pagar/{token}', [PaymentLinkController::class, 'pay'])
     ->middleware('throttle:payment-link')
     ->name('payment-link.pay');
 
+Route::middleware(['signed:relative', 'throttle:30,1'])->group(function (): void {
+    Route::get('orcamento/{quote:public_id}', [OrderQuoteController::class, 'show'])->name('order-quotes.show');
+    Route::post('orcamento/{quote:public_id}', [OrderQuoteController::class, 'accept'])->name('order-quotes.accept');
+    Route::get('orcamento/{quote:public_id}/ficheiros/{attachment}', [OrderQuoteController::class, 'attachment'])
+        ->whereNumber('attachment')->name('order-quotes.attachment');
+});
+
 // ── Cadeado do login: visitar /acesso/<segredo> grava o cookie que torna as
 //    rotas do Fortify visiveis neste browser. Sem middleware — tem de ser
 //    alcancavel por quem ainda nao tem cookie. ─────────────────────────────────
@@ -48,8 +56,14 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     //    ProductionStaffAccessTest garante que nada mais escapa para aqui. ──
     Route::middleware('production')->prefix('admin')->name('admin.')->group(function (): void {
         Route::get('producao', Admin\ProductionBoardController::class)->name('producao');
+        Route::get('producao/encomendas/{order}/ficheiros/{attachment}', Admin\ProductionFileController::class)
+            ->whereNumber('attachment')->name('producao.ficheiro');
         Route::patch('itens/{item}/producao', [Admin\OrderItemController::class, 'updateProduction'])
             ->name('itens.producao');
+        Route::get('producao/lotes', [Admin\ProductionBatchController::class, 'index'])->name('producao.lotes.index');
+        Route::post('producao/lotes', [Admin\ProductionBatchController::class, 'store'])->name('producao.lotes.store');
+        Route::patch('producao/lotes/{batch}', [Admin\ProductionBatchController::class, 'record'])->name('producao.lotes.record');
+        Route::delete('producao/lotes/{batch}', [Admin\ProductionBatchController::class, 'destroy'])->name('producao.lotes.destroy');
     });
 
     // ── Equipa: so o dono, e cada acao pede a password outra vez. ──────────
@@ -84,6 +98,25 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('encomendas.rascunhos.update');
         Route::delete('encomendas/rascunhos/{draft}', [Admin\OrderDraftController::class, 'destroy'])
             ->name('encomendas.rascunhos.destroy');
+        Route::post('encomendas/rascunhos/{draft}/orcamento', [Admin\OrderDraftController::class, 'issueQuote'])
+            ->middleware('throttle:15,1')
+            ->name('encomendas.rascunhos.orcamento.emitir');
+        Route::delete('encomendas/rascunhos/{draft}/orcamento', [Admin\OrderDraftController::class, 'revokeQuote'])
+            ->name('encomendas.rascunhos.orcamento.cancelar');
+
+        Route::get('encomendas/prazos', [Admin\OrderOperationsController::class, 'deadlines'])->name('encomendas.prazos');
+        Route::get('encomendas/expedicao', [Admin\BatchDispatchController::class, 'index'])->name('encomendas.expedicao.index');
+        Route::get('encomendas/expedicao/etiquetas', [Admin\BatchDispatchController::class, 'labels'])->name('encomendas.expedicao.etiquetas');
+        Route::post('encomendas/expedicao', [Admin\BatchDispatchController::class, 'ship'])->name('encomendas.expedicao.registar');
+        Route::patch('encomendas/{order}/operacao', [Admin\OrderOperationsController::class, 'update'])->name('encomendas.operacao');
+        Route::patch('encomendas/{order}/faturacao', [Admin\OrderOperationsController::class, 'invoice'])->name('encomendas.faturacao');
+        Route::get('encomendas/{order}/faturacao/dados', [Admin\OrderOperationsController::class, 'invoiceData'])->name('encomendas.dados-faturacao');
+
+        Route::get('encomendas/reconciliacao-stripe', [Admin\StripeReconciliationController::class, 'index'])
+            ->name('encomendas.reconciliacao.show');
+        Route::post('encomendas/reconciliacao-stripe', [Admin\StripeReconciliationController::class, 'refresh'])
+            ->middleware('throttle:3,1')
+            ->name('encomendas.reconciliacao.refresh');
 
         // Encomendas: sem `edit`/`destroy` — uma encomenda nunca se apaga,
         // cancela-se. `show` existe (ao contrario de produtos) porque o
@@ -290,6 +323,9 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         //
         // Sem `create` nem `edit`: o material nasce e edita-se no mesmo modal da
         // listagem, como as cores.
+        Route::get('materiais/bobines', [Admin\FilamentSpoolController::class, 'index'])->name('materiais.bobines.index');
+        Route::post('materiais/bobines', [Admin\FilamentSpoolController::class, 'store'])->name('materiais.bobines.store');
+
         Route::resource('materiais', Admin\MaterialController::class)
             ->parameters(['materiais' => 'material'])
             ->except(['show', 'create', 'edit']);
@@ -364,6 +400,9 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('categorias.traducoes');
 
         // Conversas com clientes da montra (caixa de entrada).
+        Route::get('avaliacoes', [Admin\ProductReviewController::class, 'index'])->name('avaliacoes.index');
+        Route::patch('avaliacoes/{review}', [Admin\ProductReviewController::class, 'update'])->name('avaliacoes.update');
+
         Route::get('conversas', [Admin\ConversationController::class, 'index'])
             ->name('conversas.index');
         Route::get('conversas/anexos/{attachment}', [Admin\ConversationController::class, 'attachment'])

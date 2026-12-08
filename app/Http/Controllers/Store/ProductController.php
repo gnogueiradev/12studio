@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Store;
 use App\Http\Controllers\Controller;
 use App\Marketing\ProductViews;
 use App\Models\Product;
+use App\Models\ProductReview;
 use App\PageBuilder\Pages;
 use App\Services\BrandSettings;
 use App\Services\SettingService;
@@ -58,6 +59,11 @@ class ProductController extends Controller
             props: [
                 'title' => $title,
                 'product' => $detail + ['preview' => $preview],
+                'productReviews' => ProductReview::query()->where('product_id', $product->id)->where('status', 'approved')
+                    ->latest('moderated_at')->latest('id')->paginate(10, ['*'], 'avaliacoes')
+                    ->withQueryString()->through(fn (ProductReview $review): array => [
+                        'id' => $review->id, 'rating' => $review->rating, 'comment' => $review->comment,
+                    ]),
             ],
             product: $product,
             seo: Seo::make(

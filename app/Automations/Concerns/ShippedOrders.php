@@ -9,6 +9,7 @@ use App\Models\AutomationRun;
 use App\Models\Order;
 use App\Models\PromoCode;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
@@ -34,20 +35,23 @@ trait ShippedOrders
      */
     protected function shippedBetween(CarbonImmutable $from, CarbonImmutable $until): Collection
     {
+        return $this->followUpOrders()->whereBetween('shipped_at', [$from, $until])
+            ->orderBy('shipped_at')->orderBy('id')->get();
+    }
+
+    /** @return Builder<Order> */
+    protected function followUpOrders(): Builder
+    {
         return Order::query()
             ->where('payment_status', 'paid')
             ->whereNotIn('status', ['cancelled', 'refunded'])
             ->whereIn('sales_channel', ['website', 'manual'])
             ->whereNotNull('email')
-            ->whereBetween('shipped_at', [$from, $until])
             ->whereExists(fn (QueryBuilder $query) => $query->select(DB::raw(1))
                 ->from('checkouts')
                 ->whereColumn('checkouts.order_id', 'orders.id')
                 ->where('checkouts.marketing_opt_out', false))
-            ->whereIn('user_id', CustomerBase::users()->select('users.id'))
-            ->orderBy('shipped_at')
-            ->orderBy('id')
-            ->get();
+            ->whereIn('user_id', CustomerBase::users()->select('users.id'));
     }
 
     /**
@@ -60,10 +64,18 @@ trait ShippedOrders
      */
     protected function shippedCandidates(CarbonImmutable $now, CarbonImmutable $from, CarbonImmutable $until, ?CarbonImmutable $since): array
     {
+        return $this->followUpCandidates($this->shippedBetween($from, $until), $now, $since);
+    }
+
+    /** @param  iterable<Order>  $orders
+     * @return list<AutomationCandidate>
+     */
+    protected function followUpCandidates(iterable $orders, CarbonImmutable $now, ?CarbonImmutable $since): array
+    {
         $candidates = [];
         $seen = [];
 
-        foreach ($this->shippedBetween($from, $until) as $order) {
+        foreach ($orders as $order) {
             $email = PromoCode::normalizeEmail($order->email);
 
             if ($email === null || isset($seen[$email])) {

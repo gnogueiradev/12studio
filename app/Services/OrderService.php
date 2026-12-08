@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Stripe\StripeHooks;
 use App\Support\Money;
+use App\Support\OrderTotals;
 use App\Support\PromoCodeValidation;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -107,19 +108,17 @@ class OrderService
      * numeracao e quadro de producao com a loja online.
      *
      * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>|null  $approvedQuote
      */
-    public function createManual(array $data, User $admin): Order
+    public function createManual(array $data, User $admin, ?array $approvedQuote = null): Order
     {
-        return DB::transaction(function () use ($data, $admin): Order {
-            $lines = $this->resolveLines($data['items']);
+        return DB::transaction(function () use ($data, $admin, $approvedQuote): Order {
+            [$lines, $promo, $totals] = $this->manualPricing($data);
 
-            $subtotal = array_sum(array_column($lines, 'line_total_cents'));
-            $promo = $this->validPromoCode($data, $subtotal);
-            $totals = $this->totals->calculate(
-                $subtotal,
-                $promo->discountCents ?? 0,
-                Money::fromDecimal((string) ($data['shipping_price'] ?? '0')),
-            );
+            // Confere os termos aprovados antes de descontar stock ou criar a encomenda.
+            if ($approvedQuote !== null && $this->quoteSnapshot($data, $lines, $totals) != $approvedQuote) {
+                throw ValidationException::withMessages(['quote' => 'Os artigos, preços ou portes mudaram. Repõe os valores aprovados ou emite um novo orçamento.']);
+            }
 
             $order = Order::query()->create([
                 'order_number' => $this->nextOrderNumber(),
@@ -137,6 +136,7 @@ class OrderService
                 'sales_channel' => $data['sales_channel'],
                 'external_order_reference' => $data['external_order_reference'] ?? null,
                 'created_by_user_id' => $admin->getKey(),
+                'promised_ship_on' => $data['promised_ship_on'] ?? null,
                 'subtotal_cents' => $totals->subtotalCents,
                 'shipping_cents' => $totals->shippingCents,
                 'promo_code_id' => $promo?->promoCode?->getKey(),
@@ -1013,6 +1013,59 @@ class OrderService
     }
 
     /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function manualQuote(array $data): array
+    {
+        [$lines, , $totals] = $this->manualPricing($data);
+
+        return $this->quoteSnapshot($data, $lines, $totals);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array{array<int, array{variant: Variant|null, attributes: array<string, mixed>, line_total_cents: int}>, PromoCodeValidation|null, OrderTotals}
+     */
+    private function manualPricing(array $data): array
+    {
+        $lines = $this->resolveLines($data['items']);
+        $subtotal = array_sum(array_column($lines, 'line_total_cents'));
+        $promo = $this->validPromoCode($data, $subtotal);
+
+        return [$lines, $promo, $this->totals->calculate(
+            $subtotal,
+            $promo->discountCents ?? 0,
+            Money::fromDecimal((string) ($data['shipping_price'] ?? '0')),
+        )];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array{attributes: array<string, mixed>}>  $lines
+     * @return array<string, mixed>
+     */
+    private function quoteSnapshot(array $data, array $lines, OrderTotals $totals): array
+    {
+        return [
+            'items' => array_map(static fn (array $line): array => [
+                'variantId' => $line['attributes']['variant_id'],
+                'name' => $line['attributes']['product_name'],
+                'label' => $line['attributes']['variant_label'],
+                'qty' => $line['attributes']['qty'],
+                'unitCents' => $line['attributes']['unit_price_cents'],
+                'totalCents' => $line['attributes']['line_total_cents'],
+                'vatRate' => $line['attributes']['vat_rate'],
+            ], $lines),
+            'shippingMethod' => ($data['shipping_method_name'] ?? null) ?: null,
+            'subtotalCents' => $totals->subtotalCents,
+            'shippingCents' => $totals->shippingCents,
+            'discountCents' => $totals->discountCents,
+            'totalCents' => $totals->totalCents,
+        ];
+    }
+
+    /**
      * O codigo escolhido no formulario, ja validado contra o subtotal e o email
      * desta encomenda. A recusa sai por baixo do campo, como os outros erros.
      *
@@ -1062,8 +1115,8 @@ class OrderService
                 $fulfillmentMode = (string) ($item['fulfillment_mode'] ?? 'in_stock');
                 $vatRate = (int) ($item['vat_rate'] ?? config('shop.default_vat_rate', 23));
                 $productName = (string) $item['product_name'];
-                $variantLabel = $item['variant_label'] ?: null;
-                $sku = $item['sku'] ?: null;
+                $variantLabel = ($item['variant_label'] ?? null) ?: null;
+                $sku = ($item['sku'] ?? null) ?: null;
             } else {
                 // Do catalogo: os dados vem SEMPRE da BD. Um `size_label`
                 // vazio fica vazio — nunca cai para o texto livre da linha.

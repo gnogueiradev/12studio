@@ -25,8 +25,10 @@ import {
 import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
 import type { Option } from '@/lib/options';
-import { create, index, show } from '@/routes/admin/encomendas';
+import { create, index, prazos, show } from '@/routes/admin/encomendas';
+import { index as batchDispatch } from '@/routes/admin/encomendas/expedicao';
 import { index as drafts } from '@/routes/admin/encomendas/rascunhos';
+import { show as stripeReconciliation } from '@/routes/admin/encomendas/reconciliacao';
 import { importar as importEtsyOrders } from '@/routes/admin/etsy/encomendas';
 import type { OrderRow } from '@/types/order';
 import {
@@ -252,6 +254,17 @@ export default function OrdersIndex({
                             </Link>
                         </Button>
                     )}
+                    <Button asChild className="rounded-full" variant="outline">
+                        <Link href={stripeReconciliation()}>
+                            Reconciliação Stripe
+                        </Link>
+                    </Button>
+                    <Button asChild variant="outline" className="rounded-full">
+                        <Link href={prazos()}>Prazos</Link>
+                    </Button>
+                    <Button asChild variant="outline" className="rounded-full">
+                        <Link href={batchDispatch()}>Expedição em lote</Link>
+                    </Button>
                     <Button asChild className="rounded-full">
                         <Link href={create()}>Nova encomenda</Link>
                     </Button>

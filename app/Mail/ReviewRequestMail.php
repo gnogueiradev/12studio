@@ -27,6 +27,7 @@ class ReviewRequestMail extends Mailable
     public function __construct(
         public Order $order,
         public string $optOutUrl,
+        public ?string $verifiedReviewUrl = null,
     ) {}
 
     protected function emailFamily(): string
@@ -57,7 +58,7 @@ class ReviewRequestMail extends Mailable
     public function content(): Content
     {
         $prose = $this->templateProse('intro', 'outro');
-        $reviewUrl = ReviewRequestAutomation::reviewUrl();
+        $reviewUrl = $this->verifiedReviewUrl ?? ReviewRequestAutomation::reviewUrl();
 
         return $this->layoutContent('mail.automations.review-request', [
             'intro' => $prose['intro'],

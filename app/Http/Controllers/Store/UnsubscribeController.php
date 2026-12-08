@@ -14,9 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * O mesmo endereco assinado serve as duas coisas. O POST e a recusa de um
  * clique do RFC 8058: chega do fornecedor de email, sem sessao nem token de
- * CSRF (fica de fora do CSRF no bootstrap/app.php), e quem o guarda e a
- * assinatura. O GET e o link do rodape: so mostra o botao, porque os leitores
- * de email e os antivirus abrem os links sozinhos e recusavam pelo cliente.
+ * CSRF. A rota do POST exige a assinatura do link. O GET mostra o botao,
+ * porque os leitores de email e os antivirus abrem os links sozinhos.
  * Fora da porta das compras: com a loja desligada, recusar continua a
  * funcionar.
  */

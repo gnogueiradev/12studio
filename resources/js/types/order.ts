@@ -318,8 +318,26 @@ export type ManualOrderFormData = {
     draft_id: number | null;
 };
 
+export type ApprovedFile = { id: number; name: string; url: string };
+
 /** Encomenda manual guardada a meio — é o formulário inteiro, tal e qual. */
+export type DraftQuote = {
+    status: 'pending' | 'accepted' | 'expired' | 'revoked' | 'converted';
+    expiresAt: string;
+    promisedOn: string | null;
+    attachmentNames: string[];
+    totalCents: number;
+    url: string | null;
+};
+
 export type OrderDraft = {
+    quote?: DraftQuote | null;
+    conversation?: {
+        url: string;
+        reference: string;
+        specifications: string;
+        files: ApprovedFile[];
+    } | null;
     id: number;
     payload: ManualOrderFormData;
 };
@@ -344,7 +362,9 @@ export type ProductionCard = {
     qty: number;
     productionStatus: string;
     personalization: { label: string; value: string }[];
+    approvedFiles: ApprovedFile[];
     orderedAt: string | null;
+    promisedOn: string | null;
     /** Estimativa da variante × quantidade; null quando não está preenchida. */
     estimatedMinutes: number | null;
     /** Hora `HH:MM` da última entrada em "A imprimir". */

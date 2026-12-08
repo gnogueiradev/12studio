@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Conversation;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Variant;
+use App\Services\OrderOperations;
 use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
@@ -37,13 +39,15 @@ class DashboardController extends Controller
      */
     private ?Collection $lowStock = null;
 
-    public function __invoke(StoreSettings $store): Response
+    public function __invoke(StoreSettings $store, OrderOperations $operations): Response
     {
         $now = CarbonImmutable::now();
 
         return Inertia::render('admin/dashboard', [
             'today' => $this->today($now),
+            'deadlineWarnings' => $operations->warningCount(),
             'storeOpen' => $store->isOpen(),
+            'todo' => $this->todo(),
             'kpis' => $this->kpis($now),
             'statusCounts' => $this->statusCounts(),
             'weeklySales' => $this->weeklySales($now),
@@ -70,6 +74,30 @@ class DashboardController extends Controller
     private function inPortuguese(CarbonImmutable $moment): CarbonImmutable
     {
         return $moment->settings(['locale' => 'pt_PT']);
+    }
+
+    /**
+     * O bloco "Para tratar hoje", no topo do painel: trabalho por fazer, e nao
+     * metricas. O stock baixo vem do mesmo `lowStockVariants()` do KPI, por
+     * isso nao entra aqui — a interface le-o de `kpis.lowStockCount`.
+     *
+     * @return array{toStart: int, toShip: int, unreadConversations: int}
+     */
+    private function todo(): array
+    {
+        $byStatus = Order::query()
+            ->whereIn('status', ['paid', 'ready_to_ship'])
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        return [
+            // Pagas e ainda sem nada na impressora.
+            'toStart' => (int) ($byStatus['paid'] ?? 0),
+            'toShip' => (int) ($byStatus['ready_to_ship'] ?? 0),
+            // O mesmo numero do contador da barra lateral (HandleInertiaRequests).
+            'unreadConversations' => Conversation::query()->unread()->count(),
+        ];
     }
 
     /**
@@ -301,7 +329,9 @@ class DashboardController extends Controller
 
     /**
      * A tira de alertas so mostra sinais reais e desaparece quando nao ha
-     * nenhum — um painel que grita todos os dias deixa de ser lido.
+     * nenhum — um painel que grita todos os dias deixa de ser lido. O stock
+     * baixo saiu daqui: tem a sua propria caixa no "Para tratar hoje", e
+     * aparecia duas vezes.
      *
      * @return list<array<string, string>>
      */
@@ -332,17 +362,6 @@ class DashboardController extends Controller
                     ? '1 encomenda com problema de stock'
                     : "{$stockIssues} encomendas com problema de stock",
                 'href' => route('admin.encomendas.index', [], false),
-            ];
-        }
-
-        $lowStock = $this->lowStockVariants()->count();
-
-        if ($lowStock > 0) {
-            $alerts[] = [
-                'label' => $lowStock === 1
-                    ? '1 variante abaixo do limite de stock'
-                    : "{$lowStock} variantes abaixo do limite de stock",
-                'href' => route('admin.produtos.index', [], false),
             ];
         }
 

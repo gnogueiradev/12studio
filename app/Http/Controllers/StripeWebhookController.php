@@ -11,6 +11,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Os avisos do Stripe: "a encomenda foi paga", "o Multibanco foi pago",
@@ -59,24 +60,44 @@ class StripeWebhookController extends Controller
             'order_id' => $event['data']['object']['client_reference_id'] ?? null,
         ];
 
-        DB::transaction(function () use ($event, $events, $context): void {
-            if (WebhookEvent::query()->whereKey($event['id'])->exists()) {
-                Log::channel('api')->info('Aviso do Stripe repetido: ignorado.', [...$context, 'result' => 'duplicate']);
+        $log = Log::channel('api');
+        $log->info('A tratar aviso do Stripe.', $context);
 
-                return;
-            }
+        try {
+            $processed = DB::transaction(function () use ($event, $events): bool {
+                $now = now();
 
-            WebhookEvent::query()->create([
-                'id' => substr($event['id'], 0, 60),
-                'type' => substr($event['type'], 0, 60),
+                // A chave primaria reserva o evento mesmo com entregas simultaneas.
+                $inserted = WebhookEvent::query()->insertOrIgnore([
+                    'id' => $event['id'],
+                    'type' => substr($event['type'], 0, 60),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+
+                if ($inserted === 0) {
+                    return false;
+                }
+
+                $events->handle($event);
+                WebhookEvent::query()->whereKey($event['id'])->update(['processed_at' => now()]);
+
+                return true;
+            });
+        } catch (Throwable $exception) {
+            $log->error('Falhou o tratamento do aviso do Stripe.', [
+                ...$context,
+                'exception_type' => $exception::class,
+                'exception_code' => $exception->getCode(),
             ]);
 
-            $events->handle($event);
+            throw $exception;
+        }
 
-            WebhookEvent::query()->whereKey($event['id'])->update(['processed_at' => now()]);
-
-            Log::channel('api')->info('Aviso do Stripe tratado.', [...$context, 'result' => 'processed']);
-        });
+        $log->info(
+            $processed ? 'Aviso do Stripe tratado.' : 'Aviso do Stripe repetido: ignorado.',
+            [...$context, 'result' => $processed ? 'processed' : 'duplicate'],
+        );
 
         return response()->noContent();
     }

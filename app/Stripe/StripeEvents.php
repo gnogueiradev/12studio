@@ -77,7 +77,7 @@ class StripeEvents
 
         $order = $this->orderOf($session);
 
-        if ($order === null || $order->isPaid()) {
+        if ($order === null || $this->hasRecordedPayment($order)) {
             return;
         }
 
@@ -117,7 +117,7 @@ class StripeEvents
 
         $intent = $this->string($session['payment_intent'] ?? null);
 
-        if ($order->isPaid()) {
+        if ($this->hasRecordedPayment($order)) {
             $this->paidTwice($order, $intent, (int) ($session['amount_total'] ?? 0));
 
             return;
@@ -194,7 +194,7 @@ class StripeEvents
         // ela: nao houve pagamento nem referencia.
         $order = $this->orderOf($session, create: false);
 
-        if ($order === null || $order->isPaid()) {
+        if ($order === null || $this->hasRecordedPayment($order)) {
             return;
         }
 
@@ -243,7 +243,8 @@ class StripeEvents
 
         $order = Order::query()->where('stripe_payment_intent_id', $intent)->first();
 
-        if ($order === null) {
+        // O Stripe pode entregar um reembolso parcial depois do reembolso total.
+        if ($order === null || $order->payment_status === 'refunded') {
             return;
         }
 
@@ -261,6 +262,11 @@ class StripeEvents
             // Stripe repetia-o durante tres dias.
             $this->orders->notePayment($order, $note.' A encomenda fica no estado em que estava.');
         }
+    }
+
+    private function hasRecordedPayment(Order $order): bool
+    {
+        return in_array($order->payment_status, ['paid', 'partially_refunded', 'refunded'], true);
     }
 
     /**

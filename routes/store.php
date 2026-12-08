@@ -15,6 +15,7 @@ use App\Http\Controllers\Store\NewsletterSignupController;
 use App\Http\Controllers\Store\NewsletterSubscriptionController;
 use App\Http\Controllers\Store\PageController;
 use App\Http\Controllers\Store\ProductController;
+use App\Http\Controllers\Store\ProductReviewController;
 use App\Http\Controllers\Store\PurchaseController;
 use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
@@ -158,7 +159,13 @@ $storefront = function (): void {
 // O link privado das conversas: fora do `store.open`. Uma conversa ja aberta
 // continua a funcionar com a montra fechada (antes do lancamento, ferias) — o
 // link nunca expira enquanto a conversa existir.
-$conversations = function (): void {
+$privatePages = function (): void {
+    Route::middleware(['signed:relative', 'throttle:30,1'])->group(function (): void {
+        Route::get('avaliar-compra/{order}', [ProductReviewController::class, 'show'])
+            ->whereNumber('order')->defaults(SetStoreLocale::FALLS_BACK, true)->name('store.product-reviews.show');
+        Route::post('avaliar-compra/{order}', [ProductReviewController::class, 'store'])
+            ->whereNumber('order')->defaults(SetStoreLocale::FALLS_BACK, true)->name('store.product-reviews.store');
+    });
     Route::get('conversa', [ConversationController::class, 'lost'])->name('store.conversations.lost');
     Route::post('conversa/reenviar', [ConversationController::class, 'resend'])
         ->middleware('throttle:conversation-resend')
@@ -209,6 +216,8 @@ $conversations = function (): void {
     Route::post('ofertas/sair/{user}', [UnsubscribeController::class, 'store'])
         ->whereNumber('user')
         ->middleware('signed:relative')
+        // O servico de email envia o POST sem token CSRF (RFC 8058).
+        ->withoutMiddleware(PreventRequestForgery::class)
         ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.offers.unsubscribe.store');
 
@@ -241,6 +250,7 @@ $conversations = function (): void {
         // Sem limitador: e a recusa de um clique (RFC 8058), que os fornecedores
         // de email fazem de IPs partilhados; perder uma saida e um incumprimento.
         ->middleware('signed:relative')
+        ->withoutMiddleware(PreventRequestForgery::class)
         ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.unsubscribe.store');
 
@@ -254,6 +264,7 @@ $conversations = function (): void {
     Route::post('email/preferencias/{subscription}', [NewsletterPreferencesController::class, 'store'])
         ->whereNumber('subscription')
         ->middleware(['signed:relative', 'throttle:newsletter-links'])
+        ->withoutMiddleware(PreventRequestForgery::class)
         ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.preferences.store');
 };
@@ -266,12 +277,12 @@ $locales = implode('|', array_diff(
     [config('locales.default')],
 ));
 
-Route::middleware(['store.locale', 'store.shared'])->group($conversations);
+Route::middleware(['store.locale', 'store.shared'])->group($privatePages);
 Route::prefix('{locale}')
     ->where(['locale' => $locales])
     ->name('i18n.')
     ->middleware(['store.locale', 'store.shared'])
-    ->group($conversations);
+    ->group($privatePages);
 
 Route::middleware($middleware)->group($storefront);
 

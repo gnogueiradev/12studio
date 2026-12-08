@@ -15,6 +15,7 @@ use App\Shop\CartCookie;
 use App\Shop\CartService;
 use App\Shop\Reorder;
 use App\Store\Seo;
+use App\Store\VerifiedReviews;
 use App\Support\LocalizedUrl;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -102,6 +103,7 @@ class CustomerAccountController extends Controller
                 'shippingCents' => $order->shipping_cents,
                 'totalCents' => $order->total_cents,
                 'canReorder' => $order->items->contains(fn (OrderItem $item): bool => $item->variant_id !== null),
+                'reviewUrl' => VerifiedReviews::link($order, app()->getLocale()),
             ],
         ])->withViewData(['seo' => Seo::make(path: '/conta', title: trans('store.account.title'), index: false)])
             ->toResponse($request));

@@ -152,6 +152,11 @@ export default function AccountOrderPage({ order }: { order: AccountOrder }) {
                     </section>
                 )}
 
+                {order.reviewUrl && (
+                    <Button className="self-end" variant="outline" asChild>
+                        <a href={order.reviewUrl}>{t('reviews.invite')}</a>
+                    </Button>
+                )}
                 {order.canReorder && (
                     <Button
                         className="self-start"

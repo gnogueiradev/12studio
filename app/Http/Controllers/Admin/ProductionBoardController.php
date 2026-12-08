@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\OrderItem;
+use App\Services\OrderQuoteService;
 use App\Support\OrderPresenter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -27,7 +28,7 @@ class ProductionBoardController extends Controller
     /** Encomendas que ja sairam: os itens prontos delas saem logo do quadro. */
     private const GONE_ORDER_STATUSES = ['shipped', 'delivered'];
 
-    public function __invoke(): Response
+    public function __invoke(OrderQuoteService $quotes): Response
     {
         $items = OrderItem::query()
             ->whereIn('production_status', ['awaiting_production', 'printing', 'quality_check', 'ready'])
@@ -37,7 +38,7 @@ class ProductionBoardController extends Controller
                 ->where('production_status', '!=', 'ready')
                 ->orWhere(fn (Builder $ready) => $this->stillFreshlyReady($ready)))
             ->with([
-                'order',
+                'order.approvedQuote.attachments',
                 // A variante so entra pelo tempo de impressao estimado.
                 'variant',
                 // Sem limit(): um cartao entra em `printing` uma mao-cheia de
@@ -45,7 +46,9 @@ class ProductionBoardController extends Controller
                 'statusHistories' => fn ($query) => $query->where('to_status', 'printing')->latest('id'),
             ])
             ->orderBy('created_at')
-            ->get();
+            ->get()
+            ->sortBy(fn (OrderItem $item): string => $item->order->promised_ship_on?->format('Y-m-d') ?? '9999-12-31')
+            ->values();
 
         // O contexto "1 de 2" e o estado dos irmaos saem do grupo, nao da
         // linha: um cartao sozinho nao sabe se a encomenda ja pode seguir.
@@ -61,7 +64,7 @@ class ProductionBoardController extends Controller
 
         return Inertia::render('admin/producao/index', [
             'items' => $items
-                ->map(fn (OrderItem $item): array => $this->card($item, $byOrder->get($item->order_id)))
+                ->map(fn (OrderItem $item): array => $this->card($item, $byOrder->get($item->order_id), $quotes))
                 ->all(),
             'readyVisibleHours' => self::READY_VISIBLE_HOURS,
         ]);
@@ -93,7 +96,7 @@ class ProductionBoardController extends Controller
      * @param  Collection<int, OrderItem>|null  $siblings  Itens em producao da mesma encomenda, este incluido.
      * @return array<string, mixed>
      */
-    private function card(OrderItem $item, ?Collection $siblings): array
+    private function card(OrderItem $item, ?Collection $siblings, OrderQuoteService $quotes): array
     {
         $ordered = ($siblings ?? new Collection([$item]))->sortBy('id')->values();
         $position = $ordered->search(fn (OrderItem $sibling): bool => $sibling->is($item));
@@ -110,7 +113,9 @@ class ProductionBoardController extends Controller
             'qty' => $item->qty,
             'productionStatus' => $item->production_status,
             'personalization' => OrderPresenter::personalization($item),
+            'approvedFiles' => $quotes->productionFiles($item->order),
             'orderedAt' => $item->order->created_at?->format('Y-m-d'),
+            'promisedOn' => $item->order->promised_ship_on?->format('Y-m-d'),
             // Estimativa, nao medicao: a variante pode nem ter o tempo preenchido.
             'estimatedMinutes' => $minutes === null ? null : $minutes * $item->qty,
             'startedPrintingAt' => $item->statusHistories->first()?->created_at?->format('H:i'),

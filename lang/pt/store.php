@@ -176,6 +176,20 @@ return [
         'title' => 'Vídeo',
     ],
 
+    'reviews' => [
+        'title' => 'Avaliações',
+        'invite' => 'Avaliar esta compra',
+        'verified' => 'Compra verificada',
+        'rating' => 'Classificação',
+        'select' => 'Selecionar',
+        'comment' => 'Comentário (opcional)',
+        'submit' => 'Enviar avaliação',
+        'received' => 'Avaliação recebida. Obrigado pela tua opinião!',
+        'unavailable' => 'Esta compra já não tem produtos disponíveis para avaliação.',
+        'previous' => 'Anteriores',
+        'next' => 'Seguintes',
+    ],
+
     'preview' => [
         'draft' => 'Rascunho — esta página ainda não está publicada. Só tu a vês.',
         'closed' => 'Montra fechada — só tu vês isto. Os visitantes veem a página “em breve”.',

@@ -62,6 +62,8 @@ export type AdminConversation = ConversationRow & {
     personalization: Record<string, string> | null;
     details: Record<string, string | number> | null;
     orderDraftId: number | null;
+    hasOrderDraft: boolean;
+    orderId: number | null;
     consentAt: string | null;
     messages: {
         id: number;

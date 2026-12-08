@@ -89,9 +89,8 @@ class NginxVhostConfigTest extends TestCase
     }
 
     /**
-     * Os enderecos com um segredo (o link de entrada, o de recusar ofertas, o
-     * de confirmar e o de sair da newsletter) ficam fora do access log: a
-     * location sem log apanha-os todos, com e sem prefixo de idioma.
+     * Os enderecos com segredos no caminho ou na query ficam fora do access log.
+     * O Nginx escolhe a location pelo caminho, sem a query string.
      */
     public function test_secret_urls_are_outside_the_access_log(): void
     {
@@ -104,10 +103,27 @@ class NginxVhostConfigTest extends TestCase
         foreach ([
             '/entrar/x',
             '/en/entrar/x',
+            '/entrar/google/retorno',
+            '/conversa/x/anexos/42',
+            '/fr/conversa/x',
+            '/compra/x',
+            '/es/compra/x/conta',
+            '/avaliar-compra/42',
+            '/en/avaliar-compra/42',
             '/ofertas/sair/1',
             '/newsletter/confirmar/x',
             '/newsletter/sair/1',
             '/en/newsletter/sair/1',
+            '/fr/email/preferencias/1',
+            '/acesso/x',
+            '/pagar/x',
+            '/orcamento/x',
+            '/reset-password/x',
+            '/email/verify/1/x',
+            '/carrinho/recuperar/1',
+            '/carrinho/retomar/1',
+            '/e/x',
+            '/admin/definicoes/etsy/callback',
             '/webhooks/email/segredo',
         ] as $uri) {
             $this->assertSame(1, preg_match($regex, $uri), "{$uri} devia ficar fora do access log.");
@@ -116,6 +132,8 @@ class NginxVhostConfigTest extends TestCase
         $this->assertSame(0, preg_match($regex, '/newsletter/'), 'So os enderecos com segredo.');
         $this->assertSame(0, preg_match($regex, '/webhooks/stripe/x'));
         $this->assertSame(0, preg_match($regex, '/webhooks/etsy'));
+        $this->assertSame(0, preg_match($regex, '/admin/definicoes/etsy/callback-status'));
+        $this->assertSame(0, preg_match($regex, '/en/produtos/x'));
     }
 
     /**

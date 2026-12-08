@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Storage;
  * @property array<string, string>|null $personalization
  * @property array<string, mixed>|null $details
  * @property int|null $order_draft_id
+ * @property int|null $order_id
  * @property Carbon|null $last_message_at
  * @property Carbon|null $admin_read_at
  * @property Carbon|null $customer_read_at
@@ -45,7 +46,7 @@ use Illuminate\Support\Facades\Storage;
  */
 #[Fillable([
     'type', 'status', 'name', 'email', 'phone', 'locale', 'subject', 'product_id', 'variant_id',
-    'quantity', 'personalization', 'details', 'order_draft_id', 'last_message_at', 'admin_read_at',
+    'quantity', 'personalization', 'details', 'order_draft_id', 'order_id', 'last_message_at', 'admin_read_at',
     'customer_read_at', 'consent_at', 'closed_at', 'ip_address',
 ])]
 class Conversation extends Model
@@ -87,6 +88,12 @@ class Conversation extends Model
     public function attachments(): HasMany
     {
         return $this->hasMany(ConversationAttachment::class);
+    }
+
+    /** @return HasMany<ConversationAttachment, $this> */
+    public function quoteAttachments(): HasMany
+    {
+        return $this->attachments()->whereHas('message', fn (Builder $message) => $message->where('internal', false));
     }
 
     /** @return HasMany<ConversationToken, $this> */
@@ -149,9 +156,10 @@ class Conversation extends Model
 
         // Fechada ha 24 meses, ou parada ha 24 meses em qualquer estado (uma
         // respondida a que o cliente nunca voltou nao fica para sempre).
-        return static::query()->where(fn (Builder $query) => $query
-            ->where(fn (Builder $query) => $query->where('status', 'closed')->where('closed_at', '<', $cutoff))
-            ->orWhere('last_message_at', '<', $cutoff));
+        return static::query()->whereNotIn('id', ConversationAttachment::query()->retainedByQuote()->select('conversation_id'))
+            ->where(fn (Builder $query) => $query
+                ->where(fn (Builder $query) => $query->where('status', 'closed')->where('closed_at', '<', $cutoff))
+                ->orWhere('last_message_at', '<', $cutoff));
     }
 
     protected function pruning(): void

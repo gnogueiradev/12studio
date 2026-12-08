@@ -6,20 +6,19 @@ use App\Automations\Concerns\ShippedOrders;
 use App\Mail\ReviewRequestMail;
 use App\Models\AutomationRun;
 use App\Models\Order;
+use App\Models\PromoCode;
+use App\Store\VerifiedReviews;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Mail\Mailable;
 use Illuminate\Validation\ValidationException;
 
 /**
- * O pedido de opiniao: entre 10 e 14 dias depois do envio. Uma vez por email
- * a cada 90 dias.
- *
- * A definicao `url` (opcional): o link onde se deixa a opiniao (o Google, por
- * exemplo). Com ele, o email leva o botao "Deixar a minha opiniao"; sem ele,
- * a linha fixa "Basta responder a este email." Le-se na hora de sair.
- * Nunca ha premio por opinar.
- *
- * Familia `customer`, com a saida das ofertas.
+ * Os produtos do catálogo recebem um link assinado após a entrega registada.
+ * As restantes, e as que ficam em "enviada" sem entrega registada, usam o
+ * link externo configurado ou uma resposta ao email, com a janela de
+ * expedição anterior. Mantém as preferências de
+ * ofertas e a cadência de um convite por email a cada 90 dias.
  */
 class ReviewRequestAutomation extends Automation
 {
@@ -49,7 +48,7 @@ class ReviewRequestAutomation extends Automation
 
     public function description(): string
     {
-        return 'Um pedido de opinião, entre 10 e 14 dias depois do envio, a quem comprou na loja sem recusar ofertas. No máximo um a cada 90 dias a cada pessoa, e nunca com prémio.';
+        return 'Pede uma avaliação verificada entre 2 e 7 dias após a entrega registada. Sem produtos do catálogo ou sem entrega registada, pede uma opinião entre 10 e 14 dias após o envio. Respeita a recusa de ofertas e o limite de um convite a cada 90 dias.';
     }
 
     public function templateKeys(): array
@@ -60,17 +59,47 @@ class ReviewRequestAutomation extends Automation
     /** @return list<AutomationCandidate> */
     public function due(CarbonImmutable $now): array
     {
-        return $this->shippedCandidates($now, $now->subDays(self::UNTIL_DAYS), $now->subDays(self::FROM_DAYS), $now->subDays(self::ONCE_EVERY_DAYS));
+        $catalog = fn (Builder $product) => $product->whereNull('products.deleted_at');
+        $delivered = $this->followUpOrders()->where('status', 'delivered')
+            ->whereBetween('delivered_at', [$now->subDays(7), $now->subDays(2)])
+            ->whereHas('items.variant.product', $catalog)
+            ->orderBy('delivered_at')->orderBy('id')->get();
+
+        // Sem produto de catálogo, ou sem entrega registada, fica o convite pela
+        // janela do envio, com resposta ou link externo. A entrega so se regista
+        // a mao: uma encomenda que fica em "enviada" nao pode ficar sem convite.
+        $legacy = $this->followUpOrders()
+            ->whereBetween('shipped_at', [$now->subDays(self::UNTIL_DAYS), $now->subDays(self::FROM_DAYS)])
+            ->where(fn (Builder $order) => $order->whereDoesntHave('items.variant.product', $catalog)
+                ->orWhere('status', 'shipped'))
+            ->orderBy('shipped_at')->orderBy('id')->get();
+
+        return $this->followUpCandidates([...$delivered, ...$legacy], $now, $now->subDays(self::ONCE_EVERY_DAYS));
     }
 
     public function stillApplies(AutomationRun $run): bool
     {
-        return $this->orderStillPaid($run);
+        $order = Order::query()->find($run->subject_id);
+        if ($order === null || ! $order->isPaid() || in_array($order->status, ['cancelled', 'refunded'], true)
+            || PromoCode::normalizeEmail($order->email) !== $run->email) {
+            return false;
+        }
+
+        // Sem entrega registada, o convite segue sem o link verificado.
+        return ! VerifiedReviews::products($order)->exists()
+            || ! VerifiedReviews::canReview($order)
+            || VerifiedReviews::remaining($order)->exists();
     }
 
     public function mail(AutomationRun $run, ?string $locale = null): Mailable
     {
-        return $this->inLocale(new ReviewRequestMail(Order::query()->findOrFail($run->subject_id), OptOutLink::requiredFor($run, $locale)), $locale);
+        $order = Order::query()->findOrFail($run->subject_id);
+
+        return $this->inLocale(new ReviewRequestMail(
+            $order,
+            OptOutLink::requiredFor($run, $locale),
+            VerifiedReviews::link($order, $locale),
+        ), $locale);
     }
 
     /**

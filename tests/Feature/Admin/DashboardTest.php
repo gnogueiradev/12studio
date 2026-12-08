@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\Conversation;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -33,6 +34,7 @@ class DashboardTest extends TestCase
                 ->component('admin/dashboard')
                 ->has('today')
                 ->has('storeOpen')
+                ->has('todo')
                 ->has('kpis')
                 ->has('statusCounts', 5)
                 ->has('weeklySales', 12)
@@ -230,6 +232,75 @@ class DashboardTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('admin.dashboard'))
             ->assertInertia(fn (Assert $page) => $page->where('kpis.lowStockCount', 0));
+    }
+
+    /**
+     * "Para tratar hoje" conta trabalho por fazer: pagas por comecar e
+     * prontas a enviar. O resto do pipeline (por pagar, em producao,
+     * enviadas) nao e trabalho para hoje e fica de fora.
+     */
+    public function test_today_tasks_count_orders_to_start_and_to_ship(): void
+    {
+        Order::factory()->count(2)->create(['status' => 'paid']);
+        Order::factory()->create(['status' => 'ready_to_ship']);
+        Order::factory()->create(['status' => 'pending_payment']);
+        Order::factory()->create(['status' => 'in_production']);
+        Order::factory()->create(['status' => 'shipped']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('todo.toStart', 2)
+                ->where('todo.toShip', 1));
+    }
+
+    /**
+     * O mesmo criterio do contador da barra lateral: abertas e com mensagem
+     * nova desde a ultima leitura. Lidas e fechadas nao contam.
+     */
+    public function test_today_tasks_count_unread_conversations_like_the_sidebar(): void
+    {
+        $conversation = fn (array $data): Conversation => Conversation::query()->create(array_merge([
+            'type' => 'contact',
+            'status' => 'open',
+            'name' => 'Ana Silva',
+            'email' => 'ana@example.com',
+            'locale' => 'pt',
+            'subject' => 'Vasos maiores',
+            'last_message_at' => now(),
+        ], $data));
+
+        $conversation(['admin_read_at' => null]);
+        $conversation(['admin_read_at' => now()->subHour()]);
+        // Lida depois da ultima mensagem.
+        $conversation(['admin_read_at' => now()->addMinute()]);
+        // Fechada: ja nao e trabalho, mesmo sem leitura.
+        $conversation(['status' => 'closed', 'admin_read_at' => null]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('todo.unreadConversations', 2)
+                ->where('inbox.unread', 2));
+    }
+
+    /**
+     * O stock baixo tem caixa propria no "Para tratar hoje": na tira de
+     * alertas aparecia em duplicado.
+     */
+    public function test_low_stock_no_longer_raises_an_alert(): void
+    {
+        Variant::factory()->create([
+            'stock' => 0,
+            'reserved_stock' => 0,
+            'low_stock_threshold' => 3,
+        ]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('kpis.lowStockCount', 1)
+                ->has('alerts', 0));
     }
 
     public function test_the_alert_strip_stays_empty_on_a_clean_shop(): void

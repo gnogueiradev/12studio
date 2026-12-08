@@ -33,7 +33,7 @@ final class TrackedLinks
     private const FAMILIES = [EmailFamily::MARKETING, EmailFamily::CUSTOMER];
 
     /** O caminho (ja sem o do APP_URL) dos links que nunca mudam. */
-    private const KEPT_PATHS = '#^(?:/[a-z]{2})?/(?:newsletter/sair|email/preferencias|ofertas/sair|e)(?:/|$)#i';
+    private const KEPT_PATHS = '#^(?:/[a-z]{2})?/(?:newsletter/sair|email/preferencias|ofertas/sair|avaliar-compra|e)(?:/|$)#i';
 
     /** O valor de cada `href`, entre aspas. */
     private const HREF = '/\bhref\s*=\s*(["\'])(.*?)\1/is';

@@ -6,6 +6,7 @@ import { Panel } from '@/components/admin/panel';
 import { StatCard } from '@/components/admin/stat-card';
 import { StatusBadge } from '@/components/admin/status-badge';
 import { StatusDistribution } from '@/components/admin/status-distribution';
+import { TodayTasks } from '@/components/admin/today-tasks';
 import { WeeklySalesChart } from '@/components/admin/weekly-sales-chart';
 import { Button } from '@/components/ui/button';
 import { formatCents } from '@/lib/money';
@@ -16,12 +17,14 @@ import { estado as storeSettings } from '@/routes/admin/definicoes';
 import {
     create as createOrder,
     index as ordersIndex,
+    prazos,
     show as showOrder,
 } from '@/routes/admin/encomendas';
 import { create as novoProduto } from '@/routes/admin/produtos';
 import type {
     DashboardAlert,
     DashboardKpis,
+    DashboardTodo,
     ProductionSnapshot,
     RecentOrder,
     StatusCount,
@@ -31,7 +34,9 @@ import { ORDER_STATUSES } from '@/types/order';
 
 type Props = {
     today: string;
+    deadlineWarnings: number;
     storeOpen: boolean;
+    todo: DashboardTodo;
     kpis: DashboardKpis;
     statusCounts: StatusCount[];
     weeklySales: WeekBucket[];
@@ -42,7 +47,9 @@ type Props = {
 
 export default function AdminDashboard({
     today,
+    deadlineWarnings,
     storeOpen,
+    todo,
     kpis,
     statusCounts,
     weeklySales,
@@ -126,35 +133,30 @@ export default function AdminDashboard({
                     </Button>
                 </PageHeader>
 
-                {alerts.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border/60 bg-warning-soft px-4 py-3 text-xs text-warning-soft-foreground">
-                        <span className="font-semibold">
-                            {alerts.length === 1
-                                ? '1 coisa a precisar de ti'
-                                : `${alerts.length} coisas a precisar de ti`}
-                        </span>
-                        {alerts.map((alert) => (
-                            <Link
-                                key={alert.label}
-                                href={alert.href}
-                                className="underline-offset-2 hover:underline"
-                            >
-                                {alert.label}
-                            </Link>
-                        ))}
-                    </div>
+                {deadlineWarnings > 0 && (
+                    <Link
+                        href={prazos()}
+                        className="w-fit rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted"
+                    >
+                        {deadlineWarnings}{' '}
+                        {deadlineWarnings === 1
+                            ? 'prazo em risco ou em atraso'
+                            : 'prazos em risco ou em atraso'}
+                    </Link>
                 )}
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
-                    <StatCard
-                        label={`Faturação · ${kpis.year}`}
-                        value={formatCents(kpis.revenueYearCents)}
-                        hint={
-                            kpis.paidOrdersYear === 1
-                                ? `1 encomenda paga em ${kpis.year}`
-                                : `${kpis.paidOrdersYear} encomendas pagas em ${kpis.year}`
-                        }
-                    />
+                <TodayTasks
+                    todo={todo}
+                    lowStockCount={kpis.lowStockCount}
+                    lowStockNames={kpis.lowStockNames}
+                    alerts={alerts}
+                />
+
+                {/* Quatro métricas e não seis: o stock baixo passou para o
+                    "Para tratar hoje", e a receita de 30 dias vive agora na
+                    linha de contexto do valor médio, que é calculado a
+                    partir dela. */}
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     <StatCard
                         label={`Faturação · ${kpis.month}`}
                         value={formatCents(kpis.revenueMonthCents)}
@@ -165,26 +167,12 @@ export default function AdminDashboard({
                         }
                     />
                     <StatCard
-                        label="Receita · 30 dias"
-                        value={formatCents(kpis.revenue30Cents)}
+                        label={`Faturação · ${kpis.year}`}
+                        value={formatCents(kpis.revenueYearCents)}
                         hint={
-                            kpis.revenueDeltaPercent === null ? (
-                                'Sem período anterior para comparar'
-                            ) : (
-                                <>
-                                    <span
-                                        className={
-                                            kpis.revenueDeltaPercent >= 0
-                                                ? 'text-success'
-                                                : 'text-destructive'
-                                        }
-                                    >
-                                        {kpis.revenueDeltaPercent >= 0 && '+'}
-                                        {kpis.revenueDeltaPercent}%
-                                    </span>
-                                    <span>vs. 30 dias antes</span>
-                                </>
-                            )
+                            kpis.paidOrdersYear === 1
+                                ? `1 encomenda paga em ${kpis.year}`
+                                : `${kpis.paidOrdersYear} encomendas pagas em ${kpis.year}`
                         }
                     />
                     <StatCard
@@ -197,22 +185,30 @@ export default function AdminDashboard({
                         }
                     />
                     <StatCard
-                        label="Valor médio"
+                        label="Valor médio · 30 dias"
                         value={formatCents(kpis.avgOrderCents)}
                         hint={
-                            kpis.paidOrders30 === 1
-                                ? '1 encomenda paga em 30 dias'
-                                : `${kpis.paidOrders30} encomendas pagas em 30 dias`
-                        }
-                    />
-                    <StatCard
-                        label="Stock baixo"
-                        value={String(kpis.lowStockCount)}
-                        tone={kpis.lowStockCount > 0 ? 'warning' : 'default'}
-                        hint={
-                            kpis.lowStockNames.length > 0
-                                ? kpis.lowStockNames.join(' · ')
-                                : 'Tudo acima do limite'
+                            <>
+                                <span>
+                                    {formatCents(kpis.revenue30Cents)} em{' '}
+                                    {kpis.paidOrders30 === 1
+                                        ? '1 encomenda'
+                                        : `${kpis.paidOrders30} encomendas`}
+                                </span>
+                                {kpis.revenueDeltaPercent !== null && (
+                                    <span
+                                        className={
+                                            kpis.revenueDeltaPercent >= 0
+                                                ? 'text-success'
+                                                : 'text-destructive'
+                                        }
+                                    >
+                                        {kpis.revenueDeltaPercent >= 0 && '+'}
+                                        {kpis.revenueDeltaPercent}% vs. 30 dias
+                                        antes
+                                    </span>
+                                )}
+                            </>
                         }
                     />
                 </div>

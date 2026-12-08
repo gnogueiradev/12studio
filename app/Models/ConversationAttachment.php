@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -45,6 +46,12 @@ class ConversationAttachment extends Model
         return $this->belongsTo(ConversationMessage::class, 'conversation_message_id');
     }
 
+    /** @param Builder<$this> $query */
+    public function scopeRetainedByQuote(Builder $query): void
+    {
+        $query->whereIn('id', self::retainedIds());
+    }
+
     /**
      * @return Builder<static>
      */
@@ -52,9 +59,16 @@ class ConversationAttachment extends Model
     {
         $cutoff = Carbon::now()->subMonths(self::KEEP_MONTHS);
 
-        return static::query()->whereHas('conversation', fn (Builder $query) => $query
-            ->where(fn (Builder $query) => $query->where('status', 'closed')->where('closed_at', '<', $cutoff))
-            ->orWhere('last_message_at', '<', $cutoff));
+        return static::query()->whereNotIn('id', self::retainedIds())
+            ->whereHas('conversation', fn (Builder $query) => $query
+                ->where(fn (Builder $query) => $query->where('status', 'closed')->where('closed_at', '<', $cutoff))
+                ->orWhere('last_message_at', '<', $cutoff));
+    }
+
+    private static function retainedIds(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('order_quote_attachments')->select('conversation_attachment_id')
+            ->whereIn('order_quote_id', OrderQuote::query()->retainsAttachments()->select('id'));
     }
 
     protected function pruning(): void

@@ -14,10 +14,12 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
 use App\Rules\ConversationFile;
+use App\Support\Money;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -211,25 +213,41 @@ class ConversationService
      */
     public function toOrderDraft(Conversation $conversation, User $user): OrderDraft
     {
-        $existing = $conversation->orderDraft;
+        return DB::transaction(function () use ($conversation, $user): OrderDraft {
+            $conversation = Conversation::query()->lockForUpdate()->findOrFail($conversation->id);
+            if ($conversation->order_id !== null) {
+                throw ValidationException::withMessages(['draft' => 'Esta conversa já tem uma encomenda.']);
+            }
 
-        if ($existing !== null) {
-            return $existing;
-        }
+            $existing = $conversation->orderDraft;
+            if ($existing !== null) {
+                abort_unless($existing->created_by_user_id === $user->id, 404);
 
+                return $existing;
+            }
+
+            $draft = $this->createOrderDraft($conversation, $user);
+            $conversation->update(['order_draft_id' => $draft->id]);
+            Log::info('Rascunho criado a partir de conversa.', ['conversation_id' => $conversation->id, 'draft_id' => $draft->id, 'user_id' => $user->id]);
+
+            return $draft;
+        });
+    }
+
+    private function createOrderDraft(Conversation $conversation, User $user): OrderDraft
+    {
         $variant = $conversation->variant()->with(['product', 'color', 'material'])->first();
-        // Um produto apagado (soft delete) ja nao vem pela relacao.
         /** @var Product|null $product */
         $product = $variant?->product;
         $items = [];
 
-        if ($variant !== null && $product !== null) {
+        if ($variant !== null && $product !== null && ! $product->trashed()) {
             $items[] = [
                 'variant_id' => $variant->id,
                 'product_name' => $product->name,
                 'variant_label' => $this->variantLabel($variant),
                 'sku' => $variant->sku,
-                'unit_price' => number_format(($variant->salePriceCents() ?? $variant->price_cents) / 100, 2, '.', ''),
+                'unit_price' => Money::toDecimal($variant->salePriceCents() ?? $variant->price_cents),
                 'qty' => max(1, (int) ($conversation->quantity ?? 1)),
                 'price_override_reason' => '',
                 'fulfillment_mode' => (string) $product->fulfillment_mode,
@@ -237,7 +255,22 @@ class ConversationService
             ];
         }
 
-        $note = ['Conversa '.$conversation->reference().': '.$conversation->subject];
+        if ($items === [] && $conversation->type === 'quote') {
+            $items[] = [
+                'variant_id' => null,
+                'product_name' => Str::limit($conversation->subject, 120, ''),
+                'variant_label' => '',
+                'sku' => '',
+                'price_override_reason' => '',
+                'vat_rate' => 23,
+                // Texto livre do formulario: "uma duzia" daria 0.
+                'qty' => max(1, (int) ($conversation->details['quantity'] ?? 1)),
+                'unit_price' => '',
+                'fulfillment_mode' => 'made_to_order',
+            ];
+        }
+
+        $note = ['Conversa '.$conversation->reference().': '.$conversation->subject, $this->quoteSpecifications($conversation)];
 
         foreach ((array) $conversation->personalization as $key => $value) {
             $note[] = "Personalização ({$key}): {$value}";
@@ -260,26 +293,43 @@ class ConversationService
             'postal_code' => '',
             'city' => '',
             'country' => 'PT',
-            'admin_note' => implode("\n", $note),
+            'admin_note' => Str::limit(implode("\n", array_filter($note)), 2000, ''),
             'send_confirmation' => false,
             'items' => $items,
         ];
 
-        return DB::transaction(function () use ($conversation, $user, $payload, $items): OrderDraft {
-            $draft = OrderDraft::query()->create([
-                'created_by_user_id' => $user->id,
-                'customer_name' => $conversation->name,
-                'total_cents' => array_sum(array_map(
-                    fn (array $item): int => (int) round(((float) $item['unit_price']) * 100) * (int) $item['qty'],
-                    $items,
-                )),
-                'payload' => $payload,
-            ]);
+        return OrderDraft::query()->create([
+            'created_by_user_id' => $user->id,
+            'customer_name' => $conversation->name,
+            'total_cents' => array_sum(array_map(
+                fn (array $item): int => Money::fromDecimal((string) $item['unit_price']) * (int) $item['qty'],
+                $items,
+            )),
+            'payload' => $payload,
+        ]);
+    }
 
-            $conversation->forceFill(['order_draft_id' => $draft->id])->save();
+    public function quoteSpecifications(Conversation $conversation): string
+    {
+        $details = [];
+        foreach ([
+            'purpose' => 'Finalidade', 'dimensions' => 'Medidas', 'quantity' => 'Quantidade',
+            'color' => 'Cor', 'material' => 'Material', 'deadline' => 'Data pedida',
+        ] as $key => $label) {
+            $value = $conversation->details[$key] ?? null;
+            if (is_scalar($value)) {
+                $details[] = $label.': '.$value;
+            }
+        }
 
-            return $draft;
-        });
+        if ($conversation->type === 'quote') {
+            $message = $conversation->messages()->where('author', 'customer')->where('internal', false)->orderBy('id')->value('body');
+            if (is_string($message) && $message !== '') {
+                $details[] = $message;
+            }
+        }
+
+        return Str::limit(implode("\n", $details), 2000, '');
     }
 
     public function variantLabel(Variant $variant): string

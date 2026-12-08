@@ -32,6 +32,7 @@ createInertiaApp({
             // o ecra todo sozinhas, sem header nem footer da loja.
             case name === 'coming-soon':
             case name === 'pagar':
+            case name === 'store/order-quote':
                 return undefined;
             // Montra publica: todas as paginas em pages/store/. Tudo o resto
             // — admin/, settings/, dashboard — usa o AppLayout de sidebar.

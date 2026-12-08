@@ -9,8 +9,7 @@ use Illuminate\Validation\Rule;
 class UpdateProductionStatusRequest extends FormRequest
 {
     /**
-     * Admins e a equipa de producao: e o unico pedido de escrita que a
-     * producao faz. Segunda camada por cima do middleware 'production'.
+     * Admins e equipa de produção, com a mesma autorização do quadro.
      */
     public function authorize(): bool
     {

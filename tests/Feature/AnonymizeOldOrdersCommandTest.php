@@ -126,10 +126,14 @@ class AnonymizeOldOrdersCommandTest extends TestCase
         $this->orderTouchedAt('2026-05-01 10:00');
 
         $this->travelTo(Carbon::parse('2037-01-01 04:55'));
-        $this->artisan('orders:anonymize')->expectsOutputToContain('1 encomenda(s)');
+        $this->artisan('orders:anonymize')
+            ->expectsOutputToContain('1 encomenda(s)')
+            ->assertExitCode(0);
 
         $this->travelTo(Carbon::parse('2037-01-02 04:55'));
-        $this->artisan('orders:anonymize')->expectsOutputToContain('0 encomenda(s)');
+        $this->artisan('orders:anonymize')
+            ->expectsOutputToContain('0 encomenda(s)')
+            ->assertExitCode(0);
     }
 
     public function test_it_runs_every_night(): void

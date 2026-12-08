@@ -27,7 +27,15 @@ class ProductionStaffAccessTest extends TestCase
     /**
      * As unicas rotas do /admin abertas a producao.
      */
-    private const PRODUCTION_ROUTES = ['admin.producao', 'admin.itens.producao'];
+    private const PRODUCTION_ROUTES = [
+        'admin.producao',
+        'admin.producao.ficheiro',
+        'admin.itens.producao',
+        'admin.producao.lotes.index',
+        'admin.producao.lotes.store',
+        'admin.producao.lotes.record',
+        'admin.producao.lotes.destroy',
+    ];
 
     public function test_every_admin_route_is_behind_the_right_gate(): void
     {

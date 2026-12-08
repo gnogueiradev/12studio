@@ -80,12 +80,14 @@ class PaymentLinkTest extends TestCase
 
         $response = $this->get($this->link($order));
 
-        $response->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->component('pagar')
-            ->where('order.number', $order->order_number)
-            ->where('order.totalCents', 5700)
-            ->has('order.items', 2)
-            ->where('state', 'payable'));
+        $response->assertOk()
+            ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('pagar')
+                ->where('order.number', $order->order_number)
+                ->where('order.totalCents', 5700)
+                ->has('order.items', 2)
+                ->where('state', 'payable'));
 
         $this->assertSame($calls, count($this->stripeCalls));
         $this->assertStringNotContainsString('Rua Secreta', $response->getContent());

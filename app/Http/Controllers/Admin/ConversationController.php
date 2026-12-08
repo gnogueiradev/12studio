@@ -71,7 +71,7 @@ class ConversationController extends Controller
         $this->conversations->markRead($conversation);
 
         return Inertia::render('admin/conversas/show', [
-            'conversation' => ConversationPresenter::forAdmin($conversation),
+            'conversation' => ConversationPresenter::forAdmin($conversation, $request->user()->id),
         ]);
     }
 

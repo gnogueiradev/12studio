@@ -33,6 +33,7 @@ import {
     rascunho,
     responder,
 } from '@/routes/admin/conversas';
+import { show as showOrder } from '@/routes/admin/encomendas';
 import { edit as editDraft } from '@/routes/admin/encomendas/rascunhos';
 import type { AdminConversation } from '@/types/conversation';
 
@@ -429,7 +430,15 @@ export default function ConversationShow({
                             title="Encomenda"
                             description="Passa o cliente, a peça e a quantidade para um rascunho de encomenda manual. O preço e o envio acertam-se lá."
                         >
-                            {conversation.orderDraftId ? (
+                            {conversation.orderId ? (
+                                <Button variant="outline" asChild>
+                                    <Link
+                                        href={showOrder(conversation.orderId)}
+                                    >
+                                        Abrir encomenda
+                                    </Link>
+                                </Button>
+                            ) : conversation.orderDraftId ? (
                                 <Button variant="outline" asChild>
                                     <Link
                                         href={editDraft(
@@ -440,6 +449,11 @@ export default function ConversationShow({
                                         Abrir o rascunho
                                     </Link>
                                 </Button>
+                            ) : conversation.hasOrderDraft ? (
+                                <p className="text-sm text-muted-foreground">
+                                    Outro administrador está a preparar este
+                                    rascunho.
+                                </p>
                             ) : (
                                 <Button
                                     variant="outline"

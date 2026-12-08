@@ -38,6 +38,10 @@ use Illuminate\Support\Carbon;
  * @property int|null $promo_code_id
  * @property string|null $promo_code
  * @property int $discount_cents
+ * @property Carbon|null $promised_ship_on
+ * @property int|null $shipping_cost_cents
+ * @property int|null $payment_fee_cents
+ * @property int|null $other_cost_cents
  * @property int $total_cents
  * @property string $currency
  * @property array<string, mixed>|null $shipping_address
@@ -75,6 +79,7 @@ use Illuminate\Support\Carbon;
     'guest_access_token', 'invoice_provider', 'invoice_external_id',
     'invoice_number', 'invoice_url', 'invoiced_at',
     'attribution_link_id', 'attribution_source_type', 'attribution_source_id',
+    'promised_ship_on', 'shipping_cost_cents', 'payment_fee_cents', 'other_cost_cents',
     'locale',
 ])]
 #[Hidden(['guest_access_token'])]
@@ -141,6 +146,10 @@ class Order extends Model
             'shipping_address' => 'array',
             'billing_address' => 'array',
             'multibanco_reference' => 'array',
+            'promised_ship_on' => 'date',
+            'shipping_cost_cents' => 'integer',
+            'payment_fee_cents' => 'integer',
+            'other_cost_cents' => 'integer',
             'paid_at' => 'datetime',
             'shipped_at' => 'datetime',
             'delivered_at' => 'datetime',
@@ -196,6 +205,12 @@ class Order extends Model
     public function etsyReceipt(): HasOne
     {
         return $this->hasOne(EtsyReceipt::class);
+    }
+
+    /** @return HasOne<OrderQuote, $this> */
+    public function approvedQuote(): HasOne
+    {
+        return $this->hasOne(OrderQuote::class)->whereNotNull('accepted_at')->whereNotNull('converted_at');
     }
 
     public function isPaid(): bool

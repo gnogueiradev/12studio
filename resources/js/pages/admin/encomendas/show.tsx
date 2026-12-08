@@ -3,6 +3,8 @@ import { AlertTriangle, ChevronDown, Printer } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
+import { OrderOperations } from '@/components/admin/order-operations';
+import type { OrderOperationsData } from '@/components/admin/order-operations';
 import { OrderProgress } from '@/components/admin/order-progress';
 import { OrderTimeline } from '@/components/admin/order-timeline';
 import {
@@ -25,7 +27,12 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
-import { centsToInput, formatCents, inputToCents } from '@/lib/money';
+import {
+    centsToInput,
+    formatCents,
+    formatCentsIn,
+    inputToCents,
+} from '@/lib/money';
 import { label } from '@/lib/options';
 import { postJson } from '@/lib/post-json';
 import { cn } from '@/lib/utils';
@@ -40,7 +47,12 @@ import {
 } from '@/routes/admin/encomendas';
 import { envio as sendShipmentToEtsy } from '@/routes/admin/encomendas/etsy';
 import { producao } from '@/routes/admin/itens';
-import type { OrderDetail, OrderEtsySide, OrderItemRow } from '@/types/order';
+import type {
+    ApprovedFile,
+    OrderDetail,
+    OrderEtsySide,
+    OrderItemRow,
+} from '@/types/order';
 import {
     ORDER_STATUSES,
     nextProductionStatus,
@@ -53,7 +65,14 @@ import type { FlashToast } from '@/types/ui';
 
 type Props = {
     order: OrderDetail;
+    operations: OrderOperationsData;
     tagSuggestions: string[];
+    approvedQuote?: {
+        files: ApprovedFile[];
+        scope: string | null;
+        acceptedAt: string | null;
+        totalCents: number;
+    } | null;
 };
 
 /** "Inês Alves" → "IA". */
@@ -115,7 +134,12 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
     );
 }
 
-export default function OrdersShow({ order, tagSuggestions }: Props) {
+export default function OrdersShow({
+    order,
+    tagSuggestions,
+    approvedQuote,
+    operations,
+}: Props) {
     const isPaid = order.paymentStatus === 'paid';
 
     // Cancelada ou reembolsada não muda de valor. Espelha a guarda do
@@ -337,6 +361,37 @@ export default function OrdersShow({ order, tagSuggestions }: Props) {
                         )}
                     </div>
                 </div>
+
+                {approvedQuote && (
+                    <Card title="Orçamento aprovado">
+                        <p className="text-sm text-muted-foreground">
+                            {approvedQuote.acceptedAt} ·{' '}
+                            {formatCentsIn(approvedQuote.totalCents, 'EUR')}
+                        </p>
+                        {approvedQuote.scope && (
+                            <p className="mt-2 text-sm whitespace-pre-wrap">
+                                {approvedQuote.scope}
+                            </p>
+                        )}
+                        {approvedQuote.files.length > 0 && (
+                            <ul className="mt-2 space-y-1 text-sm">
+                                {approvedQuote.files.map((file) => (
+                                    <li key={file.id}>
+                                        <a
+                                            href={file.url}
+                                            download
+                                            className="break-all underline underline-offset-4"
+                                        >
+                                            {file.name}
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </Card>
+                )}
+
+                <OrderOperations id={order.id} data={operations} />
 
                 {statusMenuOpen && order.availableStatuses.length > 0 && (
                     <form

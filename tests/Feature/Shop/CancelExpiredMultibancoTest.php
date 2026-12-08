@@ -6,6 +6,7 @@ use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Variant;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -82,6 +83,11 @@ class CancelExpiredMultibancoTest extends TestCase
 
     public function test_it_runs_every_day(): void
     {
-        $this->artisan('schedule:list')->expectsOutputToContain('orders:cancel-expired-multibanco');
+        $event = collect(app(Schedule::class)->events())
+            ->first(fn ($event): bool => str_contains((string) $event->command, 'orders:cancel-expired-multibanco'));
+
+        $this->assertNotNull($event);
+        $this->assertSame('5 5 * * *', $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
     }
 }

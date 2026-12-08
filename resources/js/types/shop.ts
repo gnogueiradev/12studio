@@ -135,4 +135,5 @@ export type AccountOrder = {
     shippingCents: number;
     totalCents: number;
     canReorder: boolean;
+    reviewUrl: string | null;
 };

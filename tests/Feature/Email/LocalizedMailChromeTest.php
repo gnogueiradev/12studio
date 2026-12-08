@@ -33,6 +33,7 @@ use App\Newsletter\Subscriptions;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Carbon;
@@ -329,6 +330,16 @@ class LocalizedMailChromeTest extends TestCase
 
     public function test_signed_unsubscribe_and_preferences_links_with_en_prefix_validate(): void
     {
+        $this->app->bind(PreventRequestForgery::class, fn ($app) => new class($app, $app['encrypter']) extends PreventRequestForgery
+        {
+            protected function runningUnitTests()
+            {
+                return false;
+            }
+        });
+
+        $this->post('/en/newsletter')->assertStatus(419);
+
         $subscription = NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt', 'locale' => 'en']);
         $subscriptions = app(Subscriptions::class);
 
@@ -342,7 +353,10 @@ class LocalizedMailChromeTest extends TestCase
         $this->assertStringStartsWith("https://loja.test/newsletter/sair/{$subscription->id}?signature=", $subscriptions->unsubscribeUrl($subscription));
 
         $this->get($this->path($preferences))->assertOk();
+        $this->post((string) parse_url($preferences, PHP_URL_PATH))->assertForbidden();
+        $this->post($this->path($preferences), ['topics' => $subscription->topicList()])->assertOk();
         $this->get($this->path($unsubscribe))->assertOk();
+        $this->post((string) parse_url($unsubscribe, PHP_URL_PATH))->assertForbidden();
         // A assinatura e a do caminho com o prefixo: sem ele nao vale.
         $this->get(str_replace('/en/', '/', $this->path($unsubscribe)))->assertForbidden();
         $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->fresh()?->status);
@@ -358,6 +372,7 @@ class LocalizedMailChromeTest extends TestCase
         $this->assertStringStartsWith("https://loja.test/ofertas/sair/{$user->id}?signature=", $offers->unsubscribeUrl($user));
 
         $this->get($this->path($optOut))->assertOk();
+        $this->post((string) parse_url($optOut, PHP_URL_PATH))->assertForbidden();
         $this->assertNull($user->fresh()?->marketing_opt_out_at);
         $this->post($this->path($optOut))->assertOk();
         $this->assertNotNull($user->fresh()?->marketing_opt_out_at);

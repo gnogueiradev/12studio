@@ -11,6 +11,8 @@ import {
 import type { ReactNode } from 'react';
 import { CanvasEditing, NodeTree } from '@/blocks/node-tree';
 import type { CanvasTree } from '@/components/admin/montra/builder/dnd-protocol';
+import { ProductReviews } from '@/components/store/product-reviews';
+import type { PublicReviews } from '@/components/store/product-reviews';
 import { useT } from '@/lib/i18n';
 import { isStoreNodeList } from '@/lib/page-tree';
 import type { PreviewMessage } from '@/types/page-builder';
@@ -48,7 +50,13 @@ class OverlayBoundary extends Component<
  * Uma página da montra montada por blocos (App\PageBuilder). O conteúdo, a
  * ordem e o estilo vêm todos do servidor.
  */
-export default function StorePage({ page }: { page: StorePageData }) {
+export default function StorePage({
+    page,
+    productReviews,
+}: {
+    page: StorePageData;
+    productReviews?: PublicReviews;
+}) {
     const t = useT();
 
     return (
@@ -69,6 +77,9 @@ export default function StorePage({ page }: { page: StorePageData }) {
                 <EditorPreview initial={page.blocks} />
             ) : (
                 <NodeTree nodes={page.blocks} />
+            )}
+            {!!productReviews?.total && (
+                <ProductReviews reviews={productReviews} />
             )}
         </>
     );

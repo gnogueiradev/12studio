@@ -17,8 +17,10 @@ use App\Marketing\ContactKey;
 use App\Models\AutomationRun;
 use App\Models\Checkout;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\OutboundEmail;
 use App\Models\User;
+use App\Models\Variant;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -114,6 +116,59 @@ class ShippedFollowUpsTest extends TestCase
     private function ids(array $orders): array
     {
         return collect($orders)->map(fn (Order $order): int => $order->id)->sort()->values()->all();
+    }
+
+    public function test_catalog_orders_receive_one_signed_review_invite_after_recorded_delivery(): void
+    {
+        $delivered = $this->shipped('entregue@exemplo.pt', 11, ['status' => 'delivered', 'delivered_at' => now()->subDays(3)]);
+        // Enviada ha 5 dias e sem entrega registada: ainda fora das duas janelas.
+        $shipped = $this->shipped('enviado@exemplo.pt', 5);
+        $optedOut = $this->shipped('sem-convite@exemplo.pt', 11, [
+            'status' => 'delivered', 'delivered_at' => now()->subDays(3),
+        ], optOut: true);
+        $variant = Variant::factory()->create();
+        foreach ([$delivered, $shipped, $optedOut] as $order) {
+            OrderItem::factory()->for($order)->for($variant)->create();
+        }
+
+        $this->assertSame([$delivered->id], $this->dueIds(ReviewRequestAutomation::KEY));
+        $this->assertSame(1, $this->automations()->scanOne(ReviewRequestAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(0, $this->automations()->scanOne(ReviewRequestAutomation::KEY, CarbonImmutable::now()));
+        $this->deliver();
+        Mail::assertSent(ReviewRequestMail::class, function (ReviewRequestMail $mail) use ($delivered): bool {
+            $this->assertSame($delivered->id, $mail->order->id);
+            $this->assertNotNull($mail->verifiedReviewUrl);
+            $this->assertStringContainsString('signature=', $mail->verifiedReviewUrl);
+            $this->get($mail->verifiedReviewUrl)->assertOk();
+
+            return true;
+        });
+    }
+
+    /**
+     * A entrega so se regista a mao. Uma encomenda do catalogo que fica em
+     * "enviada" recebe o convite da janela do envio, sem o link verificado.
+     */
+    public function test_catalog_orders_without_recorded_delivery_still_get_the_shipping_window_invite(): void
+    {
+        $stuck = $this->shipped('enviada@exemplo.pt', 11);
+        $delivered = $this->shipped('entregue-tarde@exemplo.pt', 11, ['status' => 'delivered', 'delivered_at' => now()->subDays(10)]);
+        $variant = Variant::factory()->create();
+        foreach ([$stuck, $delivered] as $order) {
+            OrderItem::factory()->for($order)->for($variant)->create();
+        }
+
+        // A entregue ja passou a janela dela: nao volta pela do envio.
+        $this->assertSame([$stuck->id], $this->dueIds(ReviewRequestAutomation::KEY));
+        $this->assertSame(1, $this->automations()->scanOne(ReviewRequestAutomation::KEY, CarbonImmutable::now()));
+        $this->deliver();
+
+        Mail::assertSent(ReviewRequestMail::class, function (ReviewRequestMail $mail) use ($stuck): bool {
+            $this->assertSame($stuck->id, $mail->order->id);
+            $this->assertNull($mail->verifiedReviewUrl);
+
+            return true;
+        });
     }
 
     public function test_windows_and_once_per_email_rules(): void

@@ -1,5 +1,14 @@
 /** Formas das props do painel do backoffice (Admin\DashboardController). */
 
+/** O bloco "Para tratar hoje". O stock baixo vem de `DashboardKpis`. */
+export type DashboardTodo = {
+    /** Encomendas pagas que ainda não começaram a ser produzidas. */
+    toStart: number;
+    toShip: number;
+    /** O mesmo número do contador de Conversas na barra lateral. */
+    unreadConversations: number;
+};
+
 export type DashboardKpis = {
     /** Ano civil corrente, para o rótulo do cartão. */
     year: number;

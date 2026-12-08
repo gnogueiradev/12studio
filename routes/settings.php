@@ -3,10 +3,12 @@
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
 use Illuminate\Auth\Middleware\RequirePassword;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth'])->group(function () {
-    Route::redirect('settings', '/settings/profile');
+    // O Wayfinder ainda nao tipa o verbo QUERY incluido em Route::redirect().
+    Route::any('settings', fn (): RedirectResponse => new RedirectResponse('/settings/profile'));
 
     // Pede a password ao abrir, e nao so ao guardar: pedida so no PATCH, a
     // volta da confirmacao perdia o que se tinha escrito (reverificacao de

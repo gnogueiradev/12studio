@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
 class WebhookEvent extends Model
 {
     // O id do evento Stripe (ex. "evt_...") e a propria chave primaria —
-    // um insert duplicado viola a PK e denuncia o retry (idempotencia).
+    // a chave deixa registar o aviso uma so vez, mesmo com entregas simultaneas.
     public $incrementing = false;
 
     protected $keyType = 'string';

@@ -54,7 +54,7 @@ final class ConversationPresenter
     /**
      * @return array<string, mixed>
      */
-    public static function forAdmin(Conversation $conversation): array
+    public static function forAdmin(Conversation $conversation, int $userId): array
     {
         $conversation->load(['messages.attachments', 'messages.user:id,name', 'product.images', 'variant.color', 'variant.material']);
 
@@ -65,7 +65,9 @@ final class ConversationPresenter
             'quantity' => $conversation->quantity,
             'personalization' => $conversation->personalization,
             'details' => $conversation->details,
-            'orderDraftId' => $conversation->order_draft_id,
+            'orderDraftId' => $conversation->orderDraft?->created_by_user_id === $userId ? $conversation->order_draft_id : null,
+            'hasOrderDraft' => $conversation->order_draft_id !== null,
+            'orderId' => $conversation->order_id,
             'consentAt' => $conversation->consent_at?->toIso8601String(),
             'messages' => $conversation->messages->map(fn (ConversationMessage $message): array => [
                 'id' => $message->id,

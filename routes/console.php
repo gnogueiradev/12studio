@@ -1,6 +1,7 @@
 <?php
 
 use App\Alerts\SystemAlerts;
+use App\Jobs\ReconcileStripePayments;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\Checkout;
@@ -13,6 +14,7 @@ use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
 use App\Models\ProductView;
 use App\Models\StockAlert;
+use App\Stripe\StripeClient;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Stringable;
@@ -38,6 +40,10 @@ Schedule::command('db:backup')
     ->storeOutput()
     ->onSuccess(fn () => app(SystemAlerts::class)->backupFinished())
     ->onFailureWithOutput(fn (Stringable $output) => app(SystemAlerts::class)->backupFailed((string) $output ?: null));
+
+$alertOnFailure(Schedule::command('db:verify-backup')
+    ->weeklyOn(1, '04:20')
+    ->withoutOverlapping(), 'db:verify-backup');
 
 // Tokens do Passport expirados ou revogados: sem isto a tabela so cresce.
 $alertOnFailure(Schedule::command('passport:purge')
@@ -78,6 +84,10 @@ $alertOnFailure(Schedule::command('orders:anonymize')
 $alertOnFailure(Schedule::command('orders:cancel-expired-multibanco')
     ->dailyAt('05:05')
     ->withoutOverlapping(), 'orders:cancel-expired-multibanco');
+
+Schedule::job(ReconcileStripePayments::class)
+    ->dailyAt('05:15')
+    ->when(fn (): bool => app(StripeClient::class)->isEnabled());
 
 // Alertas do Discord: o que NAO esta a acontecer (encomendas paradas, bobines,
 // chaves a expirar) e o resumo das leituras do Claude.

@@ -16,12 +16,15 @@ use App\Models\EtsyConnection;
 use App\Models\Order;
 use App\Models\OrderDraft;
 use App\Models\Tag;
+use App\Services\OrderOperations;
+use App\Services\OrderQuoteService;
 use App\Services\OrderService;
 use App\Services\OrderTotalsCalculator;
 use App\Services\PromoCodeValidator;
 use App\Services\TagService;
 use App\Stripe\StripeException;
 use App\Stripe\StripePaymentLinkService;
+use App\Support\LisbonTime;
 use App\Support\ManualOrderOptions;
 use App\Support\Money;
 use App\Support\OrderPresenter;
@@ -125,25 +128,16 @@ class OrderController extends Controller
         return Inertia::render('admin/encomendas/create', ManualOrderOptions::props());
     }
 
-    public function store(StoreManualOrderRequest $request): RedirectResponse
+    public function store(StoreManualOrderRequest $request, OrderQuoteService $quotes): RedirectResponse
     {
         $data = $request->validated();
 
         try {
-            $order = $this->orderService->createManual($data, $request->user());
+            $order = $quotes->createOrder($data, $request->user());
         } catch (RuntimeException $exception) {
             $this->toast($exception->getMessage(), 'error');
 
             return back()->withInput();
-        }
-
-        // O rascunho cumpriu o seu papel. Deixa-lo para tras era pô-lo a
-        // convidar a criar a mesma encomenda outra vez.
-        if (($data['draft_id'] ?? null) !== null) {
-            OrderDraft::query()
-                ->where('created_by_user_id', $request->user()?->getKey())
-                ->whereKey($data['draft_id'])
-                ->delete();
         }
 
         // A checkbox so aparece quando ha email, mas o pedido vem de fora e a
@@ -205,10 +199,36 @@ class OrderController extends Controller
         return response()->json(['url' => $link->url, 'expiresAt' => $link->expiresAt]);
     }
 
-    public function show(Order $order): Response
+    public function show(Order $order, OrderOperations $operations, OrderQuoteService $quotes): Response
     {
+        $order->load('approvedQuote.attachments');
+        $quote = $order->approvedQuote;
+
         return Inertia::render('admin/encomendas/show', [
             'order' => OrderPresenter::detail($order),
+            'operations' => [
+                'currency' => $order->currency,
+                'promisedOn' => $order->promised_ship_on?->format('Y-m-d'),
+                'shippingCostCents' => $order->shipping_cost_cents,
+                'paymentFeeCents' => $order->payment_fee_cents,
+                'otherCostCents' => $order->other_cost_cents,
+                'margin' => $operations->margin($order),
+                'deadline' => $operations->deadline($order),
+                'billing' => [
+                    'available' => $order->paid_at !== null || $order->isPaid(),
+                    'provider' => $order->invoice_provider,
+                    'number' => $order->invoice_number,
+                    'externalId' => $order->invoice_external_id,
+                    'url' => $order->invoice_url,
+                    'date' => $order->invoiced_at?->format('Y-m-d'),
+                ],
+            ],
+            'approvedQuote' => $quote === null ? null : [
+                'files' => $quotes->productionFiles($order),
+                'scope' => $quote->scope,
+                'acceptedAt' => LisbonTime::format($quote->accepted_at),
+                'totalCents' => $quote->snapshot['totalCents'],
+            ],
             'tagSuggestions' => $this->tagService->suggestions(Tag::SCOPE_ORDER),
         ]);
     }

@@ -71,7 +71,7 @@ class PasswordResetTest extends TestCase
         Notification::assertSentTo($user, ResetPassword::class, function ($notification) {
             $response = $this->get(route('password.reset', $notification->token));
 
-            $response->assertOk();
+            $response->assertOk()->assertHeader('Referrer-Policy', 'no-referrer');
 
             return true;
         });

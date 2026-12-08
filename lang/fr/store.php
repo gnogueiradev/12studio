@@ -169,6 +169,20 @@ return [
         'title' => 'Vidéo',
     ],
 
+    'reviews' => [
+        'title' => 'Avis',
+        'invite' => 'Évaluer cet achat',
+        'verified' => 'Achat vérifié',
+        'rating' => 'Note',
+        'select' => 'Sélectionner',
+        'comment' => 'Commentaire (facultatif)',
+        'submit' => 'Envoyer l’avis',
+        'received' => 'Avis reçu. Merci pour votre retour !',
+        'unavailable' => 'Aucun produit de cet achat ne peut être évalué.',
+        'previous' => 'Précédents',
+        'next' => 'Suivants',
+    ],
+
     'preview' => [
         'draft' => 'Brouillon — cette page n’est pas encore publiée. Vous seul la voyez.',
         'closed' => 'Boutique fermée — vous seul la voyez. Les visiteurs voient la page « bientôt ».',

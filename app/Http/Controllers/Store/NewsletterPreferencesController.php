@@ -16,8 +16,8 @@ use Symfony\Component\HttpFoundation\Response;
  * O centro de preferencias da newsletter, pelo link do rodape dos emails: a
  * pessoa escolhe os temas ou sai de tudo.
  *
- * Como o "sair": sem sessao nem CSRF (fica de fora no bootstrap/app.php) e
- * guardado pela assinatura, que prova o email. Fora da porta das compras. O
+ * Como o "sair": a rota do POST dispensa CSRF e exige a assinatura do link,
+ * que prova o email. Fora da porta das compras. O
  * GET so mostra a pagina; quem grava e o POST, que responde com a propria
  * pagina. Quem esta `pending` ou saiu nao volta so por este link: recebe o
  * email de confirmacao. Uma confirmada muda os temas nos dois sentidos (tira

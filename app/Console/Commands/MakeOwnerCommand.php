@@ -27,7 +27,14 @@ class MakeOwnerCommand extends Command
 
     public function handle(): int
     {
-        $email = Str::lower(trim((string) $this->argument('email')));
+        $email = $this->argument('email');
+        if (! is_string($email)) {
+            $this->error('Indica o email de uma conta.');
+
+            return self::FAILURE;
+        }
+
+        $email = Str::lower(trim($email));
 
         $user = User::query()->where('email', $email)->first();
 

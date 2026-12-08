@@ -1,11 +1,13 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { MoveHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { ProductionCard } from '@/components/admin/production-card';
+import { Button } from '@/components/ui/button';
 import { label } from '@/lib/options';
 import { cn } from '@/lib/utils';
 import { producao } from '@/routes/admin/itens';
+import { index as batches } from '@/routes/admin/producao/lotes';
 import type { ProductionCard as Card } from '@/types/order';
 import { PRODUCTION_BOARD_COLUMNS, PRODUCTION_STATUSES } from '@/types/order';
 
@@ -71,6 +73,9 @@ export default function ProductionBoard({ items, readyVisibleHours }: Props) {
                     title="Produção"
                     description="Um cartão por artigo a imprimir. A encomenda avança para expedição sozinha quando o último ficar pronto."
                 >
+                    <Button asChild variant="outline" className="rounded-full">
+                        <Link href={batches()}>Planear lotes</Link>
+                    </Button>
                     <span className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs text-muted-foreground">
                         <span
                             aria-hidden

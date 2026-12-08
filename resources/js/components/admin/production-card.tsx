@@ -135,6 +135,24 @@ export function ProductionCard({
                 </span>
             )}
 
+            {card.approvedFiles.length > 0 && (
+                <ul
+                    aria-label="Ficheiros aprovados"
+                    className="space-y-1 text-xs"
+                >
+                    {card.approvedFiles.map((file) => (
+                        <li key={file.id}>
+                            <a
+                                href={file.url}
+                                download
+                                className="break-all underline underline-offset-4"
+                            >
+                                {file.name}
+                            </a>
+                        </li>
+                    ))}
+                </ul>
+            )}
             {card.personalization.length > 0 && (
                 <dl className="flex flex-col gap-0.5 rounded-md bg-muted/60 p-2 text-xs">
                     {card.personalization.map((field) => (
@@ -165,6 +183,9 @@ export function ProductionCard({
             ) : (
                 <div className="flex flex-wrap gap-1.5">
                     {card.variantLabel && <Chip>{card.variantLabel}</Chip>}
+                    {card.promisedOn && (
+                        <Chip>Expedir até {card.promisedOn}</Chip>
+                    )}
                     {card.qty > 1 && <Chip>{card.qty} un.</Chip>}
                     {card.estimatedMinutes !== null && (
                         <Chip>{formatMinutes(card.estimatedMinutes)}</Chip>

@@ -169,6 +169,20 @@ return [
         'title' => 'Vídeo',
     ],
 
+    'reviews' => [
+        'title' => 'Reseñas',
+        'invite' => 'Valorar esta compra',
+        'verified' => 'Compra verificada',
+        'rating' => 'Puntuación',
+        'select' => 'Seleccionar',
+        'comment' => 'Comentario (opcional)',
+        'submit' => 'Enviar reseña',
+        'received' => 'Reseña recibida. ¡Gracias por tu opinión!',
+        'unavailable' => 'Esta compra ya no tiene productos disponibles para reseñar.',
+        'previous' => 'Anteriores',
+        'next' => 'Siguientes',
+    ],
+
     'preview' => [
         'draft' => 'Borrador: esta página aún no está publicada. Solo tú la ves.',
         'closed' => 'Tienda cerrada — solo tú ves esto. Los visitantes ven la página “próximamente”.',
