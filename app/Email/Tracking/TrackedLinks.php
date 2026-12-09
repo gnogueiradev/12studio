@@ -120,16 +120,12 @@ final class TrackedLinks
      */
     private function tracks(string $url): bool
     {
-        $parts = parse_url($url);
-        $shop = parse_url((string) config('app.url'));
-
-        if (! is_array($parts) || ! is_array($shop) || ! isset($parts['scheme'], $parts['host'], $shop['host'])) {
+        if (! self::isShopUrl($url)) {
             return false;
         }
 
-        if (! in_array(strtolower($parts['scheme']), ['http', 'https'], true) || strcasecmp($parts['host'], $shop['host']) !== 0) {
-            return false;
-        }
+        $parts = (array) parse_url($url);
+        $shop = (array) parse_url((string) config('app.url'));
 
         $path = $parts['path'] ?? '/';
         $base = rtrim($shop['path'] ?? '', '/');
@@ -144,6 +140,34 @@ final class TrackedLinks
         }
 
         return preg_match(self::KEPT_PATHS, $path === '' ? '/' : $path) !== 1;
+    }
+
+    /**
+     * Um URL `http`/`https` para o host do APP_URL, tal como o browser o le.
+     * O `parse_url` e o browser discordam em `https://mau.tld\@loja.pt/`
+     * (o PHP ve `loja.pt`, o browser vai para `mau.tld`): fora o `\`, os
+     * espacos e caracteres de controlo, e qualquer `user:pass@`. Usado ao
+     * gravar o link e outra vez antes de o seguir no `/e/`.
+     */
+    public static function isShopUrl(string $url): bool
+    {
+        if (preg_match('/[\\\\\s\x00-\x1F\x7F]/', $url) === 1) {
+            return false;
+        }
+
+        $parts = parse_url($url);
+        $shop = parse_url((string) config('app.url'));
+
+        if (! is_array($parts) || ! is_array($shop) || ! isset($parts['scheme'], $parts['host'], $shop['host'])) {
+            return false;
+        }
+
+        if (isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        return in_array(strtolower($parts['scheme']), ['http', 'https'], true)
+            && strcasecmp($parts['host'], $shop['host']) === 0;
     }
 
     /** O link deste URL neste email: o mesmo em cada tentativa. */

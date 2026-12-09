@@ -301,6 +301,20 @@ class StockAlertTest extends TestCase
         $this->assertSameAnswer($this->ask($soldOut, ['email' => 'outro-dia@exemplo.pt'], '10.9.9.9'));
     }
 
+    public function test_the_throttle_counts_aliases_as_one_inbox(): void
+    {
+        $soldOut = $this->vaso()->variants()->where('stock', 0)->sole();
+
+        // Dez por dia por caixa de correio, de IPs diferentes (ask() muda de
+        // IP a cada pedido): "ana+N@" nao abre uma quota nova.
+        for ($i = 1; $i <= 10; $i++) {
+            $this->assertSameAnswer($this->ask($soldOut, ['email' => "ana+{$i}@gmail.com"]));
+        }
+
+        $this->ask($soldOut, ['email' => 'a.n.a+11@gmail.com'])->assertTooManyRequests();
+        $this->assertSameAnswer($this->ask($soldOut, ['email' => 'bia@gmail.com']));
+    }
+
     public function test_privacy_export_and_erase_include_alerts(): void
     {
         $product = $this->vaso();

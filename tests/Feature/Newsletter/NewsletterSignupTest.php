@@ -184,6 +184,46 @@ class NewsletterSignupTest extends TestCase
         $this->from('/')->post('/newsletter', $this->payload(['email' => 'd21@exemplo.pt']))->assertTooManyRequests();
     }
 
+    public function test_signup_is_limited_per_inbox_per_day_across_aliases_and_ips(): void
+    {
+        // Os aliases sao a mesma caixa: tres pedidos por dia, venham de onde
+        // vierem; o quarto ja nao manda email nenhum.
+        foreach (['ana+1@gmail.com', 'a.n.a@gmail.com', 'ANA+x@googlemail.com'] as $i => $email) {
+            $this->withServerVariables(['REMOTE_ADDR' => "10.1.0.{$i}"])
+                ->from('/')->post('/newsletter', $this->payload(['email' => $email]))->assertRedirect('/');
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.9'])
+            ->from('/')->post('/newsletter', $this->payload(['email' => 'ana+4@gmail.com']))->assertTooManyRequests();
+        $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.9'])
+            ->from('/')->post('/newsletter', $this->payload(['email' => 'bia@gmail.com']))->assertRedirect('/');
+
+        Mail::assertQueued(NewsletterConfirmationMail::class, 4);
+    }
+
+    public function test_a_new_request_keeps_the_record_of_an_unsubscribe(): void
+    {
+        $subscriptions = app(Subscriptions::class);
+        $subscriptions->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_FOOTER);
+        $subscription = NewsletterSubscription::query()->sole();
+        $subscription->forceFill([
+            'status' => NewsletterSubscription::STATUS_UNSUBSCRIBED,
+            'unsubscribed_at' => now()->subMonth(),
+            'confirmation_sent_at' => now()->subMonths(2),
+        ])->save();
+        $left = $subscription->refresh()->unsubscribed_at;
+
+        // Alguem escreve o email dela no rodape: fica por confirmar, mas a
+        // data em que saiu nao se perde.
+        $subscriptions->request('ana@exemplo.pt', NewsletterSubscription::SOURCE_FOOTER);
+
+        $subscription->refresh();
+        $this->assertSame(NewsletterSubscription::STATUS_PENDING, $subscription->status);
+        $this->assertNotNull($left);
+        $this->assertNotNull($subscription->unsubscribed_at);
+        $this->assertSame($left->getTimestamp(), $subscription->unsubscribed_at->getTimestamp());
+    }
+
     public function test_a_pending_request_is_not_resent_inside_the_cooldown(): void
     {
         $subscriptions = app(Subscriptions::class);

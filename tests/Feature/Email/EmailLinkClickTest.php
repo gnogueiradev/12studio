@@ -142,6 +142,24 @@ class EmailLinkClickTest extends TestCase
         $this->get('/e/'.str_repeat('a', 40))->assertRedirect(route('home'));
     }
 
+    public function test_a_stored_link_that_a_browser_reads_as_another_host_redirects_home(): void
+    {
+        // O parse_url ve `localhost`; o browser trata o `\` como `/` e ia
+        // para evil.example. Tambem `user@`, e o host de outra loja.
+        foreach ([
+            'https://evil.example\\@localhost/x',
+            'https://evil.example@localhost/x',
+            'https://localhost:pw@evil.example/x',
+            'https://evil.example/x',
+            'javascript://localhost/%0aalert(1)',
+        ] as $url) {
+            $link = EmailLink::factory()->create(['url' => $url]);
+
+            $this->get('/e/'.$link->token)->assertRedirect(route('home'));
+            $this->assertSame(0, (int) $link->refresh()->clicks, $url);
+        }
+    }
+
     public function test_the_route_wins_over_the_landing_page_catch_all_and_works_with_the_store_closed(): void
     {
         config(['access.store_open' => false]);

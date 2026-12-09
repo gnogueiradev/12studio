@@ -270,6 +270,43 @@ class OrderMailTemplatesTest extends TestCase
         $mail->assertHasSubject('<b><b>**Zé**</b></b>');
     }
 
+    public function test_a_hostile_city_does_not_become_a_link_or_an_image(): void
+    {
+        // A compra sem conta deixa escrever a cidade e um email que pode nao
+        // ser o de quem compra: a confirmacao nao pode levar um link dele.
+        // A cidade vai com `e()` dentro de `{!! __() !!}`, que trava o HTML
+        // mas nao o Markdown; quem a trava e o Markdown::withSecuredEncoding()
+        // (AppServiceProvider), que escapa os `[` do corpo todo. Revisao de
+        // seguranca de 2026-12: se isto falhar, alguem o desligou.
+        $order = $this->multibancoOrder();
+        $order->forceFill(['shipping_address' => [
+            ...$order->shipping_address,
+            'city' => '[Cancelar](https://evil.example/x) ![](https://evil.example/p.png) \\[y](https://evil.example/z)',
+        ]])->save();
+
+        ['html' => $html, 'text' => $text] = $this->renderMail(new OrderConfirmationMail($order->refresh()));
+
+        $this->assertStringNotContainsString('href="https://evil.example', $html);
+        $this->assertStringNotContainsString('<img src="https://evil.example', $html);
+        $this->assertStringContainsString('[Cancelar](https://evil.example/x)', html_entity_decode($html));
+        $this->assertStringContainsString('[Cancelar](https://evil.example/x)', $text);
+    }
+
+    public function test_a_hostile_value_in_a_markdown_paragraph_does_not_become_a_link(): void
+    {
+        // O numero de seguimento fica num paragrafo Markdown a serio (a cidade
+        // da confirmacao calha dentro do bloco HTML do painel Multibanco):
+        // aqui so o withSecuredEncoding trava o link.
+        $hostile = '[Seguir](https://evil.example/x) \\[a\\](https://evil.example/w) ![](https://evil.example/p.png)';
+        ['html' => $html, 'text' => $text] = $this->renderMail(new OrderShippedMail($this->shippedOrder(['tracking_number' => $hostile])));
+
+        $this->assertStringNotContainsString('href="https://evil.example', $html);
+        $this->assertStringNotContainsString('src="https://evil.example', $html);
+        $this->assertStringContainsString('[Seguir](https://evil.example/x)', html_entity_decode($html));
+        // O texto simples mostra o valor tal como foi escrito, sem barras.
+        $this->assertStringContainsString($hostile, $text);
+    }
+
     public function test_a_queued_mail_uses_the_template_at_send_time(): void
     {
         Queue::fake();

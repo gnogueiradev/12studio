@@ -185,7 +185,9 @@ class Subscriptions
             'confirmation_token_hash' => hash('sha256', $token),
             'confirmation_sent_at' => now(),
             'confirmed_at' => null,
-            'unsubscribed_at' => null,
+            // Fica: o formulario e publico, e um pedido de terceiros nao
+            // apaga a prova (e a data) de quem saiu. So a confirmacao (ou uma
+            // inscricao ja verificada, saveVerified) a limpa.
         ]);
 
         if ($user !== null && $subscription->user_id === null) {

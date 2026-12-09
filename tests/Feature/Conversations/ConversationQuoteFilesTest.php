@@ -83,6 +83,10 @@ class ConversationQuoteFilesTest extends TestCase
         $this->assertFalse($conversation->prunable()->whereKey($conversation->id)->exists());
         $order->update(['status' => 'delivered', 'delivered_at' => now()]);
         $this->assertTrue($file->prunable()->whereKey($file->id)->exists());
+
+        // Fora do quadro, a producao ja nao leva o ficheiro (o admin leva).
+        $this->get(route('admin.producao.ficheiro', [$order, $file->id]))->assertNotFound();
+        $this->actingAs($admin)->get(route('admin.producao.ficheiro', [$order, $file->id]))->assertDownload('modelo.stl');
     }
 
     private function conversation(string $name): Conversation
