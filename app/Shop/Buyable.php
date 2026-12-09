@@ -60,8 +60,11 @@ final readonly class Buyable
     /**
      * @param  bool|null  $forSale  a resposta de forSale() para esta variante;
      *                              sem ela, check() pergunta por si (uma consulta)
+     * @param  int  $alsoInCart  unidades da mesma variante noutras linhas do
+     *                           carrinho (personalizacoes diferentes): gastam o
+     *                           mesmo stock
      */
-    public static function check(Variant $variant, int $qty, ?bool $forSale = null): self
+    public static function check(Variant $variant, int $qty, ?bool $forSale = null, int $alsoInCart = 0): self
     {
         $product = $variant->product;
         $forSale ??= self::forSale([$variant])[$variant->id];
@@ -89,7 +92,10 @@ final readonly class Buyable
             return new self(true, 'made_to_order', null, null);
         }
 
-        $available = max(0, $variant->available_stock);
+        // As outras linhas da mesma variante vem primeiro: duas linhas com
+        // gravacoes diferentes passavam cada uma com qty = stock e vendiam o
+        // dobro "pronto a enviar" (pen testing de 2026-12-09).
+        $available = max(0, $variant->available_stock - max(0, $alsoInCart));
         $ceiling = min($available, (int) config('shop.cart.max_qty'));
 
         if ($qty <= $available) {

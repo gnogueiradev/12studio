@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Product;
 
 use App\Models\Product;
+use App\Rules\MaxMegapixels;
 use App\Support\ColorMaterialMatrix;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -113,7 +114,7 @@ class StoreProductRequest extends FormRequest
     {
         return [
             'images' => ['array', 'max:10'],
-            'images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:5120', new MaxMegapixels],
         ];
     }
 

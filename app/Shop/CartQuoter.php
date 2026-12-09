@@ -36,9 +36,18 @@ final class CartQuoter
         // Uma consulta para o carrinho todo: o que ja nao esta a venda sai daqui.
         $forSale = Buyable::forSale($items->map(fn (CartItem $item) => $item->variant));
 
+        // A mesma variante em varias linhas (personalizacoes diferentes)
+        // gasta o mesmo stock: as linhas mais antigas ficam com ele primeiro.
+        $before = [];
+        $taken = [];
+        foreach ($items->sortBy('id') as $item) {
+            $before[$item->id] = $taken[$item->variant_id] ?? 0;
+            $taken[$item->variant_id] = $before[$item->id] + $item->qty;
+        }
+
         $lines = [];
         foreach ($items as $item) {
-            $lines[] = $this->line($item, $forSale[$item->variant_id]);
+            $lines[] = $this->line($item, $forSale[$item->variant_id], $before[$item->id]);
         }
 
         // Uma linha com problema fica a mostra mas nao conta: o cliente ve o
@@ -68,11 +77,11 @@ final class CartQuoter
         );
     }
 
-    private function line(CartItem $item, bool $forSale): QuoteLine
+    private function line(CartItem $item, bool $forSale, int $alsoInCart = 0): QuoteLine
     {
         $variant = $item->variant;
         $product = $variant->product;
-        $check = Buyable::check($variant, $item->qty, $forSale);
+        $check = Buyable::check($variant, $item->qty, $forSale, $alsoInCart);
 
         $personalization = $item->personalization === [] ? null : $item->personalization;
         $surcharge = $personalization === null ? 0 : (int) $product->personalization_surcharge_cents;

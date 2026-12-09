@@ -6,8 +6,10 @@ use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Variant;
+use App\Services\OrderService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -89,5 +91,32 @@ class CancelExpiredMultibancoTest extends TestCase
         $this->assertNotNull($event);
         $this->assertSame('5 5 * * *', $event->expression);
         $this->assertTrue($event->withoutOverlapping);
+    }
+
+    public function test_a_stale_copy_never_cancels_an_order_paid_in_the_meantime(): void
+    {
+        // Pen testing de 2026-12-09: o comando (ou o botao "Cancelar") le a
+        // encomenda antes da transacao. Se o pagamento do Multibanco chegar
+        // pelo webhook entre a leitura e a escrita, a copia antiga passava
+        // nas regras e a encomenda paga ficava cancelada, com o stock reposto.
+        $variant = Variant::factory()->stock(3)->create();
+        $order = $this->storeOrder(['multibanco_reference' => $this->reference(now()->subDays(2)->getTimestamp())]);
+        OrderItem::factory()->for($order)->create(['variant_id' => $variant->id, 'qty' => 2, 'fulfillment_mode' => 'in_stock']);
+
+        $stale = Order::query()->findOrFail($order->id);
+        Order::query()->whereKey($order->id)->update(['payment_status' => 'paid', 'status' => 'paid', 'paid_at' => now()]);
+
+        try {
+            app(OrderService::class)->transitionOrder($stale, 'cancelled');
+            $this->fail('A copia antiga cancelou uma encomenda paga.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('mudou entretanto', $exception->getMessage());
+        }
+
+        $this->assertSame('paid', $order->refresh()->status);
+        $this->assertSame(3, $variant->refresh()->stock);
+
+        $this->expectException(RuntimeException::class);
+        app(OrderService::class)->setPaymentStatus(Order::query()->findOrFail($order->id)->forceFill(['payment_status' => 'pending'])->syncOriginal(), 'failed');
     }
 }

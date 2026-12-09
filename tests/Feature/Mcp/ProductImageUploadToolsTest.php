@@ -176,7 +176,7 @@ class ProductImageUploadToolsTest extends TestCase
 
         $image = ProductImage::query()->firstOrFail();
         Storage::disk('public')->assertExists($image->path);
-        $this->assertSame($bytes, Storage::disk('public')->get($image->path));
+        $this->assertSameImage($bytes, Storage::disk('public')->get($image->path));
         $this->assertStringEndsWith('.jpg', $image->path);
         $this->assertTrue($image->is_primary);
         Queue::assertPushed(GenerateImageVariants::class);
@@ -236,7 +236,22 @@ class ProductImageUploadToolsTest extends TestCase
 
         $this->finish($id)->assertOk();
 
-        $this->assertSame($bytes, Storage::disk('public')->get(ProductImage::query()->firstOrFail()->path));
+        $this->assertSameImage($bytes, Storage::disk('public')->get(ProductImage::query()->firstOrFail()->path));
+    }
+
+    /**
+     * Ja nao e byte a byte: desde o pen testing de 2026-12-09 o original
+     * reencoda-se ao chegar, sem os metadados (GPS). Que os pedacos se
+     * juntaram pela ordem certa prova-o o sha256 do ficheiro inteiro, que o
+     * finish confere antes de gravar; aqui confere-se que e a mesma imagem.
+     */
+    private function assertSameImage(string $sent, ?string $stored): void
+    {
+        $this->assertNotNull($stored);
+        $this->assertSame(
+            array_slice((array) getimagesizefromstring($sent), 0, 3),
+            array_slice((array) getimagesizefromstring($stored), 0, 3),
+        );
     }
 
     public function test_resending_a_chunk_is_idempotent(): void

@@ -112,6 +112,92 @@ class TrustedProxiesTest extends TestCase
             ->assertJsonPath('secure', true);
     }
 
+    public function test_behind_cloudflare_the_client_is_the_one_cloudflare_saw(): void
+    {
+        // Pen testing de 2026-12-09: o dominio passou a ir pela Cloudflare
+        // antes do NPM. O NPM junta ao cabecalho o IP do servidor da
+        // Cloudflare que lhe falou, e todos os clientes que entravam pelo
+        // mesmo servidor partilhavam o mesmo ip() — e os limites por IP (as
+        // compras por pagar, newsletter, login) eram de todos.
+        $this->routeThatReportsTheRequest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/proxy', [
+                'X-Forwarded-For' => '198.51.100.7, 162.158.90.12',
+                'CF-Connecting-IP' => '198.51.100.7',
+                'X-Forwarded-Proto' => 'https',
+            ])
+            ->assertJsonPath('ip', '198.51.100.7')
+            ->assertJsonPath('secure', true);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '2001:db8::7, 2a06:98c1::1', 'CF-Connecting-IP' => '2001:db8::7'])
+            ->assertJsonPath('ip', '2001:db8::7');
+    }
+
+    public function test_behind_cloudflare_what_the_client_writes_in_the_header_does_not_count(): void
+    {
+        // A Cloudflare reescreve o CF-Connecting-IP: o que o cliente pos no
+        // X-Forwarded-For fica de fora.
+        $this->routeThatReportsTheRequest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '1.2.3.4, 198.51.100.7, 104.23.0.9', 'CF-Connecting-IP' => '198.51.100.7'])
+            ->assertJsonPath('ip', '198.51.100.7');
+    }
+
+    public function test_a_cloudflare_worker_cannot_choose_its_own_ip(): void
+    {
+        // Revisao da primeira correcao: confiar nas gamas da Cloudflare como
+        // proxies deixava um Worker (que sai dessas gamas) escrever o IP que
+        // quisesse no X-Forwarded-For — o Symfony tira da cadeia todos os IPs
+        // de confianca. Agora o Worker fica com o IP do proprio Worker.
+        $this->routeThatReportsTheRequest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/proxy', [
+                'X-Forwarded-For' => '203.0.113.99, 2a06:98c0:3600::103, 162.158.90.12',
+                'CF-Connecting-IP' => '2a06:98c0:3600::103',
+            ])
+            ->assertJsonPath('ip', '2a06:98c0:3600::103');
+    }
+
+    public function test_cf_connecting_ip_counts_only_when_cloudflare_really_was_the_last_hop(): void
+    {
+        // Quem fala com o servidor sem passar pela Cloudflare escreve o
+        // cabecalho que quiser: o ultimo salto (escrito pelo NPM) e o IP dele.
+        $this->routeThatReportsTheRequest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '203.0.113.50', 'CF-Connecting-IP' => '1.2.3.4'])
+            ->assertJsonPath('ip', '203.0.113.50');
+
+        // E so quando o pedido vem de um dos nossos proxies.
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.60'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '162.158.90.12', 'CF-Connecting-IP' => '1.2.3.4'])
+            ->assertJsonPath('ip', '203.0.113.60');
+
+        // Lixo no cabecalho nao passa por IP.
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '198.51.100.7, 162.158.90.12', 'CF-Connecting-IP' => 'nao-e-um-ip'])
+            ->assertJsonPath('ip', '162.158.90.12');
+    }
+
+    public function test_the_cloudflare_ranges_are_never_trusted_proxies(): void
+    {
+        $this->assertStringNotContainsString('162.158.0.0/15', (string) config('trustedproxy.proxies'));
+    }
+
+    public function test_cloudflare_can_be_switched_off(): void
+    {
+        config(['trustedproxy.cloudflare' => false]);
+        $this->routeThatReportsTheRequest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/proxy', ['X-Forwarded-For' => '198.51.100.7, 162.158.90.12', 'CF-Connecting-IP' => '198.51.100.7'])
+            ->assertJsonPath('ip', '162.158.90.12');
+    }
+
     public function test_the_default_never_trusts_every_address(): void
     {
         $proxies = (string) config('trustedproxy.proxies');

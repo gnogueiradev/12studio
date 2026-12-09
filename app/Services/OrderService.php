@@ -442,6 +442,27 @@ class OrderService
     }
 
     /**
+     * As regras das transicoes leem o $order que chegou, carregado antes da
+     * transacao. Se entretanto o webhook do Multibanco o deu por pago (ou o
+     * comando o cancelou), a copia antiga passava nas regras e a escrita
+     * pisava o estado novo: uma encomenda paga e cancelada, com o stock
+     * reposto (pen testing de 2026-12-09). Dentro da transacao (IMMEDIATE no
+     * SQLite, uma escrita de cada vez) confirma-se que nada mudou.
+     *
+     * @throws RuntimeException
+     */
+    private function ensureUnchanged(Order $order): void
+    {
+        $current = Order::query()->whereKey($order->id)->first(['status', 'payment_status']);
+
+        if ($current === null
+            || $current->status !== $order->getOriginal('status')
+            || $current->payment_status !== $order->getOriginal('payment_status')) {
+            throw new RuntimeException('A encomenda mudou entretanto (por exemplo, o pagamento chegou). Abre-a de novo e repete.');
+        }
+    }
+
+    /**
      * Transicao de fulfilment. Forward-only, com saltos.
      *
      * `$force` e a unica porta para avancar com pagamento por regularizar —
@@ -499,6 +520,8 @@ class OrderService
         }
 
         $order = DB::transaction(function () use ($order, $from, $to, $by, $note): Order {
+            $this->ensureUnchanged($order);
+
             $attributes = ['status' => $to];
 
             // Cada estado carimba a sua data uma unica vez.
@@ -583,6 +606,8 @@ class OrderService
         $previous = $order->payment_status;
 
         DB::transaction(function () use ($order, $paymentStatus, $previous, $by, $note, &$hold): void {
+            $this->ensureUnchanged($order);
+
             $attributes = ['payment_status' => $paymentStatus];
 
             if ($paymentStatus === 'paid' && $order->paid_at === null) {

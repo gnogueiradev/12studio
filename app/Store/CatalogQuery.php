@@ -44,8 +44,13 @@ class CatalogQuery
 
     public static function fromRequest(Request $request, ?Category $category = null): self
     {
+        // So texto: um ?cor[]=1 ou ?q[]=x dava 500 ("Array to string") numa
+        // pagina publica sem limite de pedidos, com um stack trace no log a
+        // cada pedido (pen testing de 2026-12-09).
+        $text = fn (string $key): string => is_string($value = $request->query($key)) ? $value : '';
+
         $ids = fn (string $key): array => array_values(array_unique(array_filter(
-            array_map('intval', explode(',', (string) $request->query($key, ''))),
+            array_map('intval', explode(',', $text($key))),
             fn (int $id): bool => $id > 0,
         )));
 
@@ -61,7 +66,7 @@ class CatalogQuery
 
         return new self(
             category: $category,
-            search: mb_substr(trim((string) $request->query('q', '')), 0, 100),
+            search: mb_substr(trim($text('q')), 0, 100),
             colors: $ids('cor'),
             materials: $ids('material'),
             minPrice: $price('preco_min'),

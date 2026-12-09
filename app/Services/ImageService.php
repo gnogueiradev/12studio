@@ -39,18 +39,34 @@ class ImageService
      */
     public function put(array $files): array
     {
-        return array_map(function (UploadedFile $file): string {
-            $path = $file->store('products', 'public');
+        $paths = [];
 
-            // `false` e o disco a falhar (sem espaco, sem permissoes). Deixar
-            // passar era criar uma linha a apontar para um ficheiro que nunca
-            // existiu, e a galeria so daria pelo erro ao renderizar.
-            if ($path === false) {
-                throw new RuntimeException("Nao foi possivel guardar {$file->getClientOriginalName()}.");
+        try {
+            foreach (array_values($files) as $file) {
+                $path = $file->store('products', 'public');
+
+                // `false` e o disco a falhar (sem espaco, sem permissoes).
+                // Deixar passar era criar uma linha a apontar para um ficheiro
+                // que nunca existiu, e a galeria so daria pelo erro ao
+                // renderizar.
+                if ($path === false) {
+                    throw new RuntimeException("Nao foi possivel guardar {$file->getClientOriginalName()}.");
+                }
+
+                $paths[] = $path;
+
+                // O original e publico: a localizacao GPS da foto sai ja aqui.
+                $this->variants->stripMetadata('public', $path);
             }
+        } catch (Throwable $exception) {
+            // Uma foto que nao se deixa ler a meio do lote: as que ja estavam
+            // no disco nao ficam la orfas (e publicas, com o GPS).
+            Storage::disk('public')->delete($paths);
 
-            return $path;
-        }, array_values($files));
+            throw $exception;
+        }
+
+        return $paths;
     }
 
     /**

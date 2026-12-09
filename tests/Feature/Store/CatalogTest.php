@@ -160,6 +160,18 @@ class CatalogTest extends TestCase
             ->where('catalog.facets.price', ['min' => 12, 'max' => 50]));
     }
 
+    public function test_filters_sent_as_arrays_are_ignored_instead_of_crashing(): void
+    {
+        // Pen testing de 2026-12-09: ?cor[]=1 dava 500 ("Array to string")
+        // numa pagina publica sem limite de pedidos, com um stack trace no
+        // log a cada pedido.
+        $this->product('Vaso');
+
+        foreach (['cor[]=1', 'material[]=1', 'q[]=x', 'cor[a][b]=1'] as $query) {
+            $this->assertSame(['Vaso'], $this->names("/produtos?{$query}"), $query);
+        }
+    }
+
     public function test_filtered_listings_are_not_indexed(): void
     {
         $this->get('/produtos')->assertDontSee('name="robots"', false)

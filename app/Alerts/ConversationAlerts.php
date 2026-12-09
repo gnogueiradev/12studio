@@ -32,7 +32,7 @@ class ConversationAlerts
         $this->guard(function () use ($conversation): void {
             $files = $conversation->attachments()->count();
 
-            $message = DiscordMessage::make("💬 Conversa nova {$conversation->reference()} — {$conversation->subject}", DiscordMessage::INFO)
+            $message = DiscordMessage::make("💬 Conversa nova {$conversation->reference()} — ".DiscordMessage::plain($conversation->subject), DiscordMessage::INFO)
                 ->field('Tipo', self::TYPE_LABELS[$conversation->type] ?? $conversation->type)
                 ->field('Quantidade', $conversation->quantity === null ? null : (string) $conversation->quantity)
                 ->field('Idioma', strtoupper($conversation->locale))
@@ -46,7 +46,7 @@ class ConversationAlerts
     {
         $this->guard(function () use ($conversation): void {
             $message = DiscordMessage::make("↩️ O cliente respondeu — {$conversation->reference()}", DiscordMessage::INFO)
-                ->field('Assunto', $conversation->subject);
+                ->field('Assunto', DiscordMessage::plain($conversation->subject));
 
             $this->sender->send(AlertChannel::CONVERSATIONS, $message->url(route('admin.conversas.show', $conversation)));
         });

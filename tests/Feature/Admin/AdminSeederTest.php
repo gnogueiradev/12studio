@@ -39,6 +39,23 @@ class AdminSeederTest extends TestCase
         $this->assertTrue(User::query()->where('email', 'dono@12studio.test')->firstOrFail()->isAdmin());
     }
 
+    public function test_with_an_admin_in_place_nobody_else_is_created_or_promoted(): void
+    {
+        // Pen testing de 2026-12-09: o dono mudou o email da conta, e o
+        // deploy seguinte criava outro admin com a password do .env; um
+        // cliente com o email antigo era promovido a admin.
+        User::factory()->create(['email' => 'novo@12studio.test', 'is_admin' => true]);
+        $customer = User::factory()->create(['email' => 'dono@12studio.test']);
+        config(['seeding.admin_email' => 'dono@12studio.test', 'seeding.admin_password' => 'segredo-forte']);
+
+        $this->runSeederDirectly();
+        config(['seeding.admin_email' => 'outro@12studio.test']);
+        $this->runSeederDirectly();
+
+        $this->assertFalse($customer->refresh()->isAdmin());
+        $this->assertSame(2, User::query()->count());
+    }
+
     public function test_seeder_fails_in_production_without_password(): void
     {
         config(['seeding.admin_password' => '']);

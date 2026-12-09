@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\ProductImage;
 
+use App\Rules\MaxMegapixels;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreProductImageRequest extends FormRequest
@@ -24,7 +25,7 @@ class StoreProductImageRequest extends FormRequest
             'images' => ['required', 'array', 'max:10'],
             // `image` valida que e mesmo uma imagem (le as dimensoes), nao so
             // que a extensao mente bem.
-            'images.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'images.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120', new MaxMegapixels],
         ];
     }
 

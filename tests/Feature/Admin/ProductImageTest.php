@@ -61,6 +61,23 @@ class ProductImageTest extends TestCase
             ->assertRedirect($this->gallery());
     }
 
+    public function test_an_image_over_the_megapixel_ceiling_is_refused(): void
+    {
+        // Pen testing de 2026-12-09: o MCP ja tinha o teto de megapixeis, o
+        // backoffice so via os 5 MB do ficheiro — um PNG pequeno de 30000 px
+        // rebentava o job das versoes reduzidas.
+        config(['mcp.images.max_megapixels' => 0.5]);
+
+        $this->actingAs($this->admin)
+            ->from($this->gallery())
+            ->post(route('admin.produtos.imagens.store', $this->product), [
+                'images' => $this->files(['grande.png']),
+            ])
+            ->assertSessionHasErrors('images.0');
+
+        $this->assertDatabaseCount('product_images', 0);
+    }
+
     public function test_several_images_upload_at_once(): void
     {
         $this->upload('a.jpg', 'b.jpg', 'c.jpg');

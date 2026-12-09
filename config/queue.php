@@ -40,7 +40,10 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
+            // Acima do maior $timeout dos jobs (GenerateImageVariants, 120 s):
+            // com 90, um segundo worker apanhava o mesmo job a meio e corria-o
+            // duas vezes (pen testing de 2026-12-09).
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 180),
             // after_commit em todos os drivers usados: os emails de encomenda sao
             // despachados dentro da transacao do webhook e so podem sair DEPOIS
             // do commit — senao um rollback enviava emails de encomendas fantasma.

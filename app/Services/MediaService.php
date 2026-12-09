@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Throwable;
 
 /**
  * A biblioteca de imagens dos blocos da montra. Carregar grava no disco
@@ -33,14 +34,26 @@ class MediaService
             throw new RuntimeException("Nao foi possivel guardar {$file->getClientOriginalName()}.");
         }
 
-        [$width, $height] = @getimagesize($file->getRealPath()) ?: [null, null];
+        // O original e publico: a localizacao GPS da foto sai ja aqui. As
+        // dimensoes e o tamanho leem-se depois, ja do ficheiro limpo (com a
+        // orientacao da camara aplicada).
+        try {
+            $this->variants->stripMetadata('public', $path);
+        } catch (Throwable $exception) {
+            Storage::disk('public')->delete($path);
+
+            throw $exception;
+        }
+
+        $stored = (string) Storage::disk('public')->get($path);
+        [$width, $height] = @getimagesizefromstring($stored) ?: [null, null];
 
         $media = Media::query()->create([
             'path' => $path,
             'original_name' => mb_substr($file->getClientOriginalName(), 0, 200),
             'alt' => $alt,
             'mime' => $file->getMimeType(),
-            'size' => $file->getSize(),
+            'size' => strlen($stored),
             'width' => $width,
             'height' => $height,
         ]);

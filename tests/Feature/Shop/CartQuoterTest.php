@@ -54,6 +54,36 @@ class CartQuoterTest extends TestCase
         $this->assertSame(3600, $this->quote($cart)->subtotalCents);
     }
 
+    public function test_lines_of_the_same_variant_are_quoted_against_one_stock(): void
+    {
+        // Pen testing de 2026-12-09: a cotacao via cada linha sozinha, e o
+        // pagamento aceitava 6 pecas "prontas a enviar" com 3 em stock.
+        $product = Product::factory()->create([
+            'personalization_fields' => [['key' => 'nome', 'label' => 'Nome', 'type' => 'text']],
+        ]);
+        $variant = Variant::factory()->for($product)->stock(3)->create(['price_cents' => 1000]);
+        $cart = Cart::factory()->create();
+        CartItem::factory()->for($cart)->for($variant)->state(['qty' => 3])->personalised(['nome' => 'Ana'])->create();
+        CartItem::factory()->for($cart)->for($variant)->state(['qty' => 3])->personalised(['nome' => 'Rui'])->create();
+
+        $quote = $this->quote($cart);
+
+        $this->assertNull($quote->lines[0]->problem);
+        $this->assertSame('in_stock', $quote->lines[0]->mode);
+        $this->assertNotNull($quote->lines[1]->problem);
+        $this->assertSame(3000, $quote->subtotalCents);
+        $this->assertFalse($quote->canCheckout());
+
+        // Com encomenda aceite, a segunda linha passa a ser feita de proposito.
+        $product->update(['allow_backorder' => true]);
+
+        $quote = $this->quote($cart);
+
+        $this->assertSame('in_stock', $quote->lines[0]->mode);
+        $this->assertSame('made_to_order', $quote->lines[1]->mode);
+        $this->assertTrue($quote->canCheckout());
+    }
+
     public function test_the_surcharge_is_per_unit_and_only_when_personalised(): void
     {
         $product = Product::factory()->create([
