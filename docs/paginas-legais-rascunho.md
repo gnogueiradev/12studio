@@ -200,16 +200,38 @@ Se achares que não tratámos bem os teus dados, podes apresentar queixa à CNPD
 
 ### Cookies
 
-Usamos apenas cookies necessários para o site funcionar. Não usamos cookies de
-estatística nem de publicidade.
+Os cookies necessários fazem o site funcionar e não precisam da tua autorização.
+Os outros só depois de os aceitares no aviso de cookies, e podes mudar de ideias
+quando quiseres em «Definições de cookies», no fundo de cada página. Não usamos
+cookies de estatística nem de publicidade.
 
 <!-- O editor da montra não tem tabelas: a lista é a forma que sobrevive. -->
+
+**Necessários**
 
 - **12studio-session:** mantém a tua visita (sessão). Dura 2 horas.
 - **XSRF-TOKEN:** segurança dos formulários. Dura 2 horas.
 - **12studio_carrinho:** guarda o teu carrinho. Dura 60 dias.
 - **remember_customer_…:** mantém-te dentro da tua conta. Dura 60 dias.
+- **login_link:** lembra o email a que pediste o link de entrada. Dura 30 minutos.
 - **appearance:** lembra o tema claro ou escuro. Dura 1 ano.
+- **12studio_cookies:** guarda a tua escolha sobre cookies. Dura 6 meses; depois
+  perguntamos outra vez.
+
+**Opcionais (só com a tua autorização)**
+
+- **Vídeos do YouTube e do Vimeo:** só carregam depois de aceitares, de vez ou só
+  para um vídeo. Esses serviços podem guardar cookies deles e saber que visitaste
+  a página; as regras são as do [YouTube (Google)](https://policies.google.com/privacy)
+  e do [Vimeo](https://vimeo.com/privacy).
+
+<!-- Se ligares o registo das visitas (Marketing → "Viu e não comprou"), o aviso
+     passa a oferecer "Sugestões com base no que vês" e esta lista tem de ganhar:
+     - **Sugestões com base no que vês:** com sessão iniciada, registamos na tua
+       conta as peças que vês, para te lembrarmos delas por email. Fica 90 dias. -->
+
+Guardamos um registo de cada escolha (um código aleatório, a data e o que aceitaste,
+sem IP nem browser) durante 3 anos, para podermos provar o teu consentimento.
 
 ### Contacto
 

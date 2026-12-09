@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import AppLogoIcon from '@/components/app-logo-icon';
+import { CookieSettingsButton } from '@/components/store/cookie-consent';
 import { LanguageLinks } from '@/components/store/language-switcher';
 import { MenuLink } from '@/components/store/menu-link';
 import { NewsletterSignupForm } from '@/components/store/newsletter-signup-form';
@@ -132,6 +133,9 @@ export function StoreFooter({ storefront }: { storefront: Storefront }) {
                     <p>
                         © {year} {brand.name}. {t('footer.rights')}
                     </p>
+                    <CookieSettingsButton
+                        className={`${LINK_CLASS} self-start underline-offset-4 hover:underline md:self-auto`}
+                    />
                     <LanguageLinks />
                 </div>
             </div>

@@ -9,11 +9,13 @@ use App\Models\Product;
 use App\Models\ProductView;
 use App\Models\User;
 use App\Models\Variant;
+use App\Store\CookieConsent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use RuntimeException;
 use Tests\TestCase;
@@ -33,6 +35,16 @@ class ViewTrackingTest extends TestCase
 
         config(['access.store_open' => true]);
         $this->travelTo('2026-12-15 12:00:00');
+
+        // "Sugestões com base no que vês" aceite no aviso de cookies: sem
+        // ela nada se regista (ver o teste sem consentimento).
+        $this->withCookie(CookieConsent::COOKIE, (string) json_encode([
+            'v' => CookieConsent::VERSION,
+            'id' => (string) Str::uuid(),
+            'c' => [CookieConsent::MEDIA, CookieConsent::PERSONALIZATION],
+            'o' => [CookieConsent::MEDIA, CookieConsent::PERSONALIZATION],
+            't' => now()->timestamp,
+        ]));
     }
 
     private function confirmed(User $user): static
@@ -121,6 +133,25 @@ class ViewTrackingTest extends TestCase
         $this->assertSame(2, $view->views);
         $this->assertSame('2026-12-15 12:00:00', $view->first_viewed_at->toDateTimeString());
         $this->assertSame(now()->toDateTimeString(), $view->last_viewed_at->toDateTimeString());
+    }
+
+    public function test_nothing_is_recorded_without_the_cookie_consent(): void
+    {
+        app(ViewTracking::class)->enable();
+        $this->product();
+        $ana = User::factory()->create();
+
+        // Sem cookie de consentimento, e com ele mas so com os videos.
+        $this->defaultCookies = [];
+        $this->actingAs($ana, 'customer')->get('/produtos/vaso-ondas')->assertOk();
+
+        $this->withCookie(CookieConsent::COOKIE, (string) json_encode([
+            'v' => CookieConsent::VERSION, 'id' => (string) Str::uuid(), 'c' => [CookieConsent::MEDIA],
+            'o' => [CookieConsent::MEDIA, CookieConsent::PERSONALIZATION], 't' => now()->timestamp,
+        ]));
+        $this->actingAs($ana, 'customer')->get('/produtos/vaso-ondas')->assertOk();
+
+        $this->assertSame(0, ProductView::query()->count());
     }
 
     public function test_guests_staff_and_missing_products_leave_no_trace(): void

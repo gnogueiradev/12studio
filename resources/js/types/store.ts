@@ -62,6 +62,20 @@ export type Storefront = {
     maxQty: number;
     /** O cliente com sessão (guarda `customer`), ou null. */
     customer: { name: string } | null;
+    /** O aviso de cookies (App\Store\CookieConsent). */
+    cookies: CookieConsentState;
+};
+
+/** Uma categoria opcional do aviso de cookies; as necessárias não se escolhem. */
+export type CookieCategory = 'media' | 'personalization';
+
+export type CookieConsentState = {
+    /** O visitante já escolheu (e viu todas as categorias de hoje). */
+    decided: boolean;
+    /** As categorias que aceitou. */
+    categories: CookieCategory[];
+    /** As que a loja tem hoje: uma sem nada por trás não aparece. */
+    offered: CookieCategory[];
 };
 
 /** Um link de bloco já resolvido (PageRenderer). */

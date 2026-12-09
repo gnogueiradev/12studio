@@ -6,6 +6,7 @@ use App\Email\Suppressions;
 use App\Models\Product;
 use App\Models\ProductView;
 use App\Models\User;
+use App\Store\CookieConsent;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,8 +16,8 @@ use Throwable;
 
 /**
  * O registo das visitas a paginas de produto. So com o interruptor ligado
- * (`ViewTracking`) e so para um cliente com sessao (nunca convidados nem a
- * equipa); um so upsert, sem cookies, IP, browser nem sessao. Nunca estraga a
+ * (`ViewTracking`), so para um cliente com sessao (nunca convidados nem a
+ * equipa) e so com a categoria `personalization` aceite no aviso de cookies; um so upsert, sem cookies, IP, browser nem sessao. Nunca estraga a
  * pagina: corre depois da resposta (defer) e um erro vai ao relatorio so com
  * a classe da excecao.
  */
@@ -26,7 +27,11 @@ final class ProductViews
 
     public function record(Request $request, Product $product): void
     {
-        if ($request->isMethod('HEAD')) {
+        // Sem "Sugestões com base no que vês" aceite no aviso de cookies nao
+        // se regista nada: o registo usa a sessao para um fim que nao e o
+        // servico pedido (Lei 41/2004, art. 5.º).
+        if ($request->isMethod('HEAD')
+            || ! app(CookieConsent::class)->allows($request, CookieConsent::PERSONALIZATION)) {
             return;
         }
 

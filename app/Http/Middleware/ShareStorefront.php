@@ -9,6 +9,7 @@ use App\Services\ThemeSettings;
 use App\Shop\CartPresenter;
 use App\Shop\CartService;
 use App\Shop\ShopGate;
+use App\Store\CookieConsent;
 use App\Support\LocalizedUrl;
 use Closure;
 use Illuminate\Http\Request;
@@ -71,6 +72,9 @@ class ShareStorefront
             // O cliente com sessao (a guarda `customer`), so com o nome: e o
             // que o cabecalho precisa, e nada mais vai para todas as paginas.
             'customer' => $this->customer(),
+            // O aviso de cookies: se este visitante ja escolheu, o que aceitou
+            // e as categorias que a loja tem hoje (App\Store\CookieConsent).
+            'cookies' => app(CookieConsent::class)->prop(request()),
         ]);
     }
 
