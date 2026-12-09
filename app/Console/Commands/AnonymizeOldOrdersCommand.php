@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Checkout;
 use App\Models\EtsyReceipt;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -95,5 +96,9 @@ class AnonymizeOldOrdersCommand extends Command
         PromoCodeRedemption::query()->whereIn('order_id', $ids)->update(['email' => null, 'unique_email' => null]);
 
         EtsyReceipt::query()->whereIn('order_id', $ids)->update(['buyer_message' => null, 'gift_message' => null]);
+
+        // O checkout da encomenda guarda a copia dos dados de quem comprou, e
+        // com encomenda nunca sai pelo prune.
+        Checkout::query()->whereIn('order_id', $ids)->toBase()->update(['customer' => null, 'shipping_address' => null]);
     }
 }
