@@ -178,6 +178,18 @@ class AppServiceProvider extends ServiceProvider
         return (string) (is_string($email) ? PromoCode::inboxOf($email) : '');
     }
 
+    /**
+     * A caixa de correio, ou o IP quando o pedido nao traz email: sem isto,
+     * todos os pedidos sem email partilhavam a chave vazia, e tres deles
+     * davam 429 a qualquer um (em vez do erro de validacao).
+     */
+    private function inboxOrIp(Request $request): string
+    {
+        $inbox = $this->inbox($request);
+
+        return $inbox !== '' ? 'mail:'.$inbox : 'ip:'.ClientIp::key($request);
+    }
+
     protected function configureRateLimiting(): void
     {
         // Por token (e nao por IP): os pedidos do claude.ai vem todos dos
@@ -245,17 +257,33 @@ class AppServiceProvider extends ServiceProvider
         // O "Avisa-me quando voltar" da pagina do produto: 5 por minuto por
         // IP chegam para quem pede duas ou tres pecas, nao para encher a
         // tabela; 20 por dia chegam para uma casa inteira atras do mesmo IP.
+        // Por caixa de correio (PromoCode::inboxOf), 10 por dia: sem isto,
+        // "ana+1@", "ana+2@"... tinham cada um a sua quota de avisos, e cada
+        // aviso e um email da loja a quem nunca o pediu (revisao de 2026-12).
         RateLimiter::for('stock-alert', fn (Request $request): array => [
             Limit::perMinute(5)->by('stock-alert:'.ClientIp::key($request)),
             Limit::perDay(20)->by('stock-alert:day:'.ClientIp::key($request)),
+            Limit::perDay(10)->by('stock-alert:inbox:'.$this->inboxOrIp($request)),
         ]);
 
         // A inscricao na newsletter, no rodape: cada uma manda um email a um
         // endereco que o visitante escolhe. Cinco por minuto por IP chegam para
         // quem se engana; 20 por dia, para uma casa inteira atras do mesmo IP.
+        // Tres por dia por caixa de correio: a pausa de 10 minutos e por
+        // endereco, e com aliases ("ana+1@", "a.n.a@") e IPv6 enchia-se uma
+        // caixa de emails de confirmacao (revisao de 2026-12).
         RateLimiter::for('newsletter-signup', fn (Request $request): array => [
             Limit::perMinute(5)->by('newsletter-signup:'.ClientIp::key($request)),
             Limit::perDay(20)->by('newsletter-signup:day:'.ClientIp::key($request)),
+            Limit::perDay(3)->by('newsletter-signup:inbox:'.$this->inboxOrIp($request)),
+        ]);
+
+        // A escolha do aviso de cookies: cada uma grava uma linha de prova.
+        // Pela chave de cliente (a /64 em IPv6), com teto diario: o
+        // `throttle:20,1` contava cada endereco IPv6 a parte.
+        RateLimiter::for('cookie-consent', fn (Request $request): array => [
+            Limit::perMinute(20)->by('cookie-consent:'.ClientIp::key($request)),
+            Limit::perDay(200)->by('cookie-consent:day:'.ClientIp::key($request)),
         ]);
 
         // O cadeado do login (/acesso/<segredo>): adivinhar o segredo.

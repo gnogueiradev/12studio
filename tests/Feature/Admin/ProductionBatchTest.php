@@ -54,6 +54,14 @@ class ProductionBatchTest extends TestCase
         $batch->refresh();
         $this->assertNotNull($batch->completed_at);
         $this->assertGreaterThan($batch->costCents(60, 80), $batch->costCents(65, 95));
+
+        // O custo e so para admins: o papel Producao e "sem precos".
+        $this->get(route('admin.producao.lotes.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('recent.data.0.estimatedCostCents', null)->where('recent.data.0.actualCostCents', null));
+        $production = auth()->user();
+        $this->actingAs(User::factory()->admin()->create())->get(route('admin.producao.lotes.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('recent.data.0.actualCostCents', $batch->costCents(65, 95)));
+        $this->actingAs($production);
         $this->assertSame('awaiting_production', $first->refresh()->production_status);
         $this->post(route('admin.producao.lotes.store'), $this->payload($printer, [$first]))
             ->assertSessionHasErrors('item_ids');

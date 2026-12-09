@@ -291,7 +291,7 @@ Route::middleware($middleware)->group($storefront);
 // fora do `store.open`, porque o aviso tambem aparece ao dono na montra
 // fechada. Responde JSON; o CSRF vem do X-XSRF-TOKEN (postJson).
 Route::post('cookies', CookieConsentController::class)
-    ->middleware('throttle:20,1')
+    ->middleware('throttle:cookie-consent')
     ->name('store.cookies');
 
 // O link do email do pagamento abandonado: volta a encher o carrinho com o

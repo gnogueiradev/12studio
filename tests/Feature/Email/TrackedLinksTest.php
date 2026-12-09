@@ -211,6 +211,9 @@ class TrackedLinksTest extends TestCase
             .' <a href="http://outro.pt/'.self::SHOP.'">Outro</a>'
             .' <a href="https://12studio.test.outro.pt/promo">Parecido</a>'
             .' <a href="ftp://12studio.test/ficheiro">FTP</a>'
+            // O parse_url ve o host da loja; o browser vai para evil.example.
+            .' <a href="https://evil.example\@12studio.test/x">Barra</a>'
+            .' <a href="https://evil.example@12studio.test/x">Arroba</a>'
             .' <a href="/produtos">Relativo</a></p>';
         $text = "Opinioes: https://www.google.com/search?q=12studio&hl=pt\nEmail: mailto:ola@12studio.test\n";
 

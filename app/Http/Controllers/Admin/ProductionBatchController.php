@@ -223,6 +223,10 @@ class ProductionBatchController extends Controller
     /** @return array<string, mixed> */
     private function batch(ProductionBatch $batch): array
     {
+        // O custo (€/h da maquina e €/kg do filamento) e so para admins: o
+        // papel Producao e "sem precos" (revisao de 2026-12).
+        $costs = request()->user()?->isAdmin() === true;
+
         return [
             'id' => $batch->id,
             'printer' => $batch->printer_name,
@@ -234,10 +238,10 @@ class ProductionBatchController extends Controller
             'items' => $batch->items->map(fn (OrderItem $item): array => $this->item($item))->values()->all(),
             'estimatedMinutes' => $batch->estimated_minutes,
             'estimatedGrams' => $batch->estimated_grams,
-            'estimatedCostCents' => $batch->costCents($batch->estimated_minutes, $batch->estimated_grams),
+            'estimatedCostCents' => $costs ? $batch->costCents($batch->estimated_minutes, $batch->estimated_grams) : null,
             'actualMinutes' => $batch->actual_minutes,
             'actualGrams' => $batch->actual_grams,
-            'actualCostCents' => $batch->costCents($batch->actual_minutes, $batch->actual_grams),
+            'actualCostCents' => $costs ? $batch->costCents($batch->actual_minutes, $batch->actual_grams) : null,
         ];
     }
 }

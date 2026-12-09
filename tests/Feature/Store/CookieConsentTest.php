@@ -94,6 +94,36 @@ class CookieConsentTest extends TestCase
         $this->assertSame(CookieConsent::VERSION, $log->version);
     }
 
+    public function test_the_choice_endpoint_is_limited_per_ipv6_64_and_per_day(): void
+    {
+        // Cada escolha grava uma linha: vinte por minuto pela /64 inteira,
+        // nao por endereco (rodar o fim do IPv6 nao abre uma quota nova).
+        for ($i = 1; $i <= 20; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => sprintf('2001:db8:1:2::%x', $i)])
+                ->postJson(route('store.cookies'), ['categories' => [], 'action' => 'reject_all'])->assertOk();
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:2::ff'])
+            ->postJson(route('store.cookies'), ['categories' => [], 'action' => 'reject_all'])->assertTooManyRequests();
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:3::1'])
+            ->postJson(route('store.cookies'), ['categories' => [], 'action' => 'reject_all'])->assertOk();
+
+        // E um teto por dia: 200 pela mesma /64, mesmo a 20 por minuto.
+        for ($i = 21; $i <= 200; $i++) {
+            if ($i % 20 === 1) {
+                $this->travel(61)->seconds();
+            }
+
+            $this->withServerVariables(['REMOTE_ADDR' => sprintf('2001:db8:1:2::%x', $i)])
+                ->postJson(route('store.cookies'), ['categories' => [], 'action' => 'reject_all'])->assertOk();
+        }
+
+        $this->travel(61)->seconds();
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:2::abcd'])
+            ->postJson(route('store.cookies'), ['categories' => [], 'action' => 'reject_all'])->assertTooManyRequests();
+        $this->assertSame(201, CookieConsentLog::query()->count());
+    }
+
     public function test_the_choice_is_remembered_on_the_next_page(): void
     {
         $this->withConsent(['media'])->get('/')->assertInertia(fn (Assert $page) => $page

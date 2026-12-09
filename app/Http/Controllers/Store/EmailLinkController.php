@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Store;
 
 use App\Email\Tracking\Clicks;
 use App\Email\Tracking\ClickTracking;
+use App\Email\Tracking\TrackedLinks;
 use App\Http\Controllers\Controller;
 use App\Models\EmailLink;
 use App\Shop\CartService;
@@ -25,7 +26,8 @@ use Throwable;
  * do limite `email-links` so redireciona. Funciona com a loja fechada; nao
  * guarda nem regista o token.
  *
- * Quem clica vai sempre para onde o link leva: contar e assunto da loja. Um
+ * Quem clica vai sempre para onde o link leva (se for da loja; senao, para a
+ * pagina inicial): contar e assunto da loja. Um
  * erro da BD a procurar o token ou a contar vai ao relatorio de erros so com
  * a classe (a mensagem de uma QueryException traz o token nos valores).
  */
@@ -54,7 +56,9 @@ class EmailLinkController extends Controller
             return $this->go(route('home'));
         }
 
-        if ($link === null) {
+        // So para a loja: um link gravado antes de o TrackedLinks recusar `\`
+        // e `user@` (revisao de 2026-12) nao vira um redirecionamento aberto.
+        if ($link === null || ! TrackedLinks::isShopUrl($link->url)) {
             return $this->go(route('home'));
         }
 
