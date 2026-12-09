@@ -20,6 +20,9 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Mcp\Server\Testing\PendingTestResponse;
+use Laravel\Passport\AccessToken;
+use Laravel\Passport\Client;
+use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
 use Mockery;
 use Tests\TestCase;
@@ -453,6 +456,121 @@ class ProductImageUploadToolsTest extends TestCase
 
         $this->assertDatabaseCount('product_images', 0);
         $this->finish($id)->assertOk();
+    }
+
+    // ── tokens OAuth renovados e chaves de API ──────────────────────────────
+
+    /**
+     * Como se o pedido viesse com um token do Passport a serio: a linha em
+     * oauth_access_tokens e o JWT com o id dela (o Passport::actingAs nao poe
+     * id nenhum, por isso os outros testes caem no dono "user:").
+     */
+    private function viaToken(Client $client, string $tokenId, ?User $user = null): PendingTestResponse
+    {
+        $user ??= $this->admin;
+        $scopes = ['mcp:read', 'mcp:write'];
+
+        Passport::token()->newQuery()->updateOrCreate(['id' => $tokenId], [
+            'user_id' => $user->getKey(),
+            'client_id' => $client->getKey(),
+            'name' => null,
+            'scopes' => $scopes,
+            'revoked' => false,
+            'expires_at' => now()->addHour(),
+        ]);
+
+        $user->withAccessToken(new AccessToken([
+            'oauth_access_token_id' => $tokenId,
+            'oauth_client_id' => $client->getKey(),
+            'oauth_user_id' => $user->getAuthIdentifier(),
+            'oauth_scopes' => $scopes,
+        ]));
+        app('auth')->guard('api')->setUser($user);
+        app('auth')->shouldUse('api');
+
+        return StudioServer::actingAs($user);
+    }
+
+    /**
+     * @param  list<string>  $chunks
+     */
+    private function startVia(PendingTestResponse $server, string $bytes, array $chunks): string
+    {
+        return $this->uploadIdFrom($server->tool(ProductImageUploadStartTool::class, [
+            'product_id' => $this->product->id,
+            'total_size' => strlen($bytes),
+            'sha256' => hash('sha256', $bytes),
+            'chunk_count' => count($chunks),
+        ])->assertOk());
+    }
+
+    private function chunkVia(PendingTestResponse $server, string $uploadId, int $index, string $bytes): mixed
+    {
+        return $server->tool(ProductImageUploadChunkTool::class, [
+            'upload_id' => $uploadId,
+            'index' => $index,
+            'data' => base64_encode($bytes),
+            'chunk_sha256' => hash('sha256', $bytes),
+        ]);
+    }
+
+    private function oauthClient(string $name = 'Claude'): Client
+    {
+        return app(ClientRepository::class)->createAuthorizationCodeGrantClient($name, ['https://claude.ai/api/mcp/auth_callback']);
+    }
+
+    public function test_an_oauth_upload_survives_the_access_token_being_refreshed(): void
+    {
+        // O que se viu em producao a 2026-11-05: os tokens OAuth duram uma
+        // hora e o cliente renova-o a meio de um envio lento. O upload tem de
+        // continuar a ser de quem o abriu.
+        $client = $this->oauthClient();
+        $bytes = $this->photo();
+        $chunks = $this->split($bytes);
+
+        $id = $this->startVia($this->viaToken($client, 'token-antes-da-renovacao'), $bytes, $chunks);
+        $this->chunkVia($this->viaToken($client, 'token-antes-da-renovacao'), $id, 0, $chunks[0])->assertOk();
+
+        foreach (array_slice($chunks, 1, preserve_keys: true) as $index => $chunk) {
+            $this->chunkVia($this->viaToken($client, 'token-depois-da-renovacao'), $id, $index, $chunk)->assertOk();
+        }
+
+        $this->viaToken($client, 'token-depois-da-renovacao')
+            ->tool(ProductImageUploadFinishTool::class, ['upload_id' => $id])
+            ->assertOk();
+
+        $this->assertDatabaseCount('product_images', 1);
+        $this->assertNoPendingUploads();
+    }
+
+    public function test_another_oauth_client_of_the_same_account_cannot_touch_the_upload(): void
+    {
+        Log::spy();
+        $bytes = $this->photo();
+        $chunks = $this->split($bytes);
+        $id = $this->startVia($this->viaToken($this->oauthClient('Claude'), 'token-do-claude'), $bytes, $chunks);
+
+        $this->chunkVia($this->viaToken($this->oauthClient('Outro'), 'token-do-outro'), $id, 0, $chunks[0])
+            ->assertHasErrors();
+
+        $this->assertRefusalLogged('upload_alheio');
+        $this->assertSame(["mcp-uploads/{$id}/meta.json"], Storage::disk('local')->files("mcp-uploads/{$id}"));
+    }
+
+    public function test_api_keys_of_the_same_account_keep_their_uploads_apart(): void
+    {
+        // As chaves de API nao expiram (100 anos), por isso continuam presas
+        // a chave: uma chave nao acaba o upload de outra.
+        Log::spy();
+        $keys = app(ClientRepository::class)->createPersonalAccessGrantClient('Chaves de API do 12studio', 'users');
+        $bytes = $this->photo();
+        $chunks = $this->split($bytes);
+        $id = $this->startVia($this->viaToken($keys, 'chave-a'), $bytes, $chunks);
+
+        $this->chunkVia($this->viaToken($keys, 'chave-b'), $id, 0, $chunks[0])->assertHasErrors();
+        $this->chunkVia($this->viaToken($keys, 'chave-a'), $id, 0, $chunks[0])->assertOk();
+
+        $this->assertRefusalLogged('upload_alheio');
     }
 
     public function test_a_variant_of_another_product_is_refused_at_start(): void
