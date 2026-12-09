@@ -51,6 +51,14 @@ class PasswordResetThrottleTest extends TestCase
         );
     }
 
+    public function test_an_email_sent_as_an_array_is_a_validation_error_and_not_a_500(): void
+    {
+        // Pen testing de 2026-12-09: o limitador (e o do login) faziam
+        // (string) do email antes da validacao, e email[]= dava 500.
+        $this->post('/forgot-password', ['email' => ['a@b.pt']])->assertSessionHasErrors('email');
+        $this->post('/login', ['email' => ['a@b.pt'], 'password' => 'x'])->assertSessionHasErrors('email');
+    }
+
     public function test_the_limit_is_per_email_and_not_global(): void
     {
         Notification::fake();

@@ -54,6 +54,75 @@ class ImageVariantsTest extends TestCase
         $this->assertStringEndsWith('-og.jpg', $image->variants['og']);
     }
 
+    /**
+     * Um JPEG com um bloco EXIF (APP1) com coordenadas GPS logo a seguir ao
+     * SOI, como os das fotografias de telemovel.
+     */
+    private function jpegWithGps(): UploadedFile
+    {
+        $image = imagecreatetruecolor(800, 600);
+        ob_start();
+        imagejpeg($image, null, 90);
+        $jpeg = (string) ob_get_clean();
+
+        // TIFF big-endian valido: IFD0 com Make e ImageDescription (ASCII).
+        $make = "iPhone 15 Pro\0";
+        $description = "GPSLatitude 41.1579 GPSLongitude -8.6291\0";
+        $data = 8 + 2 + 2 * 12 + 4;
+        $tiff = "MM\0*".pack('N', 8).pack('n', 2)
+            .pack('nnNN', 0x010E, 2, strlen($description), $data)
+            .pack('nnNN', 0x010F, 2, strlen($make), $data + strlen($description))
+            .pack('N', 0).$description.$make;
+        $payload = "Exif\0\0".$tiff;
+        $app1 = "\xFF\xE1".pack('n', strlen($payload) + 2).$payload;
+        $path = tempnam(sys_get_temp_dir(), 'gps').'.jpg';
+        file_put_contents($path, substr($jpeg, 0, 2).$app1.substr($jpeg, 2));
+
+        return new UploadedFile($path, 'IMG_0001.jpg', 'image/jpeg', null, true);
+    }
+
+    public function test_the_published_original_and_variants_carry_no_location(): void
+    {
+        // Pen testing de 2026-12-09: o original e publico (src da montra e
+        // das newsletters) e guardava-se tal e qual, com a localizacao GPS de
+        // quem tirou a foto. As versoes no Imagick tambem a guardavam.
+        $file = $this->jpegWithGps();
+        $this->assertStringContainsString('GPSLatitude', (string) file_get_contents($file->getRealPath()));
+
+        $image = app(ImageService::class)->store(Product::factory()->create(), $file)->refresh();
+        $disk = Storage::disk('public');
+
+        foreach ([$image->path, $image->variants['og'], ...array_values($image->variants['webp'])] as $path) {
+            $bytes = (string) $disk->get($path);
+
+            $this->assertFalse(str_contains($bytes, 'GPSLatitude'), "{$path} ainda leva a localizacao.");
+            $this->assertFalse(str_contains($bytes, 'iPhone'), "{$path} ainda leva o modelo do telemovel.");
+        }
+
+        $this->assertSame([800, 600], array_slice((array) getimagesizefromstring((string) $disk->get($image->path)), 0, 2));
+    }
+
+    public function test_the_command_cleans_photos_uploaded_before_the_fix(): void
+    {
+        // As fotografias carregadas antes de 2026-12-09 ficaram com o GPS.
+        $disk = Storage::disk('public');
+        $disk->put('products/antiga.jpg', (string) file_get_contents($this->jpegWithGps()->getRealPath()));
+        $old = ProductImage::query()->create(['product_id' => Product::factory()->create()->id, 'path' => 'products/antiga.jpg', 'sort_order' => 1]);
+        $clean = $this->upload(800);
+
+        $this->artisan('images:strip-metadata', ['--dry-run' => true])
+            ->expectsOutputToContain('1 fotografia(s) com metadados')
+            ->assertSuccessful();
+        $this->assertTrue(str_contains((string) $disk->get($old->path), 'GPSLatitude'), 'O --dry-run mexeu no ficheiro.');
+
+        $this->artisan('images:strip-metadata')->assertSuccessful();
+
+        $this->assertFalse(str_contains((string) $disk->get($old->path), 'GPSLatitude'));
+        $this->assertNotNull($old->refresh()->variants);
+        $this->artisan('images:strip-metadata')->expectsOutputToContain('Nenhuma fotografia tem metadados')->assertSuccessful();
+        $this->assertNotNull($clean->refresh()->variants);
+    }
+
     public function test_variants_are_never_upscaled(): void
     {
         $image = $this->upload(200, 150);

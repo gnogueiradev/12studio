@@ -1,6 +1,7 @@
 <?php
 
 use App\Alerts\SystemAlerts;
+use App\Http\Middleware\CloudflareClientIp;
 use App\Http\Middleware\EnsureAccountUsable;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureCustomerUsable;
@@ -64,6 +65,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // num link para o dominio do atacante. Sem eles o Symfony le o Host e,
         // com o proto https, a porta 443.
         // Guardado por tests/Feature/TrustedProxiesTest.php.
+        // Antes do TrustProxies: atras da Cloudflare, poe no X-Forwarded-For o
+        // IP do cliente que a Cloudflare viu (ver config/trustedproxy.php).
+        $middleware->prepend(CloudflareClientIp::class);
+
         $middleware->trustProxies(
             headers: Request::HEADER_X_FORWARDED_FOR
                 | Request::HEADER_X_FORWARDED_PROTO,

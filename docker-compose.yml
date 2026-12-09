@@ -49,6 +49,14 @@ services:
         networks:
             - Projects
             - nginx_proxy_manager_default
+        # O worker, o scheduler e o SSR escrevem para o stdout: sem teto, o
+        # json-file do Docker crescia sem fim num disco partilhado com os
+        # outros projetos (pen testing de 2026-12-09).
+        logging:
+            driver: json-file
+            options:
+                max-size: 10m
+                max-file: '5'
 
 networks:
     # Redes partilhadas da maquina (Jenkins + Nginx Proxy Manager). A `Projects`

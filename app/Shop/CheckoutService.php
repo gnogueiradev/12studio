@@ -43,6 +43,15 @@ class CheckoutService
      */
     public const MAX_UNPAID_PER_IP = 5;
 
+    /**
+     * Encomendas por pagar mais sessoes do Stripe ainda abertas noutros
+     * carrinhos, por IP. Mais largo que o de cima: cinco pessoas atras do
+     * mesmo IP de uma operadora movel que abrem "Pagar" e desistem nao podem
+     * fechar a loja a quem vem a seguir (revisao do pen testing de
+     * 2026-12-09).
+     */
+    public const MAX_OPEN_AND_UNPAID_PER_IP = 10;
+
     public function __construct(
         private CartQuoter $quoter,
         private StripeCheckout $stripeCheckout,
@@ -87,9 +96,14 @@ class CheckoutService
 
     /**
      * Recusa uma compra nova a um IP que ja tem MAX_UNPAID_PER_IP encomendas
-     * da loja por pagar.
+     * da loja por pagar, ou MAX_OPEN_AND_UNPAID_PER_IP contando tambem as
+     * sessoes do Stripe ainda abertas noutros carrinhos: a encomenda so nasce quando o cliente escolhe o
+     * Multibanco na pagina do Stripe, e abrir dezenas de sessoes em carrinhos
+     * diferentes e so depois escolher o Multibanco em todas passava ao lado
+     * do limite (pen testing de 2026-12-09). A sessao deste carrinho nao
+     * conta: e substituida pela nova.
      */
-    private function ensureFewUnpaid(?string $ipHash): void
+    private function ensureFewUnpaid(?string $ipHash, Cart $cart): void
     {
         if ($ipHash === null) {
             return;
@@ -102,7 +116,15 @@ class CheckoutService
             ->where('checkouts.ip_hash', $ipHash)
             ->count();
 
-        if ($unpaid >= self::MAX_UNPAID_PER_IP) {
+        $open = Checkout::query()
+            ->where('ip_hash', $ipHash)
+            ->where('status', 'open')
+            ->whereNull('order_id')
+            ->where(fn ($query) => $query->whereNull('cart_id')->orWhere('cart_id', '!=', $cart->id))
+            ->where('expires_at', '>', now())
+            ->count();
+
+        if ($unpaid >= self::MAX_UNPAID_PER_IP || $unpaid + $open >= self::MAX_OPEN_AND_UNPAID_PER_IP) {
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.pending_limit')]);
         }
     }
@@ -176,7 +198,7 @@ class CheckoutService
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.total_changed')]);
         }
 
-        $this->ensureFewUnpaid($ipHash);
+        $this->ensureFewUnpaid($ipHash, $cart);
 
         $paid = $this->expire($previous);
 

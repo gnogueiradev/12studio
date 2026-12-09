@@ -3,9 +3,11 @@
 namespace App\Images;
 
 use Illuminate\Support\Facades\Storage;
+use Imagick;
 use Intervention\Image\Drivers\Gd\Driver as GdDriver;
 use Intervention\Image\Drivers\Imagick\Driver as ImagickDriver;
 use Intervention\Image\ImageManager;
+use Intervention\Image\Interfaces\ImageInterface;
 use RuntimeException;
 
 /**
@@ -13,9 +15,14 @@ use RuntimeException;
  * da montra) e um JPEG de 1200 px para o Open Graph, que nem todas as redes
  * leem em WebP.
  *
- * Reencodar tem um efeito que se quer: os metadados EXIF saem todos,
- * localizacao GPS incluida. A orientacao da camara aplica-se antes, por isso a
- * foto tirada ao alto fica ao alto.
+ * Os metadados (EXIF, XMP, IPTC: localizacao GPS, modelo do telemovel, data)
+ * tiram-se de proposito, no original e nas versoes: o original e publico (o
+ * src da montra e o das newsletters). Reencodar so por si nao chegava: no
+ * GD sai tudo, mas o Imagick (o que corre em producao, na imagem
+ * webdevops) guarda-os, e o comentario antigo dizia o contrario (pen testing
+ * de 2026-12-09). O perfil de cor (ICC) fica, para as fotos do iPhone em
+ * Display P3 nao desbotarem. A orientacao da camara aplica-se antes, por isso
+ * a foto tirada ao alto fica ao alto.
  */
 class ImageVariants
 {
@@ -27,6 +34,21 @@ class ImageVariants
     private const WEBP_QUALITY = 80;
 
     private const JPEG_QUALITY = 82;
+
+    /** O original reencoda-se uma vez, ao chegar: qualidade alta, quase sem perda visivel. */
+    private const ORIGINAL_QUALITY = 92;
+
+    /**
+     * Tira os metadados do original, no sitio. Chama-se logo a seguir a
+     * gravar o ficheiro e antes de ele aparecer em lado nenhum.
+     */
+    public function stripMetadata(string $disk, string $path): void
+    {
+        $storage = Storage::disk($disk);
+        $image = $this->withoutMetadata($this->manager()->read($storage->get($path)));
+
+        $storage->put($path, (string) $image->encodeByMediaType(quality: self::ORIGINAL_QUALITY, strip: true));
+    }
 
     /**
      * @return array{width: int, height: int, variants: array{webp: array<int, string>, og: string}}
@@ -40,7 +62,7 @@ class ImageVariants
         }
 
         // Descodificado uma vez; cada versao trabalha sobre uma copia.
-        $source = $this->manager()->read($storage->get($path));
+        $source = $this->withoutMetadata($this->manager()->read($storage->get($path)));
         $width = $source->width();
         $height = $source->height();
 
@@ -114,6 +136,29 @@ class ImageVariants
      */
     private function manager(): ImageManager
     {
-        return new ImageManager(extension_loaded('imagick') ? new ImagickDriver : new GdDriver);
+        // `strip`: os encoders de JPEG e WebP do Imagick so tiram os
+        // metadados com ele ligado (por omissao vem desligado).
+        return new ImageManager(extension_loaded('imagick') ? new ImagickDriver : new GdDriver, strip: true);
+    }
+
+    /**
+     * O `strip` do Intervention nao chega ao PNG no Imagick (o encoder de PNG
+     * nao o le). Aqui, direto no Imagick e para todos os formatos: sai tudo
+     * menos o ICC. No GD a descodificacao ja deixou os metadados para tras.
+     */
+    private function withoutMetadata(ImageInterface $image): ImageInterface
+    {
+        $native = $image->core()->native();
+
+        if ($native instanceof Imagick) {
+            $profiles = $native->getImageProfiles('icc', true);
+            $native->stripImage();
+
+            if (isset($profiles['icc'])) {
+                $native->profileImage('icc', $profiles['icc']);
+            }
+        }
+
+        return $image;
     }
 }

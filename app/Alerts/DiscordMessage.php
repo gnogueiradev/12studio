@@ -119,4 +119,16 @@ final class DiscordMessage
         // nao pode acordar o servidor inteiro.
         return ['embeds' => [$embed], 'allowed_mentions' => ['parse' => []]];
     }
+
+    /**
+     * Texto tal e qual, sem markdown do Discord, para o que os clientes
+     * escrevem: um assunto "[Ver encomenda](https://...)" aparecia no canal
+     * de alertas como um link com o texto que o cliente quisesse (pen testing
+     * de 2026-12-09). So nesses valores: outros alertas usam markdown de
+     * proposito (blocos de codigo, comandos).
+     */
+    public static function plain(string $text): string
+    {
+        return (string) preg_replace('/([\\\\`*_~|\[\]()<>#])/', '\\\\$1', $text);
+    }
 }

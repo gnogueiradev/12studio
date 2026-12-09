@@ -49,6 +49,16 @@ class AlertSenderTest extends TestCase
         Http::assertSent(fn ($request): bool => $request->data()['allowed_mentions'] === ['parse' => []]);
     }
 
+    public function test_what_customers_write_cannot_become_a_link_in_the_alert(): void
+    {
+        // Pen testing de 2026-12-09: o assunto de uma conversa ia tal e qual
+        // para um campo do embed, e o Discord mostrava-o como um link com o
+        // texto que o cliente escolhesse.
+        $this->assertSame('\[Ver encomenda\]\(https://phish.example\) \*urgente\*', DiscordMessage::plain('[Ver encomenda](https://phish.example) *urgente*'));
+        $this->assertSame('Rua\_do\_Sol \<b\>', DiscordMessage::plain('Rua_do_Sol <b>'));
+        $this->assertSame('a\\\\b', DiscordMessage::plain('a\\b'));
+    }
+
     public function test_a_rolled_back_transaction_sends_nothing(): void
     {
         $this->fakeDiscord();

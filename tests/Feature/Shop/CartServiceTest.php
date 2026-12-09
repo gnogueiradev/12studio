@@ -140,6 +140,30 @@ class CartServiceTest extends TestCase
         $this->service()->add(null, $variant, 3, []);
     }
 
+    public function test_personalised_lines_of_the_same_variant_share_its_stock(): void
+    {
+        // Pen testing de 2026-12-09: cada linha via o stock todo. Duas
+        // gravacoes diferentes com qty = stock passavam ambas, "prontas a
+        // enviar", e a segunda encomenda ficava sem pecas.
+        $variant = Variant::factory()->stock(3)->create(['product_id' => $this->personalisable()->id]);
+
+        $cart = $this->service()->add(null, $variant, 3, ['nome' => 'Ana']);
+
+        try {
+            $this->service()->add($cart, $variant, 1, ['nome' => 'Rui']);
+            $this->fail('A segunda linha passou do stock.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('qty', $exception->errors());
+        }
+
+        $this->service()->setQty($cart, $cart->items()->first(), 2);
+        $this->service()->add($cart, $variant, 1, ['nome' => 'Rui']);
+        $rui = $cart->items()->where('qty', 1)->firstOrFail();
+
+        $this->expectException(ValidationException::class);
+        $this->service()->setQty($cart, $rui, 2);
+    }
+
     public function test_set_qty_remove_and_promo_code_touch_the_cart(): void
     {
         $variant = Variant::factory()->stock(10)->create();

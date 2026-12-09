@@ -93,7 +93,8 @@ class ThrottlePasswordReset
      */
     private function throttleKey(Request $request): string
     {
-        $email = Str::lower((string) $request->input(Fortify::email()));
+        // Um email[] em array dava 500 ("Array to string") antes da validacao.
+        $email = Str::lower(is_string($value = $request->input(Fortify::email())) ? $value : '');
 
         return 'password-reset|'.Str::transliterate($email).'|'.ClientIp::key($request);
     }

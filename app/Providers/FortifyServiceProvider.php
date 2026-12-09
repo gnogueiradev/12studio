@@ -113,7 +113,8 @@ class FortifyServiceProvider extends ServiceProvider
         // as tentativas contra a mesma conta eram sem fim (segunda ronda da
         // revisao de seguranca de 2026-11-27).
         RateLimiter::for('login', function (Request $request) {
-            $email = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
+            // Um email[] em array dava 500 antes da validacao (pen testing de 2026-12-09).
+            $email = Str::transliterate(Str::lower(is_string($value = $request->input(Fortify::username())) ? $value : ''));
 
             // O /login esta atras do cadeado (/acesso/<segredo>): um estranho
             // nao chega aqui para gastar as 20 do dono.

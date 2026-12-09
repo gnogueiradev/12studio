@@ -46,7 +46,9 @@ class StockAlertController extends Controller
     public function __invoke(Request $request, int $variant): RedirectResponse
     {
         // So um robo preenche o campo escondido: o sucesso falso, sem gravar.
-        if (trim((string) $request->input('website', '')) !== '') {
+        $honeypot = $request->input('website', '');
+
+        if (! is_string($honeypot) || trim($honeypot) !== '') {
             return $this->answer();
         }
 

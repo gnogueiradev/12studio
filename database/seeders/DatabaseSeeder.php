@@ -63,9 +63,18 @@ class DatabaseSeeder extends Seeder
     private function seedAdmin(): void
     {
         $email = (string) config('seeding.admin_email');
+        $existing = User::query()->where('email', $email)->first();
 
-        $user = User::query()->where('email', $email)->first()
-            ?? $this->createAdmin($email);
+        // Com a equipa ja montada, o seeder nao cria nem promove ninguem. Se
+        // o dono mudasse o email da conta, o deploy seguinte criava um
+        // segundo admin com a SEED_ADMIN_PASSWORD do .env; e se um cliente
+        // comprasse com o email antigo, promovia-o (pen testing de
+        // 2026-12-09).
+        if ($existing?->is_admin !== true && User::query()->where('is_admin', true)->exists()) {
+            return;
+        }
+
+        $user = $existing ?? $this->createAdmin($email);
 
         // Fora de producao e sem password: nao ha admin nenhum para promover.
         if ($user === null) {

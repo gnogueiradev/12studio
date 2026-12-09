@@ -653,6 +653,41 @@ class CheckoutTest extends TestCase
         $this->assertSame(5, Checkout::query()->count());
     }
 
+    public function test_open_sessions_on_other_carts_count_towards_the_unpaid_limit(): void
+    {
+        // Pen testing de 2026-12-09: a encomenda so nasce quando se escolhe o
+        // Multibanco na pagina do Stripe. Abrir sessoes em cinco carrinhos e
+        // so depois escolher o Multibanco em todas passava ao lado do limite.
+        $hash = hash_hmac('sha256', '127.0.0.1', (string) config('app.key'));
+
+        foreach (range(1, CheckoutService::MAX_OPEN_AND_UNPAID_PER_IP - 1) as $i) {
+            Checkout::factory()->create(['status' => 'open', 'ip_hash' => $hash, 'expires_at' => now()->addMinutes(40)]);
+        }
+
+        // Expiradas, de outro IP ou ja com encomenda nao contam.
+        Checkout::factory()->create(['status' => 'open', 'ip_hash' => $hash, 'expires_at' => now()->subMinute()]);
+        Checkout::factory()->create(['status' => 'open', 'ip_hash' => 'de-outro-ip', 'expires_at' => now()->addMinutes(40)]);
+
+        $this->pay($this->cartWith(), $this->customer(3000))->assertSessionHasNoErrors();
+
+        $this->pay($this->cartWith(), $this->customer(3000))
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.pending_limit')]);
+    }
+
+    public function test_paying_again_on_the_same_cart_does_not_count_its_own_session(): void
+    {
+        $hash = hash_hmac('sha256', '127.0.0.1', (string) config('app.key'));
+
+        foreach (range(1, CheckoutService::MAX_OPEN_AND_UNPAID_PER_IP - 1) as $i) {
+            Checkout::factory()->create(['status' => 'open', 'ip_hash' => $hash, 'expires_at' => now()->addMinutes(40)]);
+        }
+
+        $cart = $this->cartWith();
+
+        $this->pay($cart, $this->customer(3000))->assertSessionHasNoErrors();
+        $this->pay($cart, $this->customer(3000))->assertSessionHasNoErrors();
+    }
+
     public function test_unpaid_orders_made_with_someone_elses_email_do_not_lock_them_out(): void
     {
         // So conta o IP: pelo email, qualquer um bloqueava a compra de outra

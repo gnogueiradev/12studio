@@ -38,9 +38,13 @@ return [
     */
 
     'guards' => [
+        // A equipa: o "Lembrar-me" dura 14 dias, e nao os ~400 por omissao
+        // do Laravel. Um cookie roubado de um portatil da equipa abria o
+        // backoffice mais de um ano (pen testing de 2026-12-09).
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
+            'remember' => 60 * 24 * 14,
         ],
 
         // O cliente da loja: sessao propria (a da equipa e a `web`) que lembra
@@ -122,10 +126,16 @@ return [
     |
     | Here you may define the number of seconds before a password confirmation
     | window expires and users are asked to re-enter their password via the
-    | confirmation screen. By default, the timeout lasts for three hours.
+    | confirmation screen.
+    |
+    | 15 minutos, e nao as 3 horas do Laravel: as rotas com password.confirm
+    | (equipa, apagar clientes, chaves de API, alertas, Etsy) dizem "cada
+    | acao pede a password outra vez", e com 3 horas uma sessao roubada
+    | apagava clientes ou criava uma chave de escrita sem a pedir (pen
+    | testing de 2026-12-09).
     |
     */
 
-    'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
+    'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 900),
 
 ];

@@ -95,7 +95,7 @@ class CartService
     public function setQty(Cart $cart, CartItem $item, int $qty): void
     {
         $this->assertOwns($cart, $item);
-        $this->assertBuyable($item->variant, $qty);
+        $this->assertBuyable($item->variant, $qty, $this->inOtherLines($cart, $item->variant, $item));
 
         $item->update(['qty' => $qty]);
         $this->touch($cart);
@@ -228,7 +228,7 @@ class CartService
             ->first();
 
         if ($existing !== null) {
-            $this->assertBuyable($variant, $existing->qty + $qty);
+            $this->assertBuyable($variant, $existing->qty + $qty, $this->inOtherLines($cart, $variant, $existing));
             $existing->update(['qty' => $existing->qty + $qty]);
 
             return;
@@ -242,7 +242,7 @@ class CartService
             ]);
         }
 
-        $this->assertBuyable($variant, $qty);
+        $this->assertBuyable($variant, $qty, $this->inOtherLines($cart, $variant));
 
         $cart->items()->create([
             'variant_id' => $variant->id,
@@ -281,13 +281,27 @@ class CartService
     }
 
     /**
+     * As unidades da variante nas linhas mais antigas do carrinho (as mesmas
+     * pecas com outra personalizacao). Mais antigas, como no CartQuoter: o
+     * stock vai primeiro para elas, e o teto que a cotacao mostra numa linha
+     * e o mesmo que o setQty aceita. Sem linha, conta todas.
+     */
+    private function inOtherLines(Cart $cart, Variant $variant, ?CartItem $line = null): int
+    {
+        return (int) $cart->items()
+            ->where('variant_id', $variant->id)
+            ->when($line !== null, fn ($query) => $query->where('id', '<', $line->id))
+            ->sum('qty');
+    }
+
+    /**
      * A quantidade pedida tem de passar pela regra unica do que se compra.
      *
      * @throws ValidationException
      */
-    private function assertBuyable(Variant $variant, int $qty): void
+    private function assertBuyable(Variant $variant, int $qty, int $alsoInCart = 0): void
     {
-        $check = Buyable::check($variant, $qty);
+        $check = Buyable::check($variant, $qty, alsoInCart: $alsoInCart);
 
         if ($check->ok) {
             return;
