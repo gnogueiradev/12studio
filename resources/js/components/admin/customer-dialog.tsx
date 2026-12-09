@@ -19,7 +19,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList } from '@/components/ui/tabs';
 import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
-import { destroy, store, update } from '@/routes/admin/clientes';
+import { destroy, erase, store, update } from '@/routes/admin/clientes';
 import { show } from '@/routes/admin/encomendas';
 import type {
     CustomerEditing,
@@ -93,6 +93,8 @@ export function CustomerDialog({
     );
 
     const [confirmingDelete, setConfirmingDelete] = useState(false);
+    const [confirmingErase, setConfirmingErase] = useState(false);
+    const [erasing, setErasing] = useState(false);
 
     const close = () => {
         onOpenChange(false);
@@ -182,15 +184,32 @@ export function CustomerDialog({
                                 />
                                 Criar encomenda a seguir
                             </Label>
-                        ) : editing.customer.canDelete ? (
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                className="rounded-full"
-                                onClick={() => setConfirmingDelete(true)}
-                            >
-                                Apagar
-                            </Button>
+                        ) : editing.customer.canDelete ||
+                          editing.customer.canErase ? (
+                            <div className="flex flex-wrap gap-1">
+                                {editing.customer.canDelete && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        className="rounded-full"
+                                        onClick={() =>
+                                            setConfirmingDelete(true)
+                                        }
+                                    >
+                                        Apagar
+                                    </Button>
+                                )}
+                                {editing.customer.canErase && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        className="rounded-full text-destructive hover:text-destructive"
+                                        onClick={() => setConfirmingErase(true)}
+                                    >
+                                        Apagar a pedido do cliente
+                                    </Button>
+                                )}
+                            </div>
                         ) : (
                             /*
                              * Sem botão e sem explicação, quem procura o Apagar
@@ -245,6 +264,44 @@ export function CustomerDialog({
                     onConfirm={() => {
                         router.delete(destroy(editing.customer.id).url, {
                             onFinish: () => setConfirmingDelete(false),
+                        });
+                    }}
+                />
+            )}
+
+            {editing !== null && editing.customer.canErase && (
+                <ConfirmDialog
+                    open={confirmingErase}
+                    onOpenChange={setConfirmingErase}
+                    title="Apagar a conta a pedido do cliente"
+                    description={
+                        <>
+                            <p>
+                                A conta de{' '}
+                                <strong>{editing.customer.name}</strong> é
+                                apagada com as moradas, o carrinho, as visitas e
+                                os dados de marketing (newsletter, notas,
+                                histórico de emails). O endereço não volta a
+                                receber emails de marketing.
+                            </p>
+                            <p className="mt-2">
+                                As encomendas ficam, sem ligação à conta: são
+                                registo fiscal e perdem os dados pessoais aos 10
+                                anos. As conversas ficam até ao prazo delas. Não
+                                se pode desfazer.
+                            </p>
+                        </>
+                    }
+                    confirmLabel="Apagar conta"
+                    destructive
+                    processing={erasing}
+                    onConfirm={() => {
+                        router.delete(erase(editing.customer.id).url, {
+                            onStart: () => setErasing(true),
+                            onFinish: () => {
+                                setErasing(false);
+                                setConfirmingErase(false);
+                            },
                         });
                     }}
                 />

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Customers\AccountErasure;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
 use App\Http\Requests\Customer\StoreCustomerRequest;
@@ -170,6 +171,9 @@ class CustomerController extends Controller
                 ...$this->addressFields($address),
                 'createdAt' => $customer->created_at?->format('Y-m-d'),
                 'canDelete' => ! $customer->orders()->exists(),
+                // Apagar a pedido do cliente (RGPD) e so do dono, como o
+                // apagamento dos contactos.
+                'canErase' => $request->user()?->isOwner() ?? false,
             ],
             'orders' => $customer->orders()
                 ->orderByDesc('created_at')
@@ -231,6 +235,21 @@ class CustomerController extends Controller
         }
 
         $this->toast('Cliente apagado.');
+
+        return to_route('admin.clientes.index');
+    }
+
+    /**
+     * Apagar a conta a pedido do cliente (RGPD): sai mesmo com encomendas,
+     * que ficam sem a conta ate ao prazo fiscal. Ver `AccountErasure`.
+     */
+    public function erase(AdminActionRequest $request, User $customer, AccountErasure $erasure): RedirectResponse
+    {
+        $this->ensureIsCustomer($customer);
+
+        $erasure->erase($customer);
+
+        $this->toast('Conta apagada. As encomendas ficam, sem os dados da conta.');
 
         return to_route('admin.clientes.index');
     }

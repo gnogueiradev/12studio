@@ -216,6 +216,9 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             Route::delete('marketing/contactos/{key}', [Admin\Marketing\ContactController::class, 'destroy'])
                 ->where('key', '[A-Za-z0-9_-]+')
                 ->name('marketing.contacts.destroy');
+            // Apagar a conta a pedido do cliente, mesmo com encomendas.
+            Route::delete('clientes/{customer}/rgpd', [Admin\CustomerController::class, 'erase'])
+                ->name('clientes.erase');
         });
         Route::post('marketing/contactos/{key}/notas', [Admin\Marketing\ContactNoteController::class, 'store'])
             ->where('key', '[A-Za-z0-9_-]+')

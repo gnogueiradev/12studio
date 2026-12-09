@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Console\Commands\AnonymizeOldOrdersCommand;
+use App\Models\Checkout;
 use App\Models\EtsyReceipt;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -64,6 +65,10 @@ class AnonymizeOldOrdersCommandTest extends TestCase
             'gift_message' => 'Para a Ana.',
         ]);
 
+        // O checkout que deu a encomenda guarda uma copia dos dados e, com
+        // encomenda, nunca sai pelo prune.
+        Checkout::factory()->create(['order_id' => $order->id]);
+
         $this->travelBack();
 
         return $order;
@@ -114,6 +119,11 @@ class AnonymizeOldOrdersCommandTest extends TestCase
         $receipt = EtsyReceipt::query()->where('order_id', $order->id)->sole();
         $this->assertNull($receipt->buyer_message);
         $this->assertNull($receipt->gift_message);
+
+        $checkout = Checkout::query()->where('order_id', $order->id)->sole();
+        $this->assertNull($checkout->customer);
+        $this->assertNull($checkout->shipping_address);
+        $this->assertNotNull(Checkout::query()->where('order_id', $recent->id)->sole()->customer);
 
         // A de 2027 ainda esta dentro do prazo, com tudo o que tinha.
         $this->assertSame('Ana Silva', $recent->fresh()?->customer_name);

@@ -44,6 +44,8 @@ export type CustomerDetail = {
     createdAt: string | null;
     /** Falso assim que existe uma encomenda (regra global de eliminação). */
     canDelete: boolean;
+    /** Só o dono apaga a conta a pedido do cliente (RGPD), com encomendas ou sem. */
+    canErase: boolean;
 };
 
 /** Uma encomenda do cliente, no separador "Encomendas" do modal. */
