@@ -491,7 +491,10 @@ class PageEditorTest extends TestCase
                 ->component('store/page')
                 ->where('page.preview', true)
                 ->where('page.blocks.0.children.0.data.title', 'Rascunho')
-                ->where('locale.current', 'en'));
+                ->where('locale.current', 'en')
+                // Sem aviso de cookies e com os videos: e a ferramenta do dono.
+                ->where('storefront.cookies.decided', true)
+                ->where('storefront.cookies.categories', ['media']));
 
         $this->assertStringContainsString("frame-ancestors 'self'", (string) $response->headers->get('Content-Security-Policy'));
 

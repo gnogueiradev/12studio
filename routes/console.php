@@ -7,6 +7,7 @@ use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\Conversation;
 use App\Models\ConversationAttachment;
+use App\Models\CookieConsentLog;
 use App\Models\CustomerLoginToken;
 use App\Models\EmailLink;
 use App\Models\McpActivity;
@@ -64,7 +65,7 @@ $alertOnFailure(Schedule::command('mcp:prune-clients')
 // de saida, os links com token deles e corridas das automacoes com mais de 24
 // meses; avisos de "voltou ao stock" 30 dias depois de servidos, ou ao fim de
 // 12 meses por servir; visitas a produtos 90 dias depois da ultima.
-$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class, EmailLink::class, AutomationRun::class, StockAlert::class, ProductView::class]])
+$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class, EmailLink::class, AutomationRun::class, StockAlert::class, ProductView::class, CookieConsentLog::class]])
     ->dailyAt('04:45')
     ->withoutOverlapping(), 'model:prune');
 

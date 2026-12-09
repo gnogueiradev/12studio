@@ -167,6 +167,61 @@ return [
 
     'video' => [
         'title' => 'Video',
+        'blocked' => 'This video comes from :provider. If you watch it, :provider may store cookies in your browser and learn that you visited this page.',
+        'play_once' => 'Watch this video',
+        'allow_always' => 'Always allow videos',
+    ],
+
+    'cookies' => [
+        'banner_title' => 'We use cookies',
+        'banner_text' => 'We use necessary cookies to run the shop, such as your session and cart. With your permission, we also use optional cookies, for example so you can watch videos. You can change your mind at any time under “Cookie settings” at the bottom of the page.',
+        'policy' => 'Privacy policy',
+        'accept_all' => 'Accept all',
+        'reject_all' => 'Reject optional',
+        'customize' => 'Customise',
+        'settings' => 'Cookie settings',
+        'dialog_intro' => 'Choose which cookies you accept. Necessary cookies are always on: the shop does not work without them. We keep your choice for 6 months.',
+        'save' => 'Save choices',
+        'always_on' => 'Always on',
+        'details' => 'See the cookies',
+        'duration' => 'Duration',
+        'saved' => 'Cookie choice saved.',
+        'error' => 'We could not save your choice. Please try again.',
+        'category' => [
+            'necessary' => [
+                'title' => 'Necessary',
+                'text' => 'Keep your visit going, protect forms and remember your cart, your account, the theme and this choice.',
+            ],
+            'media' => [
+                'title' => 'Videos and external content',
+                'text' => 'Load videos from YouTube and Vimeo. Those services may store their own cookies and learn that you visited the page.',
+            ],
+            'personalization' => [
+                'title' => 'Suggestions based on what you view',
+                'text' => 'When you are signed in, we record the pieces you view so we can remind you of them and suggest others by email.',
+            ],
+        ],
+        'cookie' => [
+            'session' => 'Keeps your visit going.',
+            'xsrf' => 'Protects forms.',
+            'cart' => 'Remembers your cart.',
+            'remember' => 'Keeps you signed in to your account.',
+            'login_link' => 'Remembers the email you asked a sign-in link for.',
+            'appearance' => 'Remembers the light or dark theme.',
+            'consent' => 'Remembers this choice.',
+            'youtube' => 'Video playback and YouTube (Google) player preferences.',
+            'vimeo' => 'Video playback and Vimeo statistics.',
+            'views' => 'Not a cookie: the pieces you view are recorded in your account (90 days).',
+        ],
+        'lasts' => [
+            '2h' => '2 hours',
+            '30m' => '30 minutes',
+            '60d' => '60 days',
+            '90d' => '90 days',
+            '1y' => '1 year',
+            '6m' => '6 months',
+            'third' => 'Set by the service',
+        ],
     ],
 
     'reviews' => [

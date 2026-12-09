@@ -167,6 +167,61 @@ return [
 
     'video' => [
         'title' => 'Vidéo',
+        'blocked' => 'Cette vidéo vient de :provider. Si vous la regardez, :provider peut enregistrer des cookies dans votre navigateur et savoir que vous avez visité cette page.',
+        'play_once' => 'Voir cette vidéo',
+        'allow_always' => 'Toujours autoriser les vidéos',
+    ],
+
+    'cookies' => [
+        'banner_title' => 'Nous utilisons des cookies',
+        'banner_text' => 'Nous utilisons des cookies nécessaires au fonctionnement de la boutique, comme la session et le panier. Avec votre accord, nous utilisons aussi des cookies facultatifs, par exemple pour que vous puissiez voir des vidéos. Vous pouvez changer d’avis quand vous voulez dans « Paramètres des cookies », en bas de la page.',
+        'policy' => 'Politique de confidentialité',
+        'accept_all' => 'Tout accepter',
+        'reject_all' => 'Refuser les facultatifs',
+        'customize' => 'Personnaliser',
+        'settings' => 'Paramètres des cookies',
+        'dialog_intro' => 'Choisissez les cookies que vous acceptez. Les cookies nécessaires sont toujours actifs : sans eux, la boutique ne fonctionne pas. Nous gardons votre choix pendant 6 mois.',
+        'save' => 'Enregistrer mes choix',
+        'always_on' => 'Toujours actifs',
+        'details' => 'Voir les cookies',
+        'duration' => 'Durée',
+        'saved' => 'Choix des cookies enregistré.',
+        'error' => 'Impossible d’enregistrer votre choix. Veuillez réessayer.',
+        'category' => [
+            'necessary' => [
+                'title' => 'Nécessaires',
+                'text' => 'Maintiennent votre visite, protègent les formulaires et retiennent le panier, votre compte, le thème et ce choix.',
+            ],
+            'media' => [
+                'title' => 'Vidéos et contenus externes',
+                'text' => 'Chargent les vidéos de YouTube et de Vimeo. Ces services peuvent enregistrer leurs propres cookies et savoir que vous avez visité la page.',
+            ],
+            'personalization' => [
+                'title' => 'Suggestions selon ce que vous regardez',
+                'text' => 'Quand vous êtes connecté, nous enregistrons les pièces que vous regardez pour vous les rappeler et vous en suggérer d’autres par email.',
+            ],
+        ],
+        'cookie' => [
+            'session' => 'Maintient votre visite.',
+            'xsrf' => 'Protège les formulaires.',
+            'cart' => 'Retient votre panier.',
+            'remember' => 'Vous garde connecté à votre compte.',
+            'login_link' => 'Retient l’email pour lequel vous avez demandé un lien de connexion.',
+            'appearance' => 'Retient le thème clair ou sombre.',
+            'consent' => 'Retient ce choix.',
+            'youtube' => 'Lecture de la vidéo et préférences du lecteur YouTube (Google).',
+            'vimeo' => 'Lecture de la vidéo et statistiques de Vimeo.',
+            'views' => 'Ce n’est pas un cookie : les pièces que vous regardez sont enregistrées dans votre compte (90 jours).',
+        ],
+        'lasts' => [
+            '2h' => '2 heures',
+            '30m' => '30 minutes',
+            '60d' => '60 jours',
+            '90d' => '90 jours',
+            '1y' => '1 an',
+            '6m' => '6 mois',
+            'third' => 'Définie par le service',
+        ],
     ],
 
     'reviews' => [

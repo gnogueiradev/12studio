@@ -4,6 +4,10 @@ import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { AnnouncementBar } from '@/components/store/announcement-bar';
 import { ContactFab } from '@/components/store/contact-fab';
+import {
+    CookieBanner,
+    CookieConsentProvider,
+} from '@/components/store/cookie-consent';
 import { StoreFooter } from '@/components/store/store-footer';
 import { StoreHeader } from '@/components/store/store-header';
 import { useLocale, useT } from '@/lib/i18n';
@@ -25,6 +29,8 @@ const EMPTY_STOREFRONT: Storefront = {
     // Sem compras não há seletor de quantidade.
     maxQty: 0,
     customer: null,
+    // Sem a prop não há aviso — nem vídeos de fora.
+    cookies: { decided: true, categories: [], offered: [] },
 };
 
 /**
@@ -108,59 +114,63 @@ export default function StoreLayout({
         component === 'store/checkout';
 
     return (
-        <div
-            className={cn(
-                'store-theme flex min-h-screen flex-col bg-background text-foreground',
-                productPage && 'pb-20 md:pb-0',
-            )}
-        >
-            <a
-                href="#conteudo"
-                className="sr-only z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        <CookieConsentProvider initial={storefront.cookies}>
+            <div
+                className={cn(
+                    'store-theme flex min-h-screen flex-col bg-background text-foreground',
+                    productPage && 'pb-20 md:pb-0',
+                )}
             >
-                {t('header.skip_to_content')}
-            </a>
-
-            {storePreview && (
-                <div
-                    role="status"
-                    className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-foreground px-4 py-2 text-center text-sm text-background"
+                <a
+                    href="#conteudo"
+                    className="sr-only z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
                 >
-                    <EyeOff aria-hidden="true" className="size-4" />
-                    <span>{t('preview.closed')}</span>
-                    <Link
-                        href={storeSettings()}
-                        className="font-medium underline underline-offset-4"
+                    {t('header.skip_to_content')}
+                </a>
+
+                <CookieBanner />
+
+                {storePreview && (
+                    <div
+                        role="status"
+                        className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-foreground px-4 py-2 text-center text-sm text-background"
                     >
-                        {t('preview.open_store')}
-                    </Link>
-                </div>
-            )}
+                        <EyeOff aria-hidden="true" className="size-4" />
+                        <span>{t('preview.closed')}</span>
+                        <Link
+                            href={storeSettings()}
+                            className="font-medium underline underline-offset-4"
+                        >
+                            {t('preview.open_store')}
+                        </Link>
+                    </div>
+                )}
 
-            {storefront.announcement && (
-                <AnnouncementBar announcement={storefront.announcement} />
-            )}
+                {storefront.announcement && (
+                    <AnnouncementBar announcement={storefront.announcement} />
+                )}
 
-            <StoreHeader
-                items={storefront.menus.header}
-                logo={storefront.logo}
-            />
-
-            <main id="conteudo" className="flex-1">
-                {children}
-            </main>
-
-            <StoreFooter storefront={storefront} />
-
-            {!conversationPage && (
-                <ContactFab
-                    contact={storefront.contact}
-                    social={storefront.social}
-                    className={
-                        productPage || cartBar ? 'max-md:hidden' : undefined
-                    }
+                <StoreHeader
+                    items={storefront.menus.header}
+                    logo={storefront.logo}
                 />
-            )}
-        </div>
+
+                <main id="conteudo" className="flex-1">
+                    {children}
+                </main>
+
+                <StoreFooter storefront={storefront} />
+
+                {!conversationPage && (
+                    <ContactFab
+                        contact={storefront.contact}
+                        social={storefront.social}
+                        className={
+                            productPage || cartBar ? 'max-md:hidden' : undefined
+                        }
+                    />
+                )}
+            </div>
+        </CookieConsentProvider>
     );
 }

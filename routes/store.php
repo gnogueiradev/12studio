@@ -5,6 +5,7 @@ use App\Http\Controllers\Store\CartRecoveryController;
 use App\Http\Controllers\Store\CatalogController;
 use App\Http\Controllers\Store\CheckoutController;
 use App\Http\Controllers\Store\ConversationController;
+use App\Http\Controllers\Store\CookieConsentController;
 use App\Http\Controllers\Store\CustomerAccountController;
 use App\Http\Controllers\Store\CustomerLoginController;
 use App\Http\Controllers\Store\EmailLinkController;
@@ -285,6 +286,13 @@ Route::prefix('{locale}')
     ->group($privatePages);
 
 Route::middleware($middleware)->group($storefront);
+
+// A escolha do aviso de cookies (App\Store\CookieConsent): sem idioma, e
+// fora do `store.open`, porque o aviso tambem aparece ao dono na montra
+// fechada. Responde JSON; o CSRF vem do X-XSRF-TOKEN (postJson).
+Route::post('cookies', CookieConsentController::class)
+    ->middleware('throttle:20,1')
+    ->name('store.cookies');
 
 // O link do email do pagamento abandonado: volta a encher o carrinho com o
 // que um checkout levava. Sem prefixo de idioma (o do aviso e o do checkout)
