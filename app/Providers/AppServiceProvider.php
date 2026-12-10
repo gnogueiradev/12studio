@@ -10,6 +10,7 @@ use App\Mcp\CurrentToken;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Services\ApiKeyService;
+use App\Services\EmailAppearance;
 use App\Services\SettingService;
 use App\Store\StoreErrorPage;
 use App\Support\ClientIp;
@@ -48,6 +49,10 @@ class AppServiceProvider extends ServiceProvider
         // e por pedido. Num worker de filas, cada job arranca com a tabela
         // relida em vez de arrastar valores de horas antes.
         $this->app->scoped(SettingService::class);
+
+        // O aspeto dos emails: uma so instancia por pedido (ou job), para a
+        // pre-visualizacao (`trying`) chegar ao tema e as seccoes ao mesmo tempo.
+        $this->app->scoped(EmailAppearance::class);
 
         // As rotas do Passport NAO se registam sozinhas: o routes/ai.php
         // regista a mao so as quatro que o OAuth do claude.ai precisa, cada
