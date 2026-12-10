@@ -31,10 +31,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $user_id
  * @property string|null $promo_code
  * @property array{link_id?: mixed, clicked_at?: mixed}|null $attribution
+ * @property int|null $gift_variant_id O brinde que o cliente escolheu (so vale se estiver no escalao atingido: App\Gifts\GiftResolver)
+ * @property array<string, string>|null $gift_personalization
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['promo_code', 'attribution'])]
+#[Fillable(['promo_code', 'attribution', 'gift_variant_id', 'gift_personalization'])]
 class Cart extends Model
 {
     /** @use HasFactory<CartFactory> */
@@ -49,6 +51,8 @@ class Cart extends Model
     {
         return [
             'attribution' => 'array',
+            'gift_variant_id' => 'integer',
+            'gift_personalization' => 'array',
         ];
     }
 
