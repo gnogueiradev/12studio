@@ -110,6 +110,28 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | Markdown Mail Settings
+    |--------------------------------------------------------------------------
+    |
+    | O tema dos emails em Markdown: a view `mail.studio`
+    | (resources/views/mail/studio.blade.php), que o Laravel usa no lugar do
+    | `default` porque existe. E o CSS do `default` com as cores, a letra e os
+    | cantos do aspeto dos emails (App\Services\EmailAppearance).
+    |
+    */
+
+    'markdown' => [
+        'theme' => 'studio',
+
+        // A mesma do config de origem do Laravel: e onde estao o layout e a
+        // mensagem proprios (resources/views/vendor/mail/html).
+        'paths' => [
+            resource_path('views/vendor/mail'),
+        ],
+    ],
+
     'from' => [
         'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),

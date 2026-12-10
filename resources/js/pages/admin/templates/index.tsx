@@ -1,4 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { Palette } from 'lucide-react';
 import { useState } from 'react';
 import { AdminTable } from '@/components/admin/admin-table';
 import type { Column } from '@/components/admin/admin-table';
@@ -9,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { label } from '@/lib/options';
 import { edit, languages } from '@/routes/admin/marketing/templates';
+import appearance from '@/routes/admin/marketing/templates/appearance';
 import { create } from '@/routes/admin/newsletter';
 import { EMAIL_FAMILIES, EMAIL_LOCALES } from '@/types/marketing';
 import type { NewsletterModelRow, TemplateRow } from '@/types/templates';
@@ -128,8 +130,15 @@ export default function TemplatesIndex({
             <div className="flex h-full w-full max-w-[1400px] flex-1 flex-col gap-4 p-6 pb-10">
                 <PageHeader
                     title="Templates"
-                    description="O assunto, a introdução e o fecho dos emails que a loja manda. O resto do email fica fixo."
-                />
+                    description="O assunto, a introdução e o fecho dos emails que a loja manda. As cores e a letra, iguais em todos, ficam no aspeto dos emails."
+                >
+                    <Button variant="outline" asChild>
+                        <Link href={appearance.edit()}>
+                            <Palette />
+                            Aspeto dos emails
+                        </Link>
+                    </Button>
+                </PageHeader>
 
                 <LocalizedSwitch enabled={localized} canToggle={canToggle} />
 

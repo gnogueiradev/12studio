@@ -259,6 +259,21 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::get('marketing/templates/proposta/{token}', [Admin\Marketing\EmailTemplateController::class, 'proposal'])
             ->where('token', '[A-Za-z0-9]{1,100}')
             ->name('marketing.templates.proposal');
+        // O aspeto dos emails (App\Services\EmailAppearance): cores, letra,
+        // cantos, topo e rodape de todos. Antes de `{key}` (o `aspeto` cabia
+        // no padrao da chave). A proposta e o `preview_url` do
+        // email_appearance_save (MCP), so de leitura.
+        Route::get('marketing/templates/aspeto', [Admin\Marketing\EmailAppearanceController::class, 'edit'])
+            ->name('marketing.templates.appearance.edit');
+        Route::put('marketing/templates/aspeto', [Admin\Marketing\EmailAppearanceController::class, 'update'])
+            ->middleware('throttle:10,1')
+            ->name('marketing.templates.appearance.update');
+        Route::post('marketing/templates/aspeto/previsualizar', [Admin\Marketing\EmailAppearanceController::class, 'preview'])
+            ->middleware('throttle:60,1')
+            ->name('marketing.templates.appearance.preview');
+        Route::get('marketing/templates/aspeto/proposta/{token}', [Admin\Marketing\EmailAppearanceController::class, 'proposal'])
+            ->where('token', '[A-Za-z0-9]{1,100}')
+            ->name('marketing.templates.appearance.proposal');
         // O interruptor "Emails na língua do cliente": só o dono o liga ou
         // desliga, com a password confirmada há pouco (como a medição de cliques).
         Route::post('marketing/templates/linguas', [Admin\Marketing\EmailTemplateController::class, 'languages'])
