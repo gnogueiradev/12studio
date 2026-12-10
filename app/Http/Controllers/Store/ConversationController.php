@@ -52,7 +52,9 @@ class ConversationController extends Controller
         ])->toResponse($request);
 
         // O link e privado: nada de motores de busca, e nada de o browser
-        // o mandar como Referer para os links que a loja escreva.
+        // o mandar como Referer para os links que a loja escreva. Nem copia
+        // em cache (revisao de seguranca de 2026-12-10).
+        $response->headers->set('Cache-Control', 'no-store, private');
         $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
         $response->headers->set('Referrer-Policy', 'no-referrer');
 
@@ -75,7 +77,7 @@ class ConversationController extends Controller
         // Os anexos das notas internas da loja nunca saem para o cliente.
         abort_unless($attachment->conversation_id === $conversation->id && ! $attachment->message->internal, 404);
 
-        return Storage::disk('local')->download($attachment->path, $attachment->original_name);
+        return Storage::disk('local')->download($attachment->path, $attachment->original_name, ConversationAttachment::DOWNLOAD_HEADERS);
     }
 
     /** A pagina "Perdeste o link?". */

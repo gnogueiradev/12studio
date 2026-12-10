@@ -83,6 +83,31 @@ final class McpFormat
     }
 
     /**
+     * Texto livre sem emails, telefones (e NIF: 9 digitos tambem) nem codigos
+     * postais: a promessa de "so mascarado" tem de valer tambem para o que a
+     * equipa escreve nas notas (do contacto, da encomenda, do historico), que
+     * muitas vezes e copiado de uma mensagem do cliente. Revisao de seguranca
+     * de 2026-12-10: antes so as notas dos contactos passavam por aqui.
+     */
+    public static function redact(?string $text): ?string
+    {
+        if ($text === null) {
+            return null;
+        }
+
+        $text = preg_replace('/[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/iu', '[email]', $text) ?? '';
+
+        // 9 ou mais digitos e +pais opcional. Entre digitos, ate dois
+        // separadores: espacos (tambem o nao separavel), pontos, tracos,
+        // barras e parenteses, como em "(+351) 912/345/678".
+        $text = preg_replace('/\+?\d(?:[\s\x{00A0}.\-\/()]{0,2}\d){8,}/u', '[telefone]', $text) ?? '';
+
+        // Codigo postal portugues ("4000-123"): com a localidade ao lado, e
+        // meia morada.
+        return preg_replace('/(?<!\d)\d{4}-\d{3}(?!\d)/u', '[codigo postal]', $text) ?? '';
+    }
+
+    /**
      * "Ana Maria Silva" -> "Ana S." — chega para reconhecer uma encomenda
      * numa lista sem expor o nome completo.
      */

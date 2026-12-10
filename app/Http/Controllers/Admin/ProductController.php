@@ -22,6 +22,8 @@ use App\Support\MaterialOptions;
 use App\Support\Micros;
 use App\Support\Money;
 use App\Support\PrinterOptions;
+use App\Support\QueryText;
+use App\Support\SearchText;
 use App\Support\VariantSku;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -67,16 +69,16 @@ class ProductController extends Controller
         }
 
         $filters = [
-            'search' => trim((string) $request->query('search', '')),
-            'status' => (string) $request->query('status', ''),
-            'category_id' => (string) $request->query('category_id', ''),
-            'fulfillment_mode' => (string) $request->query('fulfillment_mode', ''),
-            'tag' => (string) $request->query('tag', ''),
+            'search' => trim(QueryText::query($request, 'search', '')),
+            'status' => QueryText::query($request, 'status', ''),
+            'category_id' => QueryText::query($request, 'category_id', ''),
+            'fulfillment_mode' => QueryText::query($request, 'fulfillment_mode', ''),
+            'tag' => QueryText::query($request, 'tag', ''),
             // So os tamanhos do seletor "por pagina". Fora da lista cai para ''
             // (os 20 de sempre): o numero vem do URL e sem esta porta um
             // `?per_page=100000` carregava o catalogo inteiro num pedido.
-            'per_page' => in_array((string) $request->query('per_page', ''), self::PAGE_SIZES, true)
-                ? (string) $request->query('per_page')
+            'per_page' => in_array(QueryText::query($request, 'per_page', ''), self::PAGE_SIZES, true)
+                ? QueryText::query($request, 'per_page')
                 : '',
             // A reciclagem. E uma vista a parte e nao mais uma chip de estado:
             // um apagado nao e um estado do produto, e misturado com os outros
@@ -103,9 +105,8 @@ class ProductController extends Controller
             // A referencia que o admin procura e o SKU da variante — o produto
             // nao tem nenhuma. Procurar so pelo nome deixava de fora a via mais
             // rapida de chegar a um produto: copiar a referencia de uma etiqueta.
-            ->when($filters['search'] !== '', fn ($query) => $query->where(fn ($inner) => $inner
-                ->where('name', 'like', "%{$filters['search']}%")
-                ->orWhereHas('variants', fn ($variant) => $variant->where('sku', 'like', "%{$filters['search']}%"))));
+            ->when($filters['search'] !== '', fn ($query) => $query->where(fn ($inner) => SearchText::whereLike($inner, 'name', $filters['search'])
+                ->orWhereHas('variants', fn ($variant) => SearchText::whereLike($variant, 'sku', $filters['search']))));
 
         $statusCounts = $scoped()
             ->toBase()

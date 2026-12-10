@@ -12,8 +12,11 @@ use App\Models\CustomerLoginToken;
 use App\Models\EmailLink;
 use App\Models\McpActivity;
 use App\Models\NewsletterSubscription;
+use App\Models\NotifySubscription;
+use App\Models\OrderDraft;
 use App\Models\OutboundEmail;
 use App\Models\ProductView;
+use App\Models\RepeatOffer;
 use App\Models\StockAlert;
 use App\Stripe\StripeClient;
 use Illuminate\Console\Scheduling\Event;
@@ -64,8 +67,12 @@ $alertOnFailure(Schedule::command('mcp:prune-clients')
 // ligacoes de entrada usadas ou expiradas ha mais de um dia; emails da caixa
 // de saida, os links com token deles e corridas das automacoes com mais de 24
 // meses; avisos de "voltou ao stock" 30 dias depois de servidos, ou ao fim de
-// 12 meses por servir; visitas a produtos 90 dias depois da ultima.
-$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class, EmailLink::class, AutomationRun::class, StockAlert::class, ProductView::class, CookieConsentLog::class]])
+// 12 meses por servir; visitas a produtos 90 dias depois da ultima. Desde a
+// revisao de seguranca de 2026-12-10 tambem: rascunhos de encomenda manual
+// parados ha 12 meses, ofertas de voltar a comprar aos 24 meses e a lista da
+// pagina "em breve" 30 dias depois do convite (12 meses sem convite). A lista
+// e explicita: um modelo Prunable que nao esteja aqui nunca e podado.
+$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class, EmailLink::class, AutomationRun::class, StockAlert::class, ProductView::class, CookieConsentLog::class, OrderDraft::class, RepeatOffer::class, NotifySubscription::class]])
     ->dailyAt('04:45')
     ->withoutOverlapping(), 'model:prune');
 

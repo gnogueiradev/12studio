@@ -20,7 +20,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
@@ -36,7 +35,7 @@ class CheckoutController extends Controller
         private MultibancoPolicy $multibanco,
     ) {}
 
-    public function show(Request $request): Response|RedirectResponse
+    public function show(Request $request): SymfonyResponse
     {
         $current = $this->carts->fromRequest($request);
         $cart = CartPresenter::make($current);
@@ -47,7 +46,7 @@ class CheckoutController extends Controller
 
         $account = Auth::guard('customer')->user();
 
-        return Inertia::render('store/checkout', [
+        $response = Inertia::render('store/checkout', [
             'cart' => $cart,
             // Com sessao, a conta manda: e o que o cliente guardou, nao o
             // que ficou de um "Pagar" abandonado.
@@ -69,7 +68,13 @@ class CheckoutController extends Controller
             path: '/finalizar',
             title: trans('store.checkout.title'),
             index: false,
-        )]);
+        )])->toResponse($request);
+
+        // Nome, email, telefone, NIF e morada: sem copia em cache (revisao de
+        // seguranca de 2026-12-10). A rota leva tambem `inertia.encrypt`.
+        $response->headers->set('Cache-Control', 'no-store, private');
+
+        return $response;
     }
 
     /**

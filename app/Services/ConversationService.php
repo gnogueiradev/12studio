@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Alerts\ConversationAlerts;
+use App\Images\ImageVariants;
 use App\Mail\ConversationOpenedMail;
 use App\Mail\ConversationRepliedMail;
 use App\Models\Conversation;
@@ -21,9 +22,11 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Throwable;
 
 /**
  * O unico sitio que escreve conversas: abre, responde (cliente ou loja),
@@ -40,6 +43,7 @@ class ConversationService
 
     public function __construct(
         private ConversationAlerts $alerts,
+        private ImageVariants $images,
     ) {}
 
     /**
@@ -365,12 +369,33 @@ class ConversationService
                 throw new RuntimeException('Nao foi possivel guardar o anexo.');
             }
 
+            $size = (int) $file->getSize();
+
+            // As fotos dos clientes trazem o EXIF: localizacao GPS, modelo
+            // do telemovel, data. A loja nao precisa de nada disso: sai ja
+            // aqui, como nas fotos dos produtos (pen testing de 2026-12-09;
+            // revisao de seguranca de 2026-12-10). O ConversationFile ja
+            // garantiu que e uma imagem parada e dentro do teto de
+            // megapixeis. Se falhar, o anexo fica como veio (privado, so
+            // para a loja e para quem o mandou) e fica registado.
+            if (in_array($extension, ConversationFile::IMAGE_EXTENSIONS, true)) {
+                try {
+                    $this->images->stripMetadata('local', $path);
+                    $size = (int) Storage::disk('local')->size($path);
+                } catch (Throwable $exception) {
+                    Log::warning('Conversa: nao foi possivel tirar os metadados de um anexo.', [
+                        'conversation_id' => $conversation->id,
+                        'error' => $exception->getMessage(),
+                    ]);
+                }
+            }
+
             $message->attachments()->create([
                 'conversation_id' => $conversation->id,
                 'path' => $path,
                 'original_name' => mb_substr($file->getClientOriginalName(), 0, 200),
                 'mime' => $file->getClientMimeType(),
-                'size' => (int) $file->getSize(),
+                'size' => $size,
             ]);
         }
 

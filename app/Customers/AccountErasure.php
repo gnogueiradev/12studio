@@ -6,13 +6,17 @@ use App\Marketing\ContactPrivacy;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\Checkout;
+use App\Models\Conversation;
+use App\Models\ConversationAttachment;
 use App\Models\CustomerLoginToken;
 use App\Models\Order;
+use App\Models\OrderDraft;
 use App\Models\PromoCode;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 
 /**
@@ -27,8 +31,13 @@ use InvalidArgumentException;
  * Ficam as encomendas: sao registo fiscal. A BD poe-lhes `user_id` a null
  * (`nullOnDelete`), sem tocar no `updated_at` de que o `orders:anonymize`
  * conta o prazo; o nome, o email e a morada que cada encomenda guarda saem
- * nesse comando, aos 10 anos civis. Ficam tambem as conversas, com o prazo
- * delas (24 meses depois de fechar).
+ * nesse comando, aos 10 anos civis.
+ *
+ * Saem tambem (revisao de seguranca de 2026-12-10) as conversas com este
+ * email que nao deram encomenda, com as mensagens e os anexos (BD e disco
+ * `local`), os rascunhos de encomenda manual com este email (nome, NIF,
+ * morada no `payload`) e os pedidos de nova password. As conversas que deram
+ * encomenda ficam, como a encomenda, com o prazo delas (24 meses).
  *
  * Ao contrario do `CustomerService::delete` (so sem encomendas), isto e o
  * pedido da pessoa: nao se desfaz.
@@ -46,11 +55,46 @@ class AccountErasure
         $email = PromoCode::normalizeEmail($customer->email);
         $id = $customer->id;
 
-        DB::transaction(function () use ($customer, $email): void {
+        /** @var list<int> $conversations */
+        $conversations = [];
+        /** @var list<string> $files */
+        $files = [];
+
+        DB::transaction(function () use ($customer, $email, &$conversations, &$files): void {
             if ($email !== null) {
                 $this->privacy->erase($email);
 
                 CustomerLoginToken::query()->whereRaw('lower(trim(email)) = ?', [$email])->delete();
+                DB::table('password_reset_tokens')->whereRaw('lower(trim(email)) = ?', [$email])->delete();
+
+                // As conversas sem encomenda: mensagens, anexos e tokens vao
+                // em cascata na BD; os ficheiros saem do disco depois do
+                // commit (um rollback nao os traria de volta).
+                $conversations = Conversation::query()
+                    ->whereRaw('lower(trim(email)) = ?', [$email])
+                    ->whereNull('order_id')
+                    ->pluck('id')
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->values()
+                    ->all();
+
+                if ($conversations !== []) {
+                    $files = ConversationAttachment::query()
+                        ->whereIn('conversation_id', $conversations)
+                        ->pluck('path')
+                        ->map(fn (mixed $path): string => (string) $path)
+                        ->values()
+                        ->all();
+
+                    Conversation::query()->whereKey($conversations)->delete();
+                }
+
+                // Os rascunhos de encomenda manual levam uma copia do nome,
+                // NIF e morada no `payload`. A conversa que o criou fica com
+                // `order_draft_id` a null (`nullOnDelete`).
+                OrderDraft::query()
+                    ->whereRaw("lower(trim(json_extract(payload, '$.email'))) = ?", [$email])
+                    ->delete();
             }
 
             // Os checkouts guardam uma copia do nome, email, telefone, NIF e
@@ -79,8 +123,19 @@ class AccountErasure
             $customer->delete();
         });
 
+        $disk = Storage::disk('local');
+
+        foreach ($files as $path) {
+            $disk->delete($path);
+        }
+
+        foreach ($conversations as $conversation) {
+            $disk->deleteDirectory("conversations/{$conversation}");
+        }
+
         Log::info('Cliente: conta apagada a pedido (RGPD).', [
             'customer_id' => $id,
+            'conversations' => count($conversations),
             'user_id' => Auth::id(),
         ]);
     }

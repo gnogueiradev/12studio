@@ -7,6 +7,7 @@ use App\Mcp\Tools\Concerns\Paginates;
 use App\Mcp\Tools\StudioTool;
 use App\Models\Product;
 use App\Models\User;
+use App\Support\SearchText;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Builder;
 use Laravel\Mcp\Request;
@@ -71,9 +72,8 @@ class ProductsListTool extends StudioTool
                 'tags',
                 fn (Builder $inner) => $inner->where('slug', $tag)->orWhere('name', $tag),
             ))
-            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $inner) => $inner
-                ->where('name', 'like', "%{$search}%")
-                ->orWhereHas('variants', fn (Builder $variant) => $variant->where('sku', 'like', "%{$search}%"))))
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $inner) => SearchText::whereLike($inner, 'name', $search)
+                ->orWhereHas('variants', fn (Builder $variant) => SearchText::whereLike($variant, 'sku', $search))))
             ->orderByDesc('updated_at');
 
         $page = $this->paginate($query, $request);

@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Store\StoreMediaRequest;
 use App\Models\Media;
 use App\Services\MediaService;
+use App\Support\QueryText;
+use App\Support\SearchText;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,12 +34,13 @@ class MediaController extends Controller
     /** O seletor do editor: as mais recentes primeiro, com pesquisa pelo nome. */
     public function list(Request $request): JsonResponse
     {
-        $search = trim((string) $request->query('q', ''));
+        $search = trim(QueryText::query($request, 'q', ''));
 
         $page = Media::query()
-            ->when($search !== '', fn ($query) => $query->where(fn ($q) => $q
-                ->where('original_name', 'like', "%{$search}%")
-                ->orWhere('alt', 'like', "%{$search}%")))
+            ->when($search !== '', fn ($query) => $query->where(function ($q) use ($search): void {
+                SearchText::whereLike($q, 'original_name', $search);
+                SearchText::orWhereLike($q, 'alt', $search);
+            }))
             ->latest('id')
             ->paginate(40);
 

@@ -131,6 +131,54 @@ class ImageVariants
     }
 
     /**
+     * Um WebP, PNG (APNG) ou GIF com mais de uma imagem. A loja so quer fotos
+     * paradas: os uploads recusam-nos (MaxMegapixels, IncomingImage,
+     * ConversationFile), porque o Imagick descodifica todas as imagens de
+     * uma vez antes de o `decodeAnimation` as deitar fora, e cada uma cabe
+     * no teto de megapixeis (revisao de seguranca de 2026-12-10). Le so os
+     * cabecalhos: chega o inicio do ficheiro.
+     */
+    public static function isAnimated(string $bytes): bool
+    {
+        // WebP: so o formato estendido anima, e o VP8X e entao o primeiro
+        // chunk, com a flag de animacao (0x02) no primeiro byte.
+        if (str_starts_with($bytes, 'RIFF') && substr($bytes, 8, 4) === 'WEBP') {
+            return substr($bytes, 12, 4) === 'VP8X' && strlen($bytes) > 20 && (ord($bytes[20]) & 0x02) !== 0;
+        }
+
+        // APNG: um chunk acTL antes do primeiro IDAT. Chunk a chunk (tamanho,
+        // tipo, dados, CRC), para nao confundir com bytes dos dados.
+        if (str_starts_with($bytes, "\x89PNG\r\n\x1A\n")) {
+            $offset = 8;
+
+            while ($offset + 8 <= strlen($bytes)) {
+                /** @var array{1: int} $length */
+                $length = unpack('N', substr($bytes, $offset, 4));
+                $type = substr($bytes, $offset + 4, 4);
+
+                if ($type === 'acTL') {
+                    return true;
+                }
+
+                if ($type === 'IDAT') {
+                    return false;
+                }
+
+                $offset += 12 + $length[1];
+            }
+
+            return false;
+        }
+
+        // GIF: a extensao de repeticao do Netscape so existe nos animados.
+        if (str_starts_with($bytes, 'GIF8')) {
+            return str_contains($bytes, 'NETSCAPE2.0') || str_contains($bytes, 'ANIMEXTS1.0');
+        }
+
+        return false;
+    }
+
+    /**
      * Imagick quando existe: trabalha fora do memory_limit do PHP, e uma foto
      * de telemovel de 6000 px descomprimida em GD sao uns 100 MB dentro dele.
      */
@@ -138,7 +186,15 @@ class ImageVariants
     {
         // `strip`: os encoders de JPEG e WebP do Imagick so tiram os
         // metadados com ele ligado (por omissao vem desligado).
-        return new ImageManager(extension_loaded('imagick') ? new ImagickDriver : new GdDriver, strip: true);
+        // `decodeAnimation: false`: de um WebP ou GIF animado fica so a
+        // primeira imagem, e as versoes reduzidas nao se fazem imagem a
+        // imagem (revisao de seguranca de 2026-12-10; os uploads ja os
+        // recusam, isto e para o que entrou antes ou por outro caminho).
+        return new ImageManager(
+            extension_loaded('imagick') ? new ImagickDriver : new GdDriver,
+            decodeAnimation: false,
+            strip: true,
+        );
     }
 
     /**

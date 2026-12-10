@@ -60,8 +60,7 @@ class OrderQuoteController extends Controller
         $file = $quote->attachments()->findOrFail($attachment);
 
         return Storage::disk('local')->download($file->path, $file->original_name, [
-            'Cache-Control' => 'no-store, private',
-            'Content-Type' => 'application/octet-stream',
+            ...ConversationAttachment::DOWNLOAD_HEADERS,
             'Referrer-Policy' => 'no-referrer',
         ]);
     }

@@ -16,6 +16,8 @@ use Illuminate\Support\Carbon;
  * @property string $status
  * @property int|null $moderated_by
  * @property Carbon|null $moderated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  */
 #[Fillable(['order_id', 'product_id', 'rating', 'comment', 'status', 'moderated_by', 'moderated_at'])]
 class ProductReview extends Model

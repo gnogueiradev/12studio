@@ -7,6 +7,8 @@ use App\Http\Requests\Store\DestroyMediaRequest;
 use App\Models\Media;
 use App\Models\ProductImage;
 use App\Services\MediaService;
+use App\Support\QueryText;
+use App\Support\SearchText;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -48,7 +50,7 @@ class MediaGalleryController extends Controller
 
         $origin = array_search($request->query('origem'), self::ORIGINS, true);
         $origin = is_string($origin) ? $origin : null;
-        $search = trim((string) $request->query('q', ''));
+        $search = trim(QueryText::query($request, 'q', ''));
 
         return Inertia::render('admin/media/index', [
             'items' => fn () => $this->items($origin, $search),
@@ -57,7 +59,7 @@ class MediaGalleryController extends Controller
                 self::PRODUCT => $this->productQuery($search)->count(),
             ],
             'filters' => ['origem' => $origin === null ? null : self::ORIGINS[$origin], 'q' => $search],
-            'detail' => fn (): ?array => $this->detail((string) $request->query('ver', '')),
+            'detail' => fn (): ?array => $this->detail(QueryText::query($request, 'ver', '')),
         ]);
     }
 
@@ -279,6 +281,6 @@ class MediaGalleryController extends Controller
 
     private static function like(string $search): string
     {
-        return '%'.addcslashes($search, '%_\\').'%';
+        return SearchText::like($search);
     }
 }

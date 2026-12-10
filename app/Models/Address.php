@@ -18,6 +18,8 @@ use Illuminate\Support\Carbon;
  * @property string $postal_code
  * @property string $city
  * @property string $country
+ * @property string|null $phone
+ * @property string|null $nif
  * @property bool $is_default
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at

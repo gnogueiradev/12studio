@@ -7,6 +7,7 @@ use App\Mcp\Tools\Concerns\Paginates;
 use App\Mcp\Tools\StudioTool;
 use App\Models\Order;
 use App\Models\User;
+use App\Support\SearchText;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Builder;
 use Laravel\Mcp\Request;
@@ -64,7 +65,7 @@ class OrdersListTool extends StudioTool
             ->when(isset($filters['to']), fn (Builder $query) => $query->whereDate('created_at', '<=', $filters['to']))
             // So o numero: procurar por nome ou email daria ao modelo uma forma
             // de confirmar dados pessoais que a resposta nao mostra.
-            ->when($search !== '', fn (Builder $query) => $query->where('order_number', 'like', "%{$search}%"))
+            ->when($search !== '', fn (Builder $query) => SearchText::whereLike($query, 'order_number', $search))
             ->latest('id');
 
         $page = $this->paginate($query, $request);

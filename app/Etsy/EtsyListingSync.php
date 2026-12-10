@@ -15,8 +15,12 @@ use Closure;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\ExecutableFinder;
+use Throwable;
 
 /**
  * O catalogo do 12studio e os anuncios da Etsy, postos lado a lado.
@@ -346,6 +350,7 @@ class EtsyListingSync
         // O ficheiro vai para o disco antes de qualquer escrita na base de
         // dados, como as fotografias (ImageService::put).
         $path = (string) $video->store('etsy-videos', 'public');
+        $this->stripVideoMetadata($path);
         $previous = $listing->video_path;
 
         $listing->fill(['video_path' => $path, 'etsy_video_id' => null])->save();
@@ -355,6 +360,65 @@ class EtsyListingSync
         }
 
         return $listing;
+    }
+
+    /**
+     * Tira os metadados do video (a localizacao GPS e o modelo do telemovel
+     * de um video do iPhone, a data) no sitio, sem reencodar: o disco
+     * `public` serve-o a quem tiver o URL, e a Etsy tambem o recebe tal e
+     * qual. Revisao de seguranca de 2026-12-10, como as fotos no pen testing
+     * de 2026-12-09.
+     *
+     * Precisa do ffmpeg (config `etsy.listing.ffmpeg` ou no PATH). A imagem
+     * Docker nao o traz: com as dependencias sao centenas de MB para um
+     * upload raro do dono. Sem ele, o video fica como veio e fica um aviso no
+     * registo; o dono pode tirar os metadados antes de o enviar.
+     */
+    private function stripVideoMetadata(string $path): void
+    {
+        $ffmpeg = config('etsy.listing.ffmpeg');
+        $ffmpeg = is_string($ffmpeg) && $ffmpeg !== '' ? $ffmpeg : (new ExecutableFinder)->find('ffmpeg');
+
+        if ($ffmpeg === null) {
+            Log::warning('Etsy: video guardado com os metadados (sem ffmpeg).', ['path' => $path]);
+
+            return;
+        }
+
+        $disk = Storage::disk('public');
+        $source = $disk->path($path);
+        $clean = dirname($source).'/'.Str::uuid().'.'.pathinfo($source, PATHINFO_EXTENSION);
+
+        try {
+            $result = Process::timeout(120)->run([
+                $ffmpeg, '-nostdin', '-v', 'error', '-y',
+                '-i', $source,
+                '-map_metadata', '-1',
+                '-map_chapters', '-1',
+                '-c', 'copy',
+                $clean,
+            ]);
+
+            if ($result->successful() && is_file($clean) && filesize($clean) > 0) {
+                rename($clean, $source);
+
+                return;
+            }
+
+            Log::warning('Etsy: o ffmpeg nao tirou os metadados do video; fica como veio.', [
+                'path' => $path,
+                'error' => Str::limit(trim($result->errorOutput()), 500),
+            ]);
+        } catch (Throwable $exception) {
+            Log::warning('Etsy: o ffmpeg nao tirou os metadados do video; fica como veio.', [
+                'path' => $path,
+                'error' => $exception->getMessage(),
+            ]);
+        } finally {
+            if (is_file($clean)) {
+                @unlink($clean);
+            }
+        }
     }
 
     public function removeVideo(Product $product): void

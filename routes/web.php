@@ -23,15 +23,22 @@ Route::post('avisar', NotifyController::class)
 // O link de pagamento de uma encomenda do backoffice (ver
 // PaymentLinkController). O token e o guest_access_token: 64 caracteres. O
 // POST e o que fala com o Stripe — dai o throttle.
+// `inertia.encrypt`: o historico do browser guarda as props de cada pagina
+// (aqui nome, email e morada); encriptado, ficam ilegiveis sem a chave, que
+// vive no sessionStorage do separador e se deita fora ao limpar o historico
+// (revisao de seguranca de 2026-12-10).
+// Precisa do crypto.subtle, que so existe em contexto seguro (HTTPS ou
+// http://localhost): em producao o ForceHttps garante-o.
 Route::get('pagar/{token}', [PaymentLinkController::class, 'show'])
     ->where('token', '[A-Za-z0-9]{64}')
+    ->middleware('inertia.encrypt')
     ->name('payment-link.show');
 Route::post('pagar/{token}', [PaymentLinkController::class, 'pay'])
     ->where('token', '[A-Za-z0-9]{64}')
     ->middleware('throttle:payment-link')
     ->name('payment-link.pay');
 
-Route::middleware(['signed:relative', 'throttle:30,1'])->group(function (): void {
+Route::middleware(['signed:relative', 'throttle:30,1', 'inertia.encrypt'])->group(function (): void {
     Route::get('orcamento/{quote:public_id}', [OrderQuoteController::class, 'show'])->name('order-quotes.show');
     Route::post('orcamento/{quote:public_id}', [OrderQuoteController::class, 'accept'])->name('order-quotes.accept');
     Route::get('orcamento/{quote:public_id}/ficheiros/{attachment}', [OrderQuoteController::class, 'attachment'])
@@ -47,7 +54,10 @@ Route::get('acesso/{secret}', LoginGateController::class)
 
 // ── Area autenticada (o /dashboard do starter fica para a conta do admin;
 //    /conta de clientes chega na Fase 5) ────────────────────────────────────
-Route::middleware(['auth', 'verified'])->group(function (): void {
+// O backoffice inteiro com o historico do Inertia encriptado (revisao de
+// seguranca de 2026-12-10): encomendas, clientes e conversas nao ficam em
+// claro no `history.state` de um computador partilhado.
+Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): void {
     // A equipa de producao aterra no quadro; os outros no dashboard do starter.
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 

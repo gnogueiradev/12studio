@@ -74,6 +74,10 @@ class PurchaseController extends Controller
         )])->toResponse($request);
 
         // Quem tem o link tem a compra: nada de Referer para os links da loja.
+        // Nem copia em cache (revisao de seguranca de 2026-12-10): o "Voltar"
+        // num computador partilhado nao pode mostrar a morada a quem vem a
+        // seguir.
+        $response->headers->set('Cache-Control', 'no-store, private');
         $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
         $response->headers->set('Referrer-Policy', 'no-referrer');
 

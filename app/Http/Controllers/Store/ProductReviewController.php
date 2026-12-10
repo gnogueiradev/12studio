@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductReview;
 use App\Store\VerifiedReviews;
+use App\Support\QueryText;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -61,7 +62,7 @@ class ProductReviewController
     private function checkPurchase(Request $request, Order $order): void
     {
         abort_unless(VerifiedReviews::canReview($order)
-            && hash_equals(VerifiedReviews::recipient($order), $request->string('recipient')->toString()), 403);
+            && hash_equals(VerifiedReviews::recipient($order), QueryText::input($request, 'recipient')), 403);
     }
 
     private function private(Response $response): Response

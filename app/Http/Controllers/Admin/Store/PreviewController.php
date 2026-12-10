@@ -11,6 +11,7 @@ use App\Models\Page;
 use App\PageBuilder\Pages;
 use App\Store\PreviewProduct;
 use App\Store\StorePage;
+use App\Support\QueryText;
 use Illuminate\Http\Request;
 use Inertia\Response;
 
@@ -28,7 +29,7 @@ class PreviewController extends Controller
 {
     public function __invoke(Request $request, Page $page, Pages $pages, StorePage $store): Response
     {
-        $locale = (string) $request->query('locale', (string) config('locales.default'));
+        $locale = QueryText::query($request, 'locale', (string) config('locales.default'));
 
         if (! array_key_exists($locale, (array) config('locales.available'))) {
             $locale = (string) config('locales.default');

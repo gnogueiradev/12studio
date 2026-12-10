@@ -28,6 +28,8 @@ use App\Support\LisbonTime;
 use App\Support\ManualOrderOptions;
 use App\Support\Money;
 use App\Support\OrderPresenter;
+use App\Support\QueryText;
+use App\Support\SearchText;
 use App\Support\ShortDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -47,11 +49,11 @@ class OrderController extends Controller
     public function index(Request $request): Response
     {
         $filters = [
-            'search' => trim((string) $request->query('search', '')),
-            'status' => (string) $request->query('status', ''),
-            'payment_status' => (string) $request->query('payment_status', ''),
-            'sales_channel' => (string) $request->query('sales_channel', ''),
-            'tag' => (string) $request->query('tag', ''),
+            'search' => trim(QueryText::query($request, 'search', '')),
+            'status' => QueryText::query($request, 'status', ''),
+            'payment_status' => QueryText::query($request, 'payment_status', ''),
+            'sales_channel' => QueryText::query($request, 'sales_channel', ''),
+            'tag' => QueryText::query($request, 'tag', ''),
         ];
 
         // Base com todos os filtros MENOS o estado. As chips de estado contam
@@ -61,10 +63,11 @@ class OrderController extends Controller
         $scoped = fn () => Order::query()
             ->when($filters['payment_status'] !== '', fn ($query) => $query->where('payment_status', $filters['payment_status']))
             ->when($filters['sales_channel'] !== '', fn ($query) => $query->where('sales_channel', $filters['sales_channel']))
-            ->when($filters['search'] !== '', fn ($query) => $query->where(fn ($inner) => $inner
-                ->where('order_number', 'like', "%{$filters['search']}%")
-                ->orWhere('customer_name', 'like', "%{$filters['search']}%")
-                ->orWhere('email', 'like', "%{$filters['search']}%")))
+            ->when($filters['search'] !== '', fn ($query) => $query->where(function ($inner) use ($filters): void {
+                SearchText::whereLike($inner, 'order_number', $filters['search']);
+                SearchText::orWhereLike($inner, 'customer_name', $filters['search']);
+                SearchText::orWhereLike($inner, 'email', $filters['search']);
+            }))
             // Dentro do $scoped, como a pesquisa: filtrar por etiqueta tem de
             // reduzir as contagens das chips de estado.
             ->when($filters['tag'] !== '', fn ($query) => $query->whereHas(

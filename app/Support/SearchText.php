@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Str;
 
 /**
@@ -36,5 +38,37 @@ final class SearchText
     public static function like(string $term): string
     {
         return '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+    }
+
+    /**
+     * `coluna LIKE '%termo%'` com os curingas escapados: uma pesquisa por
+     * "50%" ou "a_b" procura isso e nao "tudo" (revisao de seguranca de
+     * 2026-12-10, como nas Conversas e na galeria). O ESCAPE e explicito
+     * porque o SQLite nao tem caractere de escape por omissao. A coluna e
+     * sempre do codigo, nunca do pedido.
+     *
+     * @template TBuilder of EloquentBuilder<*>|QueryBuilder
+     *
+     * @param  TBuilder  $query
+     * @param  literal-string  $column
+     * @return TBuilder
+     */
+    public static function whereLike(EloquentBuilder|QueryBuilder $query, string $column, string $term, string $boolean = 'and'): EloquentBuilder|QueryBuilder
+    {
+        $query->whereRaw($column." LIKE ? ESCAPE '\\'", [self::like($term)], $boolean);
+
+        return $query;
+    }
+
+    /**
+     * @template TBuilder of EloquentBuilder<*>|QueryBuilder
+     *
+     * @param  TBuilder  $query
+     * @param  literal-string  $column
+     * @return TBuilder
+     */
+    public static function orWhereLike(EloquentBuilder|QueryBuilder $query, string $column, string $term): EloquentBuilder|QueryBuilder
+    {
+        return self::whereLike($query, $column, $term, 'or');
     }
 }

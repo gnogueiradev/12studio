@@ -132,6 +132,12 @@ return [
         'quantity_max' => 999,
         // Megabytes. O limite da Etsy para o video de um anuncio.
         'video_max_mb' => 100,
+        // O ffmpeg que tira os metadados (GPS, telemovel, data) ao video
+        // antes de ele ficar no disco publico. Vazio: procura-se `ffmpeg` no
+        // PATH; sem ele, o video fica como veio e regista-se um aviso
+        // (EtsyListingSync::stripVideoMetadata; revisao de seguranca de
+        // 2026-12-10).
+        'ffmpeg' => env('FFMPEG_BINARY'),
         'who_made' => ['i_did', 'someone_else', 'collective'],
         'when_made' => [
             'made_to_order', '2020_2026', '2010_2019', '2007_2009', 'before_2007',

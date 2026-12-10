@@ -6,7 +6,9 @@ use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware(['auth'])->group(function () {
+// Historico encriptado como no resto do backoffice (revisao de seguranca de
+// 2026-12-10; ver routes/web.php).
+Route::middleware(['auth', 'inertia.encrypt'])->group(function () {
     // O Wayfinder ainda nao tipa o verbo QUERY incluido em Route::redirect().
     Route::any('settings', fn (): RedirectResponse => new RedirectResponse('/settings/profile'));
 
@@ -24,7 +26,7 @@ Route::middleware(['auth'])->group(function () {
         ->name('profile.update');
 });
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function () {
     Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
     Route::get('settings/security', [SecurityController::class, 'edit'])

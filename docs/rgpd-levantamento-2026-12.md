@@ -16,8 +16,8 @@ prometem. Os pontos marcados **[dono]** só o dono consegue confirmar (servidor,
 | Dados pessoais de clientes (NIF, telefone, moradas, mensagens) | ⚠️ Em texto simples na BD **e nas cópias de segurança** |
 | Prazos de retenção | ✅ Muito bem: apagamento automático com prazos alinhados com a política |
 | Consentimento (cookies, newsletter, automações) | ✅ Bem feito: categorias, prova do consentimento, dupla confirmação, base legal por família de email |
-| Direito de acesso (art. 15.º) | ⚠️ A exportação do CRM deixa de fora moradas, NIF, mensagens e avaliações |
-| Direito ao apagamento (art. 17.º) | ✅ A conta apaga-se a pedido, mesmo com encomendas (as encomendas ficam pelo prazo fiscal) |
+| Direito de acesso (art. 15.º) | ✅ A exportação traz conta, moradas, NIF, encomendas com linhas, conversas e avaliações (2026-12-10) |
+| Direito ao apagamento (art. 17.º) | ✅ A conta apaga-se a pedido, mesmo com encomendas (as encomendas ficam pelo prazo fiscal); desde 2026-12-10 leva também as conversas sem encomenda, os rascunhos e os pedidos de nova password |
 | Política de privacidade | ❌ Desatualizada face ao que foi feito depois de 2026-11-25, e ainda não está publicada |
 | Subcontratantes | ⚠️ Faltam alojamento, Anthropic (MCP), Google e Etsy na política |
 
@@ -129,7 +129,11 @@ A BD tem dados reais, por isso a migração tem de ser aditiva e reversível:
   enviados (24 meses), visitas a produtos (90 dias) e registos de consentimento (3 anos). O
   `conversations:forget-ips` tira o IP aos 30 dias. O `orders:anonymize` tira os dados
   pessoais das encomendas ao fim de 10 anos civis, que é o prazo do CIVA. Tudo com alerta se
-  falhar.
+  falhar. Desde a revisão de 2026-12-10 entram também no `model:prune`: rascunhos de encomenda
+  manual parados há 12 meses (`OrderDraft`), ofertas de voltar a comprar 24 meses depois do envio
+  (`RepeatOffer`; a oferta só sai nos 30 dias a seguir ao envio da encomenda, por isso não se
+  repete) e a lista da página "em breve" 30 dias depois do convite, ou 12 meses sem convite
+  (`NotifySubscription`).
 - **Minimização.** O IP do checkout guarda-se só em HMAC. As visitas a produtos não guardam IP,
   browser nem sessão. O registo de consentimento de cookies não guarda IP.
 - **Cookies** (Lei 41/2004 e ePrivacy). Há categorias, os vídeos e o "Viu e não comprou" só
@@ -162,7 +166,7 @@ entrou código que a política não descreve. Faltam:
 | Automações (carrinho e pagamento abandonados, saudades, aniversário, pedido de avaliação, dicas de cuidados) | Que emails existem e a base legal de cada um |
 | Contagem de cliques nos emails e atribuição de vendas | A política diz "não usamos ferramentas de estatística". A contagem de cliques por pessoa contradiz isto. Mudar o texto ou deixar de contar por pessoa |
 | Encomendas da Etsy | A Etsy é responsável pelo tratamento e passa-nos nome, morada e mensagens |
-| Retenção | Avisos de stock, visitas (90 dias), registo de emails (24 meses), newsletter |
+| Retenção | Avisos de stock, visitas (90 dias), registo de emails (24 meses), newsletter, rascunhos de encomenda (12 meses sem mexer), ofertas de voltar a comprar (24 meses), lista "em breve" (30 dias depois do convite, 12 meses sem ele) |
 
 Até a política estar publicada, a loja não deve abrir. Hoje está fechada.
 
@@ -171,6 +175,14 @@ Até a política estar publicada, a loja não deve abrir. Hoje está fechada.
 > Resolvido em `feat/apagar-conta-cliente`: botão **Apagar a pedido do cliente** na ficha do
 > cliente (só para o dono, com a password confirmada), `App\Customers\AccountErasure`, rota
 > `admin.clientes.erase`. O texto abaixo fica como registo do problema.
+
+> Completado na revisão de segurança de 2026-12-10: o `AccountErasure` apaga também as
+> conversas com o email da conta que não deram encomenda (`order_id` nulo), com as mensagens,
+> os anexos e os ficheiros no disco `local`; os rascunhos de encomenda manual com esse email
+> no `payload` (nome, NIF, morada); e os `password_reset_tokens`. As conversas ligadas a uma
+> encomenda ficam com ela, até ao prazo delas (24 meses). O `ContactPrivacy::erase` (o
+> "apagar dados de marketing" do CRM, sem conta) continua só com o marketing: para uma pessoa
+> sem conta que peça o apagamento, as conversas apagam-se à mão.
 
 A política promete: *"Conta de cliente: enquanto a quiseres. Para a apagares, escreve-nos"*.
 Mas `CustomerController::destroy` recusa apagar um cliente com encomendas
@@ -185,9 +197,17 @@ O que falta é uma ação "apagar conta" que:
 - corra o `ContactPrivacy::erase` para a parte de marketing;
 - não deixe apagar a equipa (o `erase` já tem esta guarda).
 
-#### ⚠️ C. A exportação (direito de acesso, art. 15.º e 20.º) está incompleta
+#### ✅ C. A exportação (direito de acesso, art. 15.º e 20.º) estava incompleta (resolvido)
 
-`ContactPrivacy::export` traz a conta, a newsletter, as encomendas (só número, estado e total),
+> Resolvido na revisão de segurança de 2026-12-10: `ContactPrivacy::export` passou a trazer
+> `account.nif` e `account.customer_type`, `addresses` (com telefone e NIF), e em cada encomenda
+> o nome, email, telefone, NIF, moradas, as linhas (produto, variante, quantidade, total,
+> personalização) e as mensagens do comprador da Etsy; `conversations` (as mensagens do
+> cliente e da loja, sem as notas internas, e os nomes dos anexos) e `reviews` (produto, nota,
+> comentário, estado). Ficam de fora, de propósito, as notas internas da equipa sobre a
+> encomenda e a conversa. O texto abaixo fica como registo do problema.
+
+`ContactPrivacy::export` trazia a conta, a newsletter, as encomendas (só número, estado e total),
 as ofertas, os códigos, os emails, as automações, os alertas, as visitas e as notas. Faltam:
 
 - `users.nif`, `customer_type`;
@@ -236,6 +256,23 @@ clientes. Os `SystemAlerts` já existem e ajudam a detetar.
 - **Pedidos de direitos**: o backoffice exporta e apaga, mas não regista que pedidos houve nem
   quando se respondeu (o prazo é de 1 mês). Basta uma folha à parte.
 
+### 3.3 Revisão de segurança de 2026-12-10 (o que mudou para o RGPD)
+
+- **Apagamento e exportação**: ver 3.2.B e 3.2.C.
+- **Prazos novos**: rascunhos de encomenda, ofertas de voltar a comprar e lista "em breve" (ver
+  3.1). Falta pô-los no texto da política (3.2.A).
+- **MCP (Anthropic)**: o `order_get` mandava a nota interna, as notas do histórico e o motivo do
+  ajuste tal como estavam. Agora passam pelo `McpFormat::redact` (sem emails, telefones/NIF nem
+  códigos postais), e a nota interna de uma encomenda da Etsy não sai.
+- **Metadados**: as fotos que os clientes juntam às conversas perdem o EXIF/GPS ao chegar (como
+  as dos produtos desde 2026-12-09). O vídeo do anúncio da Etsy perde-os com o `ffmpeg`, se
+  existir; a imagem Docker não o traz (são centenas de MB), por isso em produção fica um aviso
+  no registo e o dono deve tirar a localização ao vídeo antes de o enviar **[dono]**.
+- **Histórico do browser**: as páginas com dados pessoais (conta, `/finalizar`, `/compra`,
+  `/conversa`, `/orcamento`, `/avaliar-compra`, `/pagar` e o backoffice) encriptam o histórico
+  do Inertia, e as da conta, do checkout, da compra e da conversa saem com
+  `Cache-Control: no-store, private`.
+
 ---
 
 ## 4. Plano sugerido
@@ -245,7 +282,7 @@ clientes. Os `SystemAlerts` já existem e ajudam a detetar.
 | 1 | Atualizar a política de privacidade (secção 3.2.A + D) e publicá-la | Texto | **Sim** |
 | 2 | Encriptar as cópias de segurança que saem da máquina + confirmar a encriptação do disco | Servidor | **Sim** |
 | 3 | ~~Ação "apagar conta de cliente" (3.2.B)~~ ✅ feito | Pequeno | Já não |
-| 4 | Completar a exportação (3.2.C) | Pequeno | Recomendado |
+| 4 | ~~Completar a exportação (3.2.C)~~ ✅ feito em 2026-12-10 | Pequeno | Já não |
 | 5 | Encriptar colunas, prioridade alta (2.3) | Médio, com migração de dados | Não |
 | 6 | Hash dos tokens de carrinho e checkout, cifra do `guest_access_token` | Pequeno | Não |
 | 7 | Registo de atividades, procedimento de violação, DPA | Documentos | Não, mas fazer antes de ter volume |

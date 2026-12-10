@@ -238,6 +238,11 @@ class CustomerAccountController extends Controller
 
     private function private(Response $response): Response
     {
+        // Nem copia em cache do browser ou de um proxy (revisao de seguranca
+        // de 2026-12-10): com o historico do Inertia encriptado (a rota leva
+        // `inertia.encrypt`), o "Voltar" depois de sair nao mostra o NIF nem
+        // a morada a quem usar o computador a seguir.
+        $response->headers->set('Cache-Control', 'no-store, private');
         $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
         $response->headers->set('Referrer-Policy', 'no-referrer');
 

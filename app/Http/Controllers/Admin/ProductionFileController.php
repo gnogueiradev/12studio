@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Models\ConversationAttachment;
 use App\Models\Order;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -24,10 +25,7 @@ class ProductionFileController
         $file = $order->approvedQuote?->attachments()->find($attachment);
         abort_if($file === null, 404);
 
-        $response = Storage::disk('local')->download($file->path, $file->original_name, [
-            'Cache-Control' => 'no-store, private',
-            'Content-Type' => 'application/octet-stream',
-        ]);
+        $response = Storage::disk('local')->download($file->path, $file->original_name, ConversationAttachment::DOWNLOAD_HEADERS);
 
         Log::info('Ficheiro aprovado descarregado para produção.', [
             'order_id' => $order->id, 'attachment_id' => $file->id, 'user_id' => $request->user()?->getKey(),
