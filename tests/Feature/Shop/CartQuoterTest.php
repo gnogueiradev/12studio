@@ -6,6 +6,7 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Product;
 use App\Models\PromoCode;
+use App\Models\User;
 use App\Models\Variant;
 use App\Shop\Buyable;
 use App\Shop\CartQuoter;
@@ -173,6 +174,16 @@ class CartQuoterTest extends TestCase
         PromoCode::factory()->create(['code' => 'PESSOAL', 'email' => 'ana@example.com']);
         $cart = $this->cartWith(2600);
         $cart->update(['promo_code' => 'PESSOAL']);
+
+        // Um codigo pessoal so com a sessao do dono (revisao de seguranca de
+        // 2026-12-10): sem ela, nem com o email certo.
+        $guest = $this->quote($cart, 'ana@example.com');
+
+        $this->assertSame('refused', $guest->promoStatus);
+        $this->assertSame(0, $guest->discountCents);
+        $this->assertSame(trans('store.cart.promo.sign_in'), $guest->promoMessage);
+
+        $this->actingAs(User::factory()->create(['email' => 'ana@example.com']), 'customer');
 
         $waiting = $this->quote($cart);
 

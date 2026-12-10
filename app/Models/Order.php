@@ -55,6 +55,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $cancelled_at
  * @property string|null $admin_note
  * @property bool $stock_issue
+ * @property bool $mail_muted
  * @property string $guest_access_token
  * @property string|null $invoice_provider
  * @property string|null $invoice_external_id
@@ -155,6 +156,7 @@ class Order extends Model
             'delivered_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'stock_issue' => 'boolean',
+            'mail_muted' => 'boolean',
             'invoiced_at' => 'datetime',
             'attribution_link_id' => 'integer',
             'attribution_source_id' => 'integer',

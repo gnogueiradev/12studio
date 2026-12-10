@@ -34,4 +34,19 @@ class ClientIpTest extends TestCase
         $this->assertSame('', ClientIp::keyFor(null));
         $this->assertSame('', ClientIp::keyFor('nao-e-um-ip'));
     }
+
+    public function test_an_ipv6_address_also_counts_by_its_48_network(): void
+    {
+        // Revisao de seguranca de 2026-12-10: uma /48 sao 65 536 /64.
+        $this->assertSame('2001:db8:aa::/48', ClientIp::wideKeyFor('2001:db8:aa:1::1'));
+        $this->assertSame(ClientIp::wideKeyFor('2001:db8:aa:1::1'), ClientIp::wideKeyFor('2001:db8:aa:ffff::9'));
+        $this->assertNotSame(ClientIp::wideKeyFor('2001:db8:aa:1::1'), ClientIp::wideKeyFor('2001:db8:ab:1::1'));
+    }
+
+    public function test_ipv4_has_no_wide_key(): void
+    {
+        $this->assertNull(ClientIp::wideKeyFor('203.0.113.7'));
+        $this->assertNull(ClientIp::wideKeyFor('::ffff:203.0.113.7'));
+        $this->assertNull(ClientIp::wideKeyFor(null));
+    }
 }

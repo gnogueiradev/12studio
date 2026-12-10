@@ -8,6 +8,7 @@ use App\Mail\OrderConfirmationMail;
 use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\Order;
+use App\Models\PromoCode;
 use App\Models\User;
 use App\Services\OrderService;
 use Illuminate\Support\Facades\Cache;
@@ -41,12 +42,14 @@ class CheckoutCompletion
     ) {}
 
     /**
-     * A encomenda deste `checkout`. Sem `$create`, so a procura.
+     * A encomenda deste `checkout`. Sem `$create`, so a procura. `$paid`: o
+     * aviso que a cria ja traz o pagamento (cartao, MB WAY); sem ele (a
+     * referencia Multibanco gerada) a encomenda nasce por pagar.
      *
      * @throws RuntimeException quando outro pedido esta a criar a mesma
      *                          encomenda: o aviso falha e o Stripe repete-o
      */
-    public function orderFor(Checkout $checkout, bool $create): ?Order
+    public function orderFor(Checkout $checkout, bool $create, bool $paid = true): ?Order
     {
         if (! $create) {
             return $checkout->fresh()?->order;
@@ -59,7 +62,7 @@ class CheckoutCompletion
         }
 
         try {
-            $order = $this->orderForLocked($checkout);
+            $order = $this->orderForLocked($checkout, $paid);
         } catch (Throwable $exception) {
             $lock->release();
 
@@ -78,7 +81,7 @@ class CheckoutCompletion
         return $order;
     }
 
-    private function orderForLocked(Checkout $checkout): ?Order
+    private function orderForLocked(Checkout $checkout, bool $paid): ?Order
     {
         // Relido debaixo do tranco: o que o chamador tem pode ser de antes de
         // outro aviso ter criado a encomenda.
@@ -97,10 +100,10 @@ class CheckoutCompletion
 
         // Tudo ou nada, mesmo fora da transacao do aviso: a encomenda, a
         // ligacao ao checkout, o carrinho vazio e o email na fila.
-        return DB::transaction(fn (): Order => $this->create($checkout));
+        return DB::transaction(fn (): Order => $this->create($checkout, $paid));
     }
 
-    private function create(Checkout $checkout): Order
+    private function create(Checkout $checkout, bool $paid): Order
     {
         $customer = $checkout->customer ?? [];
         // Lido antes de o callback abaixo limpar o checkout.
@@ -108,7 +111,10 @@ class CheckoutCompletion
 
         // Ainda com o retrato inteiro: o callback abaixo apaga-o. Dentro da
         // mesma transacao, por isso uma falha aqui desfaz tudo e o Stripe repete.
-        $account = $missingCustomer ? null : $this->account($checkout, $customer);
+        $account = $missingCustomer ? null : $this->account($checkout, $customer, $paid);
+
+        // Lido antes de a encomenda nascer: as que ja la estao.
+        $muted = ! $paid && $this->tooManyUnpaidFor((string) ($customer['email'] ?? ''));
 
         $order = $this->orders->createFromStore([
             'user_id' => $account?->id,
@@ -157,12 +163,90 @@ class CheckoutCompletion
             $this->carts->clear($cart);
         }
 
+        // O Stripe ja tinha avisado que o pagamento falhou (os avisos chegam
+        // fora de ordem): por pagar e sem referencia, a encomenda ficava 14
+        // dias com o stock e o codigo presos (revisao de seguranca de
+        // 2026-12-10). Nasce e cancela-se logo, calada: o cliente nao recebe
+        // a confirmacao de uma compra que ja acabou, nem o aviso de cancelada.
+        $failed = ! $paid && $checkout->payment_failed_at !== null;
+
+        if ($muted || $failed) {
+            $order->forceFill(['mail_muted' => true])->save();
+        }
+
+        if ($failed) {
+            $this->orders->transitionOrder($order, 'cancelled', null, 'Cancelada logo: o Stripe avisou que o pagamento falhou antes de a encomenda chegar. Stock e código de desconto repostos.');
+
+            return $order->refresh();
+        }
+
         // Queued e afterCommit: sai so se a encomenda ficar, uma vez.
-        if (filled($order->email)) {
+        if (filled($order->email) && ! $muted) {
             Mail::to($order->email)->locale(MailLocale::effective(MailLocale::forOrder($order)))->send(new OrderConfirmationMail($order));
         }
 
         return $order;
+    }
+
+    /**
+     * A conta de quem comprou sem entrar, quando o pagamento chega depois da
+     * encomenda (o Multibanco pago dias depois). Ate la nao ha conta: o email
+     * do "Pagar" nao esta provado, e uma encomenda por pagar nao custa nada
+     * (revisao de seguranca de 2026-12-10). A escolha de marketing e a que
+     * ficou no `checkout`.
+     */
+    public function attachAccount(Order $order): void
+    {
+        if ($order->user_id !== null || ! filled($order->email)) {
+            return;
+        }
+
+        $checkout = Checkout::query()->where('order_id', $order->getKey())->first();
+
+        if ($checkout === null) {
+            return;
+        }
+
+        $user = $this->customers->forPurchase((string) $order->email, [], $order->locale ?? $checkout->locale);
+
+        if ($user === null) {
+            return;
+        }
+
+        if ($checkout->marketing_opt_out === true && $user->marketing_opt_out_at === null) {
+            $user->forceFill(['marketing_opt_out_at' => now()])->save();
+        }
+
+        $order->forceFill(['user_id' => $user->getKey()])->save();
+    }
+
+    /**
+     * A mesma caixa de correio (PromoCode::inboxOf) ja tem o teto de
+     * encomendas da loja por pagar feitas nas ultimas 24 horas
+     * (`shop.multibanco.max_unpaid_mails_per_inbox`). O email do "Pagar" nao
+     * se prova: sem isto, qualquer um mandava a caixa de um terceiro a
+     * confirmacao, o aviso de que a referencia expira e o de cancelada, uma
+     * vez por cada Multibanco que gerasse (revisao de seguranca de
+     * 2026-12-10). A compra continua; so os emails dela nao saem ate ser
+     * paga. Comparado em PHP: sao poucas (as por pagar de um dia).
+     */
+    private function tooManyUnpaidFor(string $email): bool
+    {
+        $inbox = PromoCode::inboxOf($email);
+
+        if ($inbox === null) {
+            return false;
+        }
+
+        $same = Order::query()
+            ->where('payment_status', 'pending')
+            ->where('created_at', '>=', now()->subDay())
+            ->whereIn('id', Checkout::query()->whereNotNull('order_id')->select('order_id'))
+            ->pluck('email')
+            ->filter(fn (?string $other): bool => PromoCode::inboxOf($other) === $inbox)
+            ->count();
+
+        return $same >= (int) config('shop.multibanco.max_unpaid_mails_per_inbox', 2);
     }
 
     /**
@@ -173,9 +257,14 @@ class CheckoutCompletion
      * pedido sem a caixa) a conta fica como esta. Equipa ou email ambiguo:
      * sem cliente, a encomenda fica sem conta.
      *
+     * Quem comprou sem entrar so ganha conta quando paga (`$paid`; por
+     * pagar, CheckoutCompletion::attachAccount quando o pagamento chegar):
+     * uma referencia Multibanco gerada com o email de um terceiro criava-lhe
+     * uma conta sem ele pedir (revisao de seguranca de 2026-12-10).
+     *
      * @param  array<string, mixed>  $customer
      */
-    private function account(Checkout $checkout, array $customer): ?User
+    private function account(Checkout $checkout, array $customer, bool $paid): ?User
     {
         $optOut = $checkout->marketing_opt_out;
         $signedIn = $checkout->user_id === null ? null : User::query()->find($checkout->user_id);
@@ -196,6 +285,10 @@ class CheckoutCompletion
             }
 
             return $signedIn;
+        }
+
+        if (! $paid) {
+            return null;
         }
 
         $user = $this->customers->forPurchase((string) ($customer['email'] ?? ''), $customer, $checkout->locale);

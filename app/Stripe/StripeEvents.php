@@ -3,6 +3,7 @@
 namespace App\Stripe;
 
 use App\Email\Locale\MailLocale;
+use App\Mail\OrderConfirmationMail;
 use App\Mail\OrderPaymentReceivedMail;
 use App\Models\Checkout;
 use App\Models\Order;
@@ -75,9 +76,15 @@ class StripeEvents
             return;
         }
 
-        $order = $this->orderOf($session);
+        $order = $this->orderOf($session, paid: false);
 
         if ($order === null || $this->hasRecordedPayment($order)) {
+            return;
+        }
+
+        // Nasceu agora e ja cancelada: o aviso de que o pagamento falhou
+        // chegou primeiro (CheckoutCompletion). Nao ha referencia a guardar.
+        if ($order->wasRecentlyCreated && $order->status === 'cancelled') {
             return;
         }
 
@@ -123,10 +130,23 @@ class StripeEvents
             return;
         }
 
+        // Quem comprou sem entrar e gerou uma referencia ganha a conta agora,
+        // que pagou (revisao de seguranca de 2026-12-10). Antes de a marcar
+        // paga: o que reage ao pagamento ja a encontra com conta.
+        if (! $order->wasRecentlyCreated && $this->checkoutId($session) !== null) {
+            $this->completion->attachAccount($order);
+        }
+
+        // Uma encomenda calada (demasiadas por pagar na mesma caixa de
+        // correio, CheckoutCompletion) nunca recebeu a confirmacao: paga,
+        // volta a falar, e o email do pagamento e a confirmacao.
+        $wasMuted = $order->mail_muted;
+
         $order->forceFill([
             'stripe_session_id' => (string) $session['id'],
             'stripe_payment_intent_id' => $intent,
             'multibanco_reference' => null,
+            'mail_muted' => false,
         ])->save();
 
         // Como pagou (cartao, MB WAY, Multibanco) e um pedido ao Stripe: so
@@ -181,7 +201,9 @@ class StripeEvents
         // Nem numa encomenda ja fechada: o dono tem de reembolsar, e "ja
         // estamos a preparar tudo" era mentira.
         if ($late && ! $order->wasRecentlyCreated && ! $closed && $this->checkoutId($session) !== null && filled($order->email)) {
-            Mail::to($order->email)->locale(MailLocale::effective(MailLocale::forOrder($order)))->send(new OrderPaymentReceivedMail($order));
+            Mail::to($order->email)->locale(MailLocale::effective(MailLocale::forOrder($order)))->send(
+                $wasMuted ? new OrderConfirmationMail($order) : new OrderPaymentReceivedMail($order),
+            );
         }
     }
 
@@ -194,7 +216,13 @@ class StripeEvents
         // ela: nao houve pagamento nem referencia.
         $order = $this->orderOf($session, create: false);
 
-        if ($order === null || $this->hasRecordedPayment($order)) {
+        if ($order === null) {
+            $this->rememberFailure($session);
+
+            return;
+        }
+
+        if ($this->hasRecordedPayment($order)) {
             return;
         }
 
@@ -264,6 +292,32 @@ class StripeEvents
         }
     }
 
+    /**
+     * A falha chegou antes da encomenda: os avisos do Stripe podem vir fora
+     * de ordem, e o `completed` (referencia gerada) depois do `failed`. Fica
+     * no `checkout`, e a encomenda que ainda nasca dele cancela-se logo
+     * (CheckoutCompletion; revisao de seguranca de 2026-12-10). So a sessao
+     * que o proprio checkout guardou.
+     *
+     * @param  array<string, mixed>  $session
+     */
+    private function rememberFailure(array $session): void
+    {
+        $checkoutId = $this->checkoutId($session);
+        $sessionId = $this->string($session['id'] ?? null);
+
+        if ($checkoutId === null || $sessionId === null) {
+            return;
+        }
+
+        Checkout::query()
+            ->whereKey($checkoutId)
+            ->where('stripe_session_id', $sessionId)
+            ->whereNull('order_id')
+            ->whereNull('payment_failed_at')
+            ->update(['payment_failed_at' => now()]);
+    }
+
     private function hasRecordedPayment(Order $order): bool
     {
         return in_array($order->payment_status, ['paid', 'partially_refunded', 'refunded'], true);
@@ -302,9 +356,11 @@ class StripeEvents
      * do retrato, se ainda nao existe e `$create` — desde que a sessao seja
      * a que esse checkout guardou.
      *
+     * `$paid`: a encomenda que nasca aqui ja vem paga (CheckoutCompletion).
+     *
      * @param  array<string, mixed>  $session
      */
-    private function orderOf(array $session, bool $create = true): ?Order
+    private function orderOf(array $session, bool $create = true, bool $paid = true): ?Order
     {
         $checkoutId = $this->checkoutId($session);
 
@@ -329,7 +385,7 @@ class StripeEvents
                 return null;
             }
 
-            return $this->completion->orderFor($checkout, $create);
+            return $this->completion->orderFor($checkout, $create, $paid);
         }
 
         $reference = $this->string($session['client_reference_id'] ?? null);

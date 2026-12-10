@@ -38,9 +38,15 @@ class OrderCancelledAutomation extends Automation
         return ['order_cancelled'];
     }
 
+    /**
+     * Uma encomenda calada (por pagar, numa caixa de correio que ja tinha
+     * demasiadas, ou que ja nasceu falhada: CheckoutCompletion) nao avisa:
+     * o email do "Pagar" nao esta provado (revisao de seguranca de
+     * 2026-12-10).
+     */
     public function stillApplies(AutomationRun $run): bool
     {
-        return Order::query()->whereKey($run->subject_id)->where('status', 'cancelled')->exists();
+        return Order::query()->whereKey($run->subject_id)->where('status', 'cancelled')->where('mail_muted', false)->exists();
     }
 
     public function mail(AutomationRun $run, ?string $locale = null): Mailable

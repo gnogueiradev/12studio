@@ -24,6 +24,7 @@ final readonly class Charge
      * @param  int  $extraCents  Um ajuste positivo, que vai como linha.
      * @param  int  $couponCents  O desconto e um ajuste negativo, juntos num cupao.
      * @param  int|null  $expiresAt  Timestamp.
+     * @param  bool  $multibanco  Se a sessao pode oferecer o Multibanco (App\Shop\MultibancoPolicy).
      */
     public function __construct(
         public string $reference,
@@ -43,6 +44,7 @@ final readonly class Charge
         public string $successUrl,
         public string $cancelUrl,
         public ?int $expiresAt = null,
+        public bool $multibanco = true,
     ) {
         // O sessionPayload soma o extra e o cupao sempre, mas so os manda ao
         // Stripe quando sao positivos: um negativo passava na conferencia da
@@ -146,6 +148,9 @@ final readonly class Charge
             successUrl: $successUrl,
             cancelUrl: $cancelUrl,
             expiresAt: $checkout->expires_at?->getTimestamp(),
+            // Decidido no "Pagar" (CheckoutService): as compras de antes desta
+            // coluna (nula) ofereciam-no.
+            multibanco: $checkout->multibanco !== false,
         );
     }
 

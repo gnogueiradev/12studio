@@ -196,6 +196,30 @@ class AppServiceProvider extends ServiceProvider
         return $inbox !== '' ? 'mail:'.$inbox : 'ip:'.ClientIp::key($request);
     }
 
+    /**
+     * O segundo nivel de um limite por IP: em IPv6, a /48 inteira
+     * (ClientIp::wideKey), com tetos varias vezes maiores que os da /64.
+     * Com uma /48 (65 536 /64, de graca num tunnelbroker) cada limite por IP
+     * multiplicava-se por 65 536 (revisao de seguranca de 2026-12-10). Num
+     * IPv4 nao ha nada a juntar: fica so o de sempre.
+     *
+     * @return list<Limit>
+     */
+    private function wide(Request $request, string $name, ?int $perMinute = null, ?int $perDay = null, ?int $perHour = null): array
+    {
+        $wide = ClientIp::wideKey($request);
+
+        if ($wide === null) {
+            return [];
+        }
+
+        return array_values(array_filter([
+            $perMinute === null ? null : Limit::perMinute($perMinute)->by("{$name}:wide:{$wide}"),
+            $perHour === null ? null : Limit::perHour($perHour)->by("{$name}:wide-hour:{$wide}"),
+            $perDay === null ? null : Limit::perDay($perDay)->by("{$name}:wide-day:{$wide}"),
+        ]));
+    }
+
     protected function configureRateLimiting(): void
     {
         // Por token (e nao por IP): os pedidos do claude.ai vem todos dos
@@ -226,6 +250,7 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by('conversations:ip:'.ClientIp::key($request)),
             Limit::perDay(20)->by('conversations:day:'.ClientIp::key($request)),
             Limit::perDay(10)->by('conversations:inbox:'.$this->inbox($request)),
+            ...$this->wide($request, 'conversations', perMinute: 20, perDay: 100),
         ]);
 
         // Os links dos emails da newsletter (confirmar, sair, preferencias):
@@ -244,6 +269,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('cart', fn (Request $request): array => [
             Limit::perMinute(60)->by('cart:'.ClientIp::key($request)),
             Limit::perDay(600)->by('cart:day:'.ClientIp::key($request)),
+            ...$this->wide($request, 'cart', perMinute: 240, perDay: 3000),
         ]);
 
         // Aplicar um codigo de desconto, no carrinho e no "finalizar": no
@@ -252,12 +278,16 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('promo', fn (Request $request): array => [
             Limit::perMinute(10)->by('promo:'.ClientIp::key($request)),
             Limit::perDay(60)->by('promo:day:'.ClientIp::key($request)),
+            ...$this->wide($request, 'promo', perMinute: 40, perDay: 300),
         ]);
 
         // As duas portas publicas que tinham um throttle sem nome (preso ao IP
         // inteiro): o "avisar" da pagina em breve e o "Pagar" do link do
         // backoffice. Com nome, contam pela chave de cliente (a /64 em IPv6).
-        RateLimiter::for('notify', fn (Request $request): Limit => Limit::perMinute(6)->by('notify:'.ClientIp::key($request)));
+        RateLimiter::for('notify', fn (Request $request): array => [
+            Limit::perMinute(6)->by('notify:'.ClientIp::key($request)),
+            ...$this->wide($request, 'notify', perMinute: 30),
+        ]);
         RateLimiter::for('payment-link', fn (Request $request): Limit => Limit::perMinute(10)->by('payment-link:'.ClientIp::key($request)));
 
         // O "Avisa-me quando voltar" da pagina do produto: 5 por minuto por
@@ -270,6 +300,7 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by('stock-alert:'.ClientIp::key($request)),
             Limit::perDay(20)->by('stock-alert:day:'.ClientIp::key($request)),
             Limit::perDay(10)->by('stock-alert:inbox:'.$this->inboxOrIp($request)),
+            ...$this->wide($request, 'stock-alert', perMinute: 20, perDay: 100),
         ]);
 
         // A inscricao na newsletter, no rodape: cada uma manda um email a um
@@ -282,6 +313,7 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by('newsletter-signup:'.ClientIp::key($request)),
             Limit::perDay(20)->by('newsletter-signup:day:'.ClientIp::key($request)),
             Limit::perDay(3)->by('newsletter-signup:inbox:'.$this->inboxOrIp($request)),
+            ...$this->wide($request, 'newsletter-signup', perMinute: 20, perDay: 100),
         ]);
 
         // A escolha do aviso de cookies: cada uma grava uma linha de prova.
@@ -290,6 +322,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('cookie-consent', fn (Request $request): array => [
             Limit::perMinute(20)->by('cookie-consent:'.ClientIp::key($request)),
             Limit::perDay(200)->by('cookie-consent:day:'.ClientIp::key($request)),
+            ...$this->wide($request, 'cookie-consent', perMinute: 80, perDay: 1000),
         ]);
 
         // O cadeado do login (/acesso/<segredo>): adivinhar o segredo.
@@ -301,6 +334,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('checkout', fn (Request $request): array => [
             Limit::perMinute(10)->by('checkout:'.ClientIp::key($request)),
             Limit::perDay(60)->by('checkout:day:'.ClientIp::key($request)),
+            ...$this->wide($request, 'checkout', perMinute: 40, perDay: 300),
         ]);
 
         // Responder: por link e tambem por IP. So por link, um IP abria duas
@@ -342,10 +376,12 @@ class AppServiceProvider extends ServiceProvider
                     Limit::perHour(10)->by('customer-login:ip:'.ClientIp::key($request)),
                     Limit::perMinutes(10, 3)->by('customer-login:email:'.$inbox.'|'.ClientIp::key($request)),
                     Limit::perDay(15)->by('customer-login:inbox:'.$inbox),
+                    ...$this->wide($request, 'customer-login', perHour: 50),
                 ]
                 : [
                     Limit::perHour(10)->by('customer-login:ip:'.ClientIp::key($request)),
                     Limit::perMinutes(10, 3)->by('customer-login:link:'.ClientIp::key($request).':'.hash('sha256', (string) $request->route('token'))),
+                    ...$this->wide($request, 'customer-login', perHour: 50),
                 ];
         });
 

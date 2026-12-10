@@ -428,6 +428,9 @@ return [
             'email_required' => 'Ce code a besoin de ton e-mail.',
             'wrong_email' => 'Ce code n’est pas valable pour cet e-mail.',
             'already_used' => 'Ce code n’est pas valable pour cet e-mail.',
+            // Codigos pessoais (BEMVINDO-...): so com a sessao de cliente
+            // desse email (revisao de seguranca de 2026-12-10).
+            'sign_in' => 'Ce code est personnel : connecte-toi à ton compte, avec l’e-mail auquel il appartient, pour l’utiliser.',
         ],
     ],
 
@@ -468,11 +471,18 @@ return [
         'pay' => 'Payer :amount',
         'paying' => 'Ouverture du paiement…',
         'secure' => 'Tu paies sur la page sécurisée de Stripe.',
+        // Porque o Multibanco nao aparece na pagina do Stripe (App\Shop\MultibancoPolicy).
+        'multibanco_off' => [
+            'units' => 'Avec plus de :max unités du même article en stock, cet achat se paie par carte ou MB WAY : Multibanco n’est pas disponible.',
+            'shop' => 'Multibanco n’est pas disponible pour le moment : cet achat se paie par carte ou MB WAY.',
+            'buyer' => 'Tu as déjà des achats en attente de paiement Multibanco : celui-ci se paie par carte ou MB WAY.',
+        ],
         'stripe_summary' => 'Achat dans la boutique : :lines.',
         'stripe_shipping' => 'Livraison',
         'errors' => [
             'busy' => 'Nous ouvrons déjà le paiement. Patiente un instant.',
             'pending_limit' => 'Tu as déjà des achats en attente de paiement Multibanco. Paie-les ou laisse-les expirer avant d’en commencer un autre.',
+            'welcome_used' => 'Le code de bienvenue est un par foyer et a déjà été utilisé avec cette adresse ou ce numéro de téléphone.',
             'cart' => 'Ton panier a changé et ne peut plus être payé ainsi. Vérifie-le avant de continuer.',
             'total_changed' => 'Le total a changé pour celui affiché maintenant : vérifie-le et clique à nouveau sur Payer.',
             'payment' => 'Impossible d’ouvrir le paiement. Réessaie dans un instant.',

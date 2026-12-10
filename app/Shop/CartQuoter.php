@@ -5,11 +5,13 @@ namespace App\Shop;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Product;
+use App\Models\PromoCode;
 use App\Models\Variant;
 use App\Services\OrderTotalsCalculator;
 use App\Services\PromoCodeValidator;
 use App\Store\ProductDetail;
 use App\Support\PromoCodeValidation;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Number;
 
 /**
@@ -144,6 +146,22 @@ final class CartQuoter
         }
 
         $result = $this->promoCodes->validate($cart->promo_code, $subtotal, $email, ['cart_id' => $cart->id], ignoreCartId: $cart->id);
+
+        // Um codigo pessoal (BEMVINDO-..., o de voltar a comprar) so na
+        // montra com a sessao de cliente desse email (revisao de seguranca de
+        // 2026-12-10): o email do "Pagar" nao esta provado, e quem soubesse o
+        // codigo e o email do dono gastava-o por ele. Nao no PromoCodeValidator:
+        // no backoffice o dono aplica-o pelo cliente.
+        if ($result->promoCode?->email !== null
+            && ($result->valid || in_array($result->reason, [PromoCodeValidation::EMAIL_REQUIRED, PromoCodeValidation::WRONG_EMAIL], true))) {
+            $owner = Auth::guard('customer')->user();
+
+            if ($owner === null) {
+                $result = PromoCodeValidation::refused(PromoCodeValidation::SIGN_IN, 'Este código é pessoal: só com a sessão de cliente desse email.', $result->promoCode);
+            } elseif (PromoCode::normalizeEmail((string) $owner->email) !== $result->promoCode->email) {
+                $result = PromoCodeValidation::refused(PromoCodeValidation::WRONG_EMAIL, 'Este código é pessoal e pertence a outro email.', $result->promoCode);
+            }
+        }
 
         if ($result->valid) {
             return ['applied', null, $result->promoCode?->id, $result->discountCents];

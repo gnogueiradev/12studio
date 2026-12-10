@@ -3,9 +3,9 @@
 namespace App\Shop;
 
 use App\Customers\CustomerDirectory;
+use App\Customers\WelcomeHousehold;
 use App\Models\Cart;
 use App\Models\Checkout;
-use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Stripe\StripeCheckout;
@@ -16,6 +16,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * O "Pagar" da loja: volta a fazer as contas do carrinho, congela a compra
@@ -52,11 +53,23 @@ class CheckoutService
      */
     public const MAX_OPEN_AND_UNPAID_PER_IP = 10;
 
+    /**
+     * Os mesmos dois tetos para a /48 inteira em IPv6 (ClientIp::wideKey):
+     * uma /48 sao 65 536 /64, e cada /64 tinha os seus cinco (revisao de
+     * seguranca de 2026-12-10). Quatro vezes os da /64: um escritorio ou um
+     * predio atras da mesma /48 nao os sente.
+     */
+    public const MAX_UNPAID_PER_WIDE = 20;
+
+    public const MAX_OPEN_AND_UNPAID_PER_WIDE = 40;
+
     public function __construct(
         private CartQuoter $quoter,
         private StripeCheckout $stripeCheckout,
         private StripeClient $stripe,
         private CustomerDirectory $customers,
+        private MultibancoPolicy $multibanco,
+        private WelcomeHousehold $welcome,
     ) {}
 
     /**
@@ -69,7 +82,7 @@ class CheckoutService
      * @throws ValidationException quando o carrinho nao deixa pagar, o codigo nao vale ou o total mudou
      * @throws StripeException
      */
-    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null, ?string $ip = null): string
+    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null, ?string $ip = null, ?string $wideIp = null): string
     {
         // Dois cliques (ou duas abas) ao mesmo tempo liam a mesma sessao
         // anterior e abriam duas novas, ambas pagaveis. Um de cada vez.
@@ -80,7 +93,7 @@ class CheckoutService
         }
 
         try {
-            return $this->withPromoLock($cart, fn (): string => $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, $this->ipHash($ip)));
+            return $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, self::ipHash($ip), self::ipHash($wideIp));
         } finally {
             $lock->release();
         }
@@ -89,7 +102,7 @@ class CheckoutService
     /**
      * O IP nao se guarda: so um HMAC dele com a APP_KEY, para comparar.
      */
-    private function ipHash(?string $ip): ?string
+    public static function ipHash(?string $ip): ?string
     {
         return $ip === null || $ip === '' ? null : hash_hmac('sha256', $ip, (string) config('app.key'));
     }
@@ -102,30 +115,30 @@ class CheckoutService
      * diferentes e so depois escolher o Multibanco em todas passava ao lado
      * do limite (pen testing de 2026-12-09). A sessao deste carrinho nao
      * conta: e substituida pela nova.
+     *
+     * O mesmo para a /48 em IPv6, com os tetos MAX_*_PER_WIDE (revisao de
+     * seguranca de 2026-12-10). E entre o teto curto e o largo so abrem
+     * sessoes sem o Multibanco (MultibancoPolicy): o teto de cinco por pagar
+     * e mesmo cinco, e nao nove.
      */
-    private function ensureFewUnpaid(?string $ipHash, Cart $cart): void
+    private function ensureFewUnpaid(?string $ipHash, ?string $wideHash, Cart $cart): void
     {
-        if ($ipHash === null) {
-            return;
-        }
+        $levels = [
+            ['ip_hash', $ipHash, self::MAX_UNPAID_PER_IP, self::MAX_OPEN_AND_UNPAID_PER_IP],
+            ['ip_wide_hash', $wideHash, self::MAX_UNPAID_PER_WIDE, self::MAX_OPEN_AND_UNPAID_PER_WIDE],
+        ];
 
-        $unpaid = Order::query()
-            ->where('orders.status', 'pending_payment')
-            ->where('orders.payment_status', 'pending')
-            ->join('checkouts', 'checkouts.order_id', '=', 'orders.id')
-            ->where('checkouts.ip_hash', $ipHash)
-            ->count();
+        foreach ($levels as [$column, $hash, $maxUnpaid, $maxOpenAndUnpaid]) {
+            if ($hash === null) {
+                continue;
+            }
 
-        $open = Checkout::query()
-            ->where('ip_hash', $ipHash)
-            ->where('status', 'open')
-            ->whereNull('order_id')
-            ->where(fn ($query) => $query->whereNull('cart_id')->orWhere('cart_id', '!=', $cart->id))
-            ->where('expires_at', '>', now())
-            ->count();
+            $unpaid = $this->multibanco->unpaid($column, $hash);
+            $open = $this->multibanco->open($column, $hash, $cart->id);
 
-        if ($unpaid >= self::MAX_UNPAID_PER_IP || $unpaid + $open >= self::MAX_OPEN_AND_UNPAID_PER_IP) {
-            throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.pending_limit')]);
+            if ($unpaid >= $maxUnpaid || $unpaid + $open >= $maxOpenAndUnpaid) {
+                throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.pending_limit')]);
+            }
         }
     }
 
@@ -138,19 +151,24 @@ class CheckoutService
      * nao ha nada a contar, e dois clientes pagam ao mesmo tempo. Quem chega
      * em segundo espera um pouco antes de ouvir "espera um momento".
      *
-     * @param  callable(): string  $start
+     * So a contagem e a compra que reserva o uso ficam debaixo do cadeado,
+     * nunca os pedidos ao Stripe (revisao de seguranca de 2026-12-10): com
+     * eles la dentro, um "Pagar" repetido de quem quisesse prendia um codigo
+     * publico aos outros, segundos de cada vez.
+     *
+     * @param  callable(): Checkout  $reserve
      */
-    private function withPromoLock(Cart $cart, callable $start): string
+    private function withPromoLock(Cart $cart, callable $reserve): Checkout
     {
         if ($cart->promo_code === null || trim($cart->promo_code) === '') {
-            return $start();
+            return $reserve();
         }
 
         $code = PromoCode::normalizeCode($cart->promo_code);
         $promoCode = PromoCode::query()->where('code', $code)->first();
 
         if ($promoCode === null || ! $promoCode->isLimited()) {
-            return $start();
+            return $reserve();
         }
 
         $lock = Cache::lock('shop-promo:'.$code, StripeCheckout::LOCK_SECONDS);
@@ -162,7 +180,7 @@ class CheckoutService
         }
 
         try {
-            return $start();
+            return $reserve();
         } finally {
             $lock->release();
         }
@@ -172,7 +190,7 @@ class CheckoutService
      * @param  array{name: string, email: string, phone: string, nif: string|null}  $customer
      * @param  array{line1: string, line2: string|null, postal_code: string, city: string}  $address
      */
-    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash = null): string
+    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash = null, ?string $wideHash = null): string
     {
         // Ja pago vem primeiro: quem pagou (ou gerou a referencia) e voltou
         // atras vai ver essa compra, mesmo que um preco tenha mudado entretanto.
@@ -182,6 +200,57 @@ class CheckoutService
             return url(LocalizedUrl::path("/compra/{$paid->token}", $locale));
         }
 
+        $checkout = $this->withPromoLock($cart, fn (): Checkout => $this->reserve($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, $ipHash, $wideHash));
+
+        // A compra nova ja existe (e segura o codigo): se a anterior nao se
+        // deixar expirar, ou afinal foi paga, a nova nao chega a abrir.
+        try {
+            $paid = $this->expire($previous);
+        } catch (Throwable $exception) {
+            $checkout->update(['status' => 'expired']);
+
+            throw $exception;
+        }
+
+        if ($paid !== null) {
+            $checkout->update(['status' => 'expired']);
+
+            return url(LocalizedUrl::path("/compra/{$paid->token}", $locale));
+        }
+
+        // Quem paga com a sessao aberta fica com a lingua em que paga.
+        if ($account !== null) {
+            $this->customers->rememberLocale($account, $locale);
+        }
+
+        try {
+            return $this->stripeCheckout->startForCheckout(
+                $checkout,
+                url(LocalizedUrl::path("/compra/{$checkout->token}", $locale)),
+                url(LocalizedUrl::path('/finalizar', $locale)),
+            );
+        } catch (StripeException $exception) {
+            $checkout->update(['status' => 'expired']);
+
+            // O que o Stripe diz sobe para o report(), mas sem os dados do
+            // cliente: o Stripe pode repetir o email que recebeu.
+            throw $exception->withoutPersonalData([
+                $customer['email'], $customer['phone'], $customer['name'], $customer['nif'],
+                $address['line1'], $address['line2'], $address['city'], $address['postal_code'],
+            ]);
+        }
+    }
+
+    /**
+     * As contas, as regras e a compra congelada, sem pedidos ao Stripe: e o
+     * que corre debaixo do cadeado do codigo. A compra nasce ja com o prazo
+     * da sessao, que e o que a faz contar como um uso do codigo.
+     *
+     * @param  array{name: string, email: string, phone: string, nif: string|null}  $customer
+     * @param  array{line1: string, line2: string|null, postal_code: string, city: string}  $address
+     */
+    private function reserve(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash, ?string $wideHash): Checkout
+    {
         $quote = $this->quoter->quote($cart, $customer['email']);
 
         if (! $quote->canCheckout()) {
@@ -198,38 +267,38 @@ class CheckoutService
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.total_changed')]);
         }
 
-        $this->ensureFewUnpaid($ipHash, $cart);
-
-        $paid = $this->expire($previous);
-
-        if ($paid !== null) {
-            return url(LocalizedUrl::path("/compra/{$paid->token}", $locale));
+        // Um codigo de boas-vindas por casa (WelcomeHousehold): um dominio
+        // catch-all dava um codigo por cada endereco inventado (revisao de
+        // seguranca de 2026-12-10).
+        if ($quote->promoStatus === 'applied' && $quote->promoCodeId !== null
+            && PromoCode::query()->whereKey($quote->promoCodeId)->value('channel') === PromoCode::CHANNEL_WELCOME
+            && $this->welcome->alreadyUsed($address, $customer['phone'], $cart->id)) {
+            throw ValidationException::withMessages(['promo_code' => trans('store.checkout.errors.welcome_used')]);
         }
 
-        // Quem paga com a sessao aberta fica com a lingua em que paga.
-        if ($account !== null) {
-            $this->customers->rememberLocale($account, $locale);
-        }
+        $this->ensureFewUnpaid($ipHash, $wideHash, $cart);
 
-        $checkout = Checkout::query()->create([
+        $lines = array_map(fn (QuoteLine $line): array => [
+            'variant_id' => $line->variant->id,
+            'product_name' => $line->productName,
+            'variant_label' => $line->variantLabel,
+            'sku' => $line->sku,
+            'qty' => $line->qty,
+            'unit_price_cents' => $line->unitCents,
+            'personalization_surcharge_cents' => $line->surchargeCents,
+            'line_total_cents' => $line->lineCents,
+            'vat_rate' => $line->vatRate,
+            'personalization' => $line->personalization,
+            'fulfillment_mode' => $line->mode,
+            'image_url' => $line->imageUrl,
+        ], $quote->lines);
+
+        return Checkout::query()->create([
             'user_id' => $account?->id,
             'marketing_opt_out' => $marketingOptOut,
             'token' => Str::random(64),
             'cart_id' => $cart->id,
-            'items_snapshot' => array_map(fn (QuoteLine $line): array => [
-                'variant_id' => $line->variant->id,
-                'product_name' => $line->productName,
-                'variant_label' => $line->variantLabel,
-                'sku' => $line->sku,
-                'qty' => $line->qty,
-                'unit_price_cents' => $line->unitCents,
-                'personalization_surcharge_cents' => $line->surchargeCents,
-                'line_total_cents' => $line->lineCents,
-                'vat_rate' => $line->vatRate,
-                'personalization' => $line->personalization,
-                'fulfillment_mode' => $line->mode,
-                'image_url' => $line->imageUrl,
-            ], $quote->lines),
+            'items_snapshot' => $lines,
             'customer' => $customer,
             'shipping_address' => [
                 'name' => $customer['name'],
@@ -248,29 +317,18 @@ class CheckoutService
             'total_cents' => $quote->totalCents,
             'locale' => $locale,
             'status' => 'open',
+            'expires_at' => StripeCheckout::sessionExpiry($quote->promoCodeId),
             'ip_hash' => $ipHash,
+            'ip_wide_hash' => $wideHash,
+            // Se a sessao oferece o Multibanco (MultibancoPolicy): decidido
+            // aqui, com as contas de agora, e gravado para os tetos contarem
+            // so as sessoes que podem vir a ser encomendas por pagar.
+            'multibanco' => $this->multibanco->refusal($lines, $ipHash, $wideHash, $cart->id) === null,
             // O clique num email que o carrinho trazia, tal e qual: a janela
             // conta-se do pagamento, que pode vir dias depois (o Multibanco),
             // e e o App\Marketing\Attribution que a ve.
             'attribution' => $cart->attribution,
         ]);
-
-        try {
-            return $this->stripeCheckout->startForCheckout(
-                $checkout,
-                url(LocalizedUrl::path("/compra/{$checkout->token}", $locale)),
-                url(LocalizedUrl::path('/finalizar', $locale)),
-            );
-        } catch (StripeException $exception) {
-            $checkout->update(['status' => 'expired']);
-
-            // O que o Stripe diz sobe para o report(), mas sem os dados do
-            // cliente: o Stripe pode repetir o email que recebeu.
-            throw $exception->withoutPersonalData([
-                $customer['email'], $customer['phone'], $customer['name'], $customer['nif'],
-                $address['line1'], $address['line2'], $address['city'], $address['postal_code'],
-            ]);
-        }
     }
 
     /**

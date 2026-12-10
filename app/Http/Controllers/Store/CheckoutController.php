@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Shop\CartPresenter;
 use App\Shop\CartService;
 use App\Shop\CheckoutService;
+use App\Shop\MultibancoPolicy;
 use App\Store\Seo;
 use App\Stripe\StripeException;
 use App\Support\ClientIp;
@@ -32,6 +33,7 @@ class CheckoutController extends Controller
 {
     public function __construct(
         private CartService $carts,
+        private MultibancoPolicy $multibanco,
     ) {}
 
     public function show(Request $request): Response|RedirectResponse
@@ -54,6 +56,15 @@ class CheckoutController extends Controller
                 : ($current === null ? null : $this->lastCustomer($current)),
             'account' => $account === null ? null : ['email' => $account->email],
             'marketing_opt_out' => $account?->marketing_opt_out_at !== null,
+            // Porque o Multibanco nao vai aparecer na pagina do Stripe, ou
+            // null (MultibancoPolicy). O "Pagar" decide outra vez, com as
+            // contas desse momento.
+            'multibanco_notice' => MultibancoPolicy::message($this->multibanco->refusal(
+                MultibancoPolicy::linesOf($cart['lines']),
+                CheckoutService::ipHash(ClientIp::key($request)),
+                CheckoutService::ipHash(ClientIp::wideKey($request)),
+                $current?->id,
+            )),
         ])->withViewData(['seo' => Seo::make(
             path: '/finalizar',
             title: trans('store.checkout.title'),
@@ -169,6 +180,7 @@ class CheckoutController extends Controller
                 $account,
                 $request->marketingOptOut(),
                 ClientIp::key($request),
+                ClientIp::wideKey($request),
             );
         } catch (ValidationException $exception) {
             // As contas mudaram (um preco, o stock, ou um codigo pessoal que

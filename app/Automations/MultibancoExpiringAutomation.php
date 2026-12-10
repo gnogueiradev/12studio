@@ -71,6 +71,9 @@ class MultibancoExpiringAutomation extends Automation
             ->where('payment_status', 'pending')
             ->whereIn('sales_channel', ['website', 'manual'])
             ->whereNotNull('multibanco_reference')
+            // Calada: demasiadas por pagar na mesma caixa de correio
+            // (CheckoutCompletion; revisao de seguranca de 2026-12-10).
+            ->where('mail_muted', false)
             ->whereIn('id', Checkout::query()->whereNotNull('order_id')->select('order_id'))
             ->orderBy('id')
             ->get();
@@ -103,6 +106,7 @@ class MultibancoExpiringAutomation extends Automation
         return $order !== null
             && $order->status === 'pending_payment'
             && $order->payment_status === 'pending'
+            && ! $order->mail_muted
             && MultibancoReference::current($order) !== null;
     }
 
