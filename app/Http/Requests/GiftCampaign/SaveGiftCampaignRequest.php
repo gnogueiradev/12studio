@@ -120,7 +120,43 @@ class SaveGiftCampaignRequest extends AdminFormRequest
             'tiers.max' => 'Uma campanha tem no máximo '.self::MAX_TIERS.' escalões.',
             'tiers.*.min.min' => 'O valor mínimo de um escalão tem de ser maior que zero.',
             'tiers.*.variant_ids.required' => 'Cada escalão precisa de pelo menos um brinde.',
-            'tiers.*.variant_ids.max' => 'Cada escalão tem no máximo '.self::MAX_VARIANTS_PER_TIER.' brindes à escolha.',        ];
+            'tiers.*.variant_ids.max' => 'Cada escalão tem no máximo '.self::MAX_VARIANTS_PER_TIER.' brindes à escolha.',
+        ];
+    }
+
+    /**
+     * Os campos validados na forma que o GiftCampaignService::save recebe.
+     * Sem `is_active` quando nao veio: a campanha fica como estava.
+     *
+     * @return array{name: string, starts_at: string, ends_at: string, is_active?: bool, tiers: list<array{min: string, variant_ids: list<int>}>}
+     */
+    public function campaignData(): array
+    {
+        $validated = $this->validated();
+        $tiers = [];
+
+        foreach ((array) $validated['tiers'] as $tier) {
+            $ids = [];
+
+            foreach ((array) $tier['variant_ids'] as $id) {
+                $ids[] = (int) $id;
+            }
+
+            $tiers[] = ['min' => (string) $tier['min'], 'variant_ids' => $ids];
+        }
+
+        $data = [
+            'name' => (string) $validated['name'],
+            'starts_at' => (string) $validated['starts_at'],
+            'ends_at' => (string) $validated['ends_at'],
+            'tiers' => $tiers,
+        ];
+
+        if (array_key_exists('is_active', $validated)) {
+            $data['is_active'] = (bool) $validated['is_active'];
+        }
+
+        return $data;
     }
 
     /** A variante existe e nao esta arquivada (nem ela, nem o produto). */
@@ -129,7 +165,8 @@ class SaveGiftCampaignRequest extends AdminFormRequest
         return function (string $attribute, mixed $value, Closure $fail): void {
             $variant = Variant::query()->with('product')->find((int) $value);
 
-            if ($variant === null || $variant->product === null) {
+            // Um produto apagado (product_delete) continua na relacao: conta como inexistente.
+            if ($variant === null || $variant->product->trashed()) {
                 $fail("A variante {$value} não existe.");
 
                 return;

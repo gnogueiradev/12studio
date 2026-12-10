@@ -10,6 +10,7 @@ use App\Models\GiftCampaignTier;
 use App\Models\Variant;
 use App\Support\LisbonTime;
 use App\Support\Money;
+use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -55,7 +56,7 @@ class GiftCampaignController extends Controller
 
     public function store(SaveGiftCampaignRequest $request): RedirectResponse
     {
-        $campaign = $this->campaigns->save($request->validated());
+        $campaign = $this->campaigns->save($request->campaignData());
 
         $this->toast('Campanha criada.');
 
@@ -87,7 +88,7 @@ class GiftCampaignController extends Controller
 
     public function update(SaveGiftCampaignRequest $request, GiftCampaign $giftCampaign): RedirectResponse
     {
-        $this->campaigns->save($request->validated(), $giftCampaign);
+        $this->campaigns->save($request->campaignData(), $giftCampaign);
 
         $this->toast('Campanha atualizada.');
 
@@ -95,7 +96,7 @@ class GiftCampaignController extends Controller
     }
 
     /** "2027-01-10T09:00" em hora de Lisboa, para o datetime-local. */
-    private static function local(\Carbon\CarbonInterface $at): string
+    private static function local(CarbonInterface $at): string
     {
         return str_replace(' ', 'T', (string) LisbonTime::format($at));
     }
@@ -110,20 +111,19 @@ class GiftCampaignController extends Controller
     {
         $current = $campaign === null ? [] : $campaign->tiers->flatMap->variants->pluck('id')->all();
 
-        return Variant::query()
+        return array_values(Variant::query()
             ->with(['product', 'color', 'material'])
             ->whereHas('product')
             ->where(fn ($query) => $query
-                ->where(fn ($q) => $q->where('active', true)->whereHas('product', fn ($p) => $p->where('status', '!=', 'archived')))
+                ->where(fn ($q) => $q->where('active', true)->whereHas('product', fn ($p) => $p->where('status', '!=', 'archived')->whereNull('deleted_at')))
                 ->orWhereIn('id', $current))
             ->get()
             ->sortBy(fn (Variant $variant): string => GiftCampaignService::label($variant))
             ->map(fn (Variant $variant): array => [
                 'id' => $variant->id,
                 'label' => GiftCampaignService::label($variant),
-                'archived' => ! $variant->active || $variant->product->status === 'archived',
+                'archived' => ! $variant->active || $variant->product->status === 'archived' || $variant->product->trashed(),
             ])
-            ->values()
-            ->all();
+            ->all());
     }
 }

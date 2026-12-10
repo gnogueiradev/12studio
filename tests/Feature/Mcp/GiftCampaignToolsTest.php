@@ -212,6 +212,33 @@ class GiftCampaignToolsTest extends TestCase
         $this->assertTrue($campaign->is_active);
     }
 
+    public function test_reviving_an_ended_active_campaign_needs_confirmation(): void
+    {
+        // Ligada e ja terminada: mudar o fim para o futuro torna-a a pôr em vigor.
+        $campaign = GiftCampaign::factory()->ended()->withTier(4000, $this->variant)->create(['name' => 'Lançamento']);
+        $args = $this->args(['id' => $campaign->id, 'starts_at' => '2027-01-01 00:00', 'ends_at' => '2027-01-31 23:59']);
+
+        $token = $this->ask(GiftCampaignSaveTool::class, $args);
+        $this->assertSame('ended', $campaign->refresh()->state());
+
+        $this->writer()->tool(GiftCampaignSaveTool::class, [...$args, 'confirmacao' => $token])->assertOk();
+        $this->assertSame('running', $campaign->refresh()->state());
+    }
+
+    public function test_ended_campaign_kept_in_the_past_saves_in_one_call(): void
+    {
+        $campaign = GiftCampaign::factory()->ended()->withTier(4000, $this->variant)->create();
+
+        $this->writer()->tool(GiftCampaignSaveTool::class, $this->args([
+            'id' => $campaign->id,
+            'name' => 'Arquivo',
+            'starts_at' => '2026-12-01 00:00',
+            'ends_at' => '2026-12-31 23:59',
+        ]))->assertOk();
+
+        $this->assertSame('Arquivo', $campaign->refresh()->name);
+    }
+
     public function test_deactivate_is_one_call(): void
     {
         $campaign = GiftCampaign::factory()->running()->withTier(4000, $this->variant)->create();

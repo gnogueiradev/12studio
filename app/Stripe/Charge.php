@@ -122,7 +122,7 @@ final readonly class Charge
             qty: (int) $line['qty'],
             lineTotalCents: (int) $line['line_total_cents'],
             variant: $variants->get($line['variant_id'] ?? 0),
-        ), array_values($snapshot));
+        ), $snapshot);
 
         $summary = array_map(fn (array $line): string => sprintf(
             '%d× %s',

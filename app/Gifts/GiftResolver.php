@@ -47,13 +47,12 @@ class GiftResolver
         /** @var array<int, list<Variant>> $available por id do escalao */
         $available = [];
         foreach ($tiers as $tier) {
-            $available[$tier->id] = $tier->variants
+            $available[$tier->id] = array_values($tier->variants
                 ->filter(fn (Variant $variant): bool => Buyable::check(
                     $variant, 1, $forSale[$variant->id] ?? false, $takenByVariant[$variant->id] ?? 0,
                 )->ok)
                 ->sortBy([fn (Variant $x, Variant $y): int => [$x->product->sort_order, $x->id] <=> [$y->product->sort_order, $y->id]])
-                ->values()
-                ->all();
+                ->all());
         }
 
         $withOptions = $tiers->filter(fn (GiftCampaignTier $tier): bool => $available[$tier->id] !== []);

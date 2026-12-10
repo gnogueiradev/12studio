@@ -33,7 +33,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
  */
 #[Name('gift_campaign_save')]
 #[Title('Gravar uma campanha de brinde')]
-#[Description('Cria (sem "id") ou altera (com "id") uma campanha de brinde por valor de compra. Não liga nem desliga: uma campanha nova nasce desligada; para ligar usa gift_campaign_set_active. "starts_at" e "ends_at" em hora de Lisboa, "AAAA-MM-DD HH:MM" (o fim é exclusivo). "tiers": 1 a 5 escalões, cada um com "min" (valor mínimo em euros, "40,00") e "variant_ids" (1 a 12 variantes à venda; uma = brinde fixo, várias = o cliente escolhe). Os escalões substituem os que lá estiverem. Numa campanha desligada, ou já terminada, grava logo. Numa campanha LIGADA que ainda não acabou são dois passos: 1) Sem "confirmacao": devolve o que ficaria gravado ("would_save"), as variantes que hoje não seriam oferecidas ("unavailable") e uma "confirmacao" — e NÃO grava nada. Mostra isso ao dono. 2) Só se o dono disser claramente que sim, repete a chamada com os MESMOS dados e essa "confirmacao". A confirmação vale uma vez, durante 10 minutos; com outros dados recusa e nada muda. "unavailable" é um aviso, não uma recusa: a disponibilidade muda com o stock.')]
+#[Description('Cria (sem "id") ou altera (com "id") uma campanha de brinde por valor de compra. Não liga nem desliga: uma campanha nova nasce desligada; para ligar usa gift_campaign_set_active. "starts_at" e "ends_at" em hora de Lisboa, "AAAA-MM-DD HH:MM" (o fim é exclusivo). "tiers": 1 a 5 escalões, cada um com "min" (valor mínimo em euros, "40,00") e "variant_ids" (1 a 12 variantes à venda; uma = brinde fixo, várias = o cliente escolhe). Os escalões substituem os que lá estiverem. Numa campanha desligada, ou terminada que continua no passado, grava logo. Numa campanha LIGADA que ainda não acabou, ou que as datas novas voltam a pôr em vigor, são dois passos: 1) Sem "confirmacao": devolve o que ficaria gravado ("would_save"), as variantes que hoje não seriam oferecidas ("unavailable") e uma "confirmacao" — e NÃO grava nada. Mostra isso ao dono. 2) Só se o dono disser claramente que sim, repete a chamada com os MESMOS dados e essa "confirmacao". A confirmação vale uma vez, durante 10 minutos; com outros dados recusa e nada muda. "unavailable" é um aviso, não uma recusa: a disponibilidade muda com o stock.')]
 #[IsDestructive(false)]
 class GiftCampaignSaveTool extends WriteTool
 {
@@ -80,21 +80,24 @@ class GiftCampaignSaveTool extends WriteTool
         }
 
         // Sem `is_active`: aqui nao se liga nem desliga, fica como esta.
-        $data = $this->runner->validate(
+        $data = $this->runner->resolve(
             SaveGiftCampaignRequest::class,
             Arr::only($request->all(), ['name', 'starts_at', 'ends_at', 'tiers']),
             $user,
             $campaign === null ? [] : ['giftCampaign' => $campaign],
-        );
+        )->campaignData();
 
         $after = [
-            'name' => (string) $data['name'],
-            'starts_at' => (string) $data['starts_at'],
-            'ends_at' => (string) $data['ends_at'],
+            'name' => $data['name'],
+            'starts_at' => $data['starts_at'],
+            'ends_at' => $data['ends_at'],
             'tiers' => GiftCampaignService::normalizedTiers($data['tiers']),
         ];
 
-        if ($campaign !== null && $campaign->is_active && $campaign->ends_at->isFuture()) {
+        // Ligada e ainda por acabar, OU ligada e a passar a ter um fim no
+        // futuro (uma terminada que volta a vigorar): o dono tem de dizer que sim.
+        if ($campaign !== null && $campaign->is_active
+            && ($campaign->ends_at->isFuture() || LisbonTime::parse($after['ends_at'])->isFuture())) {
             $fingerprint = $this->fingerprint($campaign, $after, $user);
             $confirmation = $request->get('confirmacao');
 
@@ -168,6 +171,7 @@ class GiftCampaignSaveTool extends WriteTool
     {
         return hash('sha256', json_encode([
             'id' => $campaign->id,
+            'is_active' => $campaign->is_active,
             ...$after,
             'user' => $user->getKey(),
             'token' => CurrentToken::id($user),

@@ -3,7 +3,6 @@
 namespace App\Gifts;
 
 use App\Models\GiftCampaign;
-use App\Models\GiftCampaignTier;
 use App\Models\OrderItem;
 use App\Models\Variant;
 use App\Shop\Buyable;
@@ -120,7 +119,7 @@ class GiftCampaignService
             foreach ($tier['variant_ids'] as $variantId) {
                 $variant = $variants->get($variantId);
 
-                if ($variant === null || $variant->product === null) {
+                if ($variant === null) {
                     continue;
                 }
 
@@ -159,7 +158,7 @@ class GiftCampaignService
         }, $tiers);
         usort($out, fn (array $a, array $b): int => $a['min_cents'] <=> $b['min_cents']);
 
-        return array_values($out);
+        return $out;
     }
 
     /**
@@ -169,15 +168,16 @@ class GiftCampaignService
      */
     public static function tiersOf(GiftCampaign $campaign): array
     {
-        return $campaign->tiers()->with('variants:id')->get()
-            ->map(function (GiftCampaignTier $tier): array {
-                $ids = $tier->variants->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
-                sort($ids);
+        $out = [];
 
-                return ['min_cents' => (int) $tier->min_cents, 'variant_ids' => $ids];
-            })
-            ->values()
-            ->all();
+        foreach ($campaign->tiers()->with('variants:id')->get() as $tier) {
+            $ids = $tier->variants->map(fn (Variant $variant): int => $variant->id)->all();
+            sort($ids);
+
+            $out[] = ['min_cents' => $tier->min_cents, 'variant_ids' => $ids];
+        }
+
+        return $out;
     }
 
     /** Brindes em encomendas pagas e nao canceladas. */

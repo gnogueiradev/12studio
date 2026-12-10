@@ -196,6 +196,18 @@ class GiftCampaignServiceTest extends TestCase
         ])));
     }
 
+    public function test_variant_of_deleted_product_is_refused(): void
+    {
+        // product_delete: o produto sai das listas, mas a relacao da variante
+        // continua a encontra-lo (withTrashed).
+        $variant = Variant::factory()->create();
+        $variant->product->delete();
+
+        $this->assertInvalid('tiers.0.variant_ids.0', 'não existe', fn () => $this->validate($this->input([
+            'tiers' => [['min' => '40', 'variant_ids' => [$variant->id]]],
+        ])));
+    }
+
     public function test_unknown_variant_is_refused(): void
     {
         $this->assertInvalid('tiers.0.variant_ids.0', 'não existe', fn () => $this->validate($this->input([

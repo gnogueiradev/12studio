@@ -5,7 +5,6 @@ namespace Tests\Feature\Gifts;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\GiftCampaign;
-use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\Variant;
 use App\Shop\CartQuoter;

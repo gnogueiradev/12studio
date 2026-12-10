@@ -58,7 +58,7 @@ final class GiftCampaignPresenter
 
                     return [
                         'id' => $variant->id,
-                        'product' => $variant->product?->name,
+                        'product' => $variant->product->name,
                         'variant' => CartQuoter::variantLabel($variant),
                         'available' => $reason === null,
                         'reason' => $reason,
@@ -88,12 +88,12 @@ final class GiftCampaignPresenter
             'ends_at' => $endsAt,
             'tiers' => array_map(fn (array $tier): array => [
                 'min' => McpFormat::money($tier['min_cents']),
-                'variants' => array_values(array_map(fn (int $id): array => [
+                'variants' => array_map(fn (int $id): array => [
                     'id' => $id,
-                    'label' => ($variant = $variants->get($id)) instanceof Variant && $variant->product !== null
+                    'label' => ($variant = $variants->get($id)) instanceof Variant
                         ? GiftCampaignService::label($variant)
                         : null,
-                ], $tier['variant_ids'])),
+                ], $tier['variant_ids']),
             ], $tiers),
         ];
     }
