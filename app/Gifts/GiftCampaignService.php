@@ -3,6 +3,7 @@
 namespace App\Gifts;
 
 use App\Models\GiftCampaign;
+use App\Models\GiftCampaignTier;
 use App\Models\OrderItem;
 use App\Models\Variant;
 use App\Shop\Buyable;
@@ -40,15 +41,9 @@ class GiftCampaignService
                 'is_active' => (bool) ($validated['is_active'] ?? $campaign->is_active ?? false),
             ])->save();
 
-            $tiers = array_map(fn (array $tier): array => [
-                'min_cents' => Money::fromDecimal((string) $tier['min']),
-                'variant_ids' => array_values(array_unique(array_map('intval', $tier['variant_ids']))),
-            ], $validated['tiers']);
-            usort($tiers, fn (array $a, array $b): int => $a['min_cents'] <=> $b['min_cents']);
-
             $campaign->tiers()->delete();
 
-            foreach ($tiers as $order => $tier) {
+            foreach (self::normalizedTiers($validated['tiers']) as $order => $tier) {
                 $campaign->tiers()->create([
                     'min_cents' => $tier['min_cents'],
                     'sort_order' => $order,
@@ -102,17 +97,38 @@ class GiftCampaignService
      */
     public function unavailable(GiftCampaign $campaign): array
     {
-        $tiers = $campaign->tiers()->with(['variants.product', 'variants.color', 'variants.material'])->get();
-        $forSale = Buyable::forSale($tiers->flatMap->variants);
+        return $this->unavailableFor(self::tiersOf($campaign));
+    }
+
+    /**
+     * O mesmo, para escaloes ainda por gravar (o primeiro passo do MCP).
+     *
+     * @param  list<array{min_cents: int, variant_ids: list<int>}>  $tiers
+     * @return list<array{tier_min_cents: int, variant_id: int, label: string, reason: string}>
+     */
+    public function unavailableFor(array $tiers): array
+    {
+        $variants = Variant::query()
+            ->with(['product', 'color', 'material'])
+            ->whereIn('id', array_merge([], ...array_column($tiers, 'variant_ids')))
+            ->get()
+            ->keyBy('id');
+        $forSale = Buyable::forSale($variants->values());
         $out = [];
 
         foreach ($tiers as $tier) {
-            foreach ($tier->variants as $variant) {
+            foreach ($tier['variant_ids'] as $variantId) {
+                $variant = $variants->get($variantId);
+
+                if ($variant === null || $variant->product === null) {
+                    continue;
+                }
+
                 $check = Buyable::check($variant, 1, $forSale[$variant->id] ?? false);
 
                 if (! $check->ok) {
                     $out[] = [
-                        'tier_min_cents' => $tier->min_cents,
+                        'tier_min_cents' => $tier['min_cents'],
                         'variant_id' => $variant->id,
                         'label' => self::label($variant),
                         'reason' => (string) $check->reason,
@@ -122,6 +138,46 @@ class GiftCampaignService
         }
 
         return $out;
+    }
+
+    /**
+     * Os escaloes do formulario numa forma unica: minimo em centimos, sem
+     * variantes repetidas e ids por ordem, escaloes do mais baixo para o mais
+     * alto. E a forma que se grava, que se audita e que a confirmacao do MCP
+     * assina.
+     *
+     * @param  array<int, array{min: string|int|float, variant_ids: array<int, int|string>}>  $tiers
+     * @return list<array{min_cents: int, variant_ids: list<int>}>
+     */
+    public static function normalizedTiers(array $tiers): array
+    {
+        $out = array_map(function (array $tier): array {
+            $ids = array_values(array_unique(array_map('intval', $tier['variant_ids'])));
+            sort($ids);
+
+            return ['min_cents' => Money::fromDecimal((string) $tier['min']), 'variant_ids' => $ids];
+        }, $tiers);
+        usort($out, fn (array $a, array $b): int => $a['min_cents'] <=> $b['min_cents']);
+
+        return array_values($out);
+    }
+
+    /**
+     * Os escaloes gravados, na forma do `normalizedTiers`.
+     *
+     * @return list<array{min_cents: int, variant_ids: list<int>}>
+     */
+    public static function tiersOf(GiftCampaign $campaign): array
+    {
+        return $campaign->tiers()->with('variants:id')->get()
+            ->map(function (GiftCampaignTier $tier): array {
+                $ids = $tier->variants->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+                sort($ids);
+
+                return ['min_cents' => (int) $tier->min_cents, 'variant_ids' => $ids];
+            })
+            ->values()
+            ->all();
     }
 
     /** Brindes em encomendas pagas e nao canceladas. */

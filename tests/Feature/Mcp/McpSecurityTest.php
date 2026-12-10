@@ -111,6 +111,7 @@ class McpSecurityTest extends TestCase
             'email_appearance_get',
             'automations_list',
             'campaigns_list', 'campaign_get',
+            'gift_campaigns_list', 'gift_campaign_get',
             'etsy_status', 'etsy_user_get', 'etsy_listings_list', 'etsy_listing_get',
             'etsy_taxonomy', 'etsy_market_listings', 'etsy_market_shops', 'etsy_reviews_list',
             'etsy_shipping_list', 'etsy_sections_list',
@@ -129,7 +130,9 @@ class McpSecurityTest extends TestCase
 
         $tools = collect($this->mcp($token, $this->listTools())->assertOk()->json('result.tools'))->keyBy('name');
 
-        $this->assertCount(104, $tools);
+        $this->assertCount(108, $tools);
+        // Mexer numa campanha de brinde nao apaga nada: so liga, desliga ou grava.
+        $this->assertFalse($tools['gift_campaign_set_active']['annotations']['destructiveHint'] ?? true);
         $this->assertFalse($tools['variant_update']['annotations']['readOnlyHint'] ?? false);
         // Arquivar e apagar levam o aviso de destrutivo; editar um preco nao.
         $this->assertTrue($tools['product_archive']['annotations']['destructiveHint'] ?? false);

@@ -40,6 +40,8 @@ use App\Mcp\Tools\Etsy\EtsyUserGetTool;
 use App\Mcp\Tools\Read\AutomationsListTool;
 use App\Mcp\Tools\Read\CampaignGetTool;
 use App\Mcp\Tools\Read\CampaignsListTool;
+use App\Mcp\Tools\Read\GiftCampaignGetTool;
+use App\Mcp\Tools\Read\GiftCampaignsListTool;
 use App\Mcp\Tools\Read\CategoriesListTool;
 use App\Mcp\Tools\Read\ColorsListTool;
 use App\Mcp\Tools\Read\ContactGetTool;
@@ -71,6 +73,8 @@ use App\Mcp\Tools\Write\CampaignCancelTool;
 use App\Mcp\Tools\Write\CampaignSaveDraftTool;
 use App\Mcp\Tools\Write\CampaignScheduleTool;
 use App\Mcp\Tools\Write\CampaignSendTestTool;
+use App\Mcp\Tools\Write\GiftCampaignSaveTool;
+use App\Mcp\Tools\Write\GiftCampaignSetActiveTool;
 use App\Mcp\Tools\Write\Catalog\CategoryCreateTool;
 use App\Mcp\Tools\Write\Catalog\CategoryUpdateTool;
 use App\Mcp\Tools\Write\Catalog\ColorCreateTool;
@@ -212,6 +216,8 @@ TXT;
         // Campanhas de email — leitura
         CampaignsListTool::class,
         CampaignGetTool::class,
+        GiftCampaignsListTool::class,
+        GiftCampaignGetTool::class,
         // Etsy — leitura
         EtsyStatusTool::class,
         EtsyUserGetTool::class,
@@ -298,6 +304,8 @@ TXT;
         CampaignSendTestTool::class,
         CampaignScheduleTool::class,
         CampaignCancelTool::class,
+        GiftCampaignSaveTool::class,
+        GiftCampaignSetActiveTool::class,
     ];
 
     /**
