@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Email\Templates\TemplateCatalog;
 use App\Images\ImageVariants;
 use App\Jobs\GenerateImageVariants;
+use App\Models\EmailTemplate;
 use App\Models\Media;
+use App\Models\Newsletter;
 use App\Models\Page;
 use App\PageBuilder\PageDocument;
 use Illuminate\Http\UploadedFile;
@@ -17,7 +20,8 @@ use Throwable;
 /**
  * A biblioteca de imagens dos blocos da montra. Carregar grava no disco
  * `public` e poe as versoes reduzidas na fila (as mesmas das fotografias de
- * produto); apagar recusa uma imagem que alguma pagina ou o tema ainda usam.
+ * produto); apagar recusa uma imagem que alguma pagina, o tema ou um email
+ * ainda usam.
  */
 class MediaService
 {
@@ -64,63 +68,166 @@ class MediaService
     }
 
     /**
-     * Onde a imagem esta a ser usada: os nomes das paginas (rascunho ou
-     * publicado) e "Tema" se for o logotipo ou o favicon.
+     * Onde a imagem esta a ser usada, so os nomes: as paginas (rascunho ou
+     * publicado), "Tema" se for o logotipo ou o favicon, e os emails (layouts
+     * dos templates, modelos e campanhas).
      *
      * @return array<int, string>
      */
     public function usage(Media $media): array
     {
-        // O JSON dos blocos guarda a imagem como "image":12 — a procura por
-        // texto apanha-a sem abrir cada bloco.
-        $needle = '"image":'.$media->id;
-
-        $pages = Page::query()
-            ->where(fn ($query) => $query
-                ->where('draft_blocks', 'like', "%{$needle},%")
-                ->orWhere('draft_blocks', 'like', "%{$needle}}%")
-                ->orWhere('published_blocks', 'like', "%{$needle},%")
-                ->orWhere('published_blocks', 'like', "%{$needle}}%"))
-            ->pluck('name')
-            ->all();
-
-        // O fundo de um contentor guarda o id por dispositivo
-        // ("bg_image":{"desktop":12}): confirma-se na arvore das paginas que
-        // o JSON menciona.
-        $backgrounds = Page::query()
-            ->where(fn ($query) => $query
-                ->where('draft_blocks', 'like', '%"bg_image":%')
-                ->orWhere('published_blocks', 'like', '%"bg_image":%'))
-            ->get()
-            ->filter(fn (Page $page): bool => $this->usesBackground($page->draft_blocks, $media->id)
-                || $this->usesBackground($page->published_blocks ?? [], $media->id))
-            ->pluck('name')
-            ->all();
-
-        $pages = array_values(array_unique([...$pages, ...$backgrounds]));
-
-        $theme = $this->theme->values();
-        if (in_array($media->id, [$theme['logo'], $theme['favicon']], true)) {
-            $pages[] = 'Tema';
-        }
-
-        return $pages;
+        return array_values(array_unique(array_column($this->usages($media), 'label')));
     }
 
     /**
-     * @param  array<int, array<string, mixed>>  $tree
+     * O mesmo que o `usage`, com o tipo de cada sitio e o link do backoffice
+     * para la (a galeria de media mostra-os no detalhe).
+     *
+     * @return list<array{type: string, label: string, href: string|null}>
      */
-    private function usesBackground(array $tree, int $id): bool
+    public function usages(Media $media): array
     {
-        $used = false;
+        return $this->usageMap([$media->id])[$media->id];
+    }
 
-        PageDocument::walk($tree, function (array $node) use ($id, &$used): void {
-            if (($node['type'] ?? null) === 'container' && in_array($id, (array) ($node['style']['bg_image'] ?? []), true)) {
-                $used = true;
+    /**
+     * Os usos de varias imagens de uma vez: cada fonte le-se uma so vez, seja
+     * uma imagem ou cem (o apagar em lote da galeria).
+     *
+     * O JSON dos blocos guarda a imagem como "image":12 (e o fundo de um
+     * contentor por dispositivo, "bg_image":{"desktop":12}); as seccoes dos
+     * emails como "media_id":12. A procura por texto escolhe as linhas que
+     * podem usar alguma imagem; a arvore de cada uma confirma quais.
+     *
+     * @param  array<int, int>  $ids
+     * @return array<int, list<array{type: string, label: string, href: string|null}>>
+     */
+    public function usageMap(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        $map = array_fill_keys($ids, []);
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $add = function (array $found, string $type, string $label, ?string $href) use (&$map): void {
+            foreach (array_unique($found) as $id) {
+                if (array_key_exists($id, $map)) {
+                    $map[$id][] = ['type' => $type, 'label' => $label, 'href' => $href];
+                }
+            }
+        };
+
+        Page::query()
+            ->where(fn ($query) => $query
+                ->where('draft_blocks', 'like', '%"image":%')
+                ->orWhere('draft_blocks', 'like', '%"bg_image":%')
+                ->orWhere('published_blocks', 'like', '%"image":%')
+                ->orWhere('published_blocks', 'like', '%"bg_image":%'))
+            ->orderBy('id')
+            ->get(['id', 'name', 'draft_blocks', 'published_blocks'])
+            ->each(fn (Page $page) => $add(
+                [...self::pageMediaIds($page->draft_blocks), ...self::pageMediaIds($page->published_blocks ?? [])],
+                'page',
+                $page->name,
+                route('admin.montra.paginas.edit', $page, false),
+            ));
+
+        $theme = $this->theme->values();
+        $add(array_filter([$theme['logo'], $theme['favicon']]), 'theme', 'Tema', route('admin.montra.tema.edit', [], false));
+
+        // Os layouts dos emails do catalogo (uma linha por lingua) e os
+        // modelos de newsletter.
+        EmailTemplate::query()
+            ->where('content', 'like', '%"media_id":%')
+            ->orderBy('id')
+            ->get(['id', 'key', 'locale', 'type', 'name', 'content'])
+            ->each(function (EmailTemplate $template) use ($add): void {
+                if ($template->type === EmailTemplate::TYPE_BLOCKS) {
+                    $add(self::sectionMediaIds($template->content), 'email_model', 'Modelo de email «'.$template->name.'»', route('admin.marketing.templates.index', [], false));
+
+                    return;
+                }
+
+                $label = rescue(fn (): string => TemplateCatalog::get((string) $template->key)->label, (string) $template->key, false);
+                $locale = $template->locale === 'pt' ? '' : ' ('.strtoupper($template->locale).')';
+                $add(self::sectionMediaIds($template->content), 'email_template', "Email «{$label}»{$locale}", route('admin.marketing.templates.edit', (string) $template->key, false));
+            });
+
+        // As campanhas: as que ainda vao sair e as que ja sairam (o email que
+        // as pessoas tem na caixa aponta para o ficheiro). Uma cancelada antes
+        // de arrancar nunca saiu.
+        Newsletter::query()
+            ->where('sections', 'like', '%"media_id":%')
+            ->where(fn ($query) => $query
+                ->where('status', '!=', Newsletter::STATUS_CANCELLED)
+                ->orWhereNotNull('started_at'))
+            ->orderBy('id')
+            ->get(['id', 'subject', 'status', 'sections', 'started_at'])
+            ->each(fn (Newsletter $newsletter) => $add(
+                self::sectionMediaIds($newsletter->sections),
+                'campaign',
+                'Campanha «'.$newsletter->subject.'»',
+                route('admin.newsletter.edit', $newsletter, false),
+            ));
+
+        return $map;
+    }
+
+    /**
+     * Os ids de imagem de uma arvore de blocos: os campos "image" de qualquer
+     * bloco (tambem os itens de uma galeria e o conteudo de cada lingua) e o
+     * fundo dos contentores.
+     *
+     * @param  array<mixed>  $tree
+     * @return list<int>
+     */
+    private static function pageMediaIds(array $tree): array
+    {
+        $ids = [];
+
+        array_walk_recursive($tree, function (mixed $value, int|string $key) use (&$ids): void {
+            if ($key === 'image' && self::isId($value)) {
+                $ids[] = (int) $value;
             }
         });
 
-        return $used;
+        PageDocument::walk($tree, function (array $node) use (&$ids): void {
+            if (($node['type'] ?? null) === 'container') {
+                foreach ((array) ($node['style']['bg_image'] ?? []) as $id) {
+                    if (self::isId($id)) {
+                        $ids[] = (int) $id;
+                    }
+                }
+            }
+        });
+
+        return $ids;
+    }
+
+    /**
+     * Os "media_id" das seccoes de um email (as imagens e as colunas).
+     *
+     * @param  array<mixed>  $content
+     * @return list<int>
+     */
+    private static function sectionMediaIds(array $content): array
+    {
+        $ids = [];
+
+        array_walk_recursive($content, function (mixed $value, int|string $key) use (&$ids): void {
+            if ($key === 'media_id' && self::isId($value)) {
+                $ids[] = (int) $value;
+            }
+        });
+
+        return $ids;
+    }
+
+    private static function isId(mixed $value): bool
+    {
+        return is_int($value) || (is_string($value) && ctype_digit($value));
     }
 
     public function delete(Media $media): void
@@ -133,6 +240,39 @@ class MediaService
             ]);
         }
 
+        $this->remove($media);
+    }
+
+    /**
+     * Apaga as que nao estao em uso e devolve as que ficaram, com os sitios
+     * onde estao (os usos leem-se uma vez para todas).
+     *
+     * @param  iterable<Media>  $media
+     * @return list<array{media: Media, usage: array<int, string>}>
+     */
+    public function deleteMany(iterable $media): array
+    {
+        $media = collect($media);
+        $usage = $this->usageMap($media->pluck('id')->all());
+        $kept = [];
+
+        foreach ($media as $item) {
+            $labels = array_values(array_unique(array_column($usage[$item->id] ?? [], 'label')));
+
+            if ($labels !== []) {
+                $kept[] = ['media' => $item, 'usage' => $labels];
+
+                continue;
+            }
+
+            $this->remove($item);
+        }
+
+        return $kept;
+    }
+
+    private function remove(Media $media): void
+    {
         $media->delete();
 
         Storage::disk('public')->delete($media->path);

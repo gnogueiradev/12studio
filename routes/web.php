@@ -468,6 +468,9 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->whereIn('location', ['header', 'footer'])
             ->name('montra.menus.reset');
 
+        // A pagina antiga da biblioteca passou para a galeria de media
+        // (/admin/media); as rotas JSON e de escrita ficam com o mesmo nome,
+        // que o seletor de imagem do editor e a galeria usam.
         Route::get('montra/media', [Admin\Store\MediaController::class, 'index'])
             ->name('montra.media.index');
         Route::get('montra/media/lista', [Admin\Store\MediaController::class, 'list'])
@@ -479,6 +482,14 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('montra.media.update');
         Route::delete('montra/media/{media}', [Admin\Store\MediaController::class, 'destroy'])
             ->name('montra.media.destroy');
+
+        // A galeria de media: todas as imagens da loja (biblioteca e
+        // fotografias dos produtos) numa pagina. Carregar, o texto alternativo
+        // e apagar uma usam as rotas da biblioteca acima.
+        Route::get('media', [Admin\MediaGalleryController::class, 'index'])
+            ->name('media.index');
+        Route::delete('media/apagar', [Admin\MediaGalleryController::class, 'destroyMany'])
+            ->name('media.apagar');
 
         // O tema mexe na marca toda: so o dono.
         Route::middleware('owner')->group(function (): void {

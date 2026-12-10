@@ -8,8 +8,8 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { index as media } from '@/routes/admin/media';
 import { index as settings } from '@/routes/admin/montra';
-import { index as media } from '@/routes/admin/montra/media';
 import { edit as menus } from '@/routes/admin/montra/menus';
 import { index as pages } from '@/routes/admin/montra/paginas';
 import { edit as theme } from '@/routes/admin/montra/tema';
@@ -35,7 +35,14 @@ export function MontraNav({ current }: { current: Section }) {
     }[] = [
         { key: 'paginas', label: 'Páginas', href: pages().url, icon: FileText },
         { key: 'menus', label: 'Menus', href: menus().url, icon: MenuIcon },
-        { key: 'media', label: 'Imagens', href: media().url, icon: ImageIcon },
+        // A biblioteca vive na galeria de Media (fora da Montra); o
+        // separador fica, para quem a procura aqui.
+        {
+            key: 'media',
+            label: 'Imagens',
+            href: media({ query: { origem: 'biblioteca' } }).url,
+            icon: ImageIcon,
+        },
         ...(auth.can.manageStaff
             ? [
                   {
