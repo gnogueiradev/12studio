@@ -22,6 +22,11 @@ class ProfileController extends Controller
         return Inertia::render('settings/profile', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            // Na equipa so o dono muda o seu email, e ninguem se apaga: o
+            // dono desativa as contas em /admin/utilizadores (revisao de
+            // seguranca de 2026-12-10). As regras a serio estao nos requests.
+            'canChangeEmail' => ProfileUpdateRequest::canChangeEmail($request->user()),
+            'canDeleteAccount' => ! $request->user()->isStaff(),
         ]);
     }
 

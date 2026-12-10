@@ -3,6 +3,7 @@
 use App\Http\Controllers\McpOAuthMetadataController;
 use App\Http\Middleware\AnnounceMcpScopes;
 use App\Http\Middleware\EnsureOAuthRegistrationOpen;
+use App\Http\Middleware\ForceOAuthConsent;
 use App\Http\Middleware\NotifyOAuthApproval;
 use App\Http\Middleware\NotifyOAuthRegistration;
 use App\Mcp\Servers\StudioServer;
@@ -61,7 +62,12 @@ Route::middleware(['web', 'auth', 'admin', 'password.confirm'])
     ->prefix('oauth')
     ->name('passport.authorizations.')
     ->group(function (): void {
-        Route::get('authorize', [AuthorizationController::class, 'authorize'])->name('authorize');
+        // Sempre o ecra de consentimento: sem ele, um segundo pedido do
+        // mesmo cliente era aprovado sozinho num GET, sem o aviso do
+        // NotifyOAuthApproval (revisao de seguranca de 2026-12-10).
+        Route::get('authorize', [AuthorizationController::class, 'authorize'])
+            ->middleware(ForceOAuthConsent::class)
+            ->name('authorize');
         Route::post('authorize', [ApproveAuthorizationController::class, 'approve'])
             ->middleware(NotifyOAuthApproval::class)
             ->name('approve');

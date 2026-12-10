@@ -10,8 +10,12 @@ use Tests\TestCase;
 /**
  * Revisao de seguranca de 2026-11-27: o dono e os admins mexem em
  * encomendas, clientes, chaves de API e definicoes, e entravam so com a
- * password. Sem um segundo fator (codigo da app ou passkey) ficam presos na
- * pagina de Seguranca ate o ativarem. A equipa de producao fica de fora.
+ * password. Sem o codigo da app confirmado ficam presos na pagina de
+ * Seguranca ate o ativarem. A equipa de producao fica de fora.
+ *
+ * Revisao de seguranca de 2026-12-10: a passkey deixou de contar. O Fortify
+ * so pede o desafio a quem tem o codigo da app, e um admin so com passkey
+ * entrava pelo /login so com a password.
  *
  * Nos outros testes a regra esta desligada (phpunit.xml), para as factories
  * continuarem a criar admins sem 2FA.
@@ -49,19 +53,60 @@ class StaffTwoFactorRequiredTest extends TestCase
         $this->actingAs($admin)->get('/admin')->assertOk();
     }
 
-    public function test_an_admin_with_a_passkey_goes_in(): void
+    public function test_a_passkey_alone_does_not_count_as_the_second_factor(): void
     {
         $admin = User::factory()->admin()->create();
-        DB::table('passkeys')->insert([
-            'user_id' => $admin->id,
-            'name' => 'Portatil',
-            'credential_id' => 'cred-1',
-            'credential' => '{}',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        $this->addPasskey($admin);
 
-        $this->actingAs($admin)->get('/admin')->assertOk();
+        $this->actingAs($admin)->get('/admin')->assertRedirect(route('security.edit'));
+        $this->actingAs($admin)->get('/admin/clientes')->assertRedirect(route('security.edit'));
+    }
+
+    public function test_an_admin_with_only_a_passkey_logging_in_with_the_password_lands_on_the_security_page(): void
+    {
+        $owner = User::factory()->owner()->create([
+            'email' => 'dono@example.com',
+            'password' => 'password-roubada-123',
+        ]);
+        $this->addPasskey($owner);
+
+        $this->post('/login', ['email' => 'dono@example.com', 'password' => 'password-roubada-123'])
+            ->assertRedirect();
+
+        // Sem desafio (o Fortify so o pede a quem tem o codigo da app), mas
+        // o backoffice fica fechado ate o ativar — e a pagina nao.
+        $this->get('/admin')->assertRedirect(route('security.edit'));
+        $this->get('/admin/clientes')->assertRedirect(route('security.edit'));
+        $this->withSession(['auth.password_confirmed_at' => time()])
+            ->get(route('security.edit'))
+            ->assertOk();
+    }
+
+    public function test_an_admin_with_the_app_code_and_a_passkey_gets_the_challenge(): void
+    {
+        $owner = User::factory()->owner()->withTwoFactor()->create([
+            'email' => 'dono@example.com',
+            'password' => 'password-roubada-123',
+        ]);
+        $this->addPasskey($owner);
+
+        $this->post('/login', ['email' => 'dono@example.com', 'password' => 'password-roubada-123'])
+            ->assertRedirect(route('two-factor.login'));
+        $this->assertGuest('web');
+        $this->get('/admin')->assertRedirect();
+        $this->assertGuest('web');
+    }
+
+    public function test_an_admin_with_only_a_passkey_can_still_turn_on_the_app_code(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->addPasskey($admin);
+
+        $this->actingAs($admin)
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->post(route('two-factor.enable'))
+            ->assertSessionHasNoErrors();
+        $this->assertNotNull($admin->fresh()?->two_factor_secret);
     }
 
     public function test_an_admin_without_a_second_factor_can_still_set_it_up(): void
@@ -96,5 +141,17 @@ class StaffTwoFactorRequiredTest extends TestCase
         $admin = User::factory()->admin()->create();
 
         $this->actingAs($admin)->get('/admin')->assertOk();
+    }
+
+    private function addPasskey(User $user): void
+    {
+        DB::table('passkeys')->insert([
+            'user_id' => $user->id,
+            'name' => 'Portatil',
+            'credential_id' => 'cred-'.$user->id,
+            'credential' => '{}',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 }

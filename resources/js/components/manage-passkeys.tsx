@@ -48,7 +48,7 @@ export default function ManagePasskeys(props: Props) {
             <Heading
                 variant="small"
                 title="Chaves de acesso"
-                description="Gere as tuas chaves de acesso para entrares sem palavra-passe"
+                description="Gere as tuas chaves de acesso para entrares sem palavra-passe. Nos administradores não substituem o código da app: a verificação em dois passos continua obrigatória."
             />
 
             <div className="overflow-hidden rounded-lg border border-border">

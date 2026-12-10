@@ -2,6 +2,7 @@
 
 namespace App\Alerts;
 
+use App\Mcp\McpFormat;
 use App\Models\McpActivity;
 use App\Models\User;
 use Carbon\CarbonInterface;
@@ -15,6 +16,11 @@ use Throwable;
  *
  * Nunca leva segredos: nem passwords tentadas, nem tokens, nem URLs de
  * webhook — so quem, de onde e o que.
+ *
+ * O email tentado num login vai mascarado ("a***@exemplo.pt"), como nas
+ * respostas do MCP (revisao de seguranca de 2026-12-10): o que se escreve
+ * no /login pode ser o email de qualquer pessoa, ou ate uma password
+ * colada no campo errado, e o Discord guarda tudo.
  */
 class SecurityAlerts
 {
@@ -49,10 +55,10 @@ class SecurityAlerts
                 default => 'Password ou código errado',
             };
 
-            $who = $user === null ? ($email ?? '?') : $user->name;
+            $who = $user === null ? (McpFormat::mask($email) ?? '?') : $user->name;
 
             $this->send(DiscordMessage::make("⚠️ Login falhado — {$who}", DiscordMessage::WARNING)
-                ->field('Email tentado', $email)
+                ->field('Email tentado', McpFormat::mask($email))
                 ->field('Motivo', $reason)
                 ->field('IP', request()->ip())
                 ->field('Browser', $this->browser(), inline: false));
@@ -63,7 +69,7 @@ class SecurityAlerts
     {
         $this->guard(fn () => $this->send(
             DiscordMessage::make('🚨 Bloqueado por excesso de tentativas', DiscordMessage::DANGER)
-                ->field('Email tentado', $email)
+                ->field('Email tentado', McpFormat::mask($email))
                 ->field('IP', request()->ip())
                 ->field('Browser', $this->browser(), inline: false),
         ));
@@ -87,6 +93,46 @@ class SecurityAlerts
                 ->field('Chaves de API revogadas', $revokedKeys > 0 ? (string) $revokedKeys : null)
                 ->field('IP', request()->ip()));
         });
+    }
+
+    /**
+     * Email de uma conta da equipa mudado: pelo proprio (so o dono o pode
+     * fazer no perfil) ou pelo dono em /admin/utilizadores. O email e para
+     * onde vai o link de reposicao de password: muda-lo e meio caminho para
+     * ficar com a conta (revisao de seguranca de 2026-12-10).
+     */
+    public function emailChanged(User $user, string $previous, int $revokedKeys): void
+    {
+        $this->guard(function () use ($user, $previous, $revokedKeys): void {
+            $actor = auth()->user();
+
+            $this->send(DiscordMessage::make("📧 Email mudado — {$user->name}", DiscordMessage::WARNING)
+                ->field('De', $previous)
+                ->field('Para', $user->email)
+                ->field('Por', match (true) {
+                    ! $actor instanceof User => 'Sistema',
+                    $actor->is($user) => 'O próprio',
+                    default => $actor->name,
+                })
+                ->field('Chaves de API revogadas', $revokedKeys > 0 ? (string) $revokedKeys : null)
+                ->field('IP', request()->ip()));
+        });
+    }
+
+    /**
+     * Muitas passwords erradas na confirmacao de password da mesma conta, de
+     * varios IPs: quase de certeza uma sessao roubada a adivinhar a password
+     * (revisao de seguranca de 2026-12-10).
+     */
+    public function passwordConfirmLimit(User $user): void
+    {
+        $this->guard(fn () => $this->send(
+            DiscordMessage::make("🚨 Confirmação de password bloqueada — {$user->name}", DiscordMessage::DANGER)
+                ->description('Demasiadas tentativas de confirmar a password numa hora. Se não foste tu, desativa a conta e termina as sessões.')
+                ->field('Email', $user->email)
+                ->field('IP', request()->ip())
+                ->field('Browser', $this->browser(), inline: false),
+        ));
     }
 
     /**

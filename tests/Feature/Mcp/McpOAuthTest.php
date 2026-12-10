@@ -248,6 +248,42 @@ class McpOAuthTest extends TestCase
         $this->assertContains('variant_update', array_column($tools, 'name'));
     }
 
+    /**
+     * Revisao de seguranca de 2026-12-10: com um token ativo do mesmo cliente
+     * e os mesmos scopes, o Passport aprovava sozinho um segundo GET — sem
+     * ecra, e sem o aviso do NotifyOAuthApproval (so no POST).
+     */
+    public function test_a_second_request_from_the_same_client_still_shows_the_consent_page(): void
+    {
+        $request = $this->authorizationRequest();
+        $admin = $this->confirmedAdmin();
+
+        $page = $this->get(route('passport.authorizations.authorize', $request['query']))->assertOk();
+        $approved = $this->post(route('passport.authorizations.approve'), ['auth_token' => $page->viewData('page')['props']['authToken']]);
+        parse_str((string) parse_url((string) $approved->headers->get('Location'), PHP_URL_QUERY), $callback);
+        $this->postJson(route('passport.token'), [
+            'grant_type' => 'authorization_code',
+            'client_id' => $request['client_id'],
+            'redirect_uri' => self::REDIRECT,
+            'code_verifier' => $request['verifier'],
+            'code' => $callback['code'],
+        ])->assertOk();
+        Mail::assertQueued(ApiKeyCreatedMail::class, 1);
+
+        $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()]);
+
+        foreach (['', 'none', 'none consent'] as $prompt) {
+            $query = $request['query'] + ($prompt === '' ? [] : ['prompt' => $prompt]);
+
+            $this->get(route('passport.authorizations.authorize', $query))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->component('auth/oauth-authorize'));
+        }
+
+        // Nada aprovado sem o POST: nenhum aviso novo.
+        Mail::assertQueued(ApiKeyCreatedMail::class, 1);
+    }
+
     public function test_denying_sends_the_user_back_with_an_error(): void
     {
         $request = $this->authorizationRequest();

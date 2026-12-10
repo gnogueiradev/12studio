@@ -74,8 +74,9 @@ class StaffSessionsTest extends TestCase
     public function test_the_profile_email_is_saved_in_lowercase(): void
     {
         // O Fortify baixa o email no login e o SQLite compara com
-        // maiusculas: "Ana@" no perfil trancava a pessoa fora.
-        $admin = User::factory()->admin()->create();
+        // maiusculas: "Ana@" no perfil trancava a pessoa fora. O dono, que
+        // na equipa e o unico que muda o seu email no perfil.
+        $admin = User::factory()->owner()->create();
 
         $this->actingAs($admin)
             ->withSession(['auth.password_confirmed_at' => time()])

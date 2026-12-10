@@ -105,7 +105,7 @@ class EnsureAccountUsable
         if ($this->missingSecondFactor($user) && ! $request->routeIs(...self::ALLOWED_WHILE_SETTING_UP_TWO_FACTOR)) {
             Inertia::flash('toast', [
                 'type' => 'warning',
-                'message' => 'Antes de continuar, ativa a verificação em dois passos (código da app ou passkey).',
+                'message' => 'Antes de continuar, ativa a verificação em dois passos com o código da app. A passkey continua a servir para entrar, mas não a substitui.',
             ]);
 
             return redirect()->route('security.edit');
@@ -115,17 +115,22 @@ class EnsureAccountUsable
     }
 
     /**
-     * Dono e admins sem codigo da app confirmado nem passkey (revisao de
-     * seguranca de 2026-11-27): mexem em encomendas, clientes, chaves de API
-     * e definicoes, e um phishing ou uma password repetida bastava. A equipa
+     * Dono e admins sem codigo da app confirmado (revisao de seguranca de
+     * 2026-11-27): mexem em encomendas, clientes, chaves de API e
+     * definicoes, e um phishing ou uma password repetida bastava. A equipa
      * de producao fica de fora.
+     *
+     * So o codigo da app conta, e nao a passkey (revisao de seguranca de
+     * 2026-12-10): o Fortify so pede o desafio a quem tem o codigo
+     * confirmado, e um admin cuja unica protecao era a passkey entrava pelo
+     * /login so com a password. A passkey continua a servir para entrar;
+     * quem so a tinha fica na pagina de Seguranca ate ativar o codigo.
      */
     private function missingSecondFactor(User $user): bool
     {
         return (bool) config('access.staff_two_factor_required')
             && $user->isAdmin()
-            && ! $user->hasEnabledTwoFactorAuthentication()
-            && ! $user->passkeys()->exists();
+            && ! $user->hasEnabledTwoFactorAuthentication();
     }
 
     /**

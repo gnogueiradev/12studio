@@ -32,9 +32,11 @@ return [
     | Segundo fator obrigatorio para o dono e os admins
     |--------------------------------------------------------------------------
     |
-    | Sem codigo da app nem passkey, quem pode mexer em encomendas, clientes,
+    | Sem codigo da app confirmado, quem pode mexer em encomendas, clientes,
     | chaves de API e definicoes fica na pagina de Seguranca ate o ativar
-    | (EnsureAccountUsable). A equipa de producao fica de fora. Ligado por
+    | (EnsureAccountUsable). A passkey serve para entrar mas nao conta: o
+    | Fortify so pede o desafio a quem tem o codigo (revisao de seguranca de
+    | 2026-12-10). A equipa de producao fica de fora. Ligado por
     | omissao; os testes desligam-no no phpunit.xml.
     |
     */

@@ -74,8 +74,33 @@ class SecurityAlertsTest extends TestCase
     {
         event(new Lockout(Request::create('/login', 'POST', ['email' => 'alvo@12studio.test'])));
 
+        // Mascarado (revisao de seguranca de 2026-12-10): o Discord guarda
+        // tudo o que se escreve no /login.
         $embed = $this->alertEmbed(AlertChannel::SECURITY, 'Bloqueado por excesso de tentativas');
-        $this->assertStringContainsString('alvo@12studio.test', $this->embedText($embed));
+        $this->assertStringContainsString('a***@12studio.test', $this->embedText($embed));
+        $this->assertStringNotContainsString('alvo@12studio.test', $this->embedText($embed));
+    }
+
+    public function test_a_failed_login_with_an_unknown_email_masks_it(): void
+    {
+        event(new Failed('web', null, ['email' => 'desconhecido@exemplo.pt', 'password' => 'x']));
+
+        $embed = $this->alertEmbed(AlertChannel::SECURITY, 'Login falhado — d***@exemplo.pt');
+        $this->assertStringContainsString('Email desconhecido', $this->embedText($embed));
+        Http::assertSent(fn ($request): bool => ! str_contains($request->body(), 'desconhecido@exemplo.pt'));
+    }
+
+    public function test_a_failed_login_of_a_known_account_masks_the_email_too(): void
+    {
+        User::factory()->admin()->create(['email' => 'rita@12studio.test', 'name' => 'Rita']);
+
+        event(new Failed('web', null, ['email' => 'rita@12studio.test', 'password' => 'x']));
+
+        $this->assertStringContainsString(
+            'r***@12studio.test',
+            $this->embedText($this->alertEmbed(AlertChannel::SECURITY, 'Login falhado — Rita')),
+        );
+        Http::assertSent(fn ($request): bool => ! str_contains($request->body(), 'rita@12studio.test'));
     }
 
     public function test_a_password_change_says_how_many_keys_died(): void
