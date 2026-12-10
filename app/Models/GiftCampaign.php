@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property bool $is_active
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property-read int|null $tiers_count
  */
 #[Fillable(['name', 'starts_at', 'ends_at', 'is_active'])]
 class GiftCampaign extends Model

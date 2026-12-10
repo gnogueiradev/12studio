@@ -7,6 +7,7 @@ import {
     Factory,
     FileText,
     FolderTree,
+    Gift,
     Images,
     LayoutGrid,
     Mail,
@@ -138,6 +139,13 @@ const backofficeNavGroups: NavGroup[] = [
                 href: '/admin/codigos',
                 match: '/admin/codigos',
                 icon: TicketPercent,
+            },
+            {
+                // Campanhas de brinde por valor de compra.
+                title: 'Brindes',
+                href: '/admin/brindes',
+                match: '/admin/brindes',
+                icon: Gift,
             },
         ],
     },

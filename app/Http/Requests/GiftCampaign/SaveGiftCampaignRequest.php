@@ -26,6 +26,13 @@ class SaveGiftCampaignRequest extends AdminFormRequest
 
     protected function prepareForValidation(): void
     {
+        // O datetime-local do browser manda "2027-01-10T00:00".
+        foreach (['starts_at', 'ends_at'] as $field) {
+            if (is_string($this->input($field))) {
+                $this->merge([$field => str_replace('T', ' ', trim($this->input($field)))]);
+            }
+        }
+
         $tiers = $this->input('tiers');
 
         if (is_array($tiers)) {
