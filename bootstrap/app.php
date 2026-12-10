@@ -11,6 +11,7 @@ use App\Http\Middleware\EnsureOwner;
 use App\Http\Middleware\EnsureProductionAccess;
 use App\Http\Middleware\EnsureShopOpen;
 use App\Http\Middleware\EnsureStoreOpen;
+use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SecurityHeaders;
@@ -73,6 +74,12 @@ return Application::configure(basePath: dirname(__DIR__))
             headers: Request::HEADER_X_FORWARDED_FOR
                 | Request::HEADER_X_FORWARDED_PROTO,
         );
+
+        // Em producao, http volta para https (308). No fim do global de
+        // proposito: tem de correr depois do TrustProxies, senao o isSecure()
+        // ainda nao leu o X-Forwarded-Proto do proxy. Inclui o MCP e os
+        // webhooks, que nao passam pelo grupo `web`.
+        $middleware->append(ForceHttps::class);
 
         // Com o TRUSTED_HOSTS escrito, em producao so se aceitam pedidos para
         // esses hosts, para o dominio do APP_URL (e os subdominios dele, como

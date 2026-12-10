@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Inertia\ExceptionResponse;
@@ -387,6 +388,14 @@ class AppServiceProvider extends ServiceProvider
     protected function configureDefaults(): void
     {
         Date::use(CarbonImmutable::class);
+
+        // Em producao todos os links saem em https, mesmo os gerados fora de
+        // um pedido (emails na fila, scheduler, comandos) e mesmo que o
+        // APP_URL tenha ficado em http por engano. O redirect dos pedidos em
+        // http esta no ForceHttps.
+        if (app()->isProduction() && config('security.force_https')) {
+            URL::forceScheme('https');
+        }
 
         DB::prohibitDestructiveCommands(
             app()->isProduction(),

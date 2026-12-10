@@ -11,9 +11,9 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Vivem aqui e nao na configuracao do Nginx Proxy Manager de proposito: assim
  * viajam dentro da imagem, sao guardados por testes, e o rollback do Jenkins
- * reverte-os junto com o codigo a que pertencem. O que o NPM continua a ter de
- * fazer por sua conta e o redirect http -> https e o HSTS dos ficheiros
- * estaticos, que nunca chegam ao PHP.
+ * reverte-os junto com o codigo a que pertencem. O redirect http -> https dos
+ * pedidos ao PHP esta no ForceHttps; o NPM continua a ter de fazer o dos
+ * ficheiros estaticos (e o HSTS deles), que nunca chegam ao PHP.
  */
 class SecurityHeaders
 {

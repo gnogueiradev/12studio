@@ -31,4 +31,19 @@ return [
 
     'trusted_hosts' => (string) env('TRUSTED_HOSTS', ''),
 
+    /*
+    |--------------------------------------------------------------------------
+    | So https
+    |--------------------------------------------------------------------------
+    |
+    | Em producao, um pedido em http volta para https (308) e todos os links
+    | que a app gera — tambem os dos emails que saem da fila, sem pedido
+    | nenhum — saem em https. O localhost fica de fora (health check). Ver
+    | App\Http\Middleware\ForceHttps. false so como travao de emergencia
+    | (por exemplo, a Cloudflare em SSL "Flexible" e o site em ciclo).
+    |
+    */
+
+    'force_https' => (bool) env('FORCE_HTTPS', true),
+
 ];
