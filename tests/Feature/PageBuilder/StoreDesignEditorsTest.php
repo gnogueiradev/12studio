@@ -206,9 +206,9 @@ class StoreDesignEditorsTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.name', 'natal.jpg');
 
+        // A pagina da biblioteca passou para a galeria de media.
         $this->actingAs($this->admin)
             ->get(route('admin.montra.media.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->component('admin/montra/media')->has('media.data', 2));
+            ->assertRedirect(route('admin.media.index', ['origem' => 'biblioteca']));
     }
 }
