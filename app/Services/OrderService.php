@@ -9,6 +9,7 @@ use App\Etsy\EtsyHooks;
 use App\Events\OrderItemProductionChanged;
 use App\Events\OrderStatusChanged;
 use App\Marketing\Attribution;
+use App\Models\GiftCampaign;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemStatusHistory;
@@ -359,6 +360,7 @@ class OrderService
                 // forma das linhas tem de acabar em encomenda na mesma. As
                 // obrigatorias (nome, quantidade, precos) nao.
                 $fulfillmentMode = (string) ($line['fulfillment_mode'] ?? 'in_stock');
+                $giftCampaignId = is_numeric($line['gift_campaign_id'] ?? null) ? (int) $line['gift_campaign_id'] : null;
 
                 $item = $order->items()->create([
                     'variant_id' => $variant?->getKey(),
@@ -367,9 +369,12 @@ class OrderService
                     'sku' => $line['sku'] ?? $variant?->sku,
                     'unit_price_cents' => $unitPrice,
                     'catalog_unit_price_cents' => $catalogPrice,
-                    'price_override_reason' => $catalogPrice !== null && $catalogPrice !== $unitPrice
-                        ? 'Preço no momento da compra'
-                        : null,
+                    'price_override_reason' => match (true) {
+                        $giftCampaignId !== null => $this->giftReason($giftCampaignId),
+                        $catalogPrice !== null && $catalogPrice !== $unitPrice => 'Preço no momento da compra',
+                        default => null,
+                    },
+                    'gift_campaign_id' => $giftCampaignId,
                     'personalization_surcharge_cents' => (int) ($line['personalization_surcharge_cents'] ?? 0),
                     'qty' => (int) $line['qty'],
                     'line_total_cents' => (int) $line['line_total_cents'],
@@ -390,6 +395,14 @@ class OrderService
 
             return $order->refresh();
         });
+    }
+
+    /** Porque a linha vai a 0 €: o brinde de uma campanha (que pode ja nao existir). */
+    private function giftReason(int $campaignId): string
+    {
+        $name = GiftCampaign::query()->whereKey($campaignId)->value('name');
+
+        return is_string($name) ? "Brinde da campanha «{$name}»" : 'Brinde';
     }
 
     /**

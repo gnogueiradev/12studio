@@ -83,6 +83,7 @@ export type PurchaseData = {
         label: string | null;
         qty: number;
         lineCents: number;
+        isGift: boolean;
     }[];
     subtotalCents: number;
     discountCents: number;
@@ -162,6 +163,7 @@ export type AccountOrder = {
         label: string | null;
         qty: number;
         lineCents: number;
+        isGift: boolean;
         personalization: { label: string; value: string }[];
     }[];
     address: string[] | null;

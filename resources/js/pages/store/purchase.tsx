@@ -328,7 +328,9 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
                                         </p>
                                     </div>
                                     <p className="shrink-0 text-sm font-medium">
-                                        {price(line.lineCents)}
+                                        {line.isGift
+                                            ? t('cart.gift.free')
+                                            : price(line.lineCents)}
                                     </p>
                                 </li>
                             ))}

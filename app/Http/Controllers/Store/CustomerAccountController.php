@@ -91,6 +91,7 @@ class CustomerAccountController extends Controller
                     'label' => $item->variant_label,
                     'qty' => $item->qty,
                     'lineCents' => $item->line_total_cents,
+                    'isGift' => $item->isGift(),
                     'personalization' => collect($item->personalization ?? [])
                         ->map(fn (mixed $value, string|int $key): array => [
                             'label' => Str::headline((string) $key),

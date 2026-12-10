@@ -104,7 +104,12 @@ final readonly class Charge
      */
     public static function fromCheckout(Checkout $checkout, string $successUrl, string $cancelUrl): self
     {
-        $snapshot = $checkout->items_snapshot;
+        // As linhas a 0 € (o brinde de uma campanha) ficam de fora: o Stripe
+        // nao aceita uma linha a zero, e o total nao muda.
+        $snapshot = array_values(array_filter(
+            $checkout->items_snapshot,
+            fn (array $line): bool => (int) $line['line_total_cents'] > 0,
+        ));
 
         $variants = Variant::query()
             ->with('product')

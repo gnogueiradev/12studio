@@ -72,6 +72,7 @@ class PurchasePageTest extends TestCase
                 'label' => null,
                 'qty' => 1,
                 'lineCents' => 1500,
+                'isGift' => false,
             ]])
             ->where('purchase.subtotalCents', 1500)
             ->where('purchase.shippingCents', 450)

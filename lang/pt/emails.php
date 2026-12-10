@@ -42,6 +42,7 @@ return [
             'item' => 'Artigo',
             'qty' => 'Qt.',
             'line_total' => 'Total',
+            'gift' => 'Oferta',
             'discount' => 'Desconto (:code): −:amount',
             'shipping' => 'Portes: :amount',
             'total' => '**Total: :amount**',

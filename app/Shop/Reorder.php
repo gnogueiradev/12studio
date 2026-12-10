@@ -31,7 +31,8 @@ class Reorder
     {
         $lines = [];
 
-        foreach ($order->items()->with('variant.product')->get() as $item) {
+        // O brinde nao se volta a encomendar como peca paga.
+        foreach ($order->items()->whereNull('gift_campaign_id')->with('variant.product')->get() as $item) {
             $lines[] = [
                 'variant_id' => $item->variant_id,
                 'variant' => $item->variant,

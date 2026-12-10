@@ -36,6 +36,7 @@ return [
             'item' => 'Article',
             'qty' => 'Qté',
             'line_total' => 'Total',
+            'gift' => 'Offert',
             'discount' => 'Réduction (:code) : −:amount',
             'shipping' => 'Livraison : :amount',
             'total' => '**Total : :amount**',

@@ -229,6 +229,8 @@ class CheckoutService
                 'personalization' => $line->personalization,
                 'fulfillment_mode' => $line->mode,
                 'image_url' => $line->imageUrl,
+                // O brinde de uma campanha: a 0 €, fica fora das linhas do Stripe.
+                'gift_campaign_id' => $line->giftCampaignId,
             ], $quote->lines),
             'customer' => $customer,
             'shipping_address' => [
