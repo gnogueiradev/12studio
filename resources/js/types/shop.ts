@@ -15,6 +15,40 @@ export type CartLine = {
     mode: 'in_stock' | 'made_to_order' | null;
     leadDays: [number, number] | null;
     problem: 'not_for_sale' | 'custom' | 'sold_out' | 'over_stock' | null;
+    /** O brinde de uma campanha: a 0 €, sem quantidade nem remover. */
+    isGift: boolean;
+};
+
+/** Um campo de personalização, como a página do produto o mostra. */
+export type PersonalizationField = {
+    key: string;
+    label: string;
+    type: 'text' | 'number';
+    required: boolean;
+    maxLength: number | null;
+};
+
+/** O brinde da campanha em vigor (CartPresenter::gift). */
+export type CartGift = {
+    /** O escalão atingido; null se ainda nenhum. */
+    tierMinCents: number | null;
+    nextTierMinCents: number | null;
+    missingCents: number;
+    needsChoice: boolean;
+    chosenVariantId: number | null;
+    /** O que o cliente já escreveu no brinde escolhido, por chave do campo. */
+    chosenPersonalization: Record<string, string> | null;
+    line: CartLine | null;
+    options: {
+        variantId: number;
+        name: string;
+        label: string | null;
+        image: string | null;
+        personalization: {
+            fields: PersonalizationField[];
+            surcharge: number | null;
+        } | null;
+    }[];
 };
 
 /** O carrinho feito conta (CartPresenter::make). Valores em cêntimos. */
@@ -34,6 +68,7 @@ export type CartData = {
     /** O código deixa o total abaixo de 0,50 €: não se usa na loja. */
     belowMinimum: boolean;
     canCheckout: boolean;
+    gift: CartGift | null;
 };
 
 /**

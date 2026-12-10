@@ -407,6 +407,19 @@ return [
         'total' => 'Total',
         'shipping_left' => 'Faltam :amount para portes grátis',
         'free_shipping' => 'Portes grátis',
+        // O brinde de uma campanha (App\Gifts). Genérico: o nome da campanha é interno.
+        'gift' => [
+            'title' => 'O teu brinde',
+            'missing' => 'Faltam :amount para o teu brinde',
+            'missing_next' => 'Faltam :amount para o brinde seguinte',
+            'choose' => 'Escolhe o teu brinde',
+            'choose_one' => 'Escolher este',
+            'chosen' => 'Escolhido',
+            'save' => 'Guardar',
+            'free' => 'Oferta',
+            'needs_choice' => 'Escolhe o teu brinde para continuar.',
+            'unavailable' => 'Este brinde já não está disponível para o teu carrinho.',
+        ],
         'code' => [
             'label' => 'Código de desconto',
             'apply' => 'Aplicar',

@@ -202,7 +202,7 @@ final class ProductDetail
      *
      * @return array{fields: array<int, array<string, mixed>>, surcharge: int|null}|null
      */
-    private static function personalization(Product $product, string $locale): ?array
+    public static function personalization(Product $product, string $locale): ?array
     {
         // O JSON vem da BD: um item que nao seja um campo valido sai.
         /** @var array<int, mixed> $raw */

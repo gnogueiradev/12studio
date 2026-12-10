@@ -2,6 +2,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { ShoppingBag, Tag, X } from 'lucide-react';
 import { useState } from 'react';
 import InputError from '@/components/input-error';
+import { CartGift } from '@/components/store/cart-gift';
 import { CartLines } from '@/components/store/cart-lines';
 import {
     CartTotals,
@@ -188,9 +189,17 @@ export default function CartPage({ cart }: { cart: CartData }) {
                 </div>
 
                 <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-12">
-                    <section aria-label={t('cart.title')}>
-                        <CartLines lines={cart.lines} />
-                    </section>
+                    <div className="flex flex-col gap-6">
+                        <section aria-label={t('cart.title')}>
+                            <CartLines lines={cart.lines} />
+                        </section>
+                        {cart.gift && (
+                            <CartGift
+                                key={`${cart.gift.tierMinCents}-${cart.gift.chosenVariantId}`}
+                                gift={cart.gift}
+                            />
+                        )}
+                    </div>
 
                     <aside
                         aria-label={t('cart.summary')}

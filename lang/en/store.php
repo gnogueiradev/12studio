@@ -400,6 +400,18 @@ return [
         'total' => 'Total',
         'shipping_left' => ':amount away from free shipping',
         'free_shipping' => 'Free shipping',
+        'gift' => [
+            'title' => 'Your free gift',
+            'missing' => ':amount more for your free gift',
+            'missing_next' => ':amount more for the next gift',
+            'choose' => 'Choose your free gift',
+            'choose_one' => 'Choose this one',
+            'chosen' => 'Chosen',
+            'save' => 'Save',
+            'free' => 'Free',
+            'needs_choice' => 'Choose your free gift to continue.',
+            'unavailable' => 'This gift is no longer available for your cart.',
+        ],
         'code' => [
             'label' => 'Discount code',
             'apply' => 'Apply',

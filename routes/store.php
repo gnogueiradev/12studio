@@ -83,6 +83,10 @@ $storefront = function (): void {
         Route::delete('carrinho/codigo/remover', [CartController::class, 'removePromo'])
             ->middleware('throttle:cart')
             ->name('store.cart.promo.remove');
+        // O brinde da campanha em vigor: so uma opcao do escalao atingido.
+        Route::post('carrinho/brinde', [CartController::class, 'gift'])
+            ->middleware('throttle:cart')
+            ->name('store.cart.gift');
 
         // A compra: abrir nao cria nada; o "Pagar" congela-a e abre o Stripe.
         Route::get('finalizar', [CheckoutController::class, 'show'])->name('store.checkout');

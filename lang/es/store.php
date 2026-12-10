@@ -400,6 +400,18 @@ return [
         'total' => 'Total',
         'shipping_left' => 'Te faltan :amount para el envío gratis',
         'free_shipping' => 'Envío gratis',
+        'gift' => [
+            'title' => 'Tu regalo',
+            'missing' => 'Te faltan :amount para tu regalo',
+            'missing_next' => 'Te faltan :amount para el siguiente regalo',
+            'choose' => 'Elige tu regalo',
+            'choose_one' => 'Elegir este',
+            'chosen' => 'Elegido',
+            'save' => 'Guardar',
+            'free' => 'Regalo',
+            'needs_choice' => 'Elige tu regalo para continuar.',
+            'unavailable' => 'Este regalo ya no está disponible para tu carrito.',
+        ],
         'code' => [
             'label' => 'Código de descuento',
             'apply' => 'Aplicar',

@@ -101,6 +101,7 @@ function TextField({
 /** Uma linha do resumo: só para ler, as mudanças fazem-se no carrinho. */
 function SummaryLine({ line }: { line: CartLine }) {
     const price = usePrice();
+    const t = useT();
 
     return (
         <li className="flex gap-3 py-3">
@@ -138,7 +139,7 @@ function SummaryLine({ line }: { line: CartLine }) {
                 ))}
             </div>
             <p className="shrink-0 text-sm font-medium">
-                {price(line.lineCents)}
+                {line.isGift ? t('cart.gift.free') : price(line.lineCents)}
             </p>
         </li>
     );
@@ -585,6 +586,12 @@ export default function CheckoutPage({
                             {summary.lines.map((line) => (
                                 <SummaryLine key={line.id} line={line} />
                             ))}
+                            {summary.gift?.line && (
+                                <SummaryLine
+                                    key="gift"
+                                    line={summary.gift.line}
+                                />
+                            )}
                         </ul>
 
                         {summary.promo && (

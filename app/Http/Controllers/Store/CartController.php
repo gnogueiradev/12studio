@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Store;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Shop\AddToCartRequest;
 use App\Http\Requests\Shop\ApplyPromoCodeRequest;
+use App\Http\Requests\Shop\ChooseGiftRequest;
 use App\Http\Requests\Shop\UpdateCartItemRequest;
 use App\Models\Cart;
 use App\Models\Variant;
@@ -14,6 +15,7 @@ use App\Shop\CartService;
 use App\Store\Seo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -78,6 +80,17 @@ class CartController extends Controller
         $cart = $this->mine($request);
 
         $this->carts->setPromoCode($cart, (string) $request->validated('promo_code'));
+
+        return CartCookie::saved($request, $cart);
+    }
+
+    public function gift(ChooseGiftRequest $request): RedirectResponse
+    {
+        $cart = $this->mine($request);
+        $variant = Variant::query()->find($request->integer('variant_id'))
+            ?? throw ValidationException::withMessages(['gift' => trans('store.cart.gift.unavailable')]);
+
+        $this->carts->setGift($cart, $variant, (array) $request->validated('personalization', []));
 
         return CartCookie::saved($request, $cart);
     }
