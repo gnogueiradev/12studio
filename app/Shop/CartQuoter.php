@@ -2,6 +2,7 @@
 
 namespace App\Shop;
 
+use App\Gifts\GiftResolver;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Product;
@@ -23,6 +24,7 @@ final class CartQuoter
         private readonly OrderTotalsCalculator $totals,
         private readonly PromoCodeValidator $promoCodes,
         private readonly LeadTime $leadTime,
+        private readonly GiftResolver $gifts,
     ) {}
 
     public function quote(Cart $cart, ?string $email = null): Quote
@@ -61,6 +63,25 @@ final class CartQuoter
         $totals = $this->totals->calculate($subtotal, $discount, $counting === [] ? 0 : null);
         $freeLeft = $counting === [] ? 0 : max(0, (int) config('shop.shipping.free_above_cents') - $subtotal);
 
+        // O brinde conta sobre o que se paga pelas pecas (sem portes) e entra
+        // so depois das contas: e uma linha a 0 € fora de todos os totais.
+        $gift = $counting === [] ? null : $this->gifts->resolve(
+            $cart,
+            $totals->subtotalCents - $totals->discountCents,
+            array_reduce($counting, function (array $taken, QuoteLine $line): array {
+                $taken[$line->variant->id] = ($taken[$line->variant->id] ?? 0) + $line->qty;
+
+                return $taken;
+            }, []),
+        );
+
+        // Antes de juntar o brinde: so as linhas pagas tem problemas.
+        $problems = count($counting) !== count($lines);
+
+        if ($gift?->line !== null) {
+            $lines[] = $gift->line;
+        }
+
         return new Quote(
             lines: $lines,
             subtotalCents: $totals->subtotalCents,
@@ -72,8 +93,9 @@ final class CartQuoter
             promoStatus: $promoStatus,
             promoMessage: $promoMessage,
             promoCodeId: $promoCodeId,
-            problems: count($counting) !== count($lines),
+            problems: $problems,
             belowMinimum: $lines !== [] && $counting !== [] && $totals->totalCents < Quote::MINIMUM_TOTAL_CENTS,
+            gift: $gift,
         );
     }
 

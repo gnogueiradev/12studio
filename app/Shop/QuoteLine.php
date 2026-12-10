@@ -31,5 +31,9 @@ final readonly class QuoteLine
         public ?string $imageUrl,
         public ?array $leadDays,
         public ?string $problem,
+        // O brinde de uma campanha (App\Gifts\GiftResolver): a 0 € e fora de
+        // todos os totais.
+        public bool $isGift = false,
+        public ?int $giftCampaignId = null,
     ) {}
 }

@@ -2,6 +2,8 @@
 
 namespace App\Shop;
 
+use App\Gifts\GiftOffer;
+
 /**
  * O carrinho feito conta: linhas e totais. So o CartQuoter o constroi.
  */
@@ -27,10 +29,16 @@ final readonly class Quote
         public ?int $promoCodeId,
         public bool $problems,
         public bool $belowMinimum,
+        public ?GiftOffer $gift = null,
     ) {}
 
+    /**
+     * Com um escalao atingido, so se paga depois de escolher o brinde (e de
+     * o personalizar, se o produto pedir).
+     */
     public function canCheckout(): bool
     {
-        return $this->lines !== [] && ! $this->problems && ! $this->belowMinimum;
+        return $this->lines !== [] && ! $this->problems && ! $this->belowMinimum
+            && ($this->gift === null || ! $this->gift->needsChoice);
     }
 }
