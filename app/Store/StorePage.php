@@ -60,11 +60,24 @@ class StorePage
         $title = $props['title'] ?? $this->title($page, $pageSeo, $locale, $default);
         unset($props['title']);
 
+        // A pagina inicial e a que mais pesa no Google, e nasce sem titulo
+        // SEO: sem ele o <title> era so o nome da marca, sem uma palavra sobre
+        // o que a loja vende. Fica uma frase por omissao ate o dono escrever a
+        // sua no editor. O mesmo para a descricao.
+        $home = $page->key === 'home';
+        if ($home && $title === '') {
+            $title = trans('seo.home_title');
+        }
+        $description = $this->description($pageSeo, $locale, $default);
+        if ($home && ($description === null || trim($description) === '')) {
+            $description = trans('seo.home_description');
+        }
+
         $seo ??= Seo::make(
             path: $page->path() ?? '/',
             title: $title,
-            description: $this->description($pageSeo, $locale, $default),
-            jsonLd: $page->key === 'home' ? [Seo::organization()] : [],
+            description: $description,
+            jsonLd: $home ? [Seo::organization(), Seo::website()] : [],
             index: ! $draft && ! $preview,
         );
 

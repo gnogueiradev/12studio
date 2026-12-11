@@ -394,6 +394,26 @@ function FilterPanel({
 
 type Data = { empty_title: string; empty_text: string };
 
+/**
+ * O endereço da página seguinte da listagem, com os filtros e a ordem que a
+ * atual leva: "/produtos?ordem=novidades&page=3". Nulo na última.
+ */
+function nextPageHref(
+    url: string,
+    scroll: { pageName: string; nextPage: string | number | null } | undefined,
+): string | null {
+    if (!scroll || scroll.nextPage === null) {
+        return null;
+    }
+
+    // Uma base qualquer: só servem o caminho e a query, e no SSR não há
+    // window.location.
+    const next = new URL(url, 'http://loja');
+    next.searchParams.set(scroll.pageName, String(scroll.nextPage));
+
+    return next.pathname + next.search;
+}
+
 export function CatalogGridBlock({
     block,
     nested,
@@ -404,10 +424,12 @@ export function CatalogGridBlock({
     const data = block.data as Data;
     const t = useT();
     const localized = useLocalizedUrl();
-    const { catalog, products } = usePage().props as unknown as {
+    const page = usePage();
+    const { catalog, products } = page.props as unknown as {
         catalog: CatalogData;
         products: ScrollData<ProductCardData>;
     };
+    const nextHref = nextPageHref(page.url, page.scrollProps?.products);
     const [query, setQuery] = useState(catalog.filters.q);
     const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -762,16 +784,51 @@ export function CatalogGridBlock({
                             next={({ fetch, hasMore, loading }) =>
                                 hasMore ? (
                                     <div className="col-span-full mt-4 flex justify-center">
-                                        <Button
-                                            variant="outline"
-                                            size="lg"
-                                            onClick={fetch}
-                                            disabled={loading}
-                                        >
-                                            {loading
-                                                ? t('catalog.loading')
-                                                : t('catalog.load_more')}
-                                        </Button>
+                                        {/* Um link de verdade para a página
+                                            seguinte (?page=N), e não só um
+                                            botão: o Google não clica, segue
+                                            links, e sem ele só via os
+                                            primeiros produtos de cada
+                                            listagem. Quem clica fica no
+                                            "carregar mais" de sempre. */}
+                                        {nextHref && !loading ? (
+                                            <Button
+                                                variant="outline"
+                                                size="lg"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={nextHref}
+                                                    onClick={(event) => {
+                                                        // Cmd/Ctrl+clique abre
+                                                        // a página num separador.
+                                                        if (
+                                                            event.metaKey ||
+                                                            event.ctrlKey ||
+                                                            event.shiftKey
+                                                        ) {
+                                                            return;
+                                                        }
+
+                                                        event.preventDefault();
+                                                        fetch();
+                                                    }}
+                                                >
+                                                    {t('catalog.load_more')}
+                                                </a>
+                                            </Button>
+                                        ) : (
+                                            <Button
+                                                variant="outline"
+                                                size="lg"
+                                                onClick={fetch}
+                                                disabled={loading}
+                                            >
+                                                {loading
+                                                    ? t('catalog.loading')
+                                                    : t('catalog.load_more')}
+                                            </Button>
+                                        )}
                                     </div>
                                 ) : null
                             }

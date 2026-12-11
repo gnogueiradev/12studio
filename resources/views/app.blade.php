@@ -101,6 +101,9 @@
             @if ($seo['image'])
                 <meta property="og:image" content="{{ $seo['image'] }}">
                 <meta name="twitter:card" content="summary_large_image">
+            @elseif ($seo['fallbackImage'] ?? null)
+                <meta property="og:image" content="{{ $seo['fallbackImage'] }}">
+                <meta name="twitter:card" content="summary">
             @else
                 <meta name="twitter:card" content="summary">
             @endif
