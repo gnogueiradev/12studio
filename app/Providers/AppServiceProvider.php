@@ -442,6 +442,19 @@ class AppServiceProvider extends ServiceProvider
             app()->isProduction(),
         );
 
+        // O bootstrap-env.sh so escreve APP_DEBUG=false e os cookies seguros
+        // quando CRIA o .env; um .env antigo ou copiado a mao do .env.example
+        // (APP_DEBUG=true, SESSION_SECURE_COOKIE=false) passava sem aviso. Em
+        // producao estes dois valores nao dependem do .env: o debug mostrava
+        // stack traces com caminhos e dados do pedido, e um cookie de sessao
+        // sem Secure podia sair em http. Os outros ambientes ficam como estao.
+        if (app()->isProduction()) {
+            config([
+                'app.debug' => false,
+                'session.secure' => true,
+            ]);
+        }
+
         // As regras de forca valiam SO em producao, e fora dela o `null` nao
         // significa "sem regras": o Laravel cai no Password::min(8) dele. Ou
         // seja, um staging aceitava oito caracteres sem exigencia nenhuma de
