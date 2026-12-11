@@ -10,12 +10,12 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
-use Inertia\Inertia;
-use Inertia\Response;
 
 /**
- * A biblioteca de imagens dos blocos: a pagina /admin/montra/media e o JSON
- * que o seletor de imagem do editor le.
+ * A biblioteca de imagens dos blocos: o JSON que o seletor de imagem do editor
+ * le e as escritas (carregar, texto alternativo, apagar), que a galeria de
+ * media (/admin/media) tambem usa. A pagina /admin/montra/media redireciona
+ * para la.
  */
 class MediaController extends Controller
 {
@@ -23,11 +23,10 @@ class MediaController extends Controller
         private MediaService $media,
     ) {}
 
-    public function index(): Response
+    /** A pagina antiga: a biblioteca vive agora na galeria de media. */
+    public function index(): RedirectResponse
     {
-        return Inertia::render('admin/montra/media', [
-            'media' => Media::query()->latest('id')->paginate(48)->through(fn (Media $media): array => $this->row($media)),
-        ]);
+        return redirect()->route('admin.media.index', ['origem' => 'biblioteca']);
     }
 
     /** O seletor do editor: as mais recentes primeiro, com pesquisa pelo nome. */

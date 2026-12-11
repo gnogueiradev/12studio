@@ -250,6 +250,7 @@ class PurchasePageTest extends TestCase
             ->assertHeader('Referrer-Policy', 'no-referrer');
 
         $this->assertStringContainsString('noindex', (string) $response->headers->get('X-Robots-Tag'));
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
     }
 
     public function test_it_still_opens_with_the_shop_off(): void

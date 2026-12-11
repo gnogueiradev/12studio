@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
+use Laravel\Fortify\Events\TwoFactorAuthenticationFailed;
 use Laravel\Passport\ClientRepository;
 use Tests\TestCase;
 
@@ -90,6 +91,46 @@ class SecurityAlertsTest extends TestCase
             'Chaves de API revogadas: 2',
             $this->embedText($this->alertEmbed(AlertChannel::SECURITY, 'Password mudada — Rita')),
         );
+    }
+
+    /**
+     * O email de uma conta da equipa e o destino do proximo reset: muda-lo
+     * avisa sempre e mata as chaves (revisao de seguranca de 2026-12-10).
+     */
+    public function test_a_staff_email_change_is_alerted_and_kills_the_keys(): void
+    {
+        $admin = User::factory()->admin()->create(['name' => 'Rita', 'email' => 'rita@12studio.test']);
+        app(ApiKeyService::class)->create($admin, 'Portátil', 'read', 30);
+        $admin->forceFill(['remember_token' => 'lembrar-antigo'])->saveQuietly();
+
+        $admin->update(['email' => 'outra@exemplo.test']);
+        $this->assertNotSame('lembrar-antigo', $admin->fresh()?->remember_token);
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::SECURITY, 'Email da equipa mudado — Rita'));
+        $this->assertStringContainsString('rita@12studio.test', $text);
+        $this->assertStringContainsString('outra@exemplo.test', $text);
+        $this->assertStringContainsString('Chaves de API revogadas: 1', $text);
+        $this->assertSame([], app(ApiKeyService::class)->list($admin));
+    }
+
+    public function test_a_wrong_two_factor_code_is_alerted(): void
+    {
+        $admin = User::factory()->admin()->create(['name' => 'Rita', 'email' => 'rita@12studio.test']);
+
+        event(new TwoFactorAuthenticationFailed($admin));
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::SECURITY, 'Código de 2FA errado — Rita'));
+        $this->assertStringContainsString('rita@12studio.test', $text);
+        $this->assertStringContainsString('A password estava certa', $text);
+    }
+
+    public function test_a_customer_email_change_is_not_a_staff_alert(): void
+    {
+        $customer = User::factory()->create(['name' => 'Cliente']);
+
+        $customer->update(['email' => 'novo@exemplo.test']);
+
+        $this->assertNotAlerted(AlertChannel::SECURITY, 'Email da equipa mudado — Cliente');
     }
 
     public function test_team_changes_arrive_without_a_duplicate_for_passwords(): void

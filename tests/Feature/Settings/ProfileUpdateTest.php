@@ -64,39 +64,19 @@ class ProfileUpdateTest extends TestCase
         $this->assertNotNull($user->refresh()->email_verified_at);
     }
 
-    public function test_user_can_delete_their_account()
+    /**
+     * Uma conta da equipa (o dono incluido) nao se apaga a si propria: sai
+     * pelo dono, em Equipa -> desativar (revisao de seguranca de 2026-12-10).
+     */
+    public function test_staff_cannot_delete_their_own_account(): void
     {
-        $user = User::factory()->admin()->create();
+        foreach ([User::factory()->owner()->create(), User::factory()->admin()->create()] as $user) {
+            $this->actingAs($user)
+                ->withSession(['auth.password_confirmed_at' => time()])
+                ->delete('/settings/profile', ['password' => 'password'])
+                ->assertMethodNotAllowed();
 
-        $response = $this
-            ->actingAs($user)
-            ->delete(route('profile.destroy'), [
-                'password' => 'password',
-            ]);
-
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect(route('home'));
-
-        $this->assertGuest();
-        $this->assertNull($user->fresh());
-    }
-
-    public function test_correct_password_must_be_provided_to_delete_account()
-    {
-        $user = User::factory()->admin()->create();
-
-        $response = $this
-            ->actingAs($user)
-            ->from(route('profile.edit'))
-            ->delete(route('profile.destroy'), [
-                'password' => 'wrong-password',
-            ]);
-
-        $response
-            ->assertSessionHasErrors('password')
-            ->assertRedirect(route('profile.edit'));
-
-        $this->assertNotNull($user->fresh());
+            $this->assertNotNull($user->fresh());
+        }
     }
 }

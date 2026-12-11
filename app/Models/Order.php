@@ -185,6 +185,19 @@ class Order extends Model
         return $this->hasMany(OrderItem::class);
     }
 
+    /** Os estados em que um item esta no quadro de producao. */
+    public const PRODUCTION_BOARD_STATUSES = ['awaiting_production', 'printing', 'quality_check', 'ready'];
+
+    /**
+     * Encomenda com artigos visiveis no quadro de producao: a equipa de
+     * Producao so abre os ficheiros aprovados destas. Fora disto so os
+     * admins. O criterio e o do quadro (OrderItem::scopeOnProductionBoard).
+     */
+    public function isOnProductionBoard(): bool
+    {
+        return $this->items()->onProductionBoard()->exists();
+    }
+
     /** @return HasMany<OrderStatusHistory, $this> */
     public function statusHistories(): HasMany
     {

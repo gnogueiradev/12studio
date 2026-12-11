@@ -25,7 +25,11 @@ Route::middleware(['auth'])->group(function () {
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    // Sem "apagar a minha conta": em /settings so entra a equipa (os clientes
+    // tem a guarda `customer`), e uma conta da equipa tem historial
+    // (encomendas, notas, auditoria). Sai pelo dono, em Equipa -> desativar.
+    // Deixava tambem o dono apagar-se a si proprio e a loja ficava sem quem
+    // gerisse a equipa (revisao de seguranca de 2026-12-10).
 
     Route::get('settings/security', [SecurityController::class, 'edit'])
         ->middleware(RequirePassword::class)

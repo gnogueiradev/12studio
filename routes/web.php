@@ -35,7 +35,7 @@ Route::middleware(['signed:relative', 'throttle:30,1'])->group(function (): void
     Route::get('orcamento/{quote:public_id}', [OrderQuoteController::class, 'show'])->name('order-quotes.show');
     Route::post('orcamento/{quote:public_id}', [OrderQuoteController::class, 'accept'])->name('order-quotes.accept');
     Route::get('orcamento/{quote:public_id}/ficheiros/{attachment}', [OrderQuoteController::class, 'attachment'])
-        ->whereNumber('attachment')->name('order-quotes.attachment');
+        ->where('attachment', '[0-9]{1,18}')->name('order-quotes.attachment');
 });
 
 // ── Cadeado do login: visitar /acesso/<segredo> grava o cookie que torna as
@@ -57,7 +57,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::middleware('production')->prefix('admin')->name('admin.')->group(function (): void {
         Route::get('producao', Admin\ProductionBoardController::class)->name('producao');
         Route::get('producao/encomendas/{order}/ficheiros/{attachment}', Admin\ProductionFileController::class)
-            ->whereNumber('attachment')->name('producao.ficheiro');
+            ->where('attachment', '[0-9]{1,18}')->name('producao.ficheiro');
         Route::patch('itens/{item}/producao', [Admin\OrderItemController::class, 'updateProduction'])
             ->name('itens.producao');
         Route::get('producao/lotes', [Admin\ProductionBatchController::class, 'index'])->name('producao.lotes.index');
@@ -197,7 +197,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::post('marketing/datas/catalogo', [Admin\Marketing\CalendarController::class, 'visibility'])
             ->name('marketing.dates.visibility');
         Route::delete('marketing/datas/{date}', [Admin\Marketing\CalendarController::class, 'destroy'])
-            ->whereNumber('date')
+            ->where('date', '[0-9]{1,18}')
             ->name('marketing.dates.destroy');
 
         // Os contactos (App\Marketing\Contacts). A ficha abre por uma chave
@@ -225,7 +225,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('marketing.contacts.notes.store');
         Route::delete('marketing/contactos/{key}/notas/{note}', [Admin\Marketing\ContactNoteController::class, 'destroy'])
             ->where('key', '[A-Za-z0-9_-]+')
-            ->whereNumber('note')
+            ->where('note', '[0-9]{1,18}')
             ->name('marketing.contacts.notes.destroy');
 
         // As automacoes (App\Automations\Automations). Uma chave fora da
@@ -259,6 +259,21 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::get('marketing/templates/proposta/{token}', [Admin\Marketing\EmailTemplateController::class, 'proposal'])
             ->where('token', '[A-Za-z0-9]{1,100}')
             ->name('marketing.templates.proposal');
+        // O aspeto dos emails (App\Services\EmailAppearance): cores, letra,
+        // cantos, topo e rodape de todos. Antes de `{key}` (o `aspeto` cabia
+        // no padrao da chave). A proposta e o `preview_url` do
+        // email_appearance_save (MCP), so de leitura.
+        Route::get('marketing/templates/aspeto', [Admin\Marketing\EmailAppearanceController::class, 'edit'])
+            ->name('marketing.templates.appearance.edit');
+        Route::put('marketing/templates/aspeto', [Admin\Marketing\EmailAppearanceController::class, 'update'])
+            ->middleware('throttle:10,1')
+            ->name('marketing.templates.appearance.update');
+        Route::post('marketing/templates/aspeto/previsualizar', [Admin\Marketing\EmailAppearanceController::class, 'preview'])
+            ->middleware('throttle:60,1')
+            ->name('marketing.templates.appearance.preview');
+        Route::get('marketing/templates/aspeto/proposta/{token}', [Admin\Marketing\EmailAppearanceController::class, 'proposal'])
+            ->where('token', '[A-Za-z0-9]{1,100}')
+            ->name('marketing.templates.appearance.proposal');
         // O interruptor "Emails na língua do cliente": só o dono o liga ou
         // desliga, com a password confirmada há pouco (como a medição de cliques).
         Route::post('marketing/templates/linguas', [Admin\Marketing\EmailTemplateController::class, 'languages'])
@@ -279,7 +294,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('marketing.templates.layout.reset');
         Route::post('marketing/templates/{key}/revisoes/{revision}', [Admin\Marketing\EmailTemplateController::class, 'restore'])
             ->where('key', '[a-z0-9_]+')
-            ->whereNumber('revision')
+            ->where('revision', '[0-9]{1,18}')
             ->name('marketing.templates.restore');
         Route::get('marketing/templates/{key}/previsualizar', [Admin\Marketing\EmailTemplateController::class, 'preview'])
             ->where('key', '[a-z0-9_]+')
@@ -468,6 +483,9 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->whereIn('location', ['header', 'footer'])
             ->name('montra.menus.reset');
 
+        // A pagina antiga da biblioteca passou para a galeria de media
+        // (/admin/media); as rotas JSON e de escrita ficam com o mesmo nome,
+        // que o seletor de imagem do editor e a galeria usam.
         Route::get('montra/media', [Admin\Store\MediaController::class, 'index'])
             ->name('montra.media.index');
         Route::get('montra/media/lista', [Admin\Store\MediaController::class, 'list'])
@@ -479,6 +497,14 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('montra.media.update');
         Route::delete('montra/media/{media}', [Admin\Store\MediaController::class, 'destroy'])
             ->name('montra.media.destroy');
+
+        // A galeria de media: todas as imagens da loja (biblioteca e
+        // fotografias dos produtos) numa pagina. Carregar, o texto alternativo
+        // e apagar uma usam as rotas da biblioteca acima.
+        Route::get('media', [Admin\MediaGalleryController::class, 'index'])
+            ->name('media.index');
+        Route::delete('media/apagar', [Admin\MediaGalleryController::class, 'destroyMany'])
+            ->name('media.apagar');
 
         // O tema mexe na marca toda: so o dono.
         Route::middleware('owner')->group(function (): void {
@@ -563,27 +589,27 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
 
             Route::post('perfis/guardar', [Admin\EtsyShippingController::class, 'saveProfile'])->name('perfis.guardar');
             Route::delete('perfis/{profile}/apagar', [Admin\EtsyShippingController::class, 'deleteProfile'])
-                ->whereNumber('profile')->name('perfis.apagar');
+                ->where('profile', '[0-9]{1,18}')->name('perfis.apagar');
             Route::post('perfis/{profile}/aplicar', [Admin\EtsyShippingController::class, 'assign'])
-                ->whereNumber('profile')->name('perfis.aplicar');
+                ->where('profile', '[0-9]{1,18}')->name('perfis.aplicar');
 
             Route::post('perfis/{profile}/destinos/guardar', [Admin\EtsyShippingController::class, 'saveDestination'])
-                ->whereNumber('profile')->name('destinos.guardar');
+                ->where('profile', '[0-9]{1,18}')->name('destinos.guardar');
             Route::delete('perfis/{profile}/destinos/{destination}/apagar', [Admin\EtsyShippingController::class, 'deleteDestination'])
-                ->whereNumber(['profile', 'destination'])->name('destinos.apagar');
+                ->where(['profile' => '[0-9]{1,18}', 'destination' => '[0-9]{1,18}'])->name('destinos.apagar');
 
             Route::post('perfis/{profile}/upgrades/guardar', [Admin\EtsyShippingController::class, 'saveUpgrade'])
-                ->whereNumber('profile')->name('upgrades.guardar');
+                ->where('profile', '[0-9]{1,18}')->name('upgrades.guardar');
             Route::delete('perfis/{profile}/upgrades/{upgrade}/apagar', [Admin\EtsyShippingController::class, 'deleteUpgrade'])
-                ->whereNumber(['profile', 'upgrade'])->name('upgrades.apagar');
+                ->where(['profile' => '[0-9]{1,18}', 'upgrade' => '[0-9]{1,18}'])->name('upgrades.apagar');
 
             Route::post('processamento/guardar', [Admin\EtsyShippingController::class, 'saveProcessing'])->name('processamento.guardar');
             Route::delete('processamento/{definition}/apagar', [Admin\EtsyShippingController::class, 'deleteProcessing'])
-                ->whereNumber('definition')->name('processamento.apagar');
+                ->where('definition', '[0-9]{1,18}')->name('processamento.apagar');
 
             Route::post('devolucoes/guardar', [Admin\EtsyShippingController::class, 'saveReturnPolicy'])->name('devolucoes.guardar');
             Route::delete('devolucoes/{policy}/apagar', [Admin\EtsyShippingController::class, 'deleteReturnPolicy'])
-                ->whereNumber('policy')->name('devolucoes.apagar');
+                ->where('policy', '[0-9]{1,18}')->name('devolucoes.apagar');
         });
 
         // A loja em si: textos publicos, seccoes, e a seccao de cada categoria.
@@ -593,7 +619,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             Route::patch('categorias', [Admin\EtsyShopController::class, 'saveSectionMap'])->name('categorias');
             Route::post('seccoes/guardar', [Admin\EtsyShopController::class, 'saveSection'])->name('seccoes.guardar');
             Route::delete('seccoes/{section}/apagar', [Admin\EtsyShopController::class, 'deleteSection'])
-                ->whereNumber('section')->name('seccoes.apagar');
+                ->where('section', '[0-9]{1,18}')->name('seccoes.apagar');
         });
 
         // As encomendas da Etsy entram sozinhas; isto e o "importar agora".

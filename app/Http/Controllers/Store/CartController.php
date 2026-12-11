@@ -14,6 +14,7 @@ use App\Shop\CartService;
 use App\Store\Seo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -43,7 +44,8 @@ class CartController extends Controller
 
     public function add(AddToCartRequest $request): RedirectResponse
     {
-        $variant = Variant::query()->findOrFail($request->integer('variant_id'));
+        $variant = Variant::query()->find($request->integer('variant_id'))
+            ?? throw ValidationException::withMessages(['qty' => trans('store.cart.errors.not_buyable')]);
 
         $cart = $this->carts->add(
             $this->current($request),

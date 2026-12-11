@@ -286,6 +286,25 @@ class CustomerLoginTest extends TestCase
         $this->get('/entrar/'.$token)->assertOk()->assertInertia(fn (Assert $page) => $page->where('email', null));
     }
 
+    public function test_entering_expires_the_other_unused_links_of_that_email(): void
+    {
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $someoneElse = $this->tokenFor('rui@exemplo.pt', sameBrowser: false);
+        $older = $this->tokenFor('ana@exemplo.pt');
+        $used = $this->tokenFor('ana@exemplo.pt');
+
+        $this->enter($used)->assertRedirect('/conta');
+        $this->assertAuthenticatedAs($customer, 'customer');
+        Auth::guard('customer')->logout();
+
+        // Um link antigo esquecido na caixa ja nao entra (2.a ronda de
+        // 2026-12-10); o de outra pessoa nao e tocado.
+        $this->tokenFor('ana@exemplo.pt');
+        $this->enter($older)->assertRedirect('/entrar');
+        $this->assertGuest('customer');
+        $this->assertNull(CustomerLoginToken::query()->where('token_hash', hash('sha256', $someoneElse))->value('used_at'));
+    }
+
     public function test_an_expired_link_fails(): void
     {
         $token = $this->tokenFor('ana@exemplo.pt');

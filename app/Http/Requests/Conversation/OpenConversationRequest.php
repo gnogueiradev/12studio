@@ -72,7 +72,11 @@ class OpenConversationRequest extends FormRequest
                     $fail(trans('validation.exists', ['attribute' => $attribute]));
                 }
             }],
-            'variant_id' => ['nullable', 'integer', Rule::exists(Variant::class, 'id')],
+            // Sem exists: o "nao existe" e o "e de outro produto" davam
+            // respostas diferentes e deixavam percorrer os ids das variantes
+            // escondidas (2.a ronda de 2026-12-10). Tudo vai dar ao mesmo
+            // erro no after().
+            'variant_id' => ['nullable', 'integer', 'min:1'],
             'quantity' => ['nullable', 'integer', 'min:1', 'max:999'],
             'personalization' => ['nullable', 'array', 'max:10'],
             'personalization.*' => ['nullable', 'string', 'max:100'],
@@ -105,7 +109,7 @@ class OpenConversationRequest extends FormRequest
             }
 
             $variant = $this->integer('variant_id') ?: null;
-            if ($variant !== null && Variant::query()->whereKey($variant)->value('product_id') !== $this->integer('product_id')) {
+            if ($variant !== null && ! Variant::query()->visibleInStore()->whereKey($variant)->where('product_id', $this->integer('product_id'))->exists()) {
                 $validator->errors()->add('variant_id', trans('store.conversation.variant_mismatch'));
             }
 

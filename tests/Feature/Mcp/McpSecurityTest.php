@@ -108,6 +108,7 @@ class McpSecurityTest extends TestCase
             'pages_list', 'page_get', 'translations_missing',
             'contacts_list', 'contact_get', 'marketing_overview', 'marketing_calendar',
             'templates_list', 'template_get', 'template_preview',
+            'email_appearance_get',
             'automations_list',
             'campaigns_list', 'campaign_get',
             'etsy_status', 'etsy_user_get', 'etsy_listings_list', 'etsy_listing_get',
@@ -128,7 +129,7 @@ class McpSecurityTest extends TestCase
 
         $tools = collect($this->mcp($token, $this->listTools())->assertOk()->json('result.tools'))->keyBy('name');
 
-        $this->assertCount(102, $tools);
+        $this->assertCount(104, $tools);
         $this->assertFalse($tools['variant_update']['annotations']['readOnlyHint'] ?? false);
         // Arquivar e apagar levam o aviso de destrutivo; editar um preco nao.
         $this->assertTrue($tools['product_archive']['annotations']['destructiveHint'] ?? false);

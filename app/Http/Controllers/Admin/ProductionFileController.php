@@ -10,16 +10,13 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProductionFileController
 {
-    /** Os estados em que um item esta no quadro de producao. */
-    private const ON_THE_BOARD = ['awaiting_production', 'printing', 'quality_check', 'ready'];
-
     public function __invoke(Request $request, Order $order, int $attachment): StreamedResponse
     {
         // A equipa de producao so leva os ficheiros de encomendas em curso com
         // artigos em producao (perto do quadro, sem ser igual a ele): sem
         // isto, mudando o numero no URL, levava os ficheiros aprovados de
         // todas as encomendas, ja enviadas incluidas (revisao de 2026-12).
-        abort_unless($request->user()?->isAdmin() === true || $this->onTheBoard($order), 404);
+        abort_unless($request->user()?->isAdmin() === true || $order->isOnProductionBoard(), 404);
 
         $file = $order->approvedQuote?->attachments()->find($attachment);
         abort_if($file === null, 404);
@@ -34,11 +31,5 @@ class ProductionFileController
         ]);
 
         return $response;
-    }
-
-    private function onTheBoard(Order $order): bool
-    {
-        return ! in_array($order->status, ['cancelled', 'refunded', 'shipped', 'delivered'], true)
-            && $order->items()->whereIn('production_status', self::ON_THE_BOARD)->exists();
     }
 }

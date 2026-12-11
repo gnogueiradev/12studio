@@ -7,6 +7,7 @@ use App\Email\Locale\ProductNames;
 use App\Models\Media;
 use App\Models\Product;
 use App\Newsletter\NewsletterSections;
+use App\Services\EmailAppearance;
 use App\Services\PromoCodeValidator;
 use App\Support\LocalizedUrl;
 use App\Support\PriceRange;
@@ -26,6 +27,9 @@ use Illuminate\Support\Collection;
  * rotulo do botao, titulos e textos das colunas, texto do cupao) antes de se
  * renderizar: e por ai que entram as variaveis dos templates. Sem ele, o texto
  * sai como esta.
+ *
+ * As cores e os cantos sao os do aspeto dos emails (EmailAppearance), lidos
+ * na hora: com os de origem, o HTML e o de sempre. Saem so hex e numeros.
  */
 final class SectionRenderer
 {
@@ -35,7 +39,10 @@ final class SectionRenderer
      */
     public const COLUMNS_CSS = '<style>@media only screen and (max-width: 600px) { .newsletter-column { display: block !important; width: 100% !important; box-sizing: border-box !important; } }</style>';
 
-    public function __construct(private PromoCodeValidator $promoCodes) {}
+    public function __construct(
+        private PromoCodeValidator $promoCodes,
+        private EmailAppearance $appearance,
+    ) {}
 
     /**
      * Uma seccao; null quando nao ha nada para mostrar (ou o tipo e desconhecido).
@@ -56,7 +63,7 @@ final class SectionRenderer
             'products' => $this->productGrid($this->productsOf($section, $products), $locale),
             'coupon' => $this->coupon((string) ($section['code'] ?? ''), $prose((string) ($section['text'] ?? '')), $locale),
             'divider' => [
-                'html' => '<hr style="margin:24px 0;border:0;border-top:1px solid #e4e4e7;">',
+                'html' => '<hr style="margin:24px 0;border:0;border-top:1px solid '.$this->appearance->color('border').';">',
                 'text' => '---',
             ],
             'columns' => $this->columns($section, $prose),
@@ -192,7 +199,7 @@ final class SectionRenderer
             ? '<table role="presentation" align="center" style="margin:20px auto;">'
             : '<table role="presentation" style="margin:12px 0 0;">';
 
-        return $table.'<tr><td style="border-radius:6px;background:#18181b;"><a href="'.e($absoluteUrl).'" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none;">'.e($label).'</a></td></tr></table>';
+        return $table.'<tr><td style="border-radius:'.$this->appearance->radius('section').'px;background:'.$this->appearance->color('button').';"><a href="'.e($absoluteUrl).'" style="display:inline-block;padding:12px 24px;color:'.$this->appearance->color('button_text').';font-weight:600;text-decoration:none;">'.e($label).'</a></td></tr></table>';
     }
 
     /**
@@ -244,7 +251,7 @@ final class SectionRenderer
         if ($media !== null) {
             $url = $this->absolute($media->url());
             $alt = (string) ($column['alt'] ?? '');
-            $html .= '<img src="'.e($url).'" alt="'.e($alt).'" width="'.$imageWidth.'" style="display:block;width:100%;height:auto;border:0;border-radius:6px;">';
+            $html .= '<img src="'.e($url).'" alt="'.e($alt).'" width="'.$imageWidth.'" style="display:block;width:100%;height:auto;border:0;border-radius:'.$this->appearance->radius('section').'px;">';
             $lines[] = $alt !== '' ? "{$alt}: {$url}" : $url;
         }
 
@@ -296,10 +303,10 @@ final class SectionRenderer
         // branco acabava o bloco de HTML do CommonMark a meio da tabela.
         $textHtml = str_replace("\n", '', nl2br(e($text), false));
 
-        $html = '<table role="presentation" width="100%" style="margin:20px 0;border-collapse:separate;"><tr><td style="padding:20px;border:2px dashed #18181b;border-radius:8px;text-align:center;">'
+        $html = '<table role="presentation" width="100%" style="margin:20px 0;border-collapse:separate;"><tr><td style="padding:20px;border:2px dashed '.$this->appearance->color('button').';border-radius:'.$this->appearance->radius('coupon').'px;text-align:center;">'
             .($text !== '' ? '<p style="margin:0 0 8px;font-size:16px;line-height:1.5;">'.$textHtml.'</p>' : '')
-            .'<p style="margin:0;font-size:24px;font-weight:700;letter-spacing:2px;color:#18181b;">'.e($promoCode->code).'</p>'
-            .'<p style="margin:8px 0 0;font-size:14px;color:#52525b;">'.($until !== null
+            .'<p style="margin:0;font-size:24px;font-weight:700;letter-spacing:2px;color:'.$this->appearance->color('heading').';">'.e($promoCode->code).'</p>'
+            .'<p style="margin:8px 0 0;font-size:14px;color:'.$this->appearance->color('text').';">'.($until !== null
                 ? __('emails.newsletter.issue.coupon_until', ['date' => $until], $locale)
                 : __('emails.newsletter.issue.coupon_no_expiry', [], $locale)).'</p>'
             .'</td></tr></table>';
@@ -350,11 +357,11 @@ final class SectionRenderer
         $url = e($this->productUrl($product, $locale));
         $name = ProductNames::of($product, $locale);
         $image = $product->images->firstWhere('is_primary', true) ?? $product->images->first();
-        $picture = $image === null ? '' : '<a href="'.$url.'"><img src="'.e($this->absolute($image->url)).'" alt="'.e($name).'" width="260" style="display:block;width:100%;height:auto;border:0;border-radius:6px;"></a>';
+        $picture = $image === null ? '' : '<a href="'.$url.'"><img src="'.e($this->absolute($image->url)).'" alt="'.e($name).'" width="260" style="display:block;width:100%;height:auto;border:0;border-radius:'.$this->appearance->radius('section').'px;"></a>';
 
         return $picture
-            .'<p style="margin:8px 0 0;font-weight:600;"><a href="'.$url.'" style="color:#18181b;text-decoration:none;">'.e($name).'</a></p>'
-            .'<p style="margin:2px 0 0;color:#52525b;">'.e($this->price($product, $locale)).'</p>';
+            .'<p style="margin:8px 0 0;font-weight:600;"><a href="'.$url.'" style="color:'.$this->appearance->color('link').';text-decoration:none;">'.e($name).'</a></p>'
+            .'<p style="margin:2px 0 0;color:'.$this->appearance->color('text').';">'.e($this->price($product, $locale)).'</p>';
     }
 
     private function price(Product $product, string $locale): string

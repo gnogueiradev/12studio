@@ -482,6 +482,7 @@ return [
             'busy' => 'Já estamos a abrir o pagamento. Espera um momento.',
             'pending_limit' => 'Já tens compras por pagar com referência Multibanco. Paga ou deixa-as expirar antes de abrir outra.',
             'cart' => 'O teu carrinho mudou e já não se pode pagar assim. Revê-o antes de continuar.',
+            'promo_emails' => 'Experimentaste demasiados emails diferentes com códigos de desconto. Tenta outra vez amanhã ou fala connosco.',
             'total_changed' => 'O total mudou para o que vês agora: confirma-o e carrega outra vez em Pagar.',
             'payment' => 'Não foi possível abrir o pagamento. Tenta outra vez daqui a pouco.',
             'nif' => 'Este NIF não é válido. Confirma os 9 dígitos.',

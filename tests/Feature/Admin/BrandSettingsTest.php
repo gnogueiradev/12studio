@@ -33,6 +33,24 @@ class BrandSettingsTest extends TestCase
             ->assertRedirect(route('admin.definicoes.index'));
     }
 
+    public function test_markup_in_the_name_is_refused_but_an_ampersand_is_fine(): void
+    {
+        // O nome ia cru para o <title> de todas as paginas: um admin com
+        // "</title><plaintext>" deixava a loja e o backoffice em branco
+        // (2.a ronda de seguranca de 2026-12-10).
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->patch(route('admin.definicoes.marca'), ['name' => '</title><plaintext>', 'tagline' => ''])
+            ->assertSessionHasErrors('name');
+        $this->actingAs($admin)
+            ->patch(route('admin.definicoes.marca'), ['name' => 'Loja', 'tagline' => '<b>frase</b>'])
+            ->assertSessionHasErrors('tagline');
+
+        $this->rename('Twelve & Co');
+        $this->assertSame('Twelve & Co', app(BrandSettings::class)->name());
+    }
+
     public function test_without_settings_the_name_comes_from_the_config(): void
     {
         config(['shop.name' => 'Loja de Omissao', 'shop.tagline' => 'feito à mão']);

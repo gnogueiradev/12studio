@@ -70,11 +70,11 @@ $storefront = function (): void {
             ->middleware('throttle:cart')
             ->name('store.cart.add');
         Route::patch('carrinho/itens/{item}/quantidade', [CartController::class, 'update'])
-            ->whereNumber('item')
+            ->where('item', '[0-9]{1,18}')
             ->middleware('throttle:cart')
             ->name('store.cart.update');
         Route::delete('carrinho/itens/{item}/remover', [CartController::class, 'remove'])
-            ->whereNumber('item')
+            ->where('item', '[0-9]{1,18}')
             ->middleware('throttle:cart')
             ->name('store.cart.remove');
         Route::post('carrinho/codigo', [CartController::class, 'promo'])
@@ -117,7 +117,7 @@ $storefront = function (): void {
         // mesmo (StockAlertController). O limite 'stock-alert' esta no
         // AppServiceProvider.
         Route::post('avisar-stock/{variant}', StockAlertController::class)
-            ->whereNumber('variant')
+            ->where('variant', '[0-9]{1,18}')
             ->middleware('throttle:stock-alert')
             ->name('store.stock-alert');
     });
@@ -163,9 +163,9 @@ $storefront = function (): void {
 $privatePages = function (): void {
     Route::middleware(['signed:relative', 'throttle:30,1'])->group(function (): void {
         Route::get('avaliar-compra/{order}', [ProductReviewController::class, 'show'])
-            ->whereNumber('order')->defaults(SetStoreLocale::FALLS_BACK, true)->name('store.product-reviews.show');
+            ->where('order', '[0-9]{1,18}')->defaults(SetStoreLocale::FALLS_BACK, true)->name('store.product-reviews.show');
         Route::post('avaliar-compra/{order}', [ProductReviewController::class, 'store'])
-            ->whereNumber('order')->defaults(SetStoreLocale::FALLS_BACK, true)->name('store.product-reviews.store');
+            ->where('order', '[0-9]{1,18}')->defaults(SetStoreLocale::FALLS_BACK, true)->name('store.product-reviews.store');
     });
     Route::get('conversa', [ConversationController::class, 'lost'])->name('store.conversations.lost');
     Route::post('conversa/reenviar', [ConversationController::class, 'resend'])
@@ -210,12 +210,12 @@ $privatePages = function (): void {
     // com o prefixo de uma lingua que a loja desligou depois de o email sair,
     // abrem na de omissao em vez de dar 404.
     Route::get('ofertas/sair/{user}', [UnsubscribeController::class, 'show'])
-        ->whereNumber('user')
-        ->middleware('signed:relative')
+        ->where('user', '[0-9]{1,18}')
+        ->middleware(['signed:relative', 'throttle:newsletter-links'])
         ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.offers.unsubscribe');
     Route::post('ofertas/sair/{user}', [UnsubscribeController::class, 'store'])
-        ->whereNumber('user')
+        ->where('user', '[0-9]{1,18}')
         ->middleware('signed:relative')
         // O servico de email envia o POST sem token CSRF (RFC 8058).
         ->withoutMiddleware(PreventRequestForgery::class)
@@ -242,12 +242,12 @@ $privatePages = function (): void {
         ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.confirm.store');
     Route::get('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribe'])
-        ->whereNumber('subscription')
+        ->where('subscription', '[0-9]{1,18}')
         ->middleware(['signed:relative', 'throttle:newsletter-links'])
         ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.unsubscribe');
     Route::post('newsletter/sair/{subscription}', [NewsletterSubscriptionController::class, 'unsubscribeStore'])
-        ->whereNumber('subscription')
+        ->where('subscription', '[0-9]{1,18}')
         // Sem limitador: e a recusa de um clique (RFC 8058), que os fornecedores
         // de email fazem de IPs partilhados; perder uma saida e um incumprimento.
         ->middleware('signed:relative')
@@ -258,12 +258,12 @@ $privatePages = function (): void {
     // O centro de preferencias (os temas da newsletter): assinado como o sair,
     // sem sessao nem CSRF; o GET mostra, o POST grava. Fora do `shop.open`.
     Route::get('email/preferencias/{subscription}', [NewsletterPreferencesController::class, 'show'])
-        ->whereNumber('subscription')
+        ->where('subscription', '[0-9]{1,18}')
         ->middleware(['signed:relative', 'throttle:newsletter-links'])
         ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.newsletter.preferences');
     Route::post('email/preferencias/{subscription}', [NewsletterPreferencesController::class, 'store'])
-        ->whereNumber('subscription')
+        ->where('subscription', '[0-9]{1,18}')
         ->middleware(['signed:relative', 'throttle:newsletter-links'])
         ->withoutMiddleware(PreventRequestForgery::class)
         ->defaults(SetStoreLocale::FALLS_BACK, true)
@@ -299,7 +299,7 @@ Route::post('cookies', CookieConsentController::class)
 // e sem sessao; assinado sobre o caminho, com prazo
 // (AbandonedPaymentAutomation::recoveryUrl). Antes das landing pages.
 Route::get('carrinho/recuperar/{checkout}', CartRecoveryController::class)
-    ->whereNumber('checkout')
+    ->where('checkout', '[0-9]{1,18}')
     ->middleware([...$middleware, 'shop.open', 'signed:relative', 'throttle:cart'])
     ->name('store.cart.recover-checkout');
 
@@ -308,7 +308,7 @@ Route::get('carrinho/recuperar/{checkout}', CartRecoveryController::class)
 // Como o de cima: sem idioma, sem sessao, assinado sobre o caminho, com
 // prazo (AbandonedCartAutomation::recoveryUrl).
 Route::get('carrinho/retomar/{cart}', [CartRecoveryController::class, 'cart'])
-    ->whereNumber('cart')
+    ->where('cart', '[0-9]{1,18}')
     ->middleware([...$middleware, 'shop.open', 'signed:relative', 'throttle:cart'])
     ->name('store.cart.recover-cart');
 

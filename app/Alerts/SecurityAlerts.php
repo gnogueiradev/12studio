@@ -59,6 +59,22 @@ class SecurityAlerts
         });
     }
 
+    /**
+     * Password certa e codigo da app errado: quem tenta ja sabe a password
+     * (2.a ronda de seguranca de 2026-12-10). Sem isto, adivinhar codigos
+     * nao deixava rasto nenhum no #seguranca.
+     */
+    public function twoFactorFailed(User $user): void
+    {
+        $this->guard(fn () => $this->send(
+            DiscordMessage::make("🚨 Código de 2FA errado — {$user->name}", DiscordMessage::DANGER)
+                ->field('Conta', $user->email)
+                ->field('Nota', 'A password estava certa. Se não foste tu, muda a password já.', inline: false)
+                ->field('IP', request()->ip())
+                ->field('Browser', $this->browser(), inline: false),
+        ));
+    }
+
     public function lockout(?string $email): void
     {
         $this->guard(fn () => $this->send(
@@ -81,6 +97,27 @@ class SecurityAlerts
             $this->send(DiscordMessage::make("🔑 Password mudada — {$user->name}", DiscordMessage::WARNING)
                 ->field('Por', match (true) {
                     ! $actor instanceof User => 'Link de reposição por email',
+                    $actor->is($user) => 'O próprio',
+                    default => $actor->name,
+                })
+                ->field('Chaves de API revogadas', $revokedKeys > 0 ? (string) $revokedKeys : null)
+                ->field('IP', request()->ip()));
+        });
+    }
+
+    /**
+     * O email de uma conta da equipa mudou: sempre avisado, haja chaves ou nao.
+     */
+    public function staffEmailChanged(User $user, string $previous, int $revokedKeys): void
+    {
+        $this->guard(function () use ($user, $previous, $revokedKeys): void {
+            $actor = auth()->user();
+
+            $this->send(DiscordMessage::make("📧 Email da equipa mudado — {$user->name}", DiscordMessage::WARNING)
+                ->field('Antes', $previous)
+                ->field('Agora', $user->email)
+                ->field('Por', match (true) {
+                    ! $actor instanceof User => 'Sistema',
                     $actor->is($user) => 'O próprio',
                     default => $actor->name,
                 })

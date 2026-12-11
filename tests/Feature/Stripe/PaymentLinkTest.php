@@ -82,6 +82,7 @@ class PaymentLinkTest extends TestCase
 
         $response->assertOk()
             ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
             ->assertInertia(fn (Assert $page) => $page
                 ->component('pagar')
                 ->where('order.number', $order->order_number)
@@ -90,6 +91,7 @@ class PaymentLinkTest extends TestCase
                 ->where('state', 'payable'));
 
         $this->assertSame($calls, count($this->stripeCalls));
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         $this->assertStringNotContainsString('Rua Secreta', $response->getContent());
         $this->assertStringNotContainsString('cliente@example.com', $response->getContent());
         $this->assertStringNotContainsString('912345678', $response->getContent());

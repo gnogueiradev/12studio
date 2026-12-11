@@ -10,6 +10,7 @@ use App\Mcp\CurrentToken;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Services\ApiKeyService;
+use App\Services\EmailAppearance;
 use App\Services\SettingService;
 use App\Store\StoreErrorPage;
 use App\Support\ClientIp;
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Inertia\ExceptionResponse;
@@ -48,6 +50,10 @@ class AppServiceProvider extends ServiceProvider
         // e por pedido. Num worker de filas, cada job arranca com a tabela
         // relida em vez de arrastar valores de horas antes.
         $this->app->scoped(SettingService::class);
+
+        // O aspeto dos emails: uma so instancia por pedido (ou job), para a
+        // pre-visualizacao (`trying`) chegar ao tema e as seccoes ao mesmo tempo.
+        $this->app->scoped(EmailAppearance::class);
 
         // As rotas do Passport NAO se registam sozinhas: o routes/ai.php
         // regista a mao so as quatro que o OAuth do claude.ai precisa, cada
@@ -387,6 +393,14 @@ class AppServiceProvider extends ServiceProvider
     protected function configureDefaults(): void
     {
         Date::use(CarbonImmutable::class);
+
+        // Em producao todos os links saem em https, mesmo os gerados fora de
+        // um pedido (emails na fila, scheduler, comandos) e mesmo que o
+        // APP_URL tenha ficado em http por engano. O redirect dos pedidos em
+        // http esta no ForceHttps.
+        if (app()->isProduction() && config('security.force_https')) {
+            URL::forceScheme('https');
+        }
 
         DB::prohibitDestructiveCommands(
             app()->isProduction(),

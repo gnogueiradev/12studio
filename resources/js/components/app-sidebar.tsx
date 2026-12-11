@@ -7,6 +7,7 @@ import {
     Factory,
     FileText,
     FolderTree,
+    Images,
     LayoutGrid,
     Mail,
     Megaphone,
@@ -102,6 +103,14 @@ const backofficeNavGroups: NavGroup[] = [
                 href: '/admin/produtos',
                 match: '/admin/produtos',
                 icon: Package,
+            },
+            {
+                // Todas as imagens da loja: a biblioteca (montra, emails,
+                // logótipo) e as fotografias dos produtos.
+                title: 'Media',
+                href: '/admin/media',
+                match: '/admin/media',
+                icon: Images,
             },
             {
                 title: 'Avaliações',
@@ -206,7 +215,8 @@ const backofficeNavGroups: NavGroup[] = [
         label: 'Canais',
         items: [
             {
-                // O site público: páginas por blocos, menus, imagens e tema.
+                // O site público: páginas por blocos, menus e tema (as imagens
+                // estão na Media).
                 title: 'Montra',
                 href: '/admin/montra/paginas',
                 match: '/admin/montra',

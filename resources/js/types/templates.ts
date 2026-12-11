@@ -78,3 +78,37 @@ export type TemplateContactOption = {
 /** Os limites do `App\Email\Templates\EmailTemplates`. */
 export const MAX_LINE = 150;
 export const MAX_TEXT = 2000;
+
+/** As cores do `App\Services\EmailAppearance` (sempre #rrggbb). */
+export type EmailAppearanceColor =
+    | 'background'
+    | 'card'
+    | 'text'
+    | 'heading'
+    | 'link'
+    | 'button'
+    | 'button_text'
+    | 'muted'
+    | 'border';
+
+/** O aspeto de todos os emails: cores, letra, cantos, topo e rodapé. */
+export type EmailAppearanceValues = Record<EmailAppearanceColor, string> & {
+    font: string;
+    radius: string;
+    header: string;
+    footer_text: string;
+};
+
+export type EmailAppearanceOption = { value: string; label: string };
+
+export type EmailAppearanceOptions = {
+    colors: (EmailAppearanceOption & {
+        value: EmailAppearanceColor;
+        help: string;
+    })[];
+    fonts: EmailAppearanceOption[];
+    radii: EmailAppearanceOption[];
+    headers: EmailAppearanceOption[];
+    footer_max: number;
+    footer_max_lines: number;
+};
