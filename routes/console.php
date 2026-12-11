@@ -69,6 +69,17 @@ $alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::cla
     ->dailyAt('04:45')
     ->withoutOverlapping(), 'model:prune');
 
+// Tarefas falhadas com mais de 30 dias: a coluna `exception` leva o SQL com os
+// valores (emails, moradas) e o payload os dados do job; sem isto ficavam para
+// sempre, e em todos os backups. Tokens de reposicao de password expirados
+// saem tambem (2.a ronda de seguranca de 2026-12-10).
+$alertOnFailure(Schedule::command('queue:prune-failed', ['--hours' => 720])
+    ->dailyAt('04:47')
+    ->withoutOverlapping(), 'queue:prune-failed');
+$alertOnFailure(Schedule::command('auth:clear-resets')
+    ->dailyAt('04:48')
+    ->withoutOverlapping(), 'auth:clear-resets');
+
 // O IP de quem abriu uma conversa so serve contra abusos: sai aos 30 dias.
 $alertOnFailure(Schedule::command('conversations:forget-ips')
     ->dailyAt('04:50')

@@ -36,17 +36,19 @@ class McpOAuthMetadataController extends Controller
 
     public function authorizationServer(Request $request, ?string $path = null): JsonResponse
     {
-        return response()->json([
+        return response()->json(array_filter([
             'issuer' => $this->issuer(),
             'authorization_endpoint' => route('passport.authorizations.authorize'),
             'token_endpoint' => route('passport.token'),
-            'registration_endpoint' => route('mcp.oauth.register'),
+            // So com o registo dinamico ligado: anunciar um endereco que da
+            // 404 so confunde os clientes (2.a ronda de 2026-12-10).
+            'registration_endpoint' => config('mcp.oauth_registration') ? route('mcp.oauth.register') : null,
             'response_types_supported' => ['code'],
             'code_challenge_methods_supported' => ['S256'],
             'scopes_supported' => self::SCOPES,
             'grant_types_supported' => ['authorization_code', 'refresh_token'],
             'token_endpoint_auth_methods_supported' => ['none'],
-        ]);
+        ], fn (mixed $value): bool => $value !== null));
     }
 
     private function issuer(): string

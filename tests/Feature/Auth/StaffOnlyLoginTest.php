@@ -54,18 +54,24 @@ class StaffOnlyLoginTest extends TestCase
         $this->assertSame([], $forStaff['errors']);
     }
 
-    public function test_a_throttled_reset_request_still_reports_the_error(): void
+    public function test_a_repeated_reset_request_does_not_reveal_the_account(): void
     {
         Notification::fake();
 
         $admin = User::factory()->admin()->create();
+        $customer = User::factory()->create();
 
         $this->resetLinkResponse($admin->email);
-        $again = $this->resetLinkResponse($admin->email);
+        $againStaff = $this->resetLinkResponse($admin->email);
+        $this->resetLinkResponse($customer->email);
+        $againCustomer = $this->resetLinkResponse($customer->email);
+        $unknown = $this->resetLinkResponse('ninguem@exemplo.pt');
 
-        // So o "email desconhecido" passa a parecer um envio; as outras falhas
-        // do broker (aqui, o link pedido ha menos de um minuto) continuam.
-        $this->assertSame([trans('passwords.throttled')], $again['errors']['email'] ?? null);
+        // O "link pedido ha menos de um minuto" so acontecia a emails que
+        // existem (clientes incluidos): agora responde como um envio, e
+        // continua a sair um unico email (2.a ronda de 2026-12-10).
+        $this->assertSame($unknown, $againStaff);
+        $this->assertSame($unknown, $againCustomer);
         Notification::assertSentTimes(ResetPassword::class, 1);
     }
 

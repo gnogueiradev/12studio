@@ -10,7 +10,6 @@ use App\Stripe\StripeException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
-use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
@@ -26,12 +25,12 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  */
 class PaymentLinkController extends Controller
 {
-    public function show(Request $request, StripeClient $stripe, string $token): Response
+    public function show(Request $request, StripeClient $stripe, string $token): SymfonyResponse
     {
         $order = $this->order($stripe, $token);
         $order->load('items');
 
-        return Inertia::render('pagar', [
+        $response = Inertia::render('pagar', [
             'order' => [
                 'number' => $order->order_number,
                 'items' => $order->items->map(fn (OrderItem $item): array => [
@@ -49,7 +48,15 @@ class PaymentLinkController extends Controller
             'state' => $this->state($order),
             'returning' => $request->boolean('pago'),
             'token' => $token,
-        ]);
+        ])->toResponse($request);
+
+        // Como o /compra e o /orcamento: quem tem o link tem a encomenda, por
+        // isso nem motores de busca nem caches (a Cloudflare, o browser de um
+        // computador partilhado) a guardam (revisao de seguranca de 2026-12-10).
+        $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+        $response->headers->set('Cache-Control', 'no-store, private');
+
+        return $response;
     }
 
     public function pay(StripeClient $stripe, StripeCheckout $checkout, string $token): SymfonyResponse|RedirectResponse

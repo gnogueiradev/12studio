@@ -260,6 +260,27 @@ class PublicConversationTest extends TestCase
             ->assertSessionHasErrors('variant_id');
     }
 
+    public function test_missing_and_hidden_variants_get_the_same_answer(): void
+    {
+        // O "nao existe" e o "e de outro produto" respondiam diferente, e uma
+        // variante arquivada do proprio produto entrava na conversa: dava
+        // para percorrer ids e ver cores por lancar (2.a ronda de 2026-12-10).
+        $product = Product::factory()->create();
+        Variant::factory()->for($product)->isDefault()->create();
+        $hidden = Variant::factory()->for($product)->create(['active' => false]);
+
+        $errorFor = function (int $variantId) use ($product): ?string {
+            $response = $this->open(['type' => 'interest', 'product_id' => $product->id, 'variant_id' => $variantId]);
+            $response->assertSessionHasErrors('variant_id');
+
+            return session('errors')?->first('variant_id');
+        };
+
+        $missing = $errorFor(999999);
+        $this->assertSame($missing, $errorFor($hidden->id));
+        $this->assertSame(0, Conversation::query()->count());
+    }
+
     public function test_a_custom_piece_needs_consent_and_takes_valid_files(): void
     {
         $quote = [
@@ -317,7 +338,8 @@ class PublicConversationTest extends TestCase
 
         $this->get($url.'/anexos/'.$attachment->id)
             ->assertOk()
-            ->assertHeader('Content-Disposition', 'attachment; filename=peca.stl');
+            ->assertHeader('Content-Disposition', 'attachment; filename=peca.stl')
+            ->assertHeader('Content-Type', 'application/octet-stream');
 
         $this->get('/conversa/'.str_repeat('y', 48).'/anexos/'.$attachment->id)->assertNotFound();
 

@@ -35,6 +35,8 @@ class ThrottlePasswordReset
 
     private const DECAY_SECONDS = 60;
 
+    private const CONFIRM_PER_HOUR = 20;
+
     /**
      * Por NOME de rota e nao por caminho: o Fortify deixa reconfigurar os URIs
      * (RoutePath::for), e um dia em que /forgot-password passasse a
@@ -50,8 +52,15 @@ class ThrottlePasswordReset
         // ultima porta antes da equipa, das chaves de API e do consentimento
         // OAuth: com uma sessao roubada, tentava-se sem fim (segunda ronda da
         // revisao de seguranca de 2026-11-27). Por conta e por IP.
+        //
+        // E 20 por hora so pela conta: por IP, quem rodasse IPs tinha mais 5
+        // tentativas por minuto em cada um (2.a ronda de 2026-12-10).
         if ($request->isMethod('POST') && $request->routeIs('password.confirm.store')) {
-            return $this->throttle($request, $next, 'password-confirm|'.$request->user()?->getAuthIdentifier().'|'.ClientIp::key($request));
+            $account = 'password-confirm|'.$request->user()?->getAuthIdentifier();
+
+            return $this->throttle($request, fn (Request $request): Response => $this->throttle(
+                $request, $next, $account.'|'.ClientIp::key($request),
+            ), $account, self::CONFIRM_PER_HOUR, 3600);
         }
 
         if (! $this->isPasswordReset($request)) {
@@ -61,9 +70,9 @@ class ThrottlePasswordReset
         return $this->throttle($request, $next, $this->throttleKey($request));
     }
 
-    private function throttle(Request $request, Closure $next, string $key): Response
+    private function throttle(Request $request, Closure $next, string $key, int $max = self::MAX_ATTEMPTS, int $decay = self::DECAY_SECONDS): Response
     {
-        if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
+        if (RateLimiter::tooManyAttempts($key, $max)) {
             throw new ThrottleRequestsException(
                 'Demasiadas tentativas. Tenta daqui a pouco.',
                 null,
@@ -71,7 +80,7 @@ class ThrottlePasswordReset
             );
         }
 
-        RateLimiter::hit($key, self::DECAY_SECONDS);
+        RateLimiter::hit($key, $decay);
 
         return $next($request);
     }

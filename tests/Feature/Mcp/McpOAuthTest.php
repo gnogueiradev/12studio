@@ -99,6 +99,19 @@ class McpOAuthTest extends TestCase
             ->assertJsonPath('code_challenge_methods_supported', ['S256']);
     }
 
+    public function test_the_registration_endpoint_is_only_advertised_when_it_is_on(): void
+    {
+        config(['mcp.oauth_registration' => false]);
+        $this->getJson('/.well-known/oauth-authorization-server')
+            ->assertOk()
+            ->assertJsonMissingPath('registration_endpoint');
+
+        config(['mcp.oauth_registration' => true]);
+        $this->getJson('/.well-known/oauth-authorization-server')
+            ->assertOk()
+            ->assertJsonPath('registration_endpoint', route('mcp.oauth.register'));
+    }
+
     // ── Registo dinamico ───────────────────────────────────────────────────
 
     public function test_claude_can_register_and_gets_our_scopes(): void

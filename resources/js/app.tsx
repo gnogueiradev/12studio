@@ -10,6 +10,14 @@ import SettingsLayout from '@/layouts/settings/layout';
 import StoreLayout from '@/layouts/store-layout';
 import { initializeCurrency } from '@/lib/money';
 
+// O que o callback do título devolve entra como HTML num `<title>`, tanto no
+// SSR como no browser (o Inertia monta o head por innerHTML). O título da
+// página já chega escapado; o nome da loja não — e um admin com
+// `</title><plaintext>` no nome deixava todas as páginas em branco (2.ª ronda
+// de segurança de 2026-12-10).
+const escapeHtml = (value: string): string =>
+    value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 createInertiaApp({
     // O nome da loja vem das definições (shared prop `brand`), e não de um
     // VITE_APP_NAME: esse fica gravado no build, e o mesmo build vai servir
@@ -17,8 +25,9 @@ createInertiaApp({
     title: (title, page) => {
         // O `page` do callback não conhece as shared props tipadas do
         // global.d.ts; sem o nome (render isolado), fica o título da página.
-        const appName =
-            (page.props.brand as { name?: string } | undefined)?.name ?? '';
+        const appName = escapeHtml(
+            (page.props.brand as { name?: string } | undefined)?.name ?? '',
+        );
 
         if (!appName) {
             return title;

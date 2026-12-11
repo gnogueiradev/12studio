@@ -115,6 +115,70 @@ class ProductionStaffAccessTest extends TestCase
         $this->assertSame('printing', $item->refresh()->production_status);
     }
 
+    /**
+     * Fora do quadro (encomenda cancelada, ou so com artigos de stock) a
+     * producao nao mexe no estado pelo id; o admin sim (revisao de 2026-12-10).
+     */
+    public function test_production_staff_cannot_move_an_item_that_is_not_on_the_board(): void
+    {
+        Mail::fake();
+
+        $cancelled = OrderItem::factory()->madeToOrder()->create([
+            'order_id' => Order::factory()->create(['status' => 'cancelled'])->id,
+        ]);
+        $inStock = OrderItem::factory()->create([
+            'order_id' => Order::factory()->paid()->create()->id,
+            'production_status' => 'not_required',
+        ]);
+
+        $staff = User::factory()->production()->create();
+
+        foreach ([$cancelled, $inStock] as $item) {
+            $before = $item->production_status;
+
+            $this->actingAs($staff)
+                ->patch(route('admin.itens.producao', $item), ['production_status' => 'printing'])
+                ->assertForbidden();
+
+            $this->assertSame($before, $item->refresh()->production_status);
+        }
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->patch(route('admin.itens.producao', $inStock), ['production_status' => 'printing'])
+            ->assertRedirect();
+    }
+
+    public function test_production_staff_cannot_move_a_ready_item_that_left_the_board(): void
+    {
+        // Pronto ha mais de um dia ja nao aparece no quadro; continuava a
+        // dar para o mexer (e reabrir a encomenda) por id (2.a ronda de
+        // 2026-12-10). Ha menos de um dia, ainda se mexe.
+        Mail::fake();
+
+        $old = OrderItem::factory()->madeToOrder()->create([
+            'order_id' => Order::factory()->paid()->create(['status' => 'ready_to_ship'])->id,
+            'production_status' => 'ready',
+        ]);
+        $old->forceFill(['updated_at' => now()->subHours(OrderItem::READY_VISIBLE_HOURS + 1)])->saveQuietly();
+
+        $fresh = OrderItem::factory()->madeToOrder()->create([
+            'order_id' => Order::factory()->paid()->create(['status' => 'ready_to_ship'])->id,
+            'production_status' => 'ready',
+        ]);
+
+        $staff = User::factory()->production()->create();
+
+        $this->actingAs($staff)
+            ->patch(route('admin.itens.producao', $old), ['production_status' => 'quality_check'])
+            ->assertForbidden();
+        $this->assertSame('ready', $old->refresh()->production_status);
+
+        $this->actingAs($staff)
+            ->patch(route('admin.itens.producao', $fresh), ['production_status' => 'quality_check'])
+            ->assertRedirect();
+        $this->assertSame('quality_check', $fresh->refresh()->production_status);
+    }
+
     public function test_customers_still_cannot_see_the_board(): void
     {
         $this->actingAs(User::factory()->create())

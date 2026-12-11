@@ -463,6 +463,33 @@ class CheckoutTest extends TestCase
         $this->assertSame([], $this->stripeCalls);
     }
 
+    /**
+     * "Este email ja usou o codigo" diz se o email e cliente: so uns poucos
+     * emails diferentes por carrinho (e por visitante) chegam a perguntar.
+     * Repetir um email ja visto nao gasta (revisao de seguranca de 2026-12-10).
+     */
+    public function test_a_cart_cannot_probe_many_emails_with_a_code(): void
+    {
+        PromoCode::factory()->create(['code' => 'UMPOREMAIL', 'single_use_per_email' => true, 'value' => 500]);
+        $cart = $this->cartWith();
+        $cart->update(['promo_code' => 'UMPOREMAIL']);
+
+        foreach (['a@example.com', 'b@example.com', 'c@example.com', 'a@example.com'] as $email) {
+            $this->holding($cart)->from('/finalizar')->post('/finalizar/codigo', ['email' => $email])
+                ->assertSessionHasNoErrors();
+        }
+
+        $this->holding($cart)->from('/finalizar')->post('/finalizar/codigo', ['email' => 'd@example.com'])
+            ->assertSessionHasErrors(['email' => trans('store.checkout.errors.promo_emails')]);
+
+        $this->pay($cart, $this->customer(2500, ['email' => 'e@example.com']))
+            ->assertSessionHasErrors(['email' => trans('store.checkout.errors.promo_emails')]);
+        $this->assertSame(0, Checkout::query()->count());
+
+        // Um email ja experimentado continua a poder pagar.
+        $this->pay($cart, $this->customer(2500, ['email' => 'b@example.com']))->assertSessionHasNoErrors();
+    }
+
     public function test_a_personal_code_from_the_page_to_the_payment(): void
     {
         PromoCode::factory()->create(['code' => 'PESSOAL', 'email' => 'ana@example.com', 'value' => 500]);

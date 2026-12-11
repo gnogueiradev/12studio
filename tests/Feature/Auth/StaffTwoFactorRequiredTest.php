@@ -64,6 +64,60 @@ class StaffTwoFactorRequiredTest extends TestCase
         $this->actingAs($admin)->get('/admin')->assertOk();
     }
 
+    public function test_an_admin_with_only_a_passkey_cannot_log_in_with_the_password(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->addPasskey($admin);
+
+        // Um POST /login a serio: com actingAs() o buraco nao aparecia. O
+        // Fortify so pede o segundo passo a quem tem codigo da app, por isso
+        // a password sozinha abria o backoffice (2.a ronda de 2026-12-10).
+        $this->post(route('login.store'), [
+            'email' => $admin->email,
+            'password' => 'password',
+        ])->assertSessionHasErrors('email');
+
+        $this->assertGuest('web');
+    }
+
+    public function test_production_staff_with_a_passkey_still_logs_in_with_the_password(): void
+    {
+        $staff = User::factory()->production()->create();
+        $this->addPasskey($staff);
+
+        $this->post(route('login.store'), [
+            'email' => $staff->email,
+            'password' => 'password',
+        ]);
+
+        $this->assertAuthenticatedAs($staff, 'web');
+    }
+
+    public function test_an_admin_with_the_app_code_is_asked_for_it_after_the_password(): void
+    {
+        $admin = User::factory()->admin()->withTwoFactor()->create();
+        $this->addPasskey($admin);
+
+        $this->post(route('login.store'), [
+            'email' => $admin->email,
+            'password' => 'password',
+        ])->assertRedirect(route('two-factor.login'));
+
+        $this->assertGuest('web');
+    }
+
+    private function addPasskey(User $user): void
+    {
+        DB::table('passkeys')->insert([
+            'user_id' => $user->id,
+            'name' => 'Portatil',
+            'credential_id' => 'cred-'.$user->id,
+            'credential' => '{}',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
     public function test_an_admin_without_a_second_factor_can_still_set_it_up(): void
     {
         $admin = User::factory()->admin()->create();

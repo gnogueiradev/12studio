@@ -33,7 +33,11 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Sem a rota /storage/{path} (GET e PUT por URL assinado): nada
+            // na app usa temporaryUrl, e os ficheiros privados (anexos das
+            // conversas, ficheiros das encomendas) saem so pelos controladores
+            // que conferem quem pede (revisao de seguranca de 2026-12-10).
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

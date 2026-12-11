@@ -54,7 +54,10 @@ return [
 
         'stack' => [
             'driver' => 'stack',
-            'channels' => explode(',', (string) env('LOG_STACK', 'single')),
+            // Diario por omissao: o `single` nunca roda, e o laravel.log
+            // acumulava emails e moradas de erros SQL para sempre (2.a ronda
+            // de seguranca de 2026-12-10). LOG_DAILY_DAYS diz quantos ficam.
+            'channels' => explode(',', (string) env('LOG_STACK', 'daily')),
             'ignore_exceptions' => false,
         ],
 
