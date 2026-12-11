@@ -10,3 +10,9 @@
 User-agent: *
 Disallow: /admin
 Disallow: /settings
+
+# O sitemap da montra (Store\SitemapController), o mesmo que se submete no
+# Google Search Console. Tem de ser um endereco absoluto: este ficheiro e
+# estatico (o Nginx serve-o sem passar pelo Laravel), por isso o dominio vai
+# escrito. Se o dominio mudar, muda aqui tambem.
+Sitemap: https://twelvestudio.pt/sitemap.xml
