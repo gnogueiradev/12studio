@@ -17,7 +17,7 @@ nomes na lingua do email (`$mailLocale`). --}}
 | {!! __('emails.orders.confirmation.item') !!} | {!! __('emails.orders.confirmation.qty') !!} | {!! __('emails.orders.confirmation.line_total') !!} |
 |:-------|:---:|------:|
 @foreach ($order->items as $item)
-| {{ \App\Email\Locale\ProductNames::forOrderItem($item, $mailLocale) }}{{ $item->variant_label ? ' — '.$item->variant_label : '' }} | {{ $item->qty }} | {{ \App\Email\Locale\MailFormat::money($item->line_total_cents, $mailLocale) }} |
+| {{ \App\Email\Locale\ProductNames::forOrderItem($item, $mailLocale) }}{{ $item->variant_label ? ' — '.$item->variant_label : '' }} | {{ $item->qty }} | {{ $item->isGift() ? __('emails.orders.confirmation.gift') : \App\Email\Locale\MailFormat::money($item->line_total_cents, $mailLocale) }} |
 @endforeach
 </x-mail::table>
 

@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Check } from 'lucide-react';
+import { Check, Gift } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
@@ -56,8 +56,9 @@ export function CheckoutReason({
     const t = useT();
     const url = useLocalizedUrl();
     const problems = cart.lines.some((line) => line.problem !== null);
+    const needsGift = cart.gift?.needsChoice === true;
 
-    if (cart.canCheckout || (!problems && !cart.belowMinimum)) {
+    if (cart.canCheckout || (!problems && !cart.belowMinimum && !needsGift)) {
         return null;
     }
 
@@ -70,6 +71,7 @@ export function CheckoutReason({
             )}
         >
             {problems && <p>{t('cart.blocked')}</p>}
+            {needsGift && <p>{t('cart.gift.needs_choice')}</p>}
             {cart.belowMinimum && (
                 <p>
                     {t('cart.below_minimum')}{' '}
@@ -133,6 +135,21 @@ export function CartTotals({
                 <p className="flex items-center gap-1.5 font-medium text-success-soft-foreground">
                     <Check aria-hidden="true" className="size-4" />
                     {t('cart.free_shipping')}
+                </p>
+            )}
+
+            {cart.gift && cart.gift.missingCents > 0 && (
+                <p className="flex items-center gap-1.5">
+                    <Gift
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-muted-foreground"
+                    />
+                    {t(
+                        cart.gift.tierMinCents === null
+                            ? 'cart.gift.missing'
+                            : 'cart.gift.missing_next',
+                        { amount: price(cart.gift.missingCents) },
+                    )}
                 </p>
             )}
 

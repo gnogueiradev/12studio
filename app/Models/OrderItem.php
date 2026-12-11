@@ -30,6 +30,7 @@ use Illuminate\Support\Carbon;
  * @property array<string, mixed>|null $personalization
  * @property string $fulfillment_mode
  * @property string $production_status
+ * @property int|null $gift_campaign_id A campanha de brinde que deu esta linha (a 0 €)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Order $order
@@ -39,6 +40,7 @@ use Illuminate\Support\Carbon;
     'unit_price_cents', 'catalog_unit_price_cents', 'price_override_reason',
     'personalization_surcharge_cents', 'qty', 'line_total_cents', 'vat_rate',
     'image_url', 'personalization', 'fulfillment_mode', 'production_status',
+    'gift_campaign_id',
 ])]
 class OrderItem extends Model
 {
@@ -110,7 +112,19 @@ class OrderItem extends Model
             'line_total_cents' => 'integer',
             'vat_rate' => 'integer',
             'personalization' => 'array',
+            'gift_campaign_id' => 'integer',
         ];
+    }
+
+    /** @return BelongsTo<GiftCampaign, $this> */
+    public function giftCampaign(): BelongsTo
+    {
+        return $this->belongsTo(GiftCampaign::class);
+    }
+
+    public function isGift(): bool
+    {
+        return $this->gift_campaign_id !== null;
     }
 
     /** @return BelongsTo<Order, $this> */

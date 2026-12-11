@@ -614,17 +614,27 @@ export default function OrdersShow({
                                                 )}
                                             </p>
 
-                                            {item.priceOverrideReason && (
-                                                <p className="text-[11px] text-warning">
-                                                    Preço alterado (catálogo{' '}
-                                                    {formatCents(
-                                                        item.catalogUnitPriceCents ??
-                                                            0,
-                                                    )}
-                                                    ):{' '}
-                                                    {item.priceOverrideReason}
+                                            {item.isGift && (
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    {item.priceOverrideReason ??
+                                                        'Brinde'}
                                                 </p>
                                             )}
+
+                                            {!item.isGift &&
+                                                item.priceOverrideReason && (
+                                                    <p className="text-[11px] text-warning">
+                                                        Preço alterado (catálogo{' '}
+                                                        {formatCents(
+                                                            item.catalogUnitPriceCents ??
+                                                                0,
+                                                        )}
+                                                        ):{' '}
+                                                        {
+                                                            item.priceOverrideReason
+                                                        }
+                                                    </p>
+                                                )}
 
                                             {item.personalization.length >
                                                 0 && (
@@ -683,7 +693,11 @@ export default function OrdersShow({
                                             </Button>
                                         )}
                                         <span className="min-w-[4.5rem] text-right text-sm font-medium tabular-nums">
-                                            {formatCents(item.lineTotalCents)}
+                                            {item.isGift
+                                                ? 'Brinde'
+                                                : formatCents(
+                                                      item.lineTotalCents,
+                                                  )}
                                         </span>
                                     </div>
                                 );

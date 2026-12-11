@@ -51,6 +51,8 @@ class StartCheckoutRequest extends FormRequest
             'terms' => ['accepted'],
             'marketing_opt_out' => ['boolean'],
             'expected_total_cents' => ['required', 'integer'],
+            // O brinde que o resumo mostrava (0 = nenhum); sem ele, nao se confere.
+            'expected_gift_variant_id' => ['nullable', 'integer', 'min:0'],
         ];
     }
 
@@ -140,5 +142,11 @@ class StartCheckoutRequest extends FormRequest
             'postal_code' => (string) $this->validated('postal_code'),
             'city' => (string) $this->validated('city'),
         ];
+    }
+
+    /** O brinde que o cliente viu: null quando o pedido nao o traz. */
+    public function expectedGiftVariantId(): ?int
+    {
+        return $this->filled('expected_gift_variant_id') ? $this->integer('expected_gift_variant_id') : null;
     }
 }

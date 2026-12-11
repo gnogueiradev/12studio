@@ -2,7 +2,10 @@
 
 namespace App\Shop;
 
+use App\Gifts\GiftOffer;
 use App\Models\Cart;
+use App\Models\Variant;
+use App\Store\ProductDetail;
 use App\Support\LocalizedUrl;
 
 /**
@@ -27,10 +30,12 @@ final class CartPresenter
 
         $quote = app(CartQuoter::class)->quote($cart, $email);
         $locale = app()->getLocale();
+        // O brinde tem bloco proprio: nao se muda de quantidade nem se remove.
+        $paid = array_values(array_filter($quote->lines, fn (QuoteLine $line): bool => ! $line->isGift));
 
         return [
-            'lines' => array_map(fn (QuoteLine $line): array => self::line($line, $locale), $quote->lines),
-            'count' => array_sum(array_map(fn (QuoteLine $line): int => $line->qty, $quote->lines)),
+            'lines' => array_map(fn (QuoteLine $line): array => self::line($line, $locale), $paid),
+            'count' => array_sum(array_map(fn (QuoteLine $line): int => $line->qty, $paid)),
             'subtotalCents' => $quote->subtotalCents,
             'discountCents' => $quote->discountCents,
             'shippingCents' => $quote->shippingCents,
@@ -43,7 +48,49 @@ final class CartPresenter
             ],
             'belowMinimum' => $quote->belowMinimum,
             'canCheckout' => $quote->canCheckout(),
+            'gift' => self::gift($quote->gift, $locale),
         ];
+    }
+
+    /**
+     * O brinde da campanha em vigor. Sem o nome da campanha: e interno.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function gift(?GiftOffer $gift, string $locale): ?array
+    {
+        if ($gift === null) {
+            return null;
+        }
+
+        return [
+            'tierMinCents' => $gift->tierMinCents,
+            'nextTierMinCents' => $gift->nextTierMinCents,
+            'missingCents' => $gift->missingCents,
+            'needsChoice' => $gift->needsChoice,
+            'chosenVariantId' => $gift->line?->variant->id,
+            'chosenPersonalization' => $gift->line?->personalization,
+            'line' => $gift->line === null ? null : self::line($gift->line, $locale),
+            'options' => array_map(fn (Variant $variant): array => [
+                'variantId' => $variant->id,
+                'name' => (string) $variant->product->translated('name', $locale),
+                'label' => self::variantLabel($variant, $locale),
+                'image' => $variant->product->primaryImage?->url,
+                'personalization' => ProductDetail::personalization($variant->product, $locale),
+            ], $gift->options),
+        ];
+    }
+
+    /** cor · material · tamanho, no idioma da pagina. */
+    private static function variantLabel(Variant $variant, string $locale): ?string
+    {
+        $label = implode(' · ', array_filter([
+            $variant->color?->translatedName($locale),
+            $variant->material?->translatedName($locale),
+            $variant->size_label,
+        ], fn (?string $part): bool => $part !== null && $part !== ''));
+
+        return $label === '' ? null : $label;
     }
 
     /**
@@ -71,6 +118,7 @@ final class CartPresenter
             'promo' => null,
             'belowMinimum' => false,
             'canCheckout' => false,
+            'gift' => null,
         ];
     }
 
@@ -82,17 +130,11 @@ final class CartPresenter
         $variant = $line->variant;
         $product = $variant->product;
 
-        $label = implode(' · ', array_filter([
-            $variant->color?->translatedName($locale),
-            $variant->material?->translatedName($locale),
-            $variant->size_label,
-        ], fn (?string $part): bool => $part !== null && $part !== ''));
-
         return [
             'id' => $line->itemId,
             'variantId' => $variant->id,
             'name' => (string) $product->translated('name', $locale),
-            'label' => $label === '' ? null : $label,
+            'label' => self::variantLabel($variant, $locale),
             'href' => LocalizedUrl::path("/produtos/{$product->slug}?variante={$variant->id}", $locale),
             'image' => $line->imageUrl,
             'qty' => $line->qty,
@@ -106,6 +148,7 @@ final class CartPresenter
             // Uma quantidade fora do intervalo não chega a ficar guardada;
             // se chegar, o cliente vê o mesmo que num excesso de stock.
             'problem' => $line->problem === Buyable::BAD_QTY ? Buyable::OVER_STOCK : $line->problem,
+            'isGift' => $line->isGift,
         ];
     }
 

@@ -137,7 +137,35 @@ class CartService
     public function clear(Cart $cart): void
     {
         $cart->items()->delete();
-        $cart->update(['promo_code' => null, 'attribution' => null]);
+        $cart->update(['promo_code' => null, 'attribution' => null, 'gift_variant_id' => null, 'gift_personalization' => null]);
+        $this->touch($cart);
+    }
+
+    /**
+     * O brinde que o cliente escolheu. So se aceita uma opcao do escalao que
+     * o carrinho atinge agora (a conta e do CartQuoter, a partir da BD); a
+     * personalizacao passa pelas mesmas regras de uma peca paga. Com o email
+     * do checkout, o escalao e o que esse email da (um codigo pessoal muda a base).
+     *
+     * @param  array<string, mixed>  $personalizationInput
+     *
+     * @throws ValidationException
+     */
+    public function setGift(Cart $cart, Variant $variant, array $personalizationInput, ?string $email = null): void
+    {
+        $gift = app(CartQuoter::class)->quote($cart, $email)->gift;
+        $allowed = $gift !== null && collect($gift->options)->contains(fn (Variant $option): bool => $option->id === $variant->id);
+
+        if (! $allowed) {
+            throw ValidationException::withMessages(['gift' => trans('store.cart.gift.unavailable')]);
+        }
+
+        $clean = $this->personalizationFor($variant->product, $personalizationInput);
+
+        $cart->update([
+            'gift_variant_id' => $variant->id,
+            'gift_personalization' => $clean === [] ? null : $clean,
+        ]);
         $this->touch($cart);
     }
 

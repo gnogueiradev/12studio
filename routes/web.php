@@ -146,6 +146,12 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->parameters(['codigos' => 'promoCode'])
             ->except(['show', 'destroy']);
 
+        // As campanhas de brinde por valor de compra. Sem `destroy`: uma
+        // campanha desliga-se, as encomendas continuam a apontar para ela.
+        Route::resource('brindes', Admin\GiftCampaignController::class)
+            ->parameters(['brindes' => 'giftCampaign'])
+            ->except(['show', 'destroy']);
+
         // As campanhas (a newsletter mensal e os outros tipos). `update` e
         // `destroy` so em rascunho ou agendada (o Form
         // Request e o controller recusam o resto); o teste vai so para o

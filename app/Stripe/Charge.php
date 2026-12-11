@@ -67,7 +67,8 @@ final readonly class Charge
     {
         $order->loadMissing('items.variant.product');
 
-        $lines = array_values($order->items->map(fn (OrderItem $item): ChargeLine => new ChargeLine(
+        // Como no checkout: a linha a 0 € (o brinde) nao vai, o Stripe recusa-a.
+        $lines = array_values($order->items->filter(fn (OrderItem $item): bool => $item->line_total_cents > 0)->map(fn (OrderItem $item): ChargeLine => new ChargeLine(
             name: trim($item->product_name.($item->variant_label ? " ({$item->variant_label})" : '')),
             qty: $item->qty,
             lineTotalCents: $item->line_total_cents,
@@ -104,7 +105,12 @@ final readonly class Charge
      */
     public static function fromCheckout(Checkout $checkout, string $successUrl, string $cancelUrl): self
     {
-        $snapshot = $checkout->items_snapshot;
+        // As linhas a 0 € (o brinde de uma campanha) ficam de fora: o Stripe
+        // nao aceita uma linha a zero, e o total nao muda.
+        $snapshot = array_values(array_filter(
+            $checkout->items_snapshot,
+            fn (array $line): bool => (int) $line['line_total_cents'] > 0,
+        ));
 
         $variants = Variant::query()
             ->with('product')
@@ -117,7 +123,7 @@ final readonly class Charge
             qty: (int) $line['qty'],
             lineTotalCents: (int) $line['line_total_cents'],
             variant: $variants->get($line['variant_id'] ?? 0),
-        ), array_values($snapshot));
+        ), $snapshot);
 
         $summary = array_map(fn (array $line): string => sprintf(
             '%d× %s',

@@ -3,6 +3,7 @@ import { ArrowLeft, Lock, Tag, X } from 'lucide-react';
 import type { ComponentProps, FormEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import InputError from '@/components/input-error';
+import { CartGift } from '@/components/store/cart-gift';
 import { CartTotals } from '@/components/store/cart-totals';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -14,7 +15,10 @@ import { usePrice } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { CartData, CartLine, CheckoutFormData } from '@/types/shop';
 
-type Field = Exclude<keyof CheckoutFormData, 'expected_total_cents'>;
+type Field = Exclude<
+    keyof CheckoutFormData,
+    'expected_total_cents' | 'expected_gift_variant_id'
+>;
 
 /** Só para decidir quando vale a pena confirmar o código; quem valida é o servidor. */
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -101,6 +105,7 @@ function TextField({
 /** Uma linha do resumo: só para ler, as mudanças fazem-se no carrinho. */
 function SummaryLine({ line }: { line: CartLine }) {
     const price = usePrice();
+    const t = useT();
 
     return (
         <li className="flex gap-3 py-3">
@@ -138,7 +143,7 @@ function SummaryLine({ line }: { line: CartLine }) {
                 ))}
             </div>
             <p className="shrink-0 text-sm font-medium">
-                {price(line.lineCents)}
+                {line.isGift ? t('cart.gift.free') : price(line.lineCents)}
             </p>
         </li>
     );
@@ -226,6 +231,7 @@ export default function CheckoutPage({
             // Os termos aceitam-se de cada vez: nunca vêm marcados.
             terms: false,
             expected_total_cents: cart.totalCents,
+            expected_gift_variant_id: cart.gift?.line?.variantId ?? 0,
         });
 
     const email = data.email.trim();
@@ -285,11 +291,14 @@ export default function CheckoutPage({
         setLeaving(false);
     };
 
-    const pay = (expectedTotalCents: number) => {
+    // Vai o total e o brinde que o resumo mostrava: o brinde não mexe no
+    // total, por isso o servidor confere-o à parte (0 = nenhum).
+    const pay = (shown: CartData) => {
         paying.current = true;
         transform((form) => ({
             ...form,
-            expected_total_cents: expectedTotalCents,
+            expected_total_cents: shown.totalCents,
+            expected_gift_variant_id: shown.gift?.line?.variantId ?? 0,
         }));
         post(url('/finalizar/pagar'), {
             preserveScroll: true,
@@ -323,7 +332,7 @@ export default function CheckoutPage({
             return;
         }
 
-        pay((answer ?? cart).totalCents);
+        pay(answer ?? cart);
     };
 
     const removeCode = () => {
@@ -351,7 +360,7 @@ export default function CheckoutPage({
             return;
         }
 
-        pay(summary.totalCents);
+        pay(summary);
     };
 
     // Os erros que não são de um campo: o carrinho, o código, o Stripe.
@@ -585,7 +594,27 @@ export default function CheckoutPage({
                             {summary.lines.map((line) => (
                                 <SummaryLine key={line.id} line={line} />
                             ))}
+                            {summary.gift?.line && (
+                                <SummaryLine
+                                    key="gift"
+                                    line={summary.gift.line}
+                                />
+                            )}
                         </ul>
+
+                        {/* Com o email, um código pessoal pode mudar o escalão: a escolha faz-se aqui. */}
+                        {summary.gift &&
+                            (summary.gift.needsChoice ||
+                                summary.gift.options.length > 1) && (
+                                <CartGift
+                                    key={`${summary.gift.tierMinCents}-${summary.gift.chosenVariantId}`}
+                                    gift={summary.gift}
+                                    email={email}
+                                    onCart={(changed) =>
+                                        setConfirmed({ email, cart: changed })
+                                    }
+                                />
+                            )}
 
                         {summary.promo && (
                             <div className="flex flex-col gap-2 border-t border-border pt-4 text-sm">

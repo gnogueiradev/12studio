@@ -245,6 +245,8 @@ class OrderPresenter
             'unitPriceCents' => $item->unit_price_cents,
             'catalogUnitPriceCents' => $item->catalog_unit_price_cents,
             'priceOverrideReason' => $item->price_override_reason,
+            // O brinde de uma campanha: a 0 € de proposito, nao um preco alterado.
+            'isGift' => $item->isGift(),
             'personalizationSurchargeCents' => $item->personalization_surcharge_cents,
             'lineTotalCents' => $item->line_total_cents,
             'vatRate' => $item->vat_rate,

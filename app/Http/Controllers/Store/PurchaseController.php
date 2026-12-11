@@ -57,6 +57,7 @@ class PurchaseController extends Controller
                     'label' => $line['variant_label'] ?? null,
                     'qty' => (int) $line['qty'],
                     'lineCents' => (int) $line['line_total_cents'],
+                    'isGift' => ($line['gift_campaign_id'] ?? null) !== null,
                 ], $checkout->items_snapshot),
                 'subtotalCents' => $checkout->subtotal_cents,
                 'discountCents' => $checkout->discount_cents,

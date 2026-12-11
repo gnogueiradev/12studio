@@ -126,6 +126,12 @@ class CartRecoveryController extends Controller
         $lines = [];
 
         foreach ($checkout->items_snapshot as $line) {
+            // O brinde nao volta como peca paga: o carrinho torna a oferece-lo
+            // se ainda chegar ao escalao.
+            if (($line['gift_campaign_id'] ?? null) !== null) {
+                continue;
+            }
+
             $lines[] = [
                 'variant_id' => is_numeric($line['variant_id'] ?? null) ? (int) $line['variant_id'] : null,
                 'qty' => max(1, (int) ($line['qty'] ?? 1)),

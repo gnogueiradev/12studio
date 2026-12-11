@@ -124,6 +124,9 @@ final class OrderPresenter
                 ? McpFormat::money($item->personalization_surcharge_cents)
                 : null,
             'line_total' => McpFormat::money($item->line_total_cents),
+            // O brinde de uma campanha (a 0 € de proposito); a nota diz qual.
+            'is_gift' => $item->isGift(),
+            'gift_note' => $item->isGift() ? $item->price_override_reason : null,
             'production_status' => $item->production_status,
             'personalization' => collect(BackofficeOrderPresenter::personalization($item))
                 ->map(fn (array $entry): array => [

@@ -69,7 +69,7 @@ class CheckoutService
      * @throws ValidationException quando o carrinho nao deixa pagar, o codigo nao vale ou o total mudou
      * @throws StripeException
      */
-    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null, ?string $ip = null): string
+    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null, ?string $ip = null, ?int $expectedGiftVariantId = null): string
     {
         // Dois cliques (ou duas abas) ao mesmo tempo liam a mesma sessao
         // anterior e abriam duas novas, ambas pagaveis. Um de cada vez.
@@ -80,7 +80,7 @@ class CheckoutService
         }
 
         try {
-            return $this->withPromoLock($cart, fn (): string => $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, $this->ipHash($ip)));
+            return $this->withPromoLock($cart, fn (): string => $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, $this->ipHash($ip), $expectedGiftVariantId));
         } finally {
             $lock->release();
         }
@@ -172,7 +172,7 @@ class CheckoutService
      * @param  array{name: string, email: string, phone: string, nif: string|null}  $customer
      * @param  array{line1: string, line2: string|null, postal_code: string, city: string}  $address
      */
-    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash = null): string
+    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash = null, ?int $expectedGiftVariantId = null): string
     {
         // Ja pago vem primeiro: quem pagou (ou gerou a referencia) e voltou
         // atras vai ver essa compra, mesmo que um preco tenha mudado entretanto.
@@ -183,6 +183,13 @@ class CheckoutService
         }
 
         $quote = $this->quoter->quote($cart, $customer['email']);
+
+        // Com este email o carrinho cai num escalao de brinde que pede uma
+        // escolha (um codigo pessoal baixou a base): diz-se isso, nao um
+        // "o carrinho mudou" generico.
+        if ($quote->gift !== null && $quote->gift->needsChoice) {
+            throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.gift_choice')]);
+        }
 
         if (! $quote->canCheckout()) {
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.cart')]);
@@ -196,6 +203,12 @@ class CheckoutService
 
         if ($quote->totalCents !== $expectedTotalCents) {
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.total_changed')]);
+        }
+
+        // O brinde nao muda o total: o que o cliente viu confere-se a parte
+        // (0 = nenhum). Sem o campo (um pedido antigo), nao se confere.
+        if ($expectedGiftVariantId !== null && ($quote->gift?->line?->variant->id ?? 0) !== $expectedGiftVariantId) {
+            throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.gift_changed')]);
         }
 
         $this->ensureFewUnpaid($ipHash, $cart);
@@ -229,6 +242,8 @@ class CheckoutService
                 'personalization' => $line->personalization,
                 'fulfillment_mode' => $line->mode,
                 'image_url' => $line->imageUrl,
+                // O brinde de uma campanha: a 0 €, fica fora das linhas do Stripe.
+                'gift_campaign_id' => $line->giftCampaignId,
             ], $quote->lines),
             'customer' => $customer,
             'shipping_address' => [

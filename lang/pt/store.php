@@ -407,6 +407,19 @@ return [
         'total' => 'Total',
         'shipping_left' => 'Faltam :amount para portes grátis',
         'free_shipping' => 'Portes grátis',
+        // O brinde de uma campanha (App\Gifts). Genérico: o nome da campanha é interno.
+        'gift' => [
+            'title' => 'O teu brinde',
+            'missing' => 'Faltam :amount para o teu brinde',
+            'missing_next' => 'Faltam :amount para o brinde seguinte',
+            'choose' => 'Escolhe o teu brinde',
+            'choose_one' => 'Escolher este',
+            'chosen' => 'Escolhido',
+            'save' => 'Guardar',
+            'free' => 'Oferta',
+            'needs_choice' => 'Escolhe o teu brinde para continuar.',
+            'unavailable' => 'Este brinde já não está disponível para o teu carrinho.',
+        ],
         'code' => [
             'label' => 'Código de desconto',
             'apply' => 'Aplicar',
@@ -484,6 +497,8 @@ return [
             'cart' => 'O teu carrinho mudou e já não se pode pagar assim. Revê-o antes de continuar.',
             'promo_emails' => 'Experimentaste demasiados emails diferentes com códigos de desconto. Tenta outra vez amanhã ou fala connosco.',
             'total_changed' => 'O total mudou para o que vês agora: confirma-o e carrega outra vez em Pagar.',
+            'gift_choice' => 'Escolhe o teu brinde antes de pagar: com este código de desconto, o valor da compra dá outro brinde.',
+            'gift_changed' => 'O brinde mudou entretanto (esgotou ou a campanha acabou). Confirma o resumo e carrega outra vez em Pagar.',
             'payment' => 'Não foi possível abrir o pagamento. Tenta outra vez daqui a pouco.',
             'nif' => 'Este NIF não é válido. Confirma os 9 dígitos.',
             'phone' => 'Escreve um número de telemóvel válido.',

@@ -97,7 +97,9 @@ export default function AccountOrderPage({ order }: { order: AccountOrder }) {
                                 </p>
                             </div>
                             <p className="shrink-0 font-medium tabular-nums">
-                                {price(line.lineCents)}
+                                {line.isGift
+                                    ? t('cart.gift.free')
+                                    : price(line.lineCents)}
                             </p>
                         </li>
                     ))}

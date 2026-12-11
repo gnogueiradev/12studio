@@ -131,6 +131,8 @@ export type OrderItemRow = {
     unitPriceCents: number;
     catalogUnitPriceCents: number | null;
     priceOverrideReason: string | null;
+    /** O brinde de uma campanha: a 0 € de propósito. */
+    isGift: boolean;
     personalizationSurchargeCents: number;
     lineTotalCents: number;
     vatRate: number;

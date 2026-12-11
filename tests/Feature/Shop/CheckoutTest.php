@@ -303,6 +303,7 @@ class CheckoutTest extends TestCase
             'personalization' => null,
             'fulfillment_mode' => 'in_stock',
             'image_url' => null,
+            'gift_campaign_id' => null,
         ]], $checkout->items_snapshot);
         $this->assertSame(['name' => 'Ana Silva', 'email' => 'ana@example.com', 'phone' => '912 345 678', 'nif' => '123456789'], $checkout->customer);
         $this->assertSame([
