@@ -316,7 +316,35 @@ class EmailAppearance
             // O h2 e o h3 nao tinham cor (herdavam a do texto): so a ganham
             // quando a cor dos titulos muda, e o HTML de origem fica igual.
             'color_subheadings' => $values['heading'] !== self::DEFAULT_COLORS['heading'],
+            // A caixa (a referencia Multibanco) fica dentro do cartao, com o
+            // texto do cartao, mas pintava-se com o fundo de fora: com um fundo
+            // escuro o texto deixava de se ler. Fica com o fundo de fora quando
+            // o texto se le sobre ele (o de origem, e o HTML nao muda); senao,
+            // com a cor das linhas e, em ultimo caso, com a do cartao.
+            'panel_background' => $this->panelBackground($values),
+            // O nome da loja no topo fica fora do cartao, sobre o fundo: com
+            // a cor dos titulos num fundo escuro desaparecia.
+            'header_name' => Contrast::ratio($values['heading'], $values['background']) >= Contrast::AA_LARGE
+                ? $values['heading']
+                : $values['card'],
         ];
+    }
+
+    /**
+     * O fundo da caixa: o primeiro de fundo, linhas e cartao em que o texto
+     * se le como texto corrido.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function panelBackground(array $values): string
+    {
+        foreach (['background', 'border'] as $candidate) {
+            if (Contrast::ratio($values['text'], $values[$candidate]) >= Contrast::AA_TEXT) {
+                return $values[$candidate];
+            }
+        }
+
+        return $values['card'];
     }
 
     /** Uma cor do aspeto em vigor (#rrggbb), para as seccoes. */
