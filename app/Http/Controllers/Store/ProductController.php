@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Marketing\ProductViews;
 use App\Models\Product;
 use App\Models\ProductReview;
+use App\Models\Variant;
 use App\PageBuilder\Pages;
 use App\Services\BrandSettings;
 use App\Services\SettingService;
@@ -14,7 +15,6 @@ use App\Store\ProductDetail;
 use App\Store\Seo;
 use App\Store\StorePage;
 use App\Support\LocalizedUrl;
-use App\Support\PriceRange;
 use Illuminate\Http\Request;
 use Inertia\Response;
 
@@ -83,42 +83,121 @@ class ProductController extends Controller
     }
 
     /**
-     * O produto em schema.org. As pecas personalizadas nao levam preco: sao
-     * sempre orcamentadas.
+     * O produto em schema.org: e daqui que o Google tira o preco, a
+     * disponibilidade e as estrelas que mostra no resultado, e o que o deixa
+     * entrar nas listagens gratuitas de produtos.
+     *
+     * Uma so variante e um Product com a sua Offer (preco exato). Com varias,
+     * um ProductGroup com uma Offer por variante (o formato que o Google pede
+     * para variantes), cada uma no endereco que abre a pagina nela
+     * (?variante=). As pecas personalizadas nao levam preco: sao sempre
+     * orcamentadas.
      *
      * @param  array<string, mixed>  $detail
      * @return array<string, mixed>
      */
     private function jsonLd(Product $product, array $detail, ?string $image): array
     {
+        $url = url($detail['href']);
+        $variants = $product->variants;
+        $priced = ! $product->isCustom() && $variants->isNotEmpty();
+        $group = $priced && $variants->count() > 1;
+
         $schema = [
             '@context' => 'https://schema.org',
-            '@type' => 'Product',
+            '@type' => $group ? 'ProductGroup' : 'Product',
+            'productGroupID' => $group ? (string) $product->id : null,
             'name' => $detail['name'],
             'description' => trim(strip_tags((string) $detail['description'])) ?: null,
             'image' => $image === null ? null : [url($image)],
-            'url' => url($detail['href']),
+            'url' => $url,
             'brand' => ['@type' => 'Brand', 'name' => app(BrandSettings::class)->name()],
             'category' => $detail['category']['name'] ?? null,
+            'aggregateRating' => $this->rating($product),
         ];
 
-        $price = PriceRange::of($product->variants);
+        if ($priced && ! $group) {
+            $variant = $variants->first();
+            $schema['sku'] = $variant->sku;
+            $schema['offers'] = $this->offer($product, $variant, $url);
+        }
 
-        if (! $product->isCustom() && $price->fromCents !== null) {
-            $schema['offers'] = [
-                '@type' => 'AggregateOffer',
-                'priceCurrency' => app(SettingService::class)->currency(),
-                'lowPrice' => number_format($price->fromCents / 100, 2, '.', ''),
-                'highPrice' => number_format((int) $price->toCents / 100, 2, '.', ''),
-                'offerCount' => $product->variants->count(),
-                'availability' => match ($detail['availability']) {
-                    'ready' => 'https://schema.org/InStock',
-                    'made_to_order' => 'https://schema.org/MadeToOrder',
-                    default => 'https://schema.org/OutOfStock',
-                },
-            ];
+        if ($group) {
+            $locale = app()->getLocale();
+            $schema['variesBy'] = array_values(array_filter([
+                $variants->pluck('color_id')->filter()->unique()->count() > 1 ? 'https://schema.org/color' : null,
+                $variants->pluck('material_id')->filter()->unique()->count() > 1 ? 'https://schema.org/material' : null,
+                $variants->pluck('size_label')->filter()->unique()->count() > 1 ? 'https://schema.org/size' : null,
+            ])) ?: null;
+            $schema['hasVariant'] = $variants->map(function (Variant $variant) use ($product, $detail, $url, $locale): array {
+                $color = $variant->color?->translatedName($locale);
+                $material = $variant->material?->translatedName($locale);
+                $label = implode(' / ', array_filter([$color, $material, $variant->size_label]));
+
+                return array_filter([
+                    '@type' => 'Product',
+                    'name' => $label === '' ? $detail['name'] : $detail['name'].' - '.$label,
+                    'sku' => $variant->sku,
+                    'color' => $color,
+                    'material' => $material,
+                    'size' => $variant->size_label,
+                    'offers' => $this->offer($product, $variant, $url.'?variante='.$variant->id),
+                ], fn (mixed $value): bool => $value !== null && $value !== '');
+            })->values()->all();
         }
 
         return array_filter($schema, fn (mixed $value): bool => $value !== null);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function offer(Product $product, Variant $variant, string $url): array
+    {
+        return [
+            '@type' => 'Offer',
+            'url' => $url,
+            'price' => number_format($variant->price_cents / 100, 2, '.', ''),
+            'priceCurrency' => app(SettingService::class)->currency(),
+            'itemCondition' => 'https://schema.org/NewCondition',
+            // Como a pagina o diz (ProductCard::availability): sem stock mas
+            // com encomenda, a peca faz-se — e feita por encomenda.
+            'availability' => match (true) {
+                $product->isMadeToOrder() => 'https://schema.org/MadeToOrder',
+                $variant->available_stock > 0 => 'https://schema.org/InStock',
+                (bool) $product->allow_backorder => 'https://schema.org/MadeToOrder',
+                default => 'https://schema.org/OutOfStock',
+            },
+        ];
+    }
+
+    /**
+     * A media das avaliacoes aprovadas (as que a pagina mostra), para as
+     * estrelas no resultado do Google. Sem nenhuma, nada.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function rating(Product $product): ?array
+    {
+        $stats = ProductReview::query()
+            ->where('product_id', $product->id)
+            ->where('status', 'approved')
+            ->toBase()
+            ->selectRaw('count(*) as total, avg(rating) as average')
+            ->first();
+
+        $total = (int) ($stats->total ?? 0);
+
+        if ($total === 0) {
+            return null;
+        }
+
+        return [
+            '@type' => 'AggregateRating',
+            'ratingValue' => round((float) $stats->average, 1),
+            'ratingCount' => $total,
+            'bestRating' => 5,
+            'worstRating' => 1,
+        ];
     }
 }

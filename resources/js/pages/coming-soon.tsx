@@ -32,12 +32,14 @@ import { notify } from '@/routes';
 const RISE_IN =
     'ease-[cubic-bezier(0.2,0.7,0.2,1)] fill-mode-both motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4';
 
-export default function ComingSoon() {
+export default function ComingSoon({ title }: { title: string }) {
     const { brand } = usePage().props;
 
     return (
         <>
-            <Head title="Em breve" />
+            {/* O titulo vem do servidor (EnsureStoreOpen), o mesmo do og:title:
+                e o que o Google mostra no resultado enquanto a loja nao abre. */}
+            <Head title={title} />
 
             <div className="dark">
                 {/* O `bg-background` vive no filho e nao no no com `dark`:

@@ -5,6 +5,7 @@ namespace Tests\Feature\Store;
 use App\Models\Category;
 use App\Models\Menu;
 use App\Models\User;
+use App\PageBuilder\Pages;
 use App\Services\BrandSettings;
 use App\Services\SettingService;
 use App\Services\StoreMenus;
@@ -48,8 +49,37 @@ class StorefrontTest extends TestCase
     {
         $tagline = app(BrandSettings::class)->tagline();
         $this->assertNotSame('', $tagline);
+        app(Pages::class)->system('about');
 
-        $this->get('/')->assertSee('<meta name="description" content="'.e($tagline).'">', false);
+        $this->get('/sobre')->assertSee('<meta name="description" content="'.e($tagline).'">', false);
+    }
+
+    /**
+     * A pagina inicial nasce sem titulo SEO: em vez de so o nome da marca,
+     * uma frase sobre o que a loja vende, ate o dono escrever a sua.
+     */
+    public function test_the_home_page_has_a_descriptive_title_and_description_by_default(): void
+    {
+        $html = $this->get('/')
+            ->assertInertia(fn (Assert $page) => $page->where('page.title', 'Peças impressas em 3D, feitas em Portugal'))
+            ->getContent();
+
+        $this->assertStringContainsString('<meta property="og:title" content="Peças impressas em 3D, feitas em Portugal - ', $html);
+        $this->assertStringContainsString('<meta name="description" content="Peças impressas em 3D, feitas em Portugal: decoração', $html);
+        $this->assertStringContainsString('"@type":"OnlineStore"', $html);
+        $this->assertStringContainsString('"@type":"WebSite"', $html);
+
+        $this->get('/en')->assertInertia(fn (Assert $page) => $page->where('page.title', '3D printed pieces, made in Portugal'));
+    }
+
+    public function test_the_home_page_keeps_the_title_the_owner_wrote(): void
+    {
+        $home = app(Pages::class)->system('home');
+        $home->forceFill(['seo' => ['pt' => ['title' => 'Vasos e candeeiros 3D', 'description' => 'A nossa frase.']]])->save();
+
+        $this->get('/')
+            ->assertInertia(fn (Assert $page) => $page->where('page.title', 'Vasos e candeeiros 3D'))
+            ->assertSee('<meta name="description" content="A nossa frase.">', false);
     }
 
     public function test_the_default_footer_links_the_complaints_book(): void
