@@ -12,9 +12,10 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Uma conversa com um cliente da montra: contacto, interesse num produto ou
- * pedido de peca personalizada. Sem conta: o cliente entra pelo link privado
- * (ConversationToken). Quem escreve aqui e o ConversationService.
+ * Uma conversa com um cliente da montra: contacto, interesse num produto,
+ * pedido de peca personalizada ou pedido de envio para fora de Portugal (o
+ * carrinho e a morada ficam em `details`). Sem conta: o cliente entra pelo
+ * link privado (ConversationToken). Quem escreve aqui e o ConversationService.
  *
  * Retencao (RGPD): uma conversa fechada apaga-se aos 24 meses; os anexos
  * saem antes, aos 6 (ConversationAttachment); o IP aos 30 dias
@@ -53,7 +54,13 @@ class Conversation extends Model
 {
     use Prunable;
 
-    public const TYPES = ['contact', 'interest', 'quote'];
+    public const TYPES = ['contact', 'interest', 'quote', 'shipping'];
+
+    /**
+     * Os que o formulario publico (/conversas) abre. O `shipping` so nasce no
+     * /finalizar, com o carrinho e a morada (ShippingAbroadController).
+     */
+    public const FORM_TYPES = ['contact', 'interest', 'quote'];
 
     /** Aberta: espera pela loja. Respondida: espera pelo cliente. */
     public const STATUSES = ['open', 'answered', 'closed'];

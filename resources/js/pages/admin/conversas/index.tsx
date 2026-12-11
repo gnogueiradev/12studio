@@ -73,7 +73,7 @@ export default function ConversationsIndex({
             <div className="flex h-full flex-1 flex-col gap-4 p-4">
                 <PageHeader
                     title="Conversas"
-                    description="Mensagens da montra: contacto, “Tenho interesse” e pedidos de peça personalizada. Responder aqui manda um email ao cliente com o link da conversa."
+                    description="Mensagens da montra: contacto, “Tenho interesse”, pedidos de peça personalizada e pedidos de envio para fora de Portugal. Responder aqui manda um email ao cliente com o link da conversa."
                 />
 
                 <div className="flex flex-wrap items-center gap-2">

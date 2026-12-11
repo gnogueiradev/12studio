@@ -5,12 +5,14 @@ import { useEffect, useRef, useState } from 'react';
 import InputError from '@/components/input-error';
 import { CartGift } from '@/components/store/cart-gift';
 import { CartTotals } from '@/components/store/cart-totals';
+import { ShippingAbroadForm } from '@/components/store/shipping-abroad-form';
+import type { Country } from '@/components/store/shipping-abroad-form';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { useLocale, useLocalizedUrl, useT } from '@/lib/i18n';
+import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { CartData, CartLine, CheckoutFormData } from '@/types/shop';
@@ -167,6 +169,7 @@ export default function CheckoutPage({
     customer,
     account,
     marketing_opt_out,
+    countries,
 }: {
     cart: CartData;
     /** Os dados da conta, ou do último "Pagar" ainda em aberto (voltou do Stripe), ou null. */
@@ -178,11 +181,12 @@ export default function CheckoutPage({
     account: { email: string } | null;
     /** A recusa de ofertas da conta; sem conta, desmarcada. */
     marketing_opt_out: boolean;
+    /** Os países do "Moras fora de Portugal?", já na língua da página. */
+    countries: Country[];
 }) {
     const t = useT();
     const url = useLocalizedUrl();
     const price = usePrice();
-    const { current } = useLocale();
 
     // O carrinho feito conta com o email, e o email com que se fez.
     const [confirmed, setConfirmed] = useState<{
@@ -191,6 +195,10 @@ export default function CheckoutPage({
     } | null>(null);
     const [checking, setChecking] = useState(false);
     const [removing, setRemoving] = useState(false);
+    // "Moras fora de Portugal?": o pedido de envio toma o lugar do formulário
+    // da compra (um formulário não pode estar dentro de outro). Cancelar
+    // volta a ele com tudo o que já estava escrito.
+    const [abroad, setAbroad] = useState(false);
     // O "Pagar" foi aceite e o browser está a caminho do Stripe: o Inertia
     // dá o pedido por acabado antes de a página sair, e um segundo clique
     // expirava a sessão que se está a abrir. Nada volta a ligar-se.
@@ -393,6 +401,28 @@ export default function CheckoutPage({
         </Button>
     );
 
+    if (abroad) {
+        return (
+            <>
+                <Head title={t('checkout.abroad.title')} />
+                <div className="mx-auto w-full max-w-2xl px-4 pt-8 pb-16 md:pt-12">
+                    <ShippingAbroadForm
+                        countries={countries}
+                        initial={{
+                            name: data.name,
+                            email: data.email,
+                            phone: data.phone,
+                            line1: data.line1,
+                            line2: data.line2,
+                            city: data.city,
+                        }}
+                        onCancel={() => setAbroad(false)}
+                    />
+                </div>
+            </>
+        );
+    }
+
     return (
         <>
             {/* O noindex vem do servidor (Seo), no HTML da primeira carga. */}
@@ -430,11 +460,20 @@ export default function CheckoutPage({
 
                 <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-12">
                     <div className="flex min-w-0 flex-col gap-8">
-                        {current !== 'pt' && (
-                            <p className="rounded-lg border border-border/60 bg-muted/50 px-4 py-3 text-sm">
-                                {t('checkout.portugal_only')}
-                            </p>
-                        )}
+                        {/* Em todas as línguas: quem compra em português também pode morar fora. */}
+                        <div className="flex flex-col items-start gap-1 rounded-lg border border-border/60 bg-muted/50 px-4 py-3 text-sm">
+                            <p>{t('checkout.portugal_only')}</p>
+                            <button
+                                type="button"
+                                className="text-left font-medium underline underline-offset-4"
+                                onClick={() => {
+                                    setAbroad(true);
+                                    window.scrollTo({ top: 0 });
+                                }}
+                            >
+                                {t('checkout.abroad.open')}
+                            </button>
+                        </div>
 
                         <fieldset className="flex flex-col gap-4">
                             <legend className="mb-4 text-lg font-semibold">

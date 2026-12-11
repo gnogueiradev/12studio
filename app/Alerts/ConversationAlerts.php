@@ -4,6 +4,7 @@ namespace App\Alerts;
 
 use App\Models\Conversation;
 use App\Models\ConversationMessage;
+use App\Shop\Countries;
 use Throwable;
 
 /**
@@ -21,6 +22,7 @@ class ConversationAlerts
         'contact' => 'Contacto',
         'interest' => 'Tenho interesse',
         'quote' => 'Peça personalizada',
+        'shipping' => 'Envio para fora de Portugal',
     ];
 
     public function __construct(
@@ -35,6 +37,8 @@ class ConversationAlerts
             $message = DiscordMessage::make("💬 Conversa nova {$conversation->reference()} — ".DiscordMessage::plain($conversation->subject), DiscordMessage::INFO)
                 ->field('Tipo', self::TYPE_LABELS[$conversation->type] ?? $conversation->type)
                 ->field('Quantidade', $conversation->quantity === null ? null : (string) $conversation->quantity)
+                // So o pais: a morada fica no backoffice.
+                ->field('País', $conversation->type === 'shipping' ? Countries::name((string) ($conversation->details['country'] ?? ''), 'pt') : null)
                 ->field('Idioma', strtoupper($conversation->locale))
                 ->field('Anexos', $files > 0 ? (string) $files : null);
 

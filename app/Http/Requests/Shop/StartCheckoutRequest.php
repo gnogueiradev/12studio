@@ -64,7 +64,7 @@ class StartCheckoutRequest extends FormRequest
         return [
             'email.regex' => trans('validation.email'),
             'phone.regex' => trans('store.checkout.errors.phone'),
-            'postal_code.regex' => trans('store.checkout.errors.postal_code'),
+            'postal_code.regex' => self::postalCodeMessage(),
             'terms.accepted' => trans('store.checkout.errors.terms'),
         ];
     }
@@ -85,6 +85,16 @@ class StartCheckoutRequest extends FormRequest
             'city' => trans('store.attributes.city'),
             'terms' => trans('store.attributes.terms'),
         ];
+    }
+
+    /**
+     * Um codigo postal fora da forma 1234-567 e quase sempre uma morada de
+     * fora: o erro diz logo que so se envia para Portugal, em vez de deixar o
+     * cliente a tentar acertar o formato.
+     */
+    public static function postalCodeMessage(): string
+    {
+        return (string) trans('store.checkout.errors.postal_code').' '.(string) trans('store.checkout.portugal_only');
     }
 
     /**

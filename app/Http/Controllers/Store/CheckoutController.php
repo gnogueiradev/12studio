@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Shop\CartPresenter;
 use App\Shop\CartService;
 use App\Shop\CheckoutService;
+use App\Shop\Countries;
 use App\Shop\PromoEmailProbes;
 use App\Store\Seo;
 use App\Stripe\StripeException;
@@ -57,6 +58,8 @@ class CheckoutController extends Controller
                 : ($current === null ? null : $this->lastCustomer($current)),
             'account' => $account === null ? null : ['email' => $account->email],
             'marketing_opt_out' => $account?->marketing_opt_out_at !== null,
+            // O "Moras fora de Portugal?" (ShippingAbroadController).
+            'countries' => Countries::options(app()->getLocale()),
         ])->withViewData(['seo' => Seo::make(
             path: '/finalizar',
             title: trans('store.checkout.title'),

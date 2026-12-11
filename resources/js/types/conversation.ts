@@ -1,6 +1,6 @@
 /** Tipos das conversas da montra (App\Store\ConversationPresenter). */
 
-export type ConversationType = 'contact' | 'interest' | 'quote';
+export type ConversationType = 'contact' | 'interest' | 'quote' | 'shipping';
 export type ConversationStatus = 'open' | 'answered' | 'closed';
 
 export type ConversationAttachmentData = {
@@ -53,6 +53,21 @@ export type ConversationRow = {
     createdAt: string | null;
 };
 
+/** O pedido de envio para fora de Portugal: o país, a morada e o carrinho. */
+export type ConversationShipping = {
+    country: string;
+    countryName: string;
+    address: string[];
+    items: {
+        name: string;
+        variant: string | null;
+        qty: number;
+        unitCents: number;
+        personalization: Record<string, string> | null;
+    }[];
+    subtotalCents: number;
+};
+
 /** A conversa no backoffice. */
 export type AdminConversation = ConversationRow & {
     phone: string | null;
@@ -61,6 +76,7 @@ export type AdminConversation = ConversationRow & {
     quantity: number | null;
     personalization: Record<string, string> | null;
     details: Record<string, string | number> | null;
+    shipping: ConversationShipping | null;
     orderDraftId: number | null;
     hasOrderDraft: boolean;
     orderId: number | null;

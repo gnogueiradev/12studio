@@ -18,6 +18,7 @@ use App\Http\Controllers\Store\PageController;
 use App\Http\Controllers\Store\ProductController;
 use App\Http\Controllers\Store\ProductReviewController;
 use App\Http\Controllers\Store\PurchaseController;
+use App\Http\Controllers\Store\ShippingAbroadController;
 use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
 use App\Http\Middleware\EnsureAccountUsable;
@@ -98,6 +99,11 @@ $storefront = function (): void {
         Route::post('finalizar/pagar', [CheckoutController::class, 'pay'])
             ->middleware('throttle:checkout')
             ->name('store.checkout.pay');
+        // Moras fora de Portugal? Abre uma conversa com o carrinho e a morada
+        // para a loja responder com os portes (ShippingAbroadController).
+        Route::post('finalizar/fora-de-portugal', [ShippingAbroadController::class, 'store'])
+            ->middleware('throttle:conversations')
+            ->name('store.checkout.abroad');
 
         // Entrar na conta de cliente com um link no email. Abrir o link (GET)
         // so mostra o botao; quem entra e o POST. O limite esta no AppServiceProvider.

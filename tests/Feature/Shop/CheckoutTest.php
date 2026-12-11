@@ -392,6 +392,16 @@ class CheckoutTest extends TestCase
         $this->assertSame('PT', $first->shipping_address['country']);
     }
 
+    public function test_a_foreign_postal_code_says_the_shop_only_ships_to_portugal(): void
+    {
+        $cart = $this->cartWith();
+
+        $this->pay($cart, $this->customer(3000, ['postal_code' => '28001', 'city' => 'Madrid']))
+            ->assertSessionHasErrors(['postal_code' => trans('store.checkout.errors.postal_code').' '.trans('store.checkout.portugal_only')]);
+
+        $this->assertSame(0, Checkout::query()->count());
+    }
+
     public function test_an_email_stripe_would_refuse_gets_the_normal_email_message(): void
     {
         $cart = $this->cartWith();
