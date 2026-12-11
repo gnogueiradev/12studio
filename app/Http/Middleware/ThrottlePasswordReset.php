@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Alerts\SecurityAlerts;
+use App\Models\User;
 use App\Support\ClientIp;
 use Closure;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
@@ -35,7 +37,12 @@ class ThrottlePasswordReset
 
     private const DECAY_SECONDS = 60;
 
-    private const CONFIRM_PER_HOUR = 20;
+    /**
+     * Tecto por conta, de qualquer IP, para a confirmacao de password.
+     */
+    private const CONFIRM_MAX_PER_USER = 20;
+
+    private const CONFIRM_USER_DECAY_SECONDS = 3600;
 
     /**
      * Por NOME de rota e nao por caminho: o Fortify deixa reconfigurar os URIs
@@ -53,14 +60,12 @@ class ThrottlePasswordReset
         // OAuth: com uma sessao roubada, tentava-se sem fim (segunda ronda da
         // revisao de seguranca de 2026-11-27). Por conta e por IP.
         //
-        // E 20 por hora so pela conta: por IP, quem rodasse IPs tinha mais 5
-        // tentativas por minuto em cada um (2.a ronda de 2026-12-10).
+        // E 20 por hora so pela conta, com alerta: por IP, quem rodasse IPs
+        // tinha mais 5 tentativas por minuto em cada um (2026-12-10).
         if ($request->isMethod('POST') && $request->routeIs('password.confirm.store')) {
-            $account = 'password-confirm|'.$request->user()?->getAuthIdentifier();
+            $this->throttleConfirmationPerUser($request);
 
-            return $this->throttle($request, fn (Request $request): Response => $this->throttle(
-                $request, $next, $account.'|'.ClientIp::key($request),
-            ), $account, self::CONFIRM_PER_HOUR, 3600);
+            return $this->throttle($request, $next, 'password-confirm|'.$request->user()?->getAuthIdentifier().'|'.ClientIp::key($request));
         }
 
         if (! $this->isPasswordReset($request)) {
@@ -70,9 +75,24 @@ class ThrottlePasswordReset
         return $this->throttle($request, $next, $this->throttleKey($request));
     }
 
-    private function throttle(Request $request, Closure $next, string $key, int $max = self::MAX_ATTEMPTS, int $decay = self::DECAY_SECONDS): Response
+    /**
+     * So por conta e por hora (revisao de seguranca de 2026-12-10): o limite
+     * por conta + IP dava 5 tentativas por minuto a cada IP novo, e quem
+     * tem uma sessao roubada e uma rede de proxies rodava de IP sem fim. Ao
+     * chegar ao tecto, um alerta no #seguranca — uma pessoa nao confirma a
+     * password 20 vezes numa hora.
+     */
+    private function throttleConfirmationPerUser(Request $request): void
     {
-        if (RateLimiter::tooManyAttempts($key, $max)) {
+        $user = $request->user();
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        $key = 'password-confirm-user|'.$user->getAuthIdentifier();
+
+        if (RateLimiter::tooManyAttempts($key, self::CONFIRM_MAX_PER_USER)) {
             throw new ThrottleRequestsException(
                 'Demasiadas tentativas. Tenta daqui a pouco.',
                 null,
@@ -80,7 +100,24 @@ class ThrottlePasswordReset
             );
         }
 
-        RateLimiter::hit($key, $decay);
+        // So a primeira vez que chega ao tecto: as seguintes ja nao passam
+        // do tooManyAttempts acima.
+        if (RateLimiter::hit($key, self::CONFIRM_USER_DECAY_SECONDS) === self::CONFIRM_MAX_PER_USER) {
+            app(SecurityAlerts::class)->passwordConfirmLimit($user);
+        }
+    }
+
+    private function throttle(Request $request, Closure $next, string $key): Response
+    {
+        if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
+            throw new ThrottleRequestsException(
+                'Demasiadas tentativas. Tenta daqui a pouco.',
+                null,
+                ['Retry-After' => RateLimiter::availableIn($key)],
+            );
+        }
+
+        RateLimiter::hit($key, self::DECAY_SECONDS);
 
         return $next($request);
     }

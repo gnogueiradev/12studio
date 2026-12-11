@@ -28,6 +28,9 @@ final readonly class PromoCodeValidation
 
     public const ALREADY_USED = 'already_used';
 
+    /** Pessoal, na montra sem a sessao de cliente do email dele (App\Shop\CartQuoter). */
+    public const SIGN_IN = 'sign_in';
+
     /** Pessoal ou automatico, onde so serve um codigo publico (a newsletter). */
     public const PERSONAL = 'personal';
 

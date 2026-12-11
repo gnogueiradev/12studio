@@ -441,6 +441,9 @@ return [
             'email_required' => 'This code needs your email.',
             'wrong_email' => 'This code isn’t valid for this email.',
             'already_used' => 'This code isn’t valid for this email.',
+            // Codigos pessoais (BEMVINDO-...): so com a sessao de cliente
+            // desse email (revisao de seguranca de 2026-12-10).
+            'sign_in' => 'This code is personal: sign in to your account, with the email it belongs to, to use it.',
         ],
     ],
 
@@ -495,11 +498,18 @@ return [
         'pay' => 'Pay :amount',
         'paying' => 'Opening the payment…',
         'secure' => 'You pay on Stripe’s secure page.',
+        // Porque o Multibanco nao aparece na pagina do Stripe (App\Shop\MultibancoPolicy).
+        'multibanco_off' => [
+            'units' => 'With more than :max units of the same in-stock item, this purchase is paid by card or MB WAY: Multibanco isn’t available.',
+            'shop' => 'Multibanco isn’t available right now: this purchase is paid by card or MB WAY.',
+            'buyer' => 'You already have purchases waiting for a Multibanco payment: this one is paid by card or MB WAY.',
+        ],
         'stripe_summary' => 'Purchase in the shop: :lines.',
         'stripe_shipping' => 'Shipping',
         'errors' => [
             'busy' => 'We are already opening the payment. Please wait a moment.',
             'pending_limit' => 'You already have purchases waiting for a Multibanco payment. Pay or let them expire before starting another.',
+            'welcome_used' => 'The welcome code is one per household and has already been used with this address or this phone number.',
             'cart' => 'Your cart has changed and can no longer be paid as it is. Please review it before continuing.',
             'promo_emails' => 'You have tried too many different emails with discount codes. Please try again tomorrow or contact us.',
             'total_changed' => 'The total has changed to the one you see now: check it and press Pay again.',

@@ -4,22 +4,29 @@ namespace App\Marketing;
 
 use App\Customers\CustomerBase;
 use App\Email\Suppressions;
+use App\Models\Address;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\ContactNote;
+use App\Models\Conversation;
+use App\Models\ConversationAttachment;
+use App\Models\ConversationMessage;
 use App\Models\EmailLink;
 use App\Models\EmailSuppression;
 use App\Models\NewsletterSubscription;
 use App\Models\NotifySubscription;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\OutboundEmail;
+use App\Models\ProductReview;
 use App\Models\ProductView;
 use App\Models\PromoCode;
 use App\Models\RepeatOffer;
 use App\Models\StockAlert;
 use App\Models\User;
 use App\Shop\CartQuoter;
+use App\Support\OrderPresenter;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -54,6 +61,7 @@ class ContactPrivacy
      * @return array{
      *     email: string,
      *     account: array<string, mixed>|null,
+     *     addresses: array<int, array<string, mixed>>,
      *     newsletter: array<string, mixed>|null,
      *     waitlist: array<int, array<string, mixed>>,
      *     customer_base: bool,
@@ -81,9 +89,29 @@ class ContactPrivacy
                 'name' => $user->name,
                 'email' => $user->email,
                 'phone' => $user->phone,
+                'nif' => $user->nif,
+                'customer_type' => $user->customer_type,
                 'created_at' => $this->date($user->created_at),
                 'marketing_opt_out_at' => $this->date($user->marketing_opt_out_at),
             ],
+            // As moradas da conta (revisao de seguranca de 2026-12-10: o art.
+            // 15.º e "tudo", nao so o marketing).
+            'addresses' => $user === null ? [] : Address::query()
+                ->where('user_id', $user->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Address $address): array => [
+                    'name' => $address->name,
+                    'line1' => $address->line1,
+                    'line2' => $address->line2,
+                    'postal_code' => $address->postal_code,
+                    'city' => $address->city,
+                    'country' => $address->country,
+                    'phone' => $address->phone,
+                    'nif' => $address->nif,
+                    'is_default' => $address->is_default,
+                    'created_at' => $this->date($address->created_at),
+                ])->values()->all(),
             'newsletter' => $subscription === null ? null : [
                 'status' => $subscription->status,
                 'source' => $subscription->source,
@@ -103,6 +131,7 @@ class ContactPrivacy
                 ])->values()->all(),
             'customer_base' => CustomerBase::includes($email),
             'orders' => $this->byEmail(Order::query(), $email)
+                ->with(['items', 'etsyReceipt'])
                 ->orderBy('created_at')
                 ->orderBy('id')
                 ->get()
@@ -115,6 +144,28 @@ class ContactPrivacy
                     'currency' => $order->currency,
                     // Campanha ou automacao de onde veio a compra (so o nome).
                     'attribution' => Attribution::label($order),
+                    // Os dados pessoais que a encomenda guarda e o que se
+                    // comprou (revisao de seguranca de 2026-12-10). A nota
+                    // interna nao: e da equipa (as notas do contacto ja vao
+                    // em `notes`).
+                    'customer_name' => $order->customer_name,
+                    'email' => $order->email,
+                    'phone' => $order->phone,
+                    'nif' => $order->nif,
+                    'shipping_address' => $order->shipping_address,
+                    'billing_address' => $order->billing_address,
+                    'items' => $order->items->map(fn (OrderItem $item): array => [
+                        'product' => $item->product_name,
+                        'variant' => $item->variant_label,
+                        'qty' => $item->qty,
+                        'line_total_cents' => $item->line_total_cents,
+                        'personalization' => OrderPresenter::personalization($item),
+                    ])->values()->all(),
+                    // As mensagens que o comprador da Etsy escreveu.
+                    'etsy' => $order->etsyReceipt === null ? null : [
+                        'buyer_message' => $order->etsyReceipt->buyer_message,
+                        'gift_message' => $order->etsyReceipt->gift_message,
+                    ],
                 ])->values()->all(),
             'offers' => $this->byEmail(RepeatOffer::query(), $email)
                 ->with(['order:id,order_number', 'promoCode:id,code'])
@@ -210,6 +261,47 @@ class ContactPrivacy
                     'body' => $note->body,
                     'author' => $note->author?->name,
                     'created_at' => $this->date($note->created_at),
+                ])->values()->all(),
+            // As conversas e o que o cliente e a loja escreveram nelas. As
+            // notas internas da equipa nao saem; dos anexos so o nome.
+            'conversations' => $this->byEmail(Conversation::query(), $email)
+                ->with(['messages' => fn ($query) => $query->where('internal', false), 'attachments'])
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Conversation $conversation): array => [
+                    'reference' => $conversation->reference(),
+                    'type' => $conversation->type,
+                    'status' => $conversation->status,
+                    'subject' => $conversation->subject,
+                    'name' => $conversation->name,
+                    'email' => $conversation->email,
+                    'phone' => $conversation->phone,
+                    'personalization' => $conversation->personalization,
+                    'created_at' => $this->date($conversation->created_at),
+                    'closed_at' => $this->date($conversation->closed_at),
+                    'messages' => $conversation->messages->map(fn (ConversationMessage $message): array => [
+                        'author' => $message->author,
+                        'body' => $message->body,
+                        'created_at' => $this->date($message->created_at),
+                        'attachments' => $conversation->attachments
+                            ->where('conversation_message_id', $message->id)
+                            ->map(fn (ConversationAttachment $attachment): string => $attachment->original_name)
+                            ->values()->all(),
+                    ])->values()->all(),
+                ])->values()->all(),
+            // As avaliacoes das encomendas deste email.
+            'reviews' => ProductReview::query()
+                ->whereIn('order_id', $this->byEmail(Order::query(), $email)->select('id'))
+                ->with('product:id,name')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (ProductReview $review): array => [
+                    'product' => data_get($review, 'product.name') ?? '#'.$review->product_id,
+                    'rating' => $review->rating,
+                    'comment' => $review->comment,
+                    'status' => $review->status,
+                    'created_at' => $this->date($review->created_at),
                 ])->values()->all(),
             'suppression' => $this->suppressions->reasonFor($email),
         ];

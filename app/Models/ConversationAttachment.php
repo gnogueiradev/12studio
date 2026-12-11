@@ -34,6 +34,23 @@ class ConversationAttachment extends Model
     /** Meses que os anexos ficam depois de a conversa fechar. */
     public const KEEP_MONTHS = 6;
 
+    /**
+     * Os cabecalhos de qualquer download de um anexo (cliente, backoffice,
+     * producao, orcamento). O ficheiro vem de um cliente: nunca sai com o
+     * tipo que o finfo adivinha (um ".obj" com um script saia como
+     * application/javascript, do dominio da loja, e servia de `<script src>`
+     * por cima do CSP), e se um browser o abrir na mesma, abre numa sandbox
+     * sem poder carregar nada. Revisao de seguranca de 2026-12-10.
+     *
+     * @var array<string, string>
+     */
+    public const DOWNLOAD_HEADERS = [
+        'Content-Type' => 'application/octet-stream',
+        'Cache-Control' => 'no-store, private',
+        'Content-Security-Policy' => "sandbox; default-src 'none'",
+        'X-Content-Type-Options' => 'nosniff',
+    ];
+
     /** @return BelongsTo<Conversation, $this> */
     public function conversation(): BelongsTo
     {

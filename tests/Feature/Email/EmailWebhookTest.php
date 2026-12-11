@@ -15,7 +15,7 @@ class EmailWebhookTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const SECRET = 'segredo-de-teste';
+    private const SECRET = 'segredo-de-teste-com-trinta-e-dois-caracteres';
 
     protected function setUp(): void
     {
@@ -44,6 +44,17 @@ class EmailWebhookTest extends TestCase
 
         config(['services.brevo.webhook_secret' => null]);
         $this->hook($payload, 'errado')->assertNotFound();
+
+        $this->assertSame(0, EmailSuppression::query()->count());
+    }
+
+    public function test_a_short_configured_secret_closes_the_door(): void
+    {
+        // Revisao de seguranca de 2026-12-10: o segredo e a unica coisa que
+        // guarda o caminho; um curto adivinhava-se. Nem o certo entra.
+        config(['services.brevo.webhook_secret' => 'curto']);
+
+        $this->hook(['event' => 'hard_bounce', 'email' => 'ana@x.pt'], 'curto')->assertNotFound();
 
         $this->assertSame(0, EmailSuppression::query()->count());
     }

@@ -441,6 +441,9 @@ return [
             'email_required' => 'Este código necesita tu email.',
             'wrong_email' => 'Este código no es válido para este email.',
             'already_used' => 'Este código no es válido para este email.',
+            // Codigos pessoais (BEMVINDO-...): so com a sessao de cliente
+            // desse email (revisao de seguranca de 2026-12-10).
+            'sign_in' => 'Este código es personal: entra en tu cuenta, con el email al que pertenece, para usarlo.',
         ],
     ],
 
@@ -495,11 +498,18 @@ return [
         'pay' => 'Pagar :amount',
         'paying' => 'Abriendo el pago…',
         'secure' => 'Pagas en la página segura de Stripe.',
+        // Porque o Multibanco nao aparece na pagina do Stripe (App\Shop\MultibancoPolicy).
+        'multibanco_off' => [
+            'units' => 'Con más de :max unidades del mismo artículo en stock, esta compra se paga con tarjeta o MB WAY: Multibanco no está disponible.',
+            'shop' => 'En este momento Multibanco no está disponible: esta compra se paga con tarjeta o MB WAY.',
+            'buyer' => 'Ya tienes compras pendientes de pago con Multibanco: esta se paga con tarjeta o MB WAY.',
+        ],
         'stripe_summary' => 'Compra en la tienda: :lines.',
         'stripe_shipping' => 'Envío',
         'errors' => [
             'busy' => 'Ya estamos abriendo el pago. Espera un momento.',
             'pending_limit' => 'Ya tienes compras pendientes de pago con referencia Multibanco. Págalas o deja que caduquen antes de abrir otra.',
+            'welcome_used' => 'El código de bienvenida es uno por hogar y ya se ha usado con esta dirección o este teléfono.',
             'cart' => 'Tu carrito ha cambiado y ya no se puede pagar así. Revísalo antes de continuar.',
             'promo_emails' => 'Has probado demasiados correos distintos con códigos de descuento. Vuelve a intentarlo mañana o escríbenos.',
             'total_changed' => 'El total ha cambiado al que ves ahora: revísalo y pulsa Pagar otra vez.',

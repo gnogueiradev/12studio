@@ -169,6 +169,7 @@ export default function CheckoutPage({
     customer,
     account,
     marketing_opt_out,
+    multibanco_notice,
     countries,
 }: {
     cart: CartData;
@@ -181,6 +182,8 @@ export default function CheckoutPage({
     account: { email: string } | null;
     /** A recusa de ofertas da conta; sem conta, desmarcada. */
     marketing_opt_out: boolean;
+    /** Porque o Multibanco não vai aparecer no Stripe, ou null se aparece. */
+    multibanco_notice: string | null;
     /** Os países do "Moras fora de Portugal?", já na língua da página. */
     countries: Country[];
 }) {
@@ -822,6 +825,11 @@ export default function CheckoutPage({
                                 className="text-center text-xs text-muted-foreground"
                             >
                                 {t('checkout.secure')}
+                                {multibanco_notice !== null && (
+                                    <span className="mt-1 block">
+                                        {multibanco_notice}
+                                    </span>
+                                )}
                             </p>
                         </div>
                     </aside>

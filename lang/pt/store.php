@@ -449,6 +449,9 @@ return [
             'email_required' => 'Este código precisa do teu email.',
             'wrong_email' => 'Este código não é válido para este email.',
             'already_used' => 'Este código não é válido para este email.',
+            // Codigos pessoais (BEMVINDO-...): so com a sessao de cliente
+            // desse email (revisao de seguranca de 2026-12-10).
+            'sign_in' => 'Este código é pessoal: entra na tua conta, com o email a que pertence, para o usar.',
         ],
     ],
 
@@ -503,12 +506,19 @@ return [
         'pay' => 'Pagar :amount',
         'paying' => 'A abrir o pagamento…',
         'secure' => 'Pagas na página segura do Stripe.',
+        // Porque o Multibanco nao aparece na pagina do Stripe (App\Shop\MultibancoPolicy).
+        'multibanco_off' => [
+            'units' => 'Com mais de :max unidades do mesmo artigo em stock, esta compra paga-se com cartão ou MB WAY: o Multibanco não está disponível.',
+            'shop' => 'Neste momento o Multibanco não está disponível: esta compra paga-se com cartão ou MB WAY.',
+            'buyer' => 'Já tens compras por pagar com Multibanco: esta paga-se com cartão ou MB WAY.',
+        ],
         // Na pagina do Stripe: o texto por baixo do botao e o nome dos portes.
         'stripe_summary' => 'Compra na loja: :lines.',
         'stripe_shipping' => 'Portes',
         'errors' => [
             'busy' => 'Já estamos a abrir o pagamento. Espera um momento.',
             'pending_limit' => 'Já tens compras por pagar com referência Multibanco. Paga ou deixa-as expirar antes de abrir outra.',
+            'welcome_used' => 'O código de boas-vindas é um por casa e já foi usado com esta morada ou este telemóvel.',
             'cart' => 'O teu carrinho mudou e já não se pode pagar assim. Revê-o antes de continuar.',
             'promo_emails' => 'Experimentaste demasiados emails diferentes com códigos de desconto. Tenta outra vez amanhã ou fala connosco.',
             'total_changed' => 'O total mudou para o que vês agora: confirma-o e carrega outra vez em Pagar.',

@@ -103,6 +103,31 @@ export default [
         },
     },
     {
+        // O <Head> do Inertia, no SSR, escapa os atributos e o `title`, mas
+        // escreve o texto dos filhos tal e qual no HTML: um
+        // <Head><title>{nome}</title></Head> com um nome vindo de um cliente
+        // ("</title><script>...") era HTML injetado na pagina servida
+        // (revisao de seguranca de 2026-12-10). O titulo vai sempre no
+        // `title` do <Head>; dados nunca entram como texto de um filho.
+        rules: {
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector:
+                        "JSXElement[openingElement.name.name='Head'] JSXElement[openingElement.name.name=/^(title|script|style|noscript)$/] JSXExpressionContainer",
+                    message:
+                        'No <Head>, o texto dos filhos sai sem escape no SSR: usa <Head title={...}> ou um atributo (ex.: <meta content={...}>).',
+                },
+                {
+                    selector:
+                        "JSXElement[openingElement.name.name='Head'] JSXAttribute[name.name='dangerouslySetInnerHTML']",
+                    message:
+                        'No <Head>, o dangerouslySetInnerHTML sai tal e qual no SSR.',
+                },
+            ],
+        },
+    },
+    {
         ignores: [
             // Pastas de trabalho das sessoes (git worktrees em
             // .claude/worktrees): cada uma traz o seu vendor/ e o seu

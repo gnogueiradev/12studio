@@ -72,6 +72,9 @@ class AuthenticationTest extends TestCase
         $response = $this->actingAs($user)->post(route('logout'));
 
         $response->assertRedirect(route('home'));
+        // O "voltar" do browser nao mostra o backoffice depois de sair
+        // (revisao de seguranca de 2026-12-10).
+        $response->assertSessionHas('inertia.clear_history', true);
 
         $this->assertGuest();
     }

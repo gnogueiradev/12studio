@@ -13,6 +13,8 @@ use App\Models\Tag;
 use App\Models\User;
 use App\Services\CustomerService;
 use App\Services\TagService;
+use App\Support\QueryText;
+use App\Support\SearchText;
 use App\Support\ShortDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -37,10 +39,10 @@ class CustomerController extends Controller
     public function index(Request $request): Response
     {
         $filters = [
-            'search' => trim((string) $request->query('search', '')),
-            'customer_type' => (string) $request->query('customer_type', ''),
-            'sales_channel' => (string) $request->query('sales_channel', ''),
-            'tag' => (string) $request->query('tag', ''),
+            'search' => trim(QueryText::query($request, 'search', '')),
+            'customer_type' => QueryText::query($request, 'customer_type', ''),
+            'sales_channel' => QueryText::query($request, 'sales_channel', ''),
+            'tag' => QueryText::query($request, 'tag', ''),
         ];
 
         // Base com todos os filtros MENOS o tipo, pela mesma razao das chips de
@@ -48,10 +50,11 @@ class CustomerController extends Controller
         // todas as chips exceto a ativa mostrariam zero.
         $scoped = fn () => User::query()
             ->customers()
-            ->when($filters['search'] !== '', fn ($query) => $query->where(fn ($inner) => $inner
-                ->where('name', 'like', "%{$filters['search']}%")
-                ->orWhere('email', 'like', "%{$filters['search']}%")
-                ->orWhere('nif', 'like', "%{$filters['search']}%")))
+            ->when($filters['search'] !== '', fn ($query) => $query->where(function ($inner) use ($filters): void {
+                SearchText::whereLike($inner, 'name', $filters['search']);
+                SearchText::orWhereLike($inner, 'email', $filters['search']);
+                SearchText::orWhereLike($inner, 'nif', $filters['search']);
+            }))
             // "Tem pelo menos uma encomenda neste canal" — nao e o mesmo que o
             // canal habitual da coluna, que e o mais frequente. Filtrar pelo
             // habitual escondia o cliente que comprou uma vez pelo Instagram.
@@ -203,7 +206,7 @@ class CustomerController extends Controller
         // checkbox "Criar encomenda a seguir" — a encomenda manual tem o seu
         // proprio seletor de cliente). Sem indicacao nenhuma, reabre o modal no
         // cliente acabado de criar, para lhe acabar a ficha.
-        return match ((string) $request->input('after')) {
+        return match (QueryText::input($request, 'after')) {
             'order' => to_route('admin.encomendas.create'),
             'list' => to_route('admin.clientes.index'),
             default => to_route('admin.clientes.index', ['editar' => $customer->id]),

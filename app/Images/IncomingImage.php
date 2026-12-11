@@ -126,6 +126,12 @@ final readonly class IncomingImage
             throw new ImageRefused('dimensoes_grandes', "A imagem tem {$width}×{$height} px: passa do máximo de {$maxMegapixels} megapíxeis.");
         }
 
+        // Animada: o Imagick descodificava todas as imagens (revisao de
+        // seguranca de 2026-12-10, ver ImageVariants::isAnimated).
+        if (ImageVariants::isAnimated((string) file_get_contents($path, false, null, 0, 256 * 1024))) {
+            throw new ImageRefused('animada', 'A imagem é animada: só se aceitam imagens paradas.');
+        }
+
         return new self($path, $mime, $bytes, $width, $height);
     }
 }

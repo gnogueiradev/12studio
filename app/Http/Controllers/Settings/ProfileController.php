@@ -20,6 +20,10 @@ class ProfileController extends Controller
         return Inertia::render('settings/profile', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            // Na equipa so o dono muda o seu email: os outros pede-no ao dono,
+            // em /admin/utilizadores (revisao de seguranca de 2026-12-10). A
+            // regra a serio esta no ProfileUpdateRequest.
+            'canChangeEmail' => ProfileUpdateRequest::canChangeEmail($request->user()),
         ]);
     }
 

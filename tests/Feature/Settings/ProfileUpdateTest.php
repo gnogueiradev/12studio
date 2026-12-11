@@ -4,6 +4,7 @@ namespace Tests\Feature\Settings;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProfileUpdateTest extends TestCase
@@ -24,7 +25,8 @@ class ProfileUpdateTest extends TestCase
 
     public function test_profile_information_can_be_updated()
     {
-        $user = User::factory()->admin()->create();
+        // So o dono muda o seu email no perfil (ver o StaffEmailChangeTest).
+        $user = User::factory()->owner()->create();
 
         $response = $this
             ->actingAs($user)
@@ -78,5 +80,22 @@ class ProfileUpdateTest extends TestCase
 
             $this->assertNotNull($user->fresh());
         }
+    }
+
+    public function test_the_profile_page_says_who_can_change_the_email()
+    {
+        $this->actingAs(User::factory()->admin()->create())
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->get(route('profile.edit'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->missing('canDeleteAccount')
+                ->where('canChangeEmail', false));
+
+        $this->actingAs(User::factory()->owner()->create())
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->get(route('profile.edit'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->missing('canDeleteAccount')
+                ->where('canChangeEmail', true));
     }
 }

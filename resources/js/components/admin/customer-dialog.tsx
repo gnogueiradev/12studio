@@ -279,16 +279,18 @@ export function CustomerDialog({
                             <p>
                                 A conta de{' '}
                                 <strong>{editing.customer.name}</strong> é
-                                apagada com as moradas, o carrinho, as visitas e
+                                apagada com as moradas, o carrinho, as visitas,
                                 os dados de marketing (newsletter, notas,
-                                histórico de emails). O endereço não volta a
-                                receber emails de marketing.
+                                histórico de emails), as conversas sem encomenda
+                                (com os anexos) e os rascunhos de encomenda com
+                                este email. O endereço não volta a receber
+                                emails de marketing.
                             </p>
                             <p className="mt-2">
                                 As encomendas ficam, sem ligação à conta: são
                                 registo fiscal e perdem os dados pessoais aos 10
-                                anos. As conversas ficam até ao prazo delas. Não
-                                se pode desfazer.
+                                anos. As conversas que deram encomenda ficam até
+                                ao prazo delas. Não se pode desfazer.
                             </p>
                         </>
                     }

@@ -17,9 +17,11 @@ type PageProps = {
 export default function Profile({
     mustVerifyEmail,
     status,
+    canChangeEmail,
 }: {
     mustVerifyEmail: boolean;
     status?: string;
+    canChangeEmail: boolean;
 }) {
     const { auth } = usePage<PageProps>().props;
 
@@ -33,7 +35,11 @@ export default function Profile({
                 <Heading
                     variant="small"
                     title="Perfil"
-                    description="Atualiza o teu nome e o teu email"
+                    description={
+                        canChangeEmail
+                            ? 'Atualiza o teu nome e o teu email'
+                            : 'Atualiza o teu nome'
+                    }
                 />
 
                 <Form
@@ -74,9 +80,17 @@ export default function Profile({
                                     defaultValue={auth.user.email}
                                     name="email"
                                     required
+                                    readOnly={!canChangeEmail}
                                     autoComplete="username"
                                     placeholder="Email"
                                 />
+
+                                {!canChangeEmail && (
+                                    <p className="text-sm text-muted-foreground">
+                                        Na equipa, o email só é mudado pelo
+                                        dono, em Utilizadores.
+                                    </p>
+                                )}
 
                                 <InputError
                                     className="mt-2"

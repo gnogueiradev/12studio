@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Http\Responses\FailedPasswordResetLinkRequestResponse;
+use App\Http\Responses\LogoutResponse;
 use App\Models\User;
 use App\Support\ClientIp;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -16,11 +17,19 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse as FailedPasswordResetLinkRequestResponseContract;
+use Laravel\Fortify\Contracts\LogoutResponse as LogoutResponseContract;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 
 class FortifyServiceProvider extends ServiceProvider
 {
+    /**
+     * Hash de comparacao para quem nao pode entrar (ver o authenticateUsing).
+     * Feito uma vez por processo com o Hash::make, para ter sempre o custo
+     * configurado — o mesmo das passwords da equipa.
+     */
+    private static ?string $decoyHash = null;
+
     /**
      * Register any application services.
      */
@@ -32,6 +41,9 @@ class FortifyServiceProvider extends ServiceProvider
             FailedPasswordResetLinkRequestResponseContract::class,
             FailedPasswordResetLinkRequestResponse::class,
         );
+
+        // Limpa o historico do Inertia ao sair (ver a classe).
+        $this->app->singleton(LogoutResponseContract::class, LogoutResponse::class);
     }
 
     /**
@@ -63,11 +75,19 @@ class FortifyServiceProvider extends ServiceProvider
                 ->where(Fortify::username(), $request->input(Fortify::username()))
                 ->first();
 
+            $password = (string) $request->input('password');
+
+            // Sempre um bcrypt, mesmo sem conta a verificar (revisao de
+            // seguranca de 2026-12-10): sem ele, um email da equipa demorava
+            // os ~200 ms do bcrypt e um de cliente ou inexistente respondia
+            // logo — o tempo dizia quem era da equipa.
             if ($user === null || $user->isDisabled() || ! $user->isStaff()) {
+                Hash::check($password, self::$decoyHash ??= Hash::make(Str::random(40)));
+
                 return null;
             }
 
-            if (! Hash::check((string) $request->input('password'), $user->password)) {
+            if (! Hash::check($password, $user->password)) {
                 return null;
             }
 

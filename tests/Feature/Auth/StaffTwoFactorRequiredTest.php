@@ -151,4 +151,31 @@ class StaffTwoFactorRequiredTest extends TestCase
 
         $this->actingAs($admin)->get('/admin')->assertOk();
     }
+
+    public function test_an_admin_with_the_app_code_and_a_passkey_gets_the_challenge(): void
+    {
+        $owner = User::factory()->owner()->withTwoFactor()->create([
+            'email' => 'dono@example.com',
+            'password' => 'password-roubada-123',
+        ]);
+        $this->addPasskey($owner);
+
+        $this->post('/login', ['email' => 'dono@example.com', 'password' => 'password-roubada-123'])
+            ->assertRedirect(route('two-factor.login'));
+        $this->assertGuest('web');
+        $this->get('/admin')->assertRedirect();
+        $this->assertGuest('web');
+    }
+
+    public function test_an_admin_with_only_a_passkey_can_still_turn_on_the_app_code(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->addPasskey($admin);
+
+        $this->actingAs($admin)
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->post(route('two-factor.enable'))
+            ->assertSessionHasNoErrors();
+        $this->assertNotNull($admin->fresh()?->two_factor_secret);
+    }
 }

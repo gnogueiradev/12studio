@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Etsy\SaveEtsyPricingSettingsRequest;
 use App\Models\Variant;
 use App\Support\Money;
+use App\Support\QueryText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -73,7 +74,7 @@ class EtsyPricingController extends Controller
                 'whenMade' => (array) config('etsy.listing.when_made'),
             ],
             // So quando o ecra procura uma categoria (recarga parcial).
-            'taxonomyResults' => Inertia::optional(fn (): array => $this->searchTaxonomy((string) $request->query('categoria', ''))),
+            'taxonomyResults' => Inertia::optional(fn (): array => $this->searchTaxonomy(QueryText::query($request, 'categoria', ''))),
         ]);
     }
 

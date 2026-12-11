@@ -92,7 +92,11 @@ $storefront = function (): void {
             ->name('store.cart.gift');
 
         // A compra: abrir nao cria nada; o "Pagar" congela-a e abre o Stripe.
-        Route::get('finalizar', [CheckoutController::class, 'show'])->name('store.checkout');
+        // `inertia.encrypt`: os dados de quem compra nao ficam em claro no
+        // historico do browser (revisao de seguranca de 2026-12-10).
+        Route::get('finalizar', [CheckoutController::class, 'show'])
+            ->middleware('inertia.encrypt')
+            ->name('store.checkout');
         Route::post('finalizar/codigo', [CheckoutController::class, 'promo'])
             ->middleware(['throttle:cart', 'throttle:promo'])
             ->name('store.checkout.promo');
@@ -140,7 +144,9 @@ $storefront = function (): void {
 
     // A conta do cliente: so com sessao da guarda `customer`. O `customer.usable`
     // tira a sessao a quem foi desativado ou passou a equipa. Uma URI por acao.
-    Route::middleware(['shop.open', 'auth:customer', 'customer.usable'])->group(function (): void {
+    // `inertia.encrypt` (revisao de seguranca de 2026-12-10): o NIF, o
+    // telefone e a morada nao ficam em claro no `history.state` do browser.
+    Route::middleware(['shop.open', 'auth:customer', 'customer.usable', 'inertia.encrypt'])->group(function (): void {
         Route::get('conta', [CustomerAccountController::class, 'show'])->name('store.account');
         Route::get('conta/encomendas/{number}', [CustomerAccountController::class, 'order'])
             ->name('store.account.order');
@@ -290,11 +296,14 @@ $locales = implode('|', array_diff(
     [config('locales.default')],
 ));
 
-Route::middleware(['store.locale', 'store.shared'])->group($privatePages);
+// As paginas privadas (conversa, compra, avaliar a compra) levam dados
+// pessoais: historico do Inertia encriptado (revisao de seguranca de
+// 2026-12-10).
+Route::middleware(['store.locale', 'store.shared', 'inertia.encrypt'])->group($privatePages);
 Route::prefix('{locale}')
     ->where(['locale' => $locales])
     ->name('i18n.')
-    ->middleware(['store.locale', 'store.shared'])
+    ->middleware(['store.locale', 'store.shared', 'inertia.encrypt'])
     ->group($privatePages);
 
 Route::middleware($middleware)->group($storefront);

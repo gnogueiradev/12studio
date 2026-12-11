@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\PromoCode\SavePromoCodeRequest;
 use App\Models\PromoCode;
 use App\Support\Money;
+use App\Support\QueryText;
+use App\Support\SearchText;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -20,13 +22,14 @@ class PromoCodeController extends Controller
     public function index(Request $request): Response
     {
         $filters = [
-            'search' => trim((string) $request->query('search', '')),
+            'search' => trim(QueryText::query($request, 'search', '')),
         ];
 
         $promoCodes = PromoCode::query()
-            ->when($filters['search'] !== '', fn ($query) => $query->where(fn ($inner) => $inner
-                ->where('code', 'like', "%{$filters['search']}%")
-                ->orWhere('email', 'like', "%{$filters['search']}%")))
+            ->when($filters['search'] !== '', fn ($query) => $query->where(function ($inner) use ($filters): void {
+                SearchText::whereLike($inner, 'code', $filters['search']);
+                SearchText::orWhereLike($inner, 'email', $filters['search']);
+            }))
             ->latest('id')
             ->paginate(50)
             ->withQueryString()

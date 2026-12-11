@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Alerts\AlertChannel;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Feature\Alerts\FakesDiscord;
 use Tests\TestCase;
 
 /**
@@ -12,6 +14,7 @@ use Tests\TestCase;
  */
 class StaffRateLimitsTest extends TestCase
 {
+    use FakesDiscord;
     use RefreshDatabase;
 
     public function test_guessing_the_login_gate_is_throttled(): void
@@ -71,6 +74,51 @@ class StaffRateLimitsTest extends TestCase
         $this->withSession(['login.id' => $admin->id, 'login.remember' => false])
             ->post('/two-factor-challenge', ['code' => '000000'])
             ->assertTooManyRequests();
+    }
+
+    /**
+     * Revisao de seguranca de 2026-12-10: o limite era por conta + IP, e
+     * rodar de IP dava mais 5 tentativas por minuto a cada IP novo. Agora ha
+     * tambem um tecto de 20 por hora so pela conta, com alerta no #seguranca.
+     */
+    public function test_confirming_the_password_is_throttled_per_account_across_ips(): void
+    {
+        $this->fakeDiscord();
+        $admin = User::factory()->admin()->create(['name' => 'Rita', 'password' => 'a-certa-123']);
+
+        for ($i = 0; $i < 20; $i++) {
+            $ip = '198.51.100.'.intdiv($i, 5);
+
+            $this->actingAs($admin)
+                ->withServerVariables(['REMOTE_ADDR' => $ip])
+                ->post('/user/confirm-password', ['password' => 'errada-'.$i])
+                ->assertStatus(302);
+        }
+
+        $this->assertAlerted(AlertChannel::SECURITY, 'Confirmação de password bloqueada — Rita');
+
+        // Nem de um IP novo, nem com a password certa.
+        $this->actingAs($admin)
+            ->withServerVariables(['REMOTE_ADDR' => '198.51.100.99'])
+            ->post('/user/confirm-password', ['password' => 'a-certa-123'])
+            ->assertTooManyRequests();
+
+        // Um alerta so, e nao um por pedido recusado.
+        $this->actingAs($admin)
+            ->withServerVariables(['REMOTE_ADDR' => '198.51.100.98'])
+            ->post('/user/confirm-password', ['password' => 'errada'])
+            ->assertTooManyRequests();
+        $this->assertCount(1, array_filter(
+            $this->alertTitles(AlertChannel::SECURITY),
+            fn (string $title): bool => str_contains($title, 'Confirmação de password bloqueada'),
+        ));
+
+        // Outra conta nao e afetada.
+        $other = User::factory()->admin()->create(['password' => 'a-certa-123']);
+        $this->actingAs($other)
+            ->withServerVariables(['REMOTE_ADDR' => '198.51.100.99'])
+            ->post('/user/confirm-password', ['password' => 'a-certa-123'])
+            ->assertSessionHasNoErrors();
     }
 
     public function test_the_login_of_one_email_is_throttled_across_ips(): void

@@ -22,6 +22,7 @@ use App\Models\EtsyListingImage;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\Variant;
+use App\Support\QueryText;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -142,7 +143,7 @@ class EtsyProductController extends Controller
             ],
             // A procura de categorias so corre quando o ecra a pede (recarga
             // parcial com ?categoria=...): a arvore sao milhares de nos.
-            'taxonomyResults' => Inertia::optional(fn (): array => $this->searchTaxonomy((string) $request->query('categoria', ''))),
+            'taxonomyResults' => Inertia::optional(fn (): array => $this->searchTaxonomy(QueryText::query($request, 'categoria', ''))),
         ]);
     }
 

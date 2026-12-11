@@ -54,9 +54,22 @@ return [
     // cancelam-se um dia depois de a referencia expirar, ou, sem referencia
     // (falhou, o Stripe ja a deu por expirada, ou nao se chegou a gravar),
     // passados estes dias: bem acima do prazo das referencias do Stripe.
+    //
+    // Uma encomenda por pagar prende o stock ate cancelar (uns 8 dias), por
+    // isso o Multibanco so se oferece com tetos (revisao de seguranca de
+    // 2026-12-10, decidido pelo dono): ate `max_units_per_variant` unidades
+    // de cada variante com stock por compra, e ate `max_unpaid_orders`
+    // encomendas da loja por pagar (mais sessoes abertas que o oferecem) na
+    // loja inteira. Acima disso a sessao do Stripe sai so com os pagamentos
+    // imediatos (cartao, MB WAY). `max_unpaid_mails_per_inbox`: quantas
+    // encomendas por pagar por dia recebem emails na mesma caixa de correio;
+    // as seguintes nascem caladas ate serem pagas.
     'multibanco' => [
         'grace_hours' => 24,
         'cancel_without_reference_days' => 14,
+        'max_units_per_variant' => (int) env('SHOP_MULTIBANCO_MAX_UNITS', 3),
+        'max_unpaid_orders' => (int) env('SHOP_MULTIBANCO_MAX_UNPAID', 30),
+        'max_unpaid_mails_per_inbox' => 2,
     ],
 
     // O codigo pessoal de quem cria conta.

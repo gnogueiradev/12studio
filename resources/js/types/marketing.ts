@@ -147,6 +147,7 @@ export const EMAIL_KINDS = [
     { value: 'conversation_replied', label: 'Resposta a conversa' },
     { value: 'api_key_created', label: 'Chave API criada' },
     { value: 'staff_account_changed', label: 'Conta da equipa alterada' },
+    { value: 'staff_email_changed', label: 'Email da conta da equipa mudado' },
     { value: 'unknown', label: 'Desconhecido' },
 ] as const;
 

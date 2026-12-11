@@ -11,6 +11,7 @@ use App\Http\Requests\AdminActionRequest;
 use App\Http\Requests\Etsy\LinkEtsyListingRequest;
 use App\Models\EtsyListing;
 use App\Models\Product;
+use App\Support\QueryText;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -34,7 +35,7 @@ class EtsyListingController extends Controller
 
     public function index(Request $request): Response
     {
-        $state = (string) $request->query('state', '');
+        $state = QueryText::query($request, 'state', '');
         $page = max(1, (int) $request->query('page', '1'));
         $asked = in_array($state, EtsyListing::STATES, true);
 

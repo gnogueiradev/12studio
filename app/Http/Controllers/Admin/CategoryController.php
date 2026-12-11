@@ -9,6 +9,8 @@ use App\Http\Requests\Category\UpdateCategoryRequest;
 use App\Models\Category;
 use App\Services\CategoryService;
 use App\Services\TranslationService;
+use App\Support\QueryText;
+use App\Support\SearchText;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -23,8 +25,8 @@ class CategoryController extends Controller
     public function index(Request $request): Response
     {
         $filters = [
-            'search' => trim((string) $request->query('search', '')),
-            'status' => (string) $request->query('status', ''),
+            'search' => trim(QueryText::query($request, 'search', '')),
+            'status' => QueryText::query($request, 'status', ''),
         ];
 
         // Base com a pesquisa mas SEM o filtro de estado, como nos produtos e
@@ -32,11 +34,12 @@ class CategoryController extends Controller
         // estado, todas as chips excepto a activa mostrariam zero e deixavam de
         // servir para navegar.
         $scoped = fn () => Category::query()
-            ->when($filters['search'] !== '', fn ($query) => $query->where(fn ($inner) => $inner
-                ->where('name', 'like', "%{$filters['search']}%")
+            ->when($filters['search'] !== '', fn ($query) => $query->where(function ($inner) use ($filters): void {
+                SearchText::whereLike($inner, 'name', $filters['search']);
                 // O slug tambem entra na pesquisa: e o que se copia do URL da
                 // loja quando se quer chegar depressa a uma categoria.
-                ->orWhere('slug', 'like', "%{$filters['search']}%")));
+                SearchText::orWhereLike($inner, 'slug', $filters['search']);
+            }));
 
         $statusCounts = $scoped()
             ->toBase()

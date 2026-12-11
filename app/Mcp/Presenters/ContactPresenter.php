@@ -78,7 +78,7 @@ final class ContactPresenter
             // um cliente, por isso vai embrulhado como o resto.
             'notes' => $profile->notes->take(self::PROFILE_LIMIT)
                 ->map(fn (ContactNote $note): array => [
-                    'body' => McpFormat::untrusted(self::redact($note->body)),
+                    'body' => McpFormat::untrusted(McpFormat::redact($note->body)),
                     'author' => self::name($note->author?->name),
                     'created_at' => $note->created_at?->format('Y-m-d H:i'),
                 ])->values()->all(),
@@ -99,7 +99,7 @@ final class ContactPresenter
             return McpFormat::untrusted(McpFormat::mask($trimmed));
         }
 
-        $clean = self::redact($name);
+        $clean = McpFormat::redact($name);
 
         // Sobrou um endereco que o redact nao apanha (sem dominio de topo):
         // mascarado palavra a palavra, para nenhum sair inteiro.
@@ -108,24 +108,6 @@ final class ContactPresenter
         }
 
         return McpFormat::untrusted(McpFormat::shortName($clean));
-    }
-
-    /**
-     * Texto livre sem emails nem telefones: a promessa de "so mascarado" tem
-     * de valer tambem para o que a equipa escreve nas notas.
-     */
-    private static function redact(?string $text): ?string
-    {
-        if ($text === null) {
-            return null;
-        }
-
-        $text = preg_replace('/[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/iu', '[email]', $text) ?? '';
-
-        // 9 ou mais digitos e +pais opcional. Entre digitos, ate dois
-        // separadores: espacos (tambem o nao separavel), pontos, tracos,
-        // barras e parenteses, como em "(+351) 912/345/678".
-        return preg_replace('/\+?\d(?:[\s\x{00A0}.\-\/()]{0,2}\d){8,}/u', '[telefone]', $text) ?? '';
     }
 
     /**

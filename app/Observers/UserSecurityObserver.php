@@ -3,8 +3,10 @@
 namespace App\Observers;
 
 use App\Alerts\SecurityAlerts;
+use App\Mail\StaffEmailChangedMail;
 use App\Models\User;
 use App\Services\ApiKeyService;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -12,6 +14,7 @@ use Illuminate\Support\Str;
  * muda de maneira que as torna suspeitas ou indevidas:
  *
  *   - mudou a password (pode ter sido por suspeita de fuga);
+ *   - mudou o email, na equipa (e para la que vai o link de reposicao);
  *   - perdeu o admin, ou mudou de papel;
  *   - foi desativada.
  *
@@ -59,6 +62,30 @@ class UserSecurityObserver
             $user->forceFill(['remember_token' => Str::random(60)])->saveQuietly();
 
             $this->alerts->staffEmailChanged($user, $previous, $revoked);
+            // E um aviso ao email ANTIGO: o unico que chega a pessoa certa se
+            // a mudanca nao foi dela.
+            $this->notifyPreviousEmail($user, $previous);
         }
+    }
+
+    private function notifyPreviousEmail(User $user, string $previous): void
+    {
+        if ($previous === '') {
+            return;
+        }
+
+        $actor = auth()->user();
+
+        Mail::to($previous)->send(new StaffEmailChangedMail(
+            staffName: (string) $user->name,
+            previousEmail: $previous,
+            newEmail: (string) $user->email,
+            by: match (true) {
+                ! $actor instanceof User => 'sistema',
+                $actor->is($user) => 'tu, nas definições da conta',
+                default => "{$actor->name}, em Utilizadores",
+            },
+            isOwner: (bool) $user->is_owner,
+        ));
     }
 }

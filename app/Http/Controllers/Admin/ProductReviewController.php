@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ProductReview;
+use App\Support\QueryText;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -15,7 +16,7 @@ class ProductReviewController extends Controller
 {
     public function index(Request $request): Response
     {
-        $status = $request->string('estado', 'pending')->toString();
+        $status = QueryText::query($request, 'estado', 'pending');
         abort_unless(in_array($status, ProductReview::STATUSES, true), 404);
 
         return Inertia::render('admin/avaliacoes/index', [

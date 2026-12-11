@@ -37,4 +37,29 @@ final class ClientIp
 
         return inet_ntop(substr($packed, 0, 8).str_repeat("\0", 8)).'/64';
     }
+
+    /**
+     * O segundo nivel dos limites, so em IPv6: a /48 (revisao de seguranca
+     * de 2026-12-10). Uma /48 (o que um tunnelbroker da de graca) sao 65 536
+     * /64, cada uma com os seus limites; contada a /48 com tetos mais largos,
+     * uma casa ou um escritorio nao o sentem e quem a tem toda deixa de
+     * multiplicar tudo. Num IPv4 (ou sem IP) e null: fica so o de sempre.
+     */
+    public static function wideKey(Request $request): ?string
+    {
+        return self::wideKeyFor($request->ip());
+    }
+
+    public static function wideKeyFor(?string $ip): ?string
+    {
+        $key = self::keyFor($ip);
+
+        if (! str_ends_with($key, '/64')) {
+            return null;
+        }
+
+        $packed = (string) inet_pton(substr($key, 0, -3));
+
+        return inet_ntop(substr($packed, 0, 6).str_repeat("\0", 10)).'/48';
+    }
 }

@@ -6,6 +6,7 @@ use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\PromoCode;
 use App\Stripe\StripeCatalog as Catalog;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -126,16 +127,9 @@ class StripeCheckout
      */
     public function startForCheckout(Checkout $checkout, string $successUrl, string $cancelUrl): string
     {
-        // Uma compra com um codigo limitado segura-o enquanto a sessao se
-        // pode pagar (PromoCodeValidator): fica com o minimo do Stripe, para
-        // carrinhos abandonados de proposito o segurarem menos tempo
-        // (revisao de seguranca de 2026-11-27).
-        $limited = $checkout->promo_code_id !== null
-            && PromoCode::query()->find($checkout->promo_code_id)?->isLimited() === true;
-
-        $checkout->expires_at = now()->addMinutes($limited
-            ? self::SHORTEST_SESSION_MINUTES
-            : (int) config('shop.checkout.session_minutes'));
+        // Contado outra vez a partir de agora: o minimo do Stripe conta a
+        // partir de quando ele cria a sessao (sessionExpiry).
+        $checkout->expires_at = self::sessionExpiry($checkout->promo_code_id);
 
         $payload = $this->sessionPayload(
             Charge::fromCheckout($checkout, $successUrl, $cancelUrl),
@@ -147,6 +141,24 @@ class StripeCheckout
         $checkout->forceFill(['stripe_session_id' => (string) $session['id']])->save();
 
         return (string) $session['url'];
+    }
+
+    /**
+     * Quando expira a sessao de uma compra da loja. Uma compra com um codigo
+     * limitado segura-o enquanto a sessao se pode pagar (PromoCodeValidator):
+     * fica com o minimo do Stripe, para carrinhos abandonados de proposito o
+     * segurarem menos tempo (revisao de seguranca de 2026-11-27). O
+     * CheckoutService ja a grava ao criar a compra, debaixo do cadeado do
+     * codigo: e a partir dai que a compra conta como um uso.
+     */
+    public static function sessionExpiry(?int $promoCodeId): CarbonImmutable
+    {
+        $limited = $promoCodeId !== null
+            && PromoCode::query()->find($promoCodeId)?->isLimited() === true;
+
+        return CarbonImmutable::now()->addMinutes($limited
+            ? self::SHORTEST_SESSION_MINUTES
+            : (int) config('shop.checkout.session_minutes'));
     }
 
     /**
@@ -199,6 +211,16 @@ class StripeCheckout
 
         if ($charge->expiresAt !== null) {
             $payload['expires_at'] = $charge->expiresAt;
+        }
+
+        // Os metodos de pagamento sao os ligados no Dashboard do Stripe (a
+        // sessao nao leva `payment_method_types`). Sem o Multibanco
+        // (App\Shop\MultibancoPolicy) tira-se so esse: uma lista fechada
+        // (`payment_method_types: [card, mb_way]`) fazia o Stripe recusar a
+        // sessao inteira se o MB WAY nao estivesse ativo na conta, e perdiam-se
+        // os outros que o dono ligue (revisao de seguranca de 2026-12-10).
+        if (! $charge->multibanco) {
+            $payload['excluded_payment_method_types'] = ['multibanco'];
         }
 
         if ($charge->shippingCents > 0 && $asLink) {

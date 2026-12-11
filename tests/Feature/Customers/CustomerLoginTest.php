@@ -413,7 +413,11 @@ class CustomerLoginTest extends TestCase
         Auth::guard('web')->login($admin);
         Auth::guard('customer')->login($customer);
 
-        $this->post('/conta/sair')->assertRedirect('/');
+        $this->post('/conta/sair')
+            ->assertRedirect('/')
+            // As paginas da conta saem do historico do browser (revisao de
+            // seguranca de 2026-12-10).
+            ->assertSessionHas('inertia.clear_history', true);
 
         $this->assertAuthenticatedAs($admin, 'web');
         $this->assertGuest('customer');

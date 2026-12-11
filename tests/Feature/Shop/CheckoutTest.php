@@ -424,12 +424,21 @@ class CheckoutTest extends TestCase
         $cart = $this->cartWith();
         $cart->update(['promo_code' => 'PESSOAL']);
 
-        $this->pay($cart, $this->customer(3000, ['email' => 'outra@example.com']))
+        // Revisao de seguranca de 2026-12-10: quem sabia o codigo e o email
+        // do dono gastava-o por ele. Sem a sessao do dono, nem com o email
+        // certo; com a sessao de outra conta, o email e o dessa conta.
+        $this->pay($cart, $this->customer(2500))
+            ->assertRedirect('/finalizar')
+            ->assertSessionHasErrors(['promo_code' => trans('store.cart.promo.sign_in')]);
+
+        $this->actingAs(User::factory()->create(['email' => 'outra@example.com']), 'customer');
+        $this->pay($cart, $this->customer(3000, ['email' => 'ana@example.com']))
             ->assertRedirect('/finalizar')
             ->assertSessionHasErrors(['promo_code' => trans('store.cart.promo.wrong_email')]);
         $this->assertSame(0, Checkout::query()->count());
         $this->assertSame([], $this->stripe['sessions']);
 
+        $this->actingAs(User::factory()->create(['email' => 'ana@example.com']), 'customer');
         $this->pay($cart, $this->customer(2500))->assertSessionHasNoErrors();
 
         $checkout = Checkout::query()->firstOrFail();
@@ -453,6 +462,7 @@ class CheckoutTest extends TestCase
         $cart->update(['promo_code' => 'PESSOAL']);
         $updatedAt = $cart->fresh()?->updated_at;
         $this->stripeCalls = [];
+        $this->actingAs(User::factory()->create(['email' => 'ana@example.com']), 'customer');
 
         $this->holding($cart)->from('/finalizar')->post('/finalizar/codigo', ['email' => 'ana@example.com'])
             ->assertRedirect('/finalizar');
@@ -507,20 +517,16 @@ class CheckoutTest extends TestCase
         $cart = $this->cartWith();
         $cart->update(['promo_code' => 'PESSOAL']);
 
-        // A pagina abre com o codigo a espera do email e o total sem desconto.
+        // Com a sessao do dono do codigo (so assim serve). As contas da
+        // pagina ja sao as do email da conta: abre com o codigo aplicado.
+        $this->actingAs(User::factory()->create(['email' => 'ana@example.com']), 'customer');
+
         $this->holding($cart)->get('/finalizar')->assertInertia(fn (Assert $page) => $page
-            ->where('cart.promo.status', 'pending_email')
-            ->where('cart.totalCents', 3000));
+            ->where('cart.promo.status', 'applied')
+            ->where('cart.totalCents', 2500));
 
-        // Sem o email nem se chega ao codigo.
-        $this->pay($cart, $this->customer(3000, ['email' => '']))->assertSessionHasErrors('email');
-
-        // O email confirma-o; o cliente paga o total que entao viu.
-        $this->holding($cart)->from('/finalizar')->post('/finalizar/codigo', ['email' => 'ana@example.com']);
-        $seen = $this->flashed()['totalCents'];
-        $this->assertSame(2500, $seen);
-
-        $this->pay($cart, $this->customer($seen))->assertSessionHasNoErrors();
+        // O cliente paga o total que viu.
+        $this->pay($cart, $this->customer(2500))->assertSessionHasNoErrors();
 
         $this->assertSame(500, Checkout::query()->firstOrFail()->discount_cents);
         $this->assertSame(2500, array_values($this->stripe['sessions'])[0]['amount_total']);
@@ -815,7 +821,11 @@ class CheckoutTest extends TestCase
             ->assertSessionHasErrors(['payment' => trans('store.checkout.errors.payment')]);
 
         $this->assertSame('open', $first->fresh()?->status);
-        $this->assertSame(1, Checkout::query()->count());
+        // A compra nova nasce antes do expire (o cadeado do codigo so cobre
+        // as contas, revisao de seguranca de 2026-12-10) e fica expirada,
+        // sem sessao no Stripe.
+        $this->assertSame(1, Checkout::query()->where('status', 'open')->count());
+        $this->assertNull(Checkout::query()->latest('id')->firstOrFail()->stripe_session_id);
         $this->assertCount(1, $this->stripe['sessions']);
         $this->assertSame('open', $this->stripe['sessions'][$first->stripe_session_id]['status']);
         Exceptions::assertReported(fn (StripeException $exception): bool => $exception->status === 500);
@@ -903,6 +913,8 @@ class CheckoutTest extends TestCase
         PromoCode::factory()->create(['code' => 'PESSOAL', 'email' => 'ana@example.com', 'value' => 500]);
         $cart = $this->cartWith();
         $cart->update(['promo_code' => 'PESSOAL']);
+
+        $this->actingAs(User::factory()->create(['email' => 'ana@example.com']), 'customer');
 
         // O email veio do preenchimento automatico e o campo nunca perdeu o
         // foco: a pagina manda o total sem desconto.

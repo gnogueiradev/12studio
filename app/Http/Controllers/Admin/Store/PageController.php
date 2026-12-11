@@ -25,6 +25,7 @@ use App\PageBuilder\RenderContext;
 use App\Store\PreviewProduct;
 use App\Store\StoreLinks;
 use App\Support\LocalizedUrl;
+use App\Support\QueryText;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -153,7 +154,7 @@ class PageController extends Controller
     {
         abort_unless($request->user()?->isAdmin(), 403);
 
-        $locale = (string) $request->input('locale', config('locales.default'));
+        $locale = QueryText::input($request, 'locale', (string) config('locales.default'));
         if (! array_key_exists($locale, (array) config('locales.available'))) {
             $locale = (string) config('locales.default');
         }
@@ -276,7 +277,7 @@ class PageController extends Controller
     {
         abort_unless($request->user()?->isAdmin(), 403);
 
-        $search = trim((string) $request->query('q', ''));
+        $search = trim(QueryText::query($request, 'q', ''));
 
         $products = Product::query()
             ->whereIn('status', ['active', 'draft'])

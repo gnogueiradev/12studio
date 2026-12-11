@@ -11,6 +11,7 @@ use App\Shop\CartPresenter;
 use App\Shop\CartService;
 use App\Shop\CheckoutService;
 use App\Shop\Countries;
+use App\Shop\MultibancoPolicy;
 use App\Shop\PromoEmailProbes;
 use App\Store\Seo;
 use App\Stripe\StripeException;
@@ -21,7 +22,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
@@ -35,9 +35,10 @@ class CheckoutController extends Controller
     public function __construct(
         private CartService $carts,
         private PromoEmailProbes $probes,
+        private MultibancoPolicy $multibanco,
     ) {}
 
-    public function show(Request $request): Response|RedirectResponse
+    public function show(Request $request): SymfonyResponse
     {
         $current = $this->carts->fromRequest($request);
         // Com sessao, as contas (codigo pessoal, escalao do brinde) ja sao as do email da conta.
@@ -49,7 +50,7 @@ class CheckoutController extends Controller
 
         $account = Auth::guard('customer')->user();
 
-        return Inertia::render('store/checkout', [
+        $response = Inertia::render('store/checkout', [
             'cart' => $cart,
             // Com sessao, a conta manda: e o que o cliente guardou, nao o
             // que ficou de um "Pagar" abandonado.
@@ -60,11 +61,26 @@ class CheckoutController extends Controller
             'marketing_opt_out' => $account?->marketing_opt_out_at !== null,
             // O "Moras fora de Portugal?" (ShippingAbroadController).
             'countries' => Countries::options(app()->getLocale()),
+            // Porque o Multibanco nao vai aparecer na pagina do Stripe, ou
+            // null (MultibancoPolicy). O "Pagar" decide outra vez, com as
+            // contas desse momento.
+            'multibanco_notice' => MultibancoPolicy::message($this->multibanco->refusal(
+                MultibancoPolicy::linesOf($cart['lines']),
+                CheckoutService::ipHash(ClientIp::key($request)),
+                CheckoutService::ipHash(ClientIp::wideKey($request)),
+                $current?->id,
+            )),
         ])->withViewData(['seo' => Seo::make(
             path: '/finalizar',
             title: trans('store.checkout.title'),
             index: false,
-        )]);
+        )])->toResponse($request);
+
+        // Nome, email, telefone, NIF e morada: sem copia em cache (revisao de
+        // seguranca de 2026-12-10). A rota leva tambem `inertia.encrypt`.
+        $response->headers->set('Cache-Control', 'no-store, private');
+
+        return $response;
     }
 
     /**
@@ -188,6 +204,7 @@ class CheckoutController extends Controller
                 $account,
                 $request->marketingOptOut(),
                 ClientIp::key($request),
+                ClientIp::wideKey($request),
                 $request->expectedGiftVariantId(),
             );
         } catch (ValidationException $exception) {

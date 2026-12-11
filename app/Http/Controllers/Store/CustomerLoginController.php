@@ -128,6 +128,10 @@ class CustomerLoginController extends Controller
     {
         Auth::guard('customer')->logout();
         $request->session()->regenerateToken();
+        // As paginas da conta (moradas, encomendas) ficavam no historico do
+        // browser: o "voltar" num computador partilhado mostrava-as depois
+        // de sair (revisao de seguranca de 2026-12-10).
+        Inertia::clearHistory();
 
         return $this->private(redirect(LocalizedUrl::path('/')));
     }

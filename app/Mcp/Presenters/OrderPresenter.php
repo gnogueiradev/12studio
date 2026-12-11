@@ -17,7 +17,10 @@ use App\Support\OrderPresenter as BackofficeOrderPresenter;
  *   - o nome sai curto na listagem ("Ana S.") e completo so no detalhe;
  *   - tudo o que um cliente escreveu (nome, personalizacoes, localidade)
  *     vai dentro de <dados_cliente>, e a nota interna tambem (pode ter
- *     sido copiada de uma mensagem do cliente).
+ *     sido copiada de uma mensagem do cliente);
+ *   - as notas (interna, do historico, do ajuste) saem sem emails,
+ *     telefones nem codigos postais (McpFormat::redact), e a nota interna
+ *     de uma encomenda da Etsy nao sai.
  */
 final class OrderPresenter
 {
@@ -71,7 +74,9 @@ final class OrderPresenter
                 'subtotal' => McpFormat::money($order->subtotal_cents),
                 'shipping' => McpFormat::money($order->shipping_cents),
                 'adjustment' => McpFormat::money($order->adjustment_cents),
-                'adjustment_reason' => $order->adjustment_reason,
+                // Escrito pela equipa, mas pode levar o nome ou o contacto do
+                // cliente (revisao de seguranca de 2026-12-10).
+                'adjustment_reason' => McpFormat::redact($order->adjustment_reason),
                 'discount' => McpFormat::money($order->discount_cents),
                 'promo_code' => $order->promo_code,
                 'total' => McpFormat::money($order->total_cents),
@@ -92,11 +97,15 @@ final class OrderPresenter
                     'at' => $history->created_at?->format('Y-m-d H:i'),
                     'from' => $history->from_status,
                     'to' => $history->to_status,
-                    'note' => McpFormat::untrusted($history->note),
+                    'note' => McpFormat::untrusted(McpFormat::redact($history->note)),
                 ])
                 ->values()
                 ->all(),
-            'internal_note' => McpFormat::untrusted($order->admin_note),
+            // Sem emails, telefones nem codigos postais (revisao de seguranca
+            // de 2026-12-10). Nas encomendas da Etsy nem isso: a nota costuma
+            // levar o que o comprador escreveu, e os termos da Etsy pedem o
+            // minimo.
+            'internal_note' => $order->isFromEtsy() ? null : McpFormat::untrusted(McpFormat::redact($order->admin_note)),
             'stock_issue' => $order->stock_issue,
             'tags' => $order->tags->pluck('name')->values()->all(),
             // So nas encomendas que vieram da Etsy.

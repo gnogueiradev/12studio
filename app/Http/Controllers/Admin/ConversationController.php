@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\ConversationAttachment;
 use App\Services\ConversationService;
 use App\Store\ConversationPresenter;
+use App\Support\QueryText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,9 +31,9 @@ class ConversationController extends Controller
         // Segunda barreira, por cima do middleware 'admin' das rotas.
         abort_unless($request->user()?->isAdmin(), 403);
 
-        $status = in_array($request->query('estado'), Conversation::STATUSES, true) ? (string) $request->query('estado') : null;
-        $type = in_array($request->query('tipo'), Conversation::TYPES, true) ? (string) $request->query('tipo') : null;
-        $search = trim((string) $request->query('q', ''));
+        $status = in_array($request->query('estado'), Conversation::STATUSES, true) ? QueryText::query($request, 'estado') : null;
+        $type = in_array($request->query('tipo'), Conversation::TYPES, true) ? QueryText::query($request, 'tipo') : null;
+        $search = trim(QueryText::query($request, 'q', ''));
 
         $conversations = Conversation::query()
             ->when($status, fn (Builder $query) => $query->where('status', $status))
@@ -128,11 +129,6 @@ class ConversationController extends Controller
     {
         abort_unless($request->user()?->isAdmin(), 403);
 
-        return Storage::disk('local')->download($attachment->path, $attachment->original_name, [
-            // Sempre um descarregamento opaco: o tipo detetado pelo conteudo
-            // (um .obj com HTML dentro dava text/html) nunca chega ao browser.
-            'Content-Type' => 'application/octet-stream',
-            'Cache-Control' => 'no-store, private',
-        ]);
+        return Storage::disk('local')->download($attachment->path, $attachment->original_name, ConversationAttachment::DOWNLOAD_HEADERS);
     }
 }
