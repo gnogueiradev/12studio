@@ -601,7 +601,6 @@ return [
         'consent' => 'I want to receive emails from 12studio: the monthly roundup, news, offers and reminders about unfinished purchases. I can choose the topics or leave whenever I like.',
         'requested' => 'We have emailed you to confirm your newsletter subscription.',
         'signup_title' => 'Newsletter',
-        'signup_text' => 'The monthly roundup, news and offers.',
         'signup_email' => 'Email',
         'signup_submit' => 'Subscribe',
         'signup_done' => 'If the email isn\'t subscribed yet, we\'ve sent a link for you to confirm.',

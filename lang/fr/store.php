@@ -601,7 +601,6 @@ return [
         'consent' => 'Je souhaite recevoir les emails de 12studio : le résumé mensuel, les nouveautés, les promotions et des rappels d\'achats non terminés. Je choisis les thèmes ou me désinscris quand je veux.',
         'requested' => 'Nous vous avons envoyé un email pour confirmer votre inscription à la newsletter.',
         'signup_title' => 'Newsletter',
-        'signup_text' => 'Le résumé du mois, les nouveautés et les promotions.',
         'signup_email' => 'Email',
         'signup_submit' => 'S\'inscrire',
         'signup_done' => 'Si l\'email n\'est pas encore inscrit, nous avons envoyé un lien pour confirmer.',
