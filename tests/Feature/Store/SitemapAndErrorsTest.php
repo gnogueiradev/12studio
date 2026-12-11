@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Store;
 
-use App\Http\Controllers\Store\SitemapController;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
@@ -24,7 +23,7 @@ class SitemapAndErrorsTest extends TestCase
         parent::setUp();
 
         config(['access.store_open' => true]);
-        Cache::forget(SitemapController::CACHE_KEY);
+        Cache::flush();
     }
 
     public function test_the_sitemap_lists_what_is_public_in_every_language(): void
@@ -61,11 +60,57 @@ class SitemapAndErrorsTest extends TestCase
         $this->assertStringNotContainsString(url('/fr/sobre'), $xml);
     }
 
-    public function test_no_sitemap_while_the_store_is_closed(): void
+    public function test_each_address_carries_its_date_and_the_x_default(): void
+    {
+        $this->travelTo('2026-12-01 10:00:00');
+        $product = Product::factory()->create(['slug' => 'vaso']);
+        Variant::factory()->for($product)->create();
+        $this->travelBack();
+
+        $xml = $this->get('/sitemap.xml')->getContent();
+
+        // As datas da app sao CarbonImmutable: o <lastmod> faltava em todos
+        // os enderecos (verificacao de 2026-12-11).
+        $this->assertMatchesRegularExpression(
+            '#<loc>'.preg_quote(url('/en/produtos/vaso'), '#').'</loc><lastmod>2026-12-01T10:00:00[^<]*</lastmod>#',
+            $xml,
+        );
+        $this->assertStringContainsString('hreflang="x-default" href="'.url('/produtos/vaso').'"', $xml);
+        $this->assertNotFalse(simplexml_load_string($xml), 'O sitemap tem de ser XML valido.');
+    }
+
+    public function test_a_closed_store_lists_only_its_home_page(): void
     {
         config(['access.store_open' => false]);
+        $product = Product::factory()->create(['slug' => 'vaso']);
+        Variant::factory()->for($product)->create();
+        app(Pages::class)->system('about');
 
-        $this->get('/sitemap.xml')->assertNotFound();
+        // A "em breve" e publica em todos os idiomas, e so ela: o Search
+        // Console pode ficar ligado antes do lancamento.
+        $xml = $this->get('/sitemap.xml')
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/xml; charset=UTF-8')
+            ->getContent();
+
+        $this->assertStringContainsString('<loc>'.url('/').'</loc>', $xml);
+        $this->assertStringContainsString('<loc>'.url('/en').'</loc>', $xml);
+        $this->assertStringNotContainsString('/produtos', $xml);
+        $this->assertStringNotContainsString('/sobre', $xml);
+        $this->assertSame(count(app(StoreSettings::class)->locales()), substr_count($xml, '<url>'));
+    }
+
+    public function test_opening_the_store_fills_the_sitemap_without_waiting_for_the_cache(): void
+    {
+        config(['access.store_open' => false]);
+        $product = Product::factory()->create(['slug' => 'vaso']);
+        Variant::factory()->for($product)->create();
+
+        $this->assertStringNotContainsString('/produtos/vaso', $this->get('/sitemap.xml')->getContent());
+
+        app(SettingService::class)->set(StoreSettings::KEY_OPEN, true);
+
+        $this->assertStringContainsString(url('/produtos/vaso'), $this->get('/sitemap.xml')->getContent());
     }
 
     public function test_store_404s_use_the_store_layout_in_the_right_language(): void
