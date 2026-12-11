@@ -478,6 +478,20 @@ class ShippedFollowUpsTest extends TestCase
         $this->assertStringContainsString($order->order_number, $html);
     }
 
+    public function test_preview_shows_the_review_button_without_an_external_link(): void
+    {
+        // O envio real leva o link das avaliacoes verificadas; a pre-visualizacao
+        // mostra esse botao (inerte), e nao a linha de recurso de responder.
+        $admin = User::factory()->admin()->create();
+
+        $html = (string) $this->actingAs($admin)->get(route('admin.marketing.templates.preview', ['key' => 'review_request']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('Deixar a minha opinião', $html);
+        $this->assertStringNotContainsString('Basta responder a este email.', $html);
+    }
+
     /**
      * @template TMail of Mailable
      *

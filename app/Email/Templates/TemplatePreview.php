@@ -190,9 +190,11 @@ class TemplatePreview
                 fn (Order $order): CareTipsMail => new CareTipsMail($order, $shop),
                 $this->shippedSampleOrder(),
             ),
+            // O envio real leva o link assinado das avaliacoes verificadas; aqui
+            // o botao aponta so para a loja (inerte), como os outros links.
             'review_request' => $this->orderMail(
                 $email,
-                fn (Order $order): ReviewRequestMail => new ReviewRequestMail($order, $shop),
+                fn (Order $order): ReviewRequestMail => new ReviewRequestMail($order, $shop, $shop),
                 $this->shippedSampleOrder(),
             ),
             'win_back' => $this->winBackMail($email, $shop),
