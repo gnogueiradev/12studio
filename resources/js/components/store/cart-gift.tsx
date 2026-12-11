@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { CartGift as CartGiftData } from '@/types/shop';
+import type { CartData, CartGift as CartGiftData } from '@/types/shop';
 
 type Option = CartGiftData['options'][number];
 
@@ -17,7 +17,15 @@ type Option = CartGiftData['options'][number];
  * opções em cartões e, para a escolhida, os campos de personalização do
  * produto. O servidor confere a escolha contra o escalão de cada vez.
  */
-export function CartGift({ gift }: { gift: CartGiftData }) {
+type Props = {
+    gift: CartGiftData;
+    /** No checkout: o email escrito, porque um código pessoal muda o escalão. */
+    email?: string;
+    /** No checkout: o carrinho feito conta com esse email, depois de guardar. */
+    onCart?: (cart: CartData) => void;
+};
+
+export function CartGift({ gift, email, onCart }: Props) {
     const t = useT();
     const url = useLocalizedUrl();
     const [selected, setSelected] = useState<number | null>(
@@ -40,10 +48,21 @@ export function CartGift({ gift }: { gift: CartGiftData }) {
         setBusy(true);
         router.post(
             url('/carrinho/brinde'),
-            { variant_id: chosen.variantId, personalization },
+            {
+                variant_id: chosen.variantId,
+                personalization,
+                ...(email ? { email } : {}),
+            },
             {
                 preserveScroll: true,
                 onStart: () => setErrors({}),
+                onSuccess: (page) => {
+                    const flash = page.flash as { cart?: CartData };
+
+                    if (flash.cart) {
+                        onCart?.(flash.cart);
+                    }
+                },
                 onError: (e: Record<string, string>) => setErrors(e),
                 onFinish: () => setBusy(false),
             },

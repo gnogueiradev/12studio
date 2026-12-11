@@ -23,6 +23,8 @@ class ChooseGiftRequest extends FormRequest
     {
         return [
             'variant_id' => ['required', 'integer', 'min:1'],
+            // O email do checkout: um codigo pessoal so vale com ele, e muda o escalao.
+            'email' => ['nullable', 'string', 'email:rfc', 'max:255'],
             'personalization' => ['nullable', 'array', 'max:20'],
             // So valores simples, como ao adicionar ao carrinho.
             'personalization.*' => ['nullable', function (string $attribute, mixed $value, Closure $fail): void {

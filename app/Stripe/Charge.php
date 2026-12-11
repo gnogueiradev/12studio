@@ -67,7 +67,8 @@ final readonly class Charge
     {
         $order->loadMissing('items.variant.product');
 
-        $lines = array_values($order->items->map(fn (OrderItem $item): ChargeLine => new ChargeLine(
+        // Como no checkout: a linha a 0 € (o brinde) nao vai, o Stripe recusa-a.
+        $lines = array_values($order->items->filter(fn (OrderItem $item): bool => $item->line_total_cents > 0)->map(fn (OrderItem $item): ChargeLine => new ChargeLine(
             name: trim($item->product_name.($item->variant_label ? " ({$item->variant_label})" : '')),
             qty: $item->qty,
             lineTotalCents: $item->line_total_cents,

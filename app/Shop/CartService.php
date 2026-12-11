@@ -144,15 +144,16 @@ class CartService
     /**
      * O brinde que o cliente escolheu. So se aceita uma opcao do escalao que
      * o carrinho atinge agora (a conta e do CartQuoter, a partir da BD); a
-     * personalizacao passa pelas mesmas regras de uma peca paga.
+     * personalizacao passa pelas mesmas regras de uma peca paga. Com o email
+     * do checkout, o escalao e o que esse email da (um codigo pessoal muda a base).
      *
      * @param  array<string, mixed>  $personalizationInput
      *
      * @throws ValidationException
      */
-    public function setGift(Cart $cart, Variant $variant, array $personalizationInput): void
+    public function setGift(Cart $cart, Variant $variant, array $personalizationInput, ?string $email = null): void
     {
-        $gift = app(CartQuoter::class)->quote($cart)->gift;
+        $gift = app(CartQuoter::class)->quote($cart, $email)->gift;
         $allowed = $gift !== null && collect($gift->options)->contains(fn (Variant $option): bool => $option->id === $variant->id);
 
         if (! $allowed) {

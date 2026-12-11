@@ -3,21 +3,26 @@
 namespace Tests\Feature\Gifts;
 
 use App\Mail\OrderConfirmationMail;
+use App\Mcp\Presenters\OrderPresenter;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Checkout;
 use App\Models\GiftCampaign;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\PromoCode;
+use App\Models\User;
 use App\Models\Variant;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
+use App\Shop\CartQuoter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Feature\Stripe\FakesStripe;
 use Tests\TestCase;
 
@@ -201,5 +206,119 @@ class GiftCheckoutTest extends TestCase
             ->assertInertia(fn ($page) => $page
                 ->where('purchase.lines.1.isGift', true)
                 ->where('purchase.lines.0.isGift', false));
+    }
+
+    /** O formulario do "Pagar", com o que mais vier. */
+    private function payForm(int $expectedTotalCents, array $extra = []): array
+    {
+        return [
+            'name' => 'Ana Silva',
+            'email' => 'ana@example.com',
+            'phone' => '912 345 678',
+            'line1' => 'Rua das Flores 12',
+            'postal_code' => '1000-001',
+            'city' => 'Lisboa',
+            'terms' => '1',
+            'expected_total_cents' => $expectedTotalCents,
+            ...$extra,
+        ];
+    }
+
+    /**
+     * Um codigo de 10 € de uso unico por email (fica "pending_email" no
+     * carrinho) e um escalao de 20 € com duas opcoes: no carrinho (45 €)
+     * vale o de 40 €; com o email (35 €) vale o de 20 €, que pede escolha.
+     *
+     * @return array{0: Cart, 1: Variant}
+     */
+    private function cartWithEmailBoundCode(): array
+    {
+        $x = Variant::factory()->for(Product::factory()->create(['name' => 'Íman']))->create();
+        $y = Variant::factory()->for(Product::factory()->create(['name' => 'Marcador']))->create();
+        $this->campaign->tiers()->create(['min_cents' => 2000, 'sort_order' => 0])->variants()->attach([$x->id, $y->id]);
+        PromoCode::factory()->create(['code' => 'OLA10', 'value' => 1000, 'single_use_per_email' => true]);
+
+        $cart = $this->cart();
+        $cart->update(['promo_code' => 'OLA10']);
+
+        return [$cart, $x];
+    }
+
+    public function test_paying_without_choosing_the_gift_says_so(): void
+    {
+        [$cart] = $this->cartWithEmailBoundCode();
+        $total = app(CartQuoter::class)->quote($cart, 'ana@example.com')->totalCents;
+
+        $this->withCookie((string) config('shop.cart.cookie'), $cart->token)
+            ->from('/finalizar')
+            ->post('/finalizar/pagar', $this->payForm($total))
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.gift_choice')]);
+
+        $this->assertSame(0, Checkout::query()->count());
+    }
+
+    public function test_email_bound_code_lets_customer_choose_the_lower_tier_gift(): void
+    {
+        [$cart, $x] = $this->cartWithEmailBoundCode();
+
+        // A escolha leva o email do checkout: o escalao e o de 20 €.
+        $this->withCookie((string) config('shop.cart.cookie'), $cart->token)
+            ->from('/finalizar')
+            ->post('/carrinho/brinde', ['variant_id' => $x->id, 'email' => 'ana@example.com'])
+            ->assertSessionHasNoErrors();
+
+        $quote = app(CartQuoter::class)->quote($cart->refresh(), 'ana@example.com');
+        $this->assertSame($x->id, $quote->gift?->line?->variant->id);
+
+        $checkout = $this->pay($cart, $quote->totalCents);
+        $this->assertSame($x->id, collect($checkout->items_snapshot)->firstWhere('gift_campaign_id', $this->campaign->id)['variant_id']);
+    }
+
+    public function test_a_signed_in_customer_sees_the_gift_of_their_email(): void
+    {
+        [$cart] = $this->cartWithEmailBoundCode();
+        $customer = User::factory()->create(['email' => 'ana@example.com']);
+        $cart->update(['user_id' => $customer->id]);
+
+        $this->actingAs($customer, 'customer')
+            ->withCookie((string) config('shop.cart.cookie'), $cart->token)
+            ->get('/carrinho')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('cart.gift.tierMinCents', 2000)
+                ->where('cart.gift.needsChoice', true));
+    }
+
+    public function test_pay_refuses_when_the_shown_gift_changed(): void
+    {
+        $cart = $this->cart();
+        // O cliente viu o porta-chaves; entretanto a campanha acabou.
+        $this->campaign->update(['ends_at' => now()->subMinute()]);
+
+        $this->withCookie((string) config('shop.cart.cookie'), $cart->token)
+            ->from('/finalizar')
+            ->post('/finalizar/pagar', $this->payForm(4500, ['expected_gift_variant_id' => $this->gift->id]))
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.gift_changed')]);
+
+        $this->assertSame(0, Checkout::query()->count());
+
+        // Com o resumo novo (sem brinde: 0), paga.
+        $this->withCookie((string) config('shop.cart.cookie'), $cart->token)
+            ->from('/finalizar')
+            ->post('/finalizar/pagar', $this->payForm(4500, ['expected_gift_variant_id' => 0]))
+            ->assertSessionHasNoErrors();
+    }
+
+    public function test_backoffice_and_mcp_mark_the_gift_line(): void
+    {
+        $this->complete($this->pay($this->cart(), 4500));
+        $order = Order::query()->sole();
+        $gift = $order->items()->whereNotNull('gift_campaign_id')->sole();
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('admin.encomendas.show', $order))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('order.items', fn ($items) => collect($items)->firstWhere('id', $gift->id)['isGift'] === true));
+
+        $this->assertTrue(OrderPresenter::item($gift)['is_gift']);
     }
 }

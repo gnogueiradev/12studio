@@ -487,6 +487,8 @@ return [
             'pending_limit' => 'Tu as déjà des achats en attente de paiement Multibanco. Paie-les ou laisse-les expirer avant d’en commencer un autre.',
             'cart' => 'Ton panier a changé et ne peut plus être payé ainsi. Vérifie-le avant de continuer.',
             'total_changed' => 'Le total a changé pour celui affiché maintenant : vérifie-le et clique à nouveau sur Payer.',
+            'gift_choice' => 'Choisis ton cadeau avant de payer : avec ce code de réduction, le montant de la commande donne droit à un autre cadeau.',
+            'gift_changed' => 'Le cadeau a changé (épuisé ou campagne terminée). Vérifie le récapitulatif et clique à nouveau sur Payer.',
             'payment' => 'Impossible d’ouvrir le paiement. Réessaie dans un instant.',
             'nif' => 'Ce NIF n’est pas valide. Vérifie les 9 chiffres.',
             'phone' => 'Saisis un numéro de portable valide.',

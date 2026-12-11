@@ -37,7 +37,8 @@ class CheckoutController extends Controller
     public function show(Request $request): Response|RedirectResponse
     {
         $current = $this->carts->fromRequest($request);
-        $cart = CartPresenter::make($current);
+        // Com sessao, as contas (codigo pessoal, escalao do brinde) ja sao as do email da conta.
+        $cart = CartPresenter::make($current, Auth::guard('customer')->user()?->email);
 
         if (! $cart['canCheckout']) {
             return redirect(LocalizedUrl::path('/carrinho'));
@@ -169,6 +170,7 @@ class CheckoutController extends Controller
                 $account,
                 $request->marketingOptOut(),
                 ClientIp::key($request),
+                $request->expectedGiftVariantId(),
             );
         } catch (ValidationException $exception) {
             // As contas mudaram (um preco, o stock, ou um codigo pessoal que

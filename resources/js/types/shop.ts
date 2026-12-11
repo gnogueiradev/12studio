@@ -119,6 +119,8 @@ export type CheckoutFormData = {
     marketing_opt_out: boolean;
     terms: boolean;
     expected_total_cents: number;
+    /** O brinde que o resumo mostrava (0 = nenhum). */
+    expected_gift_variant_id: number;
 };
 
 /** O seguimento de uma encomenda; o link só vem se for http(s). */

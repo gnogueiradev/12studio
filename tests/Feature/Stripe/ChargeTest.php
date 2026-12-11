@@ -220,4 +220,21 @@ class ChargeTest extends TestCase
         $this->assertSame($expiresAt, $session['expires_at']);
         $this->assertSame(3000, $session['amount_total']);
     }
+
+    public function test_order_charge_skips_zero_gift_lines(): void
+    {
+        $order = Order::factory()->create(['subtotal_cents' => 3000, 'shipping_cents' => 0, 'discount_cents' => 0, 'total_cents' => 3000]);
+        OrderItem::factory()->for($order)->create([
+            'product_name' => 'Vaso', 'unit_price_cents' => 1500, 'qty' => 2, 'line_total_cents' => 3000,
+        ]);
+        OrderItem::factory()->for($order)->create([
+            'product_name' => 'Porta-chaves', 'unit_price_cents' => 0, 'qty' => 1, 'line_total_cents' => 0,
+            'gift_campaign_id' => 1,
+        ]);
+
+        $charge = Charge::fromOrder($order->fresh(), 'https://12studio.test/pagar/abc');
+
+        $this->assertCount(1, $charge->lines);
+        $this->assertSame('Vaso', $charge->lines[0]->name);
+    }
 }

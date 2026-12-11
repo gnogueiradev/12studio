@@ -15,6 +15,7 @@ use App\Shop\CartService;
 use App\Store\Seo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -35,7 +36,8 @@ class CartController extends Controller
     {
         // O carrinho e de cada visitante: nao e para os motores de busca.
         return Inertia::render('store/cart', [
-            'cart' => CartPresenter::make($this->current($request)),
+            // Com sessao, as contas sao as do email da conta (codigo pessoal, escalao do brinde).
+            'cart' => CartPresenter::make($this->current($request), Auth::guard('customer')->user()?->email),
         ])->withViewData(['seo' => Seo::make(
             path: '/carrinho',
             title: trans('store.cart.title'),
@@ -90,9 +92,19 @@ class CartController extends Controller
         $variant = Variant::query()->find($request->integer('variant_id'))
             ?? throw ValidationException::withMessages(['gift' => trans('store.cart.gift.unavailable')]);
 
-        $this->carts->setGift($cart, $variant, (array) $request->validated('personalization', []));
+        // Com sessao vale o email da conta; senao, o que o checkout escreveu.
+        $email = Auth::guard('customer')->user()->email ?? $request->validated('email');
+        $email = is_string($email) && $email !== '' ? $email : null;
 
-        return CartCookie::saved($request, $cart);
+        $this->carts->setGift($cart, $variant, (array) $request->validated('personalization', []), $email);
+
+        $response = CartCookie::saved($request, $cart);
+
+        if ($email !== null) {
+            Inertia::flash('cart', CartPresenter::make($cart, $email));
+        }
+
+        return $response;
     }
 
     public function removePromo(Request $request): RedirectResponse

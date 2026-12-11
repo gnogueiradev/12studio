@@ -487,6 +487,8 @@ return [
             'pending_limit' => 'Ya tienes compras pendientes de pago con referencia Multibanco. Págalas o deja que caduquen antes de abrir otra.',
             'cart' => 'Tu carrito ha cambiado y ya no se puede pagar así. Revísalo antes de continuar.',
             'total_changed' => 'El total ha cambiado al que ves ahora: revísalo y pulsa Pagar otra vez.',
+            'gift_choice' => 'Elige tu regalo antes de pagar: con este código de descuento, el importe de la compra da otro regalo.',
+            'gift_changed' => 'El regalo ha cambiado (se agotó o la campaña terminó). Revisa el resumen y pulsa Pagar otra vez.',
             'payment' => 'No se ha podido abrir el pago. Inténtalo de nuevo dentro de un momento.',
             'nif' => 'Este NIF no es válido. Revisa los 9 dígitos.',
             'phone' => 'Escribe un número de móvil válido.',
