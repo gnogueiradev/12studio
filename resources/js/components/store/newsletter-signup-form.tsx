@@ -23,7 +23,8 @@ type FormData = {
  *
  * O campo `website` está escondido (só um robô o preenche) e o `started` vem
  * das props, como nos formulários de conversa. A caixa do consentimento começa
- * desmarcada: o texto é o da versão 2 (`newsletter.consent`).
+ * desmarcada: o texto é o da versão 2 (`newsletter.consent`). Sem frase de
+ * apresentação: o próprio consentimento diz o que se recebe.
  */
 export function NewsletterSignupForm({ className }: { className?: string }) {
     const t = useT();
@@ -94,7 +95,7 @@ export function NewsletterSignupForm({ className }: { className?: string }) {
         <form
             onSubmit={submit}
             noValidate
-            className={cn('relative flex flex-col gap-3', className)}
+            className={cn('@container relative flex flex-col gap-3', className)}
         >
             {/* Só um robô preenche isto. */}
             <div aria-hidden="true" className="absolute -left-[9999px]">
@@ -109,29 +110,39 @@ export function NewsletterSignupForm({ className }: { className?: string }) {
                 />
             </div>
 
-            <p className="text-sm text-muted-foreground">
-                {t('newsletter.signup_text')}
-            </p>
-
+            {/* O email e o botão numa linha: o consentimento já diz o que se recebe. */}
             <div className="grid gap-1.5">
-                <Label htmlFor={id('email')} className="sr-only">
-                    {t('newsletter.signup_email')}
-                </Label>
-                <Input
-                    id={id('email')}
-                    type="email"
-                    autoComplete="email"
-                    maxLength={255}
-                    required
-                    placeholder={t('newsletter.signup_email')}
-                    aria-invalid={errors.email ? true : undefined}
-                    aria-describedby={
-                        errors.email ? id('email-error') : undefined
-                    }
-                    className="h-11"
-                    value={data.email}
-                    onChange={(event) => setData('email', event.target.value)}
-                />
+                <div className="flex flex-col gap-2 @[18rem]:flex-row">
+                    <Label htmlFor={id('email')} className="sr-only">
+                        {t('newsletter.signup_email')}
+                    </Label>
+                    <Input
+                        id={id('email')}
+                        type="email"
+                        autoComplete="email"
+                        maxLength={255}
+                        required
+                        placeholder={t('newsletter.signup_email')}
+                        aria-invalid={errors.email ? true : undefined}
+                        aria-describedby={
+                            errors.email ? id('email-error') : undefined
+                        }
+                        className="h-11 min-w-0 @[18rem]:flex-1"
+                        value={data.email}
+                        onChange={(event) =>
+                            setData('email', event.target.value)
+                        }
+                    />
+                    <Button
+                        type="submit"
+                        size="lg"
+                        className="h-11 w-fit shrink-0"
+                        disabled={processing}
+                    >
+                        {processing && <Spinner aria-hidden="true" />}
+                        {t('newsletter.signup_submit')}
+                    </Button>
+                </div>
                 <InputError id={id('email-error')} message={errors.email} />
             </div>
 
@@ -159,16 +170,6 @@ export function NewsletterSignupForm({ className }: { className?: string }) {
                 <InputError id={id('consent-error')} message={errors.consent} />
                 <InputError message={fieldErrors.started} />
             </div>
-
-            <Button
-                type="submit"
-                size="lg"
-                className="h-11 w-fit"
-                disabled={processing}
-            >
-                {processing && <Spinner aria-hidden="true" />}
-                {t('newsletter.signup_submit')}
-            </Button>
         </form>
     );
 }

@@ -15,7 +15,7 @@ const LINK_CLASS =
 /**
  * Rodapé da montra: a loja (frase e redes), o catálogo (as categorias
  * visíveis), as colunas do menu de rodapé (ajuda e legal, por omissão) e a
- * inscrição na newsletter. Em baixo, os idiomas e os direitos.
+ * inscrição na newsletter (duas colunas: o email e o botão cabem numa linha). Em baixo, os idiomas e os direitos.
  */
 export function StoreFooter({ storefront }: { storefront: Storefront }) {
     const { brand } = usePage().props;
@@ -25,17 +25,29 @@ export function StoreFooter({ storefront }: { storefront: Storefront }) {
 
     return (
         <footer className="border-t border-border/60 bg-secondary/40">
-            <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-14 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-14 sm:grid-cols-2 lg:grid-cols-6">
                 <div className="flex flex-col gap-4">
                     <Link
                         href={localized(home().url)}
-                        className="flex items-center gap-2.5 text-lg font-semibold tracking-tight"
+                        className="flex w-fit items-center gap-2.5 rounded-md text-lg font-semibold tracking-tight"
                     >
-                        <AppLogoIcon
-                            aria-hidden="true"
-                            className="h-6 w-auto fill-current"
-                        />
-                        {brand.name}
+                        {/* O mesmo logotipo do header (o do tema); sem ele, o símbolo e o nome. */}
+                        {storefront.logo ? (
+                            <img
+                                src={storefront.logo}
+                                alt={brand.name}
+                                loading="lazy"
+                                className="h-8 w-auto max-w-40 object-contain"
+                            />
+                        ) : (
+                            <>
+                                <AppLogoIcon
+                                    aria-hidden="true"
+                                    className="h-6 w-auto fill-current"
+                                />
+                                {brand.name}
+                            </>
+                        )}
                     </Link>
                     {brand.tagline && (
                         <p className="max-w-xs text-sm text-muted-foreground">
@@ -116,7 +128,7 @@ export function StoreFooter({ storefront }: { storefront: Storefront }) {
 
                 <section
                     aria-labelledby="footer-newsletter"
-                    className="sm:col-span-2 lg:col-span-1"
+                    className="sm:col-span-2 lg:col-span-2"
                 >
                     <h2
                         id="footer-newsletter"
