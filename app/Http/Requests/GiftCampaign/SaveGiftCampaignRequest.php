@@ -9,6 +9,7 @@ use App\Models\Variant;
 use App\Support\LisbonTime;
 use App\Support\Money;
 use Closure;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Validator;
 
 /**
@@ -56,7 +57,9 @@ class SaveGiftCampaignRequest extends AdminFormRequest
             'is_active' => ['sometimes', 'boolean'],
             'tiers' => ['required', 'array', 'min:1', 'max:'.self::MAX_TIERS],
             'tiers.*' => ['required', 'array'],
-            'tiers.*.min' => ['required', 'numeric', 'min:0.01', 'max:99999.99'],
+            // So euros com ate 2 casas: o `numeric` aceita expoentes ("1e2") que
+            // o Money le doutra maneira, ate dar um minimo negativo.
+            'tiers.*.min' => ['required', 'numeric', 'regex:/^\d{1,5}(\.\d{1,2})?$/', 'min:0.01', 'max:99999.99'],
             'tiers.*.variant_ids' => ['required', 'array', 'min:1', 'max:'.self::MAX_VARIANTS_PER_TIER],
             // Sem `distinct`: com dois `*` compara entre escaloes, e a mesma
             // peca pode estar em dois. As repetidas no mesmo escalao saem no
@@ -163,6 +166,16 @@ class SaveGiftCampaignRequest extends AdminFormRequest
     private function variantRule(): Closure
     {
         return function (string $attribute, mixed $value, Closure $fail): void {
+            // O `integer` e o `max` ja recusam: sem isto, cada elemento de uma
+            // lista enorme ia a BD, e um array acabava numa string (500).
+            $siblings = $this->input(Str::beforeLast($attribute, '.'));
+
+            $isId = is_int($value) || (is_string($value) && ctype_digit($value));
+
+            if (! $isId || ! is_array($siblings) || count($siblings) > self::MAX_VARIANTS_PER_TIER) {
+                return;
+            }
+
             $variant = Variant::query()->with('product')->find((int) $value);
 
             // Um produto apagado (product_delete) continua na relacao: conta como inexistente.

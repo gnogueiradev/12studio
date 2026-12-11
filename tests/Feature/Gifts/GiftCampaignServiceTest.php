@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Shop\Buyable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -213,6 +214,44 @@ class GiftCampaignServiceTest extends TestCase
         $this->assertInvalid('tiers.0.variant_ids.0', 'não existe', fn () => $this->validate($this->input([
             'tiers' => [['min' => '40', 'variant_ids' => [999999]]],
         ])));
+    }
+
+    public function test_minimum_must_be_a_plain_amount(): void
+    {
+        // O `numeric` aceita expoentes que o Money le de outra maneira:
+        // "99999999999999999e-15" passava como 100 € e gravava um minimo negativo.
+        $variant = Variant::factory()->create();
+
+        foreach (['1e2', '99999999999999999e-15', '-5', '12.345', ' 0x10'] as $min) {
+            $this->assertInvalid('tiers.0.min', '', fn () => $this->validate($this->input([
+                'tiers' => [['min' => $min, 'variant_ids' => [$variant->id]]],
+            ])));
+        }
+
+        $campaign = $this->service()->save($this->validate($this->input([
+            'tiers' => [['min' => '1234,5', 'variant_ids' => [$variant->id]]],
+        ])));
+        $this->assertSame(123450, $campaign->tiers()->value('min_cents'));
+    }
+
+    public function test_an_array_where_a_variant_id_goes_is_refused_not_a_crash(): void
+    {
+        // (int) ['x'] e 1: com a variante 1 arquivada, a mensagem metia o array numa string.
+        $input = $this->input(['tiers' => [['min' => '40', 'variant_ids' => [['x']]]]]);
+        Variant::query()->whereKey(1)->update(['active' => false]);
+
+        $this->assertInvalid('tiers.0.variant_ids.0', '', fn () => $this->validate($input));
+    }
+
+    public function test_too_many_variants_are_refused_without_looking_each_one_up(): void
+    {
+        DB::enableQueryLog();
+
+        $this->assertInvalid('tiers.0.variant_ids', '', fn () => $this->validate($this->input([
+            'tiers' => [['min' => '40', 'variant_ids' => range(1, 500)]],
+        ])));
+
+        $this->assertLessThan(50, count(DB::getQueryLog()));
     }
 
     public function test_unavailable_lists_hidden_or_sold_out_variants(): void

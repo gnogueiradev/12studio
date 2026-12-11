@@ -39,6 +39,7 @@ class CartGiftTest extends TestCase
         $this->fakeStripe();
         app(SettingService::class)->set(StoreSettings::KEY_SHOP, 'on');
         RateLimiter::clear('cart');
+        RateLimiter::clear('promo');
 
         $this->a = Variant::factory()->create(['price_cents' => 299]);
         $this->b = Variant::factory()->create(['price_cents' => 699]);
@@ -141,5 +142,18 @@ class CartGiftTest extends TestCase
         $this->holding($this->cart(9000))->get('/carrinho')->assertInertia(fn (Assert $page) => $page
             ->where('cart.gift', null)
             ->where('cart.canCheckout', true));
+    }
+
+    public function test_choosing_shares_the_promo_email_budget(): void
+    {
+        // O email do checkout com um codigo diz se esse email ja o usou:
+        // o mesmo teto do /carrinho/codigo e do /finalizar/codigo.
+        $cart = $this->cart(5000);
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->holding($cart)->post('/carrinho/brinde', ['variant_id' => $this->b->id, 'email' => "pessoa{$i}@example.com"]);
+        }
+
+        $this->holding($cart)->post('/carrinho/brinde', ['variant_id' => $this->b->id, 'email' => 'mais@example.com'])->assertStatus(429);
     }
 }

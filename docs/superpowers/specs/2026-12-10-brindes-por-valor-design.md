@@ -235,3 +235,17 @@ qualidade do projeto como de costume.
   vizinhos (`admin/codigos`, `CartPresenter`).
 - O desenho visual do bloco do brinde no carrinho, dentro do sistema da montra.
 - Se o "faltam X €" aparece também no mini-carrinho.
+
+## Ao juntar com `fix/seguranca-2026-12-10`
+
+Esse ramo traz o `PromoEmailProbes` (5 emails por visitante e 3 por carrinho, em 24 h, no `/finalizar/codigo` e no Pagar). O `POST /carrinho/brinde` também aceita o email do checkout e, com um código pessoal ou de uma vez por email, responde se esse email já o usou. Por isso, neste ramo, a rota leva `throttle:promo`. Ao juntar os dois ramos, o `CartController::gift` tem de passar pelo mesmo teto, antes do `setGift`:
+
+```php
+// construtor: private PromoEmailProbes $probes,
+if ($email !== null && $cart->promo_code !== null && Auth::guard('customer')->guest()
+    && ! $this->probes->allow($request, $cart->id, $email)) {
+    throw ValidationException::withMessages(['email' => trans('store.checkout.errors.promo_emails')]);
+}
+```
+
+Teste para acompanhar, em `CartGiftTest`: o carrinho tem o código `UMPOREMAIL` (`single_use_per_email`); três emails diferentes passam e o quarto dá o erro `store.checkout.errors.promo_emails`. Foi verificado no laboratório: sem a guarda o teste falha; com ela, os testes passam todos.
