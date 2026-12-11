@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
 use App\PageBuilder\Pages;
+use App\Services\BrandSettings;
 use App\Store\CatalogQuery;
 use App\Store\ProductCard;
 use App\Store\Seo;
@@ -58,6 +59,25 @@ class CatalogController extends Controller
         $path = $category === null ? '/produtos' : '/categoria/'.$category->slug;
         $title = $category?->translated('name', $locale) ?? (string) (((array) $page->seo)[$locale]['title'] ?? trans('store.nav.catalog'));
 
+        // Sem descricao propria, uma frase sobre o que ha nesta listagem, e
+        // nao a da marca: era a mesma em todas as categorias.
+        $description = $category === null
+            ? (((array) $page->seo)[$locale]['description'] ?? null)
+            : $category->translated('description', $locale);
+        if ($description === null || trim(strip_tags($description)) === '') {
+            $brand = app(BrandSettings::class)->name();
+            $description = $category === null
+                ? trans('seo.catalog_description', ['brand' => $brand])
+                : trans('seo.category_description', ['category' => $title, 'brand' => $brand]);
+        }
+
+        // A partir da segunda pagina, cada uma e uma pagina com o seu
+        // endereco, titulo e canonical (e o que o Google pede): e por elas que
+        // chega aos produtos que o "Carregar mais" so mostra a quem clica.
+        $current = $paginator->currentPage();
+        $seoPath = $current > 1 ? $path.'?page='.$current : $path;
+        $seoTitle = $current > 1 ? $title.' - '.trans('seo.page', ['page' => $current]) : $title;
+
         $breadcrumb = [['label' => trans('store.nav.catalog'), 'href' => LocalizedUrl::path('/produtos')]];
         if ($category !== null) {
             $breadcrumb[] = ['label' => (string) $category->translated('name', $locale), 'href' => null];
@@ -67,7 +87,7 @@ class CatalogController extends Controller
             $page,
             $request,
             props: [
-                'title' => $title,
+                'title' => $seoTitle,
                 'products' => Inertia::scroll($paginator),
                 'catalog' => [
                     'path' => LocalizedUrl::path($path),
@@ -80,13 +100,14 @@ class CatalogController extends Controller
             ],
             subject: ['category' => $category],
             seo: Seo::make(
-                path: $path,
-                title: $title,
-                description: $category?->translated('description', $locale),
+                path: $seoPath,
+                title: $seoTitle,
+                description: $description,
                 jsonLd: $category === null ? [] : [Seo::breadcrumb($breadcrumb)],
                 // Uma pesquisa ou combinacao de filtros nao e uma pagina para
-                // indexar: o canonical aponta para a listagem limpa.
-                index: ! $catalog->isFiltered(),
+                // indexar: o canonical aponta para a listagem limpa. Uma pagina
+                // para la da ultima tambem nao: vem vazia.
+                index: ! $catalog->isFiltered() && $current <= max(1, $paginator->lastPage()),
             ),
         );
     }

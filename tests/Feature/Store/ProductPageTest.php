@@ -4,7 +4,9 @@ namespace Tests\Feature\Store;
 
 use App\Models\Category;
 use App\Models\Color;
+use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductReview;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\SettingService;
@@ -267,10 +269,102 @@ class ProductPageTest extends TestCase
         $this->assertStringContainsString('<link rel="alternate" hreflang="en" href="'.url('/en/produtos/vaso-ondas').'">', $html);
         $this->assertStringContainsString('<link rel="alternate" hreflang="x-default" href="'.url('/produtos/vaso-ondas').'">', $html);
         $this->assertStringContainsString('<meta property="og:type" content="product">', $html);
-        $this->assertStringContainsString('"@type":"AggregateOffer"', $html);
-        $this->assertStringContainsString('"lowPrice":"15.00"', $html);
-        $this->assertStringContainsString('"availability":"https://schema.org/InStock"', $html);
         $this->assertStringContainsString('"@type":"BreadcrumbList"', $html);
+    }
+
+    /**
+     * Com varias variantes, um ProductGroup com uma Offer por variante (o
+     * formato do Google para variantes): o preco exato de cada uma, e nao um
+     * intervalo, e o endereco que abre a pagina nela.
+     */
+    public function test_variants_are_a_product_group_with_one_offer_each(): void
+    {
+        $product = $this->vaso();
+        [$blue, $red] = $product->variants()->where('active', true)->orderByDesc('is_default')->orderBy('id')->get()->all();
+
+        $schema = $this->productSchema($this->get('/produtos/vaso-ondas')->getContent());
+
+        $this->assertSame('ProductGroup', $schema['@type']);
+        $this->assertSame((string) $product->id, $schema['productGroupID']);
+        $this->assertSame(['https://schema.org/color'], $schema['variesBy']);
+        $this->assertCount(2, $schema['hasVariant']);
+
+        $this->assertSame('Vaso Ondas - Azul', $schema['hasVariant'][0]['name']);
+        $this->assertSame($blue->sku, $schema['hasVariant'][0]['sku']);
+        $this->assertSame('Azul', $schema['hasVariant'][0]['color']);
+        $this->assertSame([
+            '@type' => 'Offer',
+            'url' => url('/produtos/vaso-ondas').'?variante='.$blue->id,
+            'price' => '15.00',
+            'priceCurrency' => 'EUR',
+            'itemCondition' => 'https://schema.org/NewCondition',
+            'availability' => 'https://schema.org/InStock',
+        ], $schema['hasVariant'][0]['offers']);
+
+        $this->assertSame('18.00', $schema['hasVariant'][1]['offers']['price']);
+        $this->assertSame('https://schema.org/OutOfStock', $schema['hasVariant'][1]['offers']['availability']);
+        $this->assertArrayNotHasKey('offers', $schema);
+        $this->assertSame($red->sku, $schema['hasVariant'][1]['sku']);
+    }
+
+    public function test_a_single_variant_is_a_product_with_its_offer(): void
+    {
+        $product = Product::factory()->create(['name' => 'Porta-chaves', 'slug' => 'porta-chaves', 'fulfillment_mode' => 'made_to_order']);
+        $variant = Variant::factory()->for($product)->isDefault()->create(['price_cents' => 990]);
+
+        $schema = $this->productSchema($this->get('/produtos/porta-chaves')->getContent());
+
+        $this->assertSame('Product', $schema['@type']);
+        $this->assertSame($variant->sku, $schema['sku']);
+        $this->assertSame('9.90', $schema['offers']['price']);
+        $this->assertSame(url('/produtos/porta-chaves'), $schema['offers']['url']);
+        $this->assertSame('https://schema.org/MadeToOrder', $schema['offers']['availability']);
+        $this->assertArrayNotHasKey('hasVariant', $schema);
+    }
+
+    /**
+     * As estrelas no resultado do Google: so as avaliacoes aprovadas, as que
+     * a pagina mostra.
+     */
+    public function test_approved_reviews_become_the_aggregate_rating(): void
+    {
+        $product = $this->vaso();
+
+        $this->assertArrayNotHasKey('aggregateRating', $this->productSchema($this->get('/produtos/vaso-ondas')->getContent()));
+
+        foreach ([['approved', 5], ['approved', 4], ['pending', 1]] as [$status, $rating]) {
+            ProductReview::query()->create([
+                'order_id' => Order::factory()->paid()->create()->id,
+                'product_id' => $product->id,
+                'rating' => $rating,
+                'status' => $status,
+            ]);
+        }
+
+        $this->assertSame([
+            '@type' => 'AggregateRating',
+            'ratingValue' => 4.5,
+            'ratingCount' => 2,
+            'bestRating' => 5,
+            'worstRating' => 1,
+        ], $this->productSchema($this->get('/produtos/vaso-ondas')->getContent())['aggregateRating']);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function productSchema(string $html): array
+    {
+        preg_match_all('#<script type="application/ld\+json">(.*?)</script>#s', $html, $matches);
+
+        foreach ($matches[1] as $json) {
+            $schema = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            if (in_array($schema['@type'] ?? null, ['Product', 'ProductGroup'], true)) {
+                return $schema;
+            }
+        }
+
+        $this->fail('A pagina nao tem o produto em JSON-LD.');
     }
 
     public function test_custom_pieces_have_no_price_in_structured_data(): void
@@ -279,8 +373,10 @@ class ProductPageTest extends TestCase
 
         $html = $this->get('/produtos/vaso-ondas')->getContent();
 
-        $this->assertStringContainsString('"@type":"Product"', $html);
-        $this->assertStringNotContainsString('AggregateOffer', $html);
+        $schema = $this->productSchema($html);
+        $this->assertSame('Product', $schema['@type']);
+        $this->assertArrayNotHasKey('offers', $schema);
+        $this->assertArrayNotHasKey('hasVariant', $schema);
     }
 
     public function test_structured_data_cannot_break_out_of_its_script(): void

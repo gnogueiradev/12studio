@@ -172,6 +172,34 @@ class CatalogTest extends TestCase
         }
     }
 
+    /**
+     * A partir da segunda pagina, cada uma tem o seu canonical e titulo (o
+     * Google segue o link do "Carregar mais"); para la da ultima, noindex.
+     */
+    public function test_each_catalog_page_is_its_own_canonical(): void
+    {
+        foreach (range(1, 30) as $i) {
+            $this->product("P{$i}");
+        }
+
+        $this->get('/produtos?page=2')
+            ->assertSee('<link rel="canonical" href="'.url('/produtos?page=2').'">', false)
+            ->assertSee('<link rel="alternate" hreflang="en" href="'.url('/en/produtos?page=2').'">', false)
+            ->assertDontSee('name="robots"', false)
+            ->assertInertia(fn (Assert $page) => $page->where('page.title', 'Catálogo - Página 2'));
+
+        $this->get('/produtos?page=1')->assertSee('<link rel="canonical" href="'.url('/produtos').'">', false);
+        $this->get('/produtos?page=9')->assertSee('<meta name="robots" content="noindex">', false);
+    }
+
+    public function test_listings_without_a_description_get_one_about_what_they_list(): void
+    {
+        Category::factory()->create(['name' => 'Vasos', 'slug' => 'vasos', 'status' => 'visible', 'description' => null]);
+
+        $this->get('/categoria/vasos')->assertSee('<meta name="description" content="Vasos — peças impressas em 3D pela', false);
+        $this->get('/produtos')->assertSee('<meta name="description" content="Todas as peças impressas em 3D da', false);
+    }
+
     public function test_filtered_listings_are_not_indexed(): void
     {
         $this->get('/produtos')->assertDontSee('name="robots"', false)

@@ -44,12 +44,16 @@ class ForceHttpsTest extends TestCase
             ->assertRedirect('https://loja.example/_test/https');
     }
 
+    /**
+     * O www ja nao serve de exemplo: o CanonicalHost manda-o para o dominio
+     * sem www antes de o ForceHttps o ver (CanonicalHostTest).
+     */
     public function test_a_subdomain_of_the_app_url_keeps_its_host(): void
     {
         $this->inProduction();
 
-        $this->get('http://www.loja.example/_test/https')
-            ->assertRedirect('https://www.loja.example/_test/https');
+        $this->get('http://pt.loja.example/_test/https')
+            ->assertRedirect('https://pt.loja.example/_test/https');
     }
 
     public function test_a_forged_host_is_sent_to_the_app_url_domain(): void

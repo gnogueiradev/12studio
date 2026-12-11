@@ -1,6 +1,7 @@
 <?php
 
 use App\Alerts\SystemAlerts;
+use App\Http\Middleware\CanonicalHost;
 use App\Http\Middleware\CloudflareClientIp;
 use App\Http\Middleware\EnsureAccountUsable;
 use App\Http\Middleware\EnsureAdmin;
@@ -87,10 +88,15 @@ return Application::configure(basePath: dirname(__DIR__))
                 | Request::HEADER_X_FORWARDED_PROTO,
         );
 
+        // Em producao, o gemeo www do dominio volta para o do APP_URL (301,
+        // so GET e HEAD): o mesmo site em dois hosts dividia-o no Google. Antes
+        // do ForceHttps, para o http://www ser um so salto.
+        //
         // Em producao, http volta para https (308). No fim do global de
         // proposito: tem de correr depois do TrustProxies, senao o isSecure()
         // ainda nao leu o X-Forwarded-Proto do proxy. Inclui o MCP e os
         // webhooks, que nao passam pelo grupo `web`.
+        $middleware->append(CanonicalHost::class);
         $middleware->append(ForceHttps::class);
 
         // Com o TRUSTED_HOSTS escrito, em producao so se aceitam pedidos para
