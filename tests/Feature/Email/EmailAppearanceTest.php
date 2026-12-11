@@ -136,6 +136,38 @@ class EmailAppearanceTest extends TestCase
         $this->assertMatchesRegularExpression('/<a href="https:\/\/loja.test" style="[^"]*">\s*12studio\s*<\/a>/', $html);
     }
 
+    public function test_a_dark_background_keeps_the_panel_and_the_header_name_readable(): void
+    {
+        $this->appearance()->save($this->appearance()->validate([
+            'background' => '#3b2f2a',
+            'card' => '#faf7f3',
+            'text' => '#5a4d46',
+            'heading' => '#3b2f2a',
+            'border' => '#e4dad1',
+            'header' => 'name',
+        ], partial: true), 0, null);
+
+        $tokens = $this->appearance()->themeTokens();
+        $this->assertSame('#e4dad1', $tokens['panel_background']);
+        $this->assertSame('#faf7f3', $tokens['header_name']);
+
+        $html = $this->sampleHtml();
+        $this->assertMatchesRegularExpression('/class="panel-content"[^>]*background-color: #e4dad1/', $html);
+        $this->assertMatchesRegularExpression('/<a href="https:\/\/loja.test" style="[^"]*color: #faf7f3[^"]*">\s*12studio\s*<\/a>/', $html);
+    }
+
+    public function test_the_panel_falls_back_to_the_card_when_the_border_is_also_too_dark(): void
+    {
+        $this->appearance()->save($this->appearance()->validate([
+            'background' => '#18181b',
+            'border' => '#3f3f46',
+            'card' => '#ffffff',
+            'text' => '#52525b',
+        ], partial: true), 0, null);
+
+        $this->assertSame('#ffffff', $this->appearance()->themeTokens()['panel_background']);
+    }
+
     public function test_the_footer_line_is_plain_escaped_text_without_markdown(): void
     {
         $clean = $this->appearance()->validate([

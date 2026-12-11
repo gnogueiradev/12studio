@@ -122,7 +122,7 @@ img {
 }
 
 .header a {
-    color: {!! $look['heading'] !!};
+    color: {!! $look['header_name'] !!};
     font-size: 19px;
     font-weight: bold;
     text-decoration: none;
@@ -291,7 +291,7 @@ img {
 }
 
 .panel-content {
-    background-color: {!! $look['background'] !!};
+    background-color: {!! $look['panel_background'] !!};
     color: {!! $look['text'] !!};
     padding: 16px;
 }
