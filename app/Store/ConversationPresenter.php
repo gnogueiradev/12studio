@@ -8,6 +8,7 @@ use App\Models\ConversationMessage;
 use App\Models\Product;
 use App\Services\BrandSettings;
 use App\Services\ConversationService;
+use App\Shop\Countries;
 use App\Support\LocalizedUrl;
 
 /**
@@ -33,7 +34,9 @@ final class ConversationPresenter
             'product' => self::product($conversation),
             'quantity' => $conversation->quantity,
             'personalization' => $conversation->personalization,
-            'details' => $conversation->details,
+            // O pedido de envio guarda o carrinho e a morada em `details`; a
+            // pagina do cliente mostra so as especificacoes de uma peca.
+            'details' => $conversation->type === 'shipping' ? null : $conversation->details,
             'replyUrl' => LocalizedUrl::path($base.'/responder'),
             'messages' => $conversation->messages->map(fn (ConversationMessage $message): array => [
                 'id' => $message->id,
@@ -64,7 +67,8 @@ final class ConversationPresenter
             'product' => self::product($conversation, admin: true),
             'quantity' => $conversation->quantity,
             'personalization' => $conversation->personalization,
-            'details' => $conversation->details,
+            'details' => $conversation->type === 'shipping' ? null : $conversation->details,
+            'shipping' => self::shipping($conversation),
             'orderDraftId' => $conversation->orderDraft?->created_by_user_id === $userId ? $conversation->order_draft_id : null,
             'hasOrderDraft' => $conversation->order_draft_id !== null,
             'orderId' => $conversation->order_id,
@@ -104,6 +108,41 @@ final class ConversationPresenter
             'unread' => $conversation->isUnread(),
             'lastMessageAt' => $conversation->last_message_at?->toIso8601String(),
             'createdAt' => $conversation->created_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * O pedido de envio para fora de Portugal, como o backoffice o mostra: o
+     * pais, a morada e o carrinho tal como estava quando o cliente pediu.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function shipping(Conversation $conversation): ?array
+    {
+        if ($conversation->type !== 'shipping') {
+            return null;
+        }
+
+        $details = (array) $conversation->details;
+        $country = (string) ($details['country'] ?? '');
+        $address = (array) ($details['address'] ?? []);
+
+        return [
+            'country' => $country,
+            'countryName' => Countries::name($country, 'pt'),
+            'address' => array_values(array_filter([
+                $address['line1'] ?? null,
+                $address['line2'] ?? null,
+                trim(($address['postal_code'] ?? '').' '.($address['city'] ?? '')),
+            ], fn (mixed $line): bool => is_string($line) && $line !== '')),
+            'items' => array_map(fn (array $line): array => [
+                'name' => (string) ($line['product_name'] ?? ''),
+                'variant' => $line['variant_label'] ?? null,
+                'qty' => (int) ($line['qty'] ?? 1),
+                'unitCents' => (int) ($line['unit_cents'] ?? 0),
+                'personalization' => $line['personalization'] ?? null,
+            ], array_values(array_filter((array) ($details['items'] ?? []), 'is_array'))),
+            'subtotalCents' => (int) ($details['subtotal_cents'] ?? 0),
         ];
     }
 

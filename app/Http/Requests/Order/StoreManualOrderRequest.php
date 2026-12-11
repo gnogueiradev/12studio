@@ -75,7 +75,9 @@ class StoreManualOrderRequest extends FormRequest
 
             'line1' => ['nullable', 'string', 'max:190'],
             'line2' => ['nullable', 'string', 'max:190'],
-            'postal_code' => ['nullable', 'string', 'regex:/^\d{4}-\d{3}$/'],
+            // A forma 1234-567 so em Portugal: um envio para fora (um pedido
+            // de envio vindo do /finalizar) leva o codigo postal do pais.
+            'postal_code' => ['nullable', 'string', 'max:20', Rule::when($this->shipsToPortugal(), ['regex:/^\d{4}-\d{3}$/'])],
             'city' => ['nullable', 'string', 'max:80'],
             'country' => ['nullable', 'string', 'size:2'],
 
@@ -98,6 +100,14 @@ class StoreManualOrderRequest extends FormRequest
             'items.*.fulfillment_mode' => ['nullable', 'string', 'max:20'],
             'items.*.vat_rate' => ['nullable', 'integer', 'min:0', 'max:100'],
         ];
+    }
+
+    /** Sem pais e Portugal, como o formulario o abre. */
+    private function shipsToPortugal(): bool
+    {
+        $country = $this->input('country');
+
+        return ! is_string($country) || $country === '' || strtoupper($country) === 'PT';
     }
 
     /**

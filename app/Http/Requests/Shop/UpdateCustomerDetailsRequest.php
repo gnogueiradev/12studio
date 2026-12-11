@@ -53,7 +53,7 @@ class UpdateCustomerDetailsRequest extends FormRequest
     {
         return [
             'phone.regex' => trans('store.checkout.errors.phone'),
-            'postal_code.regex' => trans('store.checkout.errors.postal_code'),
+            'postal_code.regex' => StartCheckoutRequest::postalCodeMessage(),
         ];
     }
 

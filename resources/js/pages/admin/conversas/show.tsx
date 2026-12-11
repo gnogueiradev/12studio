@@ -25,6 +25,7 @@ import {
     CONVERSATION_STATUS_TONES,
     CONVERSATION_TYPE_LABELS,
 } from '@/lib/conversations';
+import { formatCents } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import {
     fechar,
@@ -35,7 +36,10 @@ import {
 } from '@/routes/admin/conversas';
 import { show as showOrder } from '@/routes/admin/encomendas';
 import { edit as editDraft } from '@/routes/admin/encomendas/rascunhos';
-import type { AdminConversation } from '@/types/conversation';
+import type {
+    AdminConversation,
+    ConversationShipping,
+} from '@/types/conversation';
 
 const ACCEPT = '.stl,.3mf,.obj,.step,.stp,.jpg,.jpeg,.png,.webp,.pdf';
 
@@ -365,6 +369,10 @@ export default function ConversationShow({
                             </dl>
                         </Panel>
 
+                        {conversation.shipping && (
+                            <ShippingPanel shipping={conversation.shipping} />
+                        )}
+
                         {(conversation.product ||
                             conversation.details ||
                             conversation.personalization) && (
@@ -472,6 +480,63 @@ export default function ConversationShow({
                 </div>
             </div>
         </>
+    );
+}
+
+/** O pedido de envio para fora de Portugal: o país, a morada e o carrinho. */
+function ShippingPanel({ shipping }: { shipping: ConversationShipping }) {
+    return (
+        <Panel
+            title="Envio para fora de Portugal"
+            description="O carrinho e a morada de quando o cliente pediu. Os portes decidem-se no rascunho, antes de emitir o orçamento."
+        >
+            <dl className="grid gap-2 text-sm">
+                <Row label="País">
+                    {shipping.countryName} ({shipping.country})
+                </Row>
+                {shipping.address.length > 0 && (
+                    <Row label="Morada">{shipping.address.join('\n')}</Row>
+                )}
+            </dl>
+            <ul className="mt-3 border-t border-border/60 text-sm">
+                {shipping.items.map((item, index) => (
+                    <li
+                        key={index}
+                        className="flex justify-between gap-3 border-b border-border/60 py-2"
+                    >
+                        <div className="min-w-0">
+                            <p className="font-medium">
+                                {item.qty} × {item.name}
+                            </p>
+                            {item.variant && (
+                                <p className="text-muted-foreground">
+                                    {item.variant}
+                                </p>
+                            )}
+                            {Object.entries(item.personalization ?? {}).map(
+                                ([key, value]) => (
+                                    <p
+                                        key={key}
+                                        className="text-muted-foreground"
+                                    >
+                                        {key}: {value}
+                                    </p>
+                                ),
+                            )}
+                        </div>
+                        <span className="shrink-0 tabular-nums">
+                            {formatCents(item.unitCents * item.qty)}
+                        </span>
+                    </li>
+                ))}
+                <li className="flex justify-between gap-3 py-2 font-medium">
+                    <span>Subtotal (sem portes)</span>
+                    <span className="tabular-nums">
+                        {formatCents(shipping.subtotalCents)}
+                    </span>
+                </li>
+            </ul>
+        </Panel>
     );
 }
 

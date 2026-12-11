@@ -14,6 +14,7 @@ export const CONVERSATION_TYPE_LABELS: Record<ConversationType, string> = {
     contact: 'Contacto',
     interest: 'Tenho interesse',
     quote: 'Peça personalizada',
+    shipping: 'Envio para fora de Portugal',
 };
 
 /** O tom da pastilha de estado. */

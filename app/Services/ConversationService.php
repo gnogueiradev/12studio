@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
 use App\Rules\ConversationFile;
+use App\Shop\Countries;
 use App\Support\Money;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -66,7 +67,7 @@ class ConversationService
                 'email' => mb_strtolower(trim($data['email'])),
                 'phone' => isset($data['phone']) && trim((string) $data['phone']) !== '' ? trim((string) $data['phone']) : null,
                 'locale' => $data['locale'],
-                'subject' => $this->subject($data['type'], $product),
+                'subject' => $this->subject($data['type'], $product, $data['details'] ?? null),
                 'product_id' => $product?->id,
                 // Ja vem filtrada pelo produto (e so a venda) la em cima.
                 'variant_id' => $variant?->id,
@@ -246,7 +247,9 @@ class ConversationService
         $product = $variant?->product;
         $items = [];
 
-        if ($variant !== null && $product !== null && ! $product->trashed()) {
+        if ($conversation->type === 'shipping') {
+            $items = $this->shippingItems($conversation);
+        } elseif ($variant !== null && $product !== null && ! $product->trashed()) {
             $items[] = [
                 'variant_id' => $variant->id,
                 'product_name' => $product->name,
@@ -281,6 +284,16 @@ class ConversationService
             $note[] = "Personalização ({$key}): {$value}";
         }
 
+        foreach ($conversation->type === 'shipping' ? (array) ($conversation->details['items'] ?? []) : [] as $line) {
+            foreach ((array) ($line['personalization'] ?? []) as $key => $value) {
+                $note[] = 'Personalização ('.($line['product_name'] ?? 'artigo')." — {$key}): {$value}";
+            }
+        }
+
+        // O envio para fora: a morada que o cliente escreveu no pedido. Os
+        // portes ficam a zero para a loja os decidir antes do orçamento.
+        $address = $conversation->type === 'shipping' ? (array) ($conversation->details['address'] ?? []) : [];
+
         $payload = [
             'user_id' => null,
             'customer_name' => $conversation->name,
@@ -293,11 +306,11 @@ class ConversationService
             'payment_status' => 'pending',
             'shipping_price' => '0',
             'shipping_method_name' => '',
-            'line1' => '',
-            'line2' => '',
-            'postal_code' => '',
-            'city' => '',
-            'country' => 'PT',
+            'line1' => (string) ($address['line1'] ?? ''),
+            'line2' => (string) ($address['line2'] ?? ''),
+            'postal_code' => (string) ($address['postal_code'] ?? ''),
+            'city' => (string) ($address['city'] ?? ''),
+            'country' => $conversation->type === 'shipping' ? (string) ($conversation->details['country'] ?? 'PT') : 'PT',
             'admin_note' => Str::limit(implode("\n", array_filter($note)), 2000, ''),
             'send_confirmation' => false,
             'items' => $items,
@@ -312,6 +325,48 @@ class ConversationService
             )),
             'payload' => $payload,
         ]);
+    }
+
+    /**
+     * As linhas do carrinho de um pedido de envio, como linhas do rascunho.
+     * O preco e o que o cliente viu no carrinho (promocao e personalizacao
+     * incluidas): quando nao e o do catalogo, o motivo vai ja escrito. Uma
+     * variante que entretanto desapareceu passa a linha livre com o nome.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function shippingItems(Conversation $conversation): array
+    {
+        $items = [];
+
+        foreach ((array) ($conversation->details['items'] ?? []) as $line) {
+            $variant = isset($line['variant_id']) ? Variant::query()->with('product')->find((int) $line['variant_id']) : null;
+            if ($variant !== null && $variant->product->trashed()) {
+                $variant = null;
+            }
+
+            $unitCents = (int) ($line['unit_cents'] ?? 0);
+            $reason = '';
+            if ($variant !== null && $variant->price_cents !== $unitCents) {
+                $reason = (int) ($line['surcharge_cents'] ?? 0) > 0
+                    ? 'Preço do carrinho na loja, com a personalização'
+                    : 'Preço do carrinho na loja';
+            }
+
+            $items[] = [
+                'variant_id' => $variant?->id,
+                'product_name' => Str::limit((string) ($line['product_name'] ?? ''), 120, ''),
+                'variant_label' => Str::limit((string) ($line['variant_label'] ?? ''), 120, ''),
+                'sku' => (string) ($line['sku'] ?? ''),
+                'unit_price' => Money::toDecimal($unitCents),
+                'qty' => max(1, (int) ($line['qty'] ?? 1)),
+                'price_override_reason' => $reason,
+                'fulfillment_mode' => (string) ($line['mode'] ?? ''),
+                'vat_rate' => (int) ($line['vat_rate'] ?? 23),
+            ];
+        }
+
+        return $items;
     }
 
     public function quoteSpecifications(Conversation $conversation): string
@@ -409,11 +464,15 @@ class ConversationService
         }
     }
 
-    private function subject(string $type, ?Product $product): string
+    /**
+     * @param  array<string, mixed>|null  $details
+     */
+    private function subject(string $type, ?Product $product, ?array $details = null): string
     {
         return match ($type) {
             'interest' => 'Interesse: '.($product->name ?? 'produto'),
             'quote' => 'Peça personalizada',
+            'shipping' => 'Envio para '.Countries::name((string) ($details['country'] ?? ''), 'pt'),
             default => $product !== null ? 'Pergunta: '.$product->name : 'Contacto',
         };
     }

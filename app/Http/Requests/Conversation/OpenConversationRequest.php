@@ -59,7 +59,7 @@ class OpenConversationRequest extends FormRequest
         }
 
         return [
-            'type' => ['required', Rule::in(Conversation::TYPES)],
+            'type' => ['required', Rule::in(Conversation::FORM_TYPES)],
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'string', 'email:rfc', 'max:255'],
             'phone' => ['nullable', 'string', 'max:30'],
