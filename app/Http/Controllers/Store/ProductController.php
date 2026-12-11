@@ -98,7 +98,7 @@ class ProductController extends Controller
      */
     private function jsonLd(Product $product, array $detail, ?string $image): array
     {
-        $url = url($detail['href']);
+        $url = url((string) $detail['href']);
         $variants = $product->variants;
         $priced = ! $product->isCustom() && $variants->isNotEmpty();
         $group = $priced && $variants->count() > 1;

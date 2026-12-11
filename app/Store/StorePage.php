@@ -66,11 +66,11 @@ class StorePage
         // sua no editor. O mesmo para a descricao.
         $home = $page->key === 'home';
         if ($home && $title === '') {
-            $title = trans('seo.home_title');
+            $title = (string) trans('seo.home_title');
         }
         $description = $this->description($pageSeo, $locale, $default);
         if ($home && ($description === null || trim($description) === '')) {
-            $description = trans('seo.home_description');
+            $description = (string) trans('seo.home_description');
         }
 
         $seo ??= Seo::make(
