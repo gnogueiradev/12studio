@@ -12,6 +12,7 @@ use App\Models\Variant;
 use App\Shop\CartCookie;
 use App\Shop\CartPresenter;
 use App\Shop\CartService;
+use App\Shop\PromoEmailProbes;
 use App\Store\Seo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,6 +31,7 @@ class CartController extends Controller
 {
     public function __construct(
         private CartService $carts,
+        private PromoEmailProbes $probes,
     ) {}
 
     public function show(Request $request): Response
@@ -47,7 +49,8 @@ class CartController extends Controller
 
     public function add(AddToCartRequest $request): RedirectResponse
     {
-        $variant = Variant::query()->findOrFail($request->integer('variant_id'));
+        $variant = Variant::query()->find($request->integer('variant_id'))
+            ?? throw ValidationException::withMessages(['qty' => trans('store.cart.errors.not_buyable')]);
 
         $cart = $this->carts->add(
             $this->current($request),
@@ -95,6 +98,15 @@ class CartController extends Controller
         // Com sessao vale o email da conta; senao, o que o checkout escreveu.
         $email = Auth::guard('customer')->user()->email ?? $request->validated('email');
         $email = is_string($email) && $email !== '' ? $email : null;
+
+        // Com um codigo, o email do checkout diz se ja o usou: conta para o
+        // mesmo teto de emails por visitante e por carrinho do
+        // /finalizar/codigo (App\Shop\PromoEmailProbes). O email da conta e
+        // sempre o mesmo, por isso nao conta.
+        if ($email !== null && $cart->promo_code !== null && Auth::guard('customer')->guest()
+            && ! $this->probes->allow($request, $cart->id, $email)) {
+            throw ValidationException::withMessages(['email' => trans('store.checkout.errors.promo_emails')]);
+        }
 
         $this->carts->setGift($cart, $variant, (array) $request->validated('personalization', []), $email);
 

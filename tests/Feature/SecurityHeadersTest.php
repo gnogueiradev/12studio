@@ -48,6 +48,26 @@ class SecurityHeadersTest extends TestCase
             ->assertHeader('X-Content-Type-Options', 'nosniff');
     }
 
+    public function test_error_responses_carry_them_too(): void
+    {
+        // No grupo `web` faltavam nas respostas que nascem antes dele ou dos
+        // middlewares a frente: 404/405 do router, 409 do Inertia, e tambem
+        // o 419 do CSRF (que nos testes esta desligado) (2.a ronda de
+        // seguranca de 2026-12-10).
+        $responses = [
+            '404' => $this->get('/isto-nao-existe-de-todo'),
+            '405' => $this->get('/entrar/enviar'),
+            '409' => $this->get('/', ['X-Inertia' => 'true', 'X-Inertia-Version' => 'versao-antiga']),
+        ];
+
+        foreach ($responses as $expected => $response) {
+            $this->assertSame((int) $expected, $response->getStatusCode(), "Esperava {$expected}.");
+            $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'), "{$expected} sem nosniff.");
+            $this->assertSame('DENY', $response->headers->get('X-Frame-Options'), "{$expected} sem X-Frame-Options.");
+            $this->assertNotNull($response->headers->get('Permissions-Policy'), "{$expected} sem Permissions-Policy.");
+        }
+    }
+
     public function test_the_content_security_policy_is_enforced(): void
     {
         // Revisao de seguranca de 2026-11-27: em Report-Only nao bloqueava

@@ -67,7 +67,23 @@ class FortifyServiceProvider extends ServiceProvider
                 return null;
             }
 
-            return Hash::check((string) $request->input('password'), $user->password) ? $user : null;
+            if (! Hash::check((string) $request->input('password'), $user->password)) {
+                return null;
+            }
+
+            // Admin cujo unico segundo fator e uma passkey: o Fortify so pede
+            // o segundo passo a quem tem codigo da app, por isso a password
+            // sozinha abria o backoffice inteiro (2.a ronda de seguranca de
+            // 2026-12-10). Esses entram pela passkey; a password recusa com a
+            // mesma mensagem de uma password errada.
+            if (config('access.staff_two_factor_required')
+                && $user->isAdmin()
+                && ! $user->hasEnabledTwoFactorAuthentication()
+                && $user->passkeys()->exists()) {
+                return null;
+            }
+
+            return $user;
         });
     }
 
@@ -105,8 +121,17 @@ class FortifyServiceProvider extends ServiceProvider
      */
     private function configureRateLimiting(): void
     {
+        // 5 por minuto e 30 por dia por conta: so com o minuto, quem tinha a
+        // password podia tentar codigos dias a fio (7200 por dia). Sem
+        // login.id na sessao a chave e o IP, em vez de um balde global.
         RateLimiter::for('two-factor', function (Request $request) {
-            return Limit::perMinute(5)->by($request->session()->get('login.id'));
+            $id = $request->session()->get('login.id');
+            $key = $id === null ? 'ip:'.ClientIp::key($request) : 'user:'.$id;
+
+            return [
+                Limit::perMinute(5)->by('2fa:'.$key),
+                Limit::perDay(30)->by('2fa:day:'.$key),
+            ];
         });
 
         // Email + IP por minuto, e 20 por hora so pelo email: com muitos IPs,

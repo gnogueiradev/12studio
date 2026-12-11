@@ -486,6 +486,7 @@ return [
             'busy' => 'We are already opening the payment. Please wait a moment.',
             'pending_limit' => 'You already have purchases waiting for a Multibanco payment. Pay or let them expire before starting another.',
             'cart' => 'Your cart has changed and can no longer be paid as it is. Please review it before continuing.',
+            'promo_emails' => 'You have tried too many different emails with discount codes. Please try again tomorrow or contact us.',
             'total_changed' => 'The total has changed to the one you see now: check it and press Pay again.',
             'gift_choice' => 'Choose your free gift before paying: with this discount code, your order qualifies for a different gift.',
             'gift_changed' => 'The free gift has changed (it sold out or the campaign ended). Check the summary and press Pay again.',

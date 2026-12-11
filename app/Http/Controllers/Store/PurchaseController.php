@@ -77,6 +77,9 @@ class PurchaseController extends Controller
         // Quem tem o link tem a compra: nada de Referer para os links da loja.
         $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
         $response->headers->set('Referrer-Policy', 'no-referrer');
+        // Mostra a referencia Multibanco e o que se comprou: nada de ficar
+        // em disco num computador partilhado (2.a ronda de 2026-12-10).
+        $response->headers->set('Cache-Control', 'no-store, private');
 
         return $response;
     }
@@ -102,6 +105,7 @@ class PurchaseController extends Controller
 
         return redirect(LocalizedUrl::path('/compra/'.$token))
             ->header('X-Robots-Tag', 'noindex, nofollow')
+            ->header('Cache-Control', 'no-store, private')
             ->header('Referrer-Policy', 'no-referrer');
     }
 
@@ -124,6 +128,7 @@ class PurchaseController extends Controller
 
         return redirect(LocalizedUrl::path('/compra/'.$token))
             ->header('X-Robots-Tag', 'noindex, nofollow')
+            ->header('Cache-Control', 'no-store, private')
             ->header('Referrer-Policy', 'no-referrer');
     }
 

@@ -5,6 +5,7 @@ namespace Tests\Feature\Gifts;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\GiftCampaign;
+use App\Models\PromoCode;
 use App\Models\Variant;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
@@ -155,5 +156,23 @@ class CartGiftTest extends TestCase
         }
 
         $this->holding($cart)->post('/carrinho/brinde', ['variant_id' => $this->b->id, 'email' => 'mais@example.com'])->assertStatus(429);
+    }
+
+    public function test_choosing_counts_towards_the_emails_per_cart_with_a_code(): void
+    {
+        // Com um codigo "um por email", escolher o brinde com o email do
+        // checkout tambem diz se esse email ja o usou: o mesmo teto de emails
+        // por carrinho do /finalizar/codigo (App\Shop\PromoEmailProbes).
+        PromoCode::factory()->create(['code' => 'UMPOREMAIL', 'single_use_per_email' => true, 'value' => 500]);
+        $cart = $this->cart(9000);
+        $cart->update(['promo_code' => 'UMPOREMAIL']);
+
+        foreach (['a@example.com', 'b@example.com', 'c@example.com', 'a@example.com'] as $email) {
+            $this->holding($cart)->from('/carrinho')->post('/carrinho/brinde', ['variant_id' => $this->b->id, 'email' => $email])
+                ->assertSessionHasNoErrors();
+        }
+
+        $this->holding($cart)->from('/carrinho')->post('/carrinho/brinde', ['variant_id' => $this->b->id, 'email' => 'd@example.com'])
+            ->assertSessionHasErrors(['email' => trans('store.checkout.errors.promo_emails')]);
     }
 }

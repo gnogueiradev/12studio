@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\OrderItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -52,6 +53,49 @@ class OrderItem extends Model
     public const PRODUCTION_STATUSES = [
         'not_required', 'awaiting_production', 'printing', 'quality_check', 'ready',
     ];
+
+    /**
+     * Quanto tempo um item pronto fica na coluna "Pronto" do quadro. Depois
+     * disso ja nao e trabalho da oficina: a encomenda continua na lista de
+     * encomendas ("Pronto a enviar") ate sair.
+     */
+    public const READY_VISIBLE_HOURS = 24;
+
+    /**
+     * Encomendas mortas ou que ja sairam: nao ocupam o quadro, nem com itens
+     * ainda por imprimir (estado incoerente que deixava a producao levar os
+     * ficheiros de uma encomenda entregue).
+     */
+    private const OFF_BOARD_ORDER_STATUSES = ['cancelled', 'refunded', 'shipped', 'delivered'];
+
+    /**
+     * Os itens do quadro de producao. O mesmo criterio serve o quadro e as
+     * permissoes da equipa de Producao (ficheiros, mudar o estado): ela so
+     * mexe no que ve. Eram duas regras parecidas e um item pronto ha dias
+     * continuava acessivel (2.a ronda de seguranca de 2026-12-10).
+     *
+     * @param  Builder<OrderItem>  $query
+     */
+    public function scopeOnProductionBoard(Builder $query): void
+    {
+        $since = now()->subHours(self::READY_VISIBLE_HOURS);
+
+        $query->whereIn('production_status', Order::PRODUCTION_BOARD_STATUSES)
+            ->whereHas('order', fn (Builder $order) => $order->whereNotIn('status', self::OFF_BOARD_ORDER_STATUSES))
+            ->where(fn (Builder $visible) => $visible
+                ->where('production_status', '!=', 'ready')
+                // Pronto ha menos de READY_VISIBLE_HOURS. "Pronto desde" e a ultima entrada em
+                // `ready` no historico; sem historico, a ultima alteracao.
+                ->orWhere(fn (Builder $ready) => $ready
+                    ->where('production_status', 'ready')
+                    ->where(fn (Builder $fresh) => $fresh
+                        ->whereHas('statusHistories', fn (Builder $history) => $history
+                            ->where('to_status', 'ready')
+                            ->where('created_at', '>=', $since))
+                        ->orWhere(fn (Builder $legacy) => $legacy
+                            ->whereDoesntHave('statusHistories', fn (Builder $history) => $history->where('to_status', 'ready'))
+                            ->where('updated_at', '>=', $since)))));
+    }
 
     /**
      * Get the attributes that should be cast.

@@ -14,8 +14,11 @@ class UpdateBrandSettingsRequest extends AdminFormRequest
         return [
             // Curto de proposito: vai no cabecalho da montra, no <title> de
             // cada pagina e no assunto dos emails.
-            'name' => ['required', 'string', 'max:40'],
-            'tagline' => ['nullable', 'string', 'max:120'],
+            // Sem < > nem caracteres de controlo: o nome ia cru para o
+            // <title> das paginas (agora escapado no app.tsx; isto e a
+            // segunda tranca). O & fica: "Twelve & Co" e um nome valido.
+            'name' => ['required', 'string', 'max:40', 'regex:/\A[^<>\x00-\x1F\x7F]*\z/u'],
+            'tagline' => ['nullable', 'string', 'max:120', 'regex:/\A[^<>\x00-\x1F\x7F]*\z/u'],
         ];
     }
 

@@ -113,6 +113,14 @@ class CustomerLoginLinks
             }
 
             $email = (string) CustomerLoginToken::query()->where('token_hash', hash('sha256', $token))->value('email');
+
+            // Os outros links por usar deste email morrem: entrou-se, e um
+            // link antigo esquecido na caixa nao fica valido mais 20 minutos
+            // (2.a ronda de seguranca de 2026-12-10).
+            CustomerLoginToken::query()
+                ->where('email', $email)
+                ->whereNull('used_at')
+                ->update(['used_at' => now()]);
             $user = $this->directory->loginOwner($email);
 
             if ($user === false) {

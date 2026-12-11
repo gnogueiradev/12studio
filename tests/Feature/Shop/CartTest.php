@@ -154,8 +154,13 @@ class CartTest extends TestCase
                 ->assertSessionHasErrors('qty');
         }
 
-        $this->post('/carrinho/itens', ['variant_id' => 999999, 'qty' => 1])
-            ->assertSessionHasErrors('variant_id');
+        // Uma variante que nao existe e um rascunho recusam-se igual: a
+        // diferenca dizia quais ids eram de produtos escondidos (2026-12-10).
+        foreach ([999999, $draft->id] as $id) {
+            $this->post('/carrinho/itens', ['variant_id' => $id, 'qty' => 1])
+                ->assertSessionHasErrors(['qty' => trans('store.cart.errors.not_buyable')])
+                ->assertSessionDoesntHaveErrors('variant_id');
+        }
         $this->post('/carrinho/itens', ['variant_id' => $soldOut->id, 'qty' => 0])
             ->assertSessionHasErrors('qty');
         $this->post('/carrinho/itens', ['variant_id' => $soldOut->id, 'qty' => 21])

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Shop\CartPresenter;
 use App\Shop\CartService;
 use App\Shop\CheckoutService;
+use App\Shop\PromoEmailProbes;
 use App\Store\Seo;
 use App\Stripe\StripeException;
 use App\Support\ClientIp;
@@ -32,6 +33,7 @@ class CheckoutController extends Controller
 {
     public function __construct(
         private CartService $carts,
+        private PromoEmailProbes $probes,
     ) {}
 
     public function show(Request $request): Response|RedirectResponse
@@ -138,6 +140,13 @@ class CheckoutController extends Controller
             ['email' => trans('store.attributes.email')],
         )['email'];
 
+        // Um codigo "um por email" diz se o email ja o usou, ou seja, se ja e
+        // cliente: poucos emails diferentes por visitante e por carrinho
+        // (App\Shop\PromoEmailProbes, revisao de seguranca de 2026-12-10).
+        if (! $this->probes->allow($request, $cart->id, (string) $email)) {
+            throw ValidationException::withMessages(['email' => trans('store.checkout.errors.promo_emails')]);
+        }
+
         Inertia::flash('cart', CartPresenter::make($cart, (string) $email));
 
         return back();
@@ -158,6 +167,12 @@ class CheckoutController extends Controller
         // o que for que o pedido traga.
         if ($account !== null) {
             $customer['email'] = $account->email;
+        }
+
+        // Com codigo de desconto, o "Pagar" tambem diz se o email ja o usou:
+        // conta para o mesmo teto de emails do /finalizar/codigo.
+        if ($cart->promo_code !== null && ! $this->probes->allow($request, $cart->id, (string) $customer['email'])) {
+            throw ValidationException::withMessages(['email' => trans('store.checkout.errors.promo_emails')]);
         }
 
         try {

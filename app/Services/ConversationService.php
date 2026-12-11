@@ -50,7 +50,11 @@ class ConversationService
     public function open(array $data, array $files = [], ?string $ip = null): array
     {
         $product = isset($data['product_id']) ? Product::query()->visibleInStore()->find($data['product_id']) : null;
-        $variant = isset($data['variant_id']) ? Variant::query()->find($data['variant_id']) : null;
+        // So variantes a venda do proprio produto: uma arquivada mostrava a
+        // cor/material ainda por lancar na pagina da conversa.
+        $variant = isset($data['variant_id']) && $product !== null
+            ? Variant::query()->visibleInStore()->where('product_id', $product->id)->find($data['variant_id'])
+            : null;
 
         [$conversation, $token] = DB::transaction(function () use ($data, $files, $ip, $product, $variant): array {
             $now = Carbon::now();
@@ -64,7 +68,8 @@ class ConversationService
                 'locale' => $data['locale'],
                 'subject' => $this->subject($data['type'], $product),
                 'product_id' => $product?->id,
-                'variant_id' => $variant !== null && $variant->product_id === $product?->id ? $variant->id : null,
+                // Ja vem filtrada pelo produto (e so a venda) la em cima.
+                'variant_id' => $variant?->id,
                 'quantity' => $data['quantity'] ?? null,
                 'personalization' => $this->personalization($product, $data['personalization'] ?? null),
                 'details' => $data['details'] ?? null,

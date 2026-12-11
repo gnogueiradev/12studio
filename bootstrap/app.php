@@ -19,12 +19,16 @@ use App\Http\Middleware\SetStoreLocale;
 use App\Http\Middleware\ShareStorefront;
 use App\Http\Middleware\ThrottlePasswordReset;
 use App\Support\LocalizedUrl;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Routing\Middleware\ValidateSignature;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -69,6 +73,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // Antes do TrustProxies: atras da Cloudflare, poe no X-Forwarded-For o
         // IP do cliente que a Cloudflare viu (ver config/trustedproxy.php).
         $middleware->prepend(CloudflareClientIp::class);
+
+        // Os cabecalhos de seguranca no global e por fora de tudo: no grupo
+        // `web` faltavam nas respostas que nascem antes dele ou dos
+        // middlewares que lhe ficam a frente — 404 e 405 do router, 419 do
+        // CSRF, 409 do Inertia, 429 dos limitadores (2.a ronda de seguranca
+        // de 2026-12-10). A resposta e tratada depois de tudo o resto, com a
+        // rota ja resolvida e os proxies ja lidos.
+        $middleware->prepend(SecurityHeaders::class);
 
         $middleware->trustProxies(
             headers: Request::HEADER_X_FORWARDED_FOR
@@ -125,7 +137,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,
-            SecurityHeaders::class,
             // O Fortify limita o login, o 2FA e as passkeys por
             // config/fortify.php, mas nao le limitador nenhum para as rotas de
             // reposicao de password — daí este.
@@ -148,6 +159,15 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn (Request $request): string => $request->routeIs('store.account*', 'i18n.store.account*')
             ? LocalizedUrl::path('/entrar', (string) ($request->route('locale') ?? config('locales.default')))
             : route('login'));
+
+        // A assinatura antes do route model binding: ao contrario, um id que
+        // nao existe dava 404 e um que existe dava 403, e meia duzia de
+        // pedidos sem assinatura contavam os clientes, as encomendas e os
+        // inscritos da newsletter (2.a ronda de seguranca de 2026-12-10).
+        $middleware->prependToPriorityList(
+            before: SubstituteBindings::class,
+            prepend: ValidateSignature::class,
+        );
 
         $middleware->alias([
             'admin' => EnsureAdmin::class,
@@ -175,6 +195,15 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->report(function (Throwable $exception): void {
             app(SystemAlerts::class)->exception($exception);
         });
+
+        // Um modelo que nao existe e um 404 sem mais: o Laravel punha na
+        // mensagem a classe e o id ("No query results for model
+        // [App\Models\CartItem] 3"), e o JSON levava-a a quem pedisse
+        // (pen testing de 2026-12-10).
+        $exceptions->map(
+            ModelNotFoundException::class,
+            fn (ModelNotFoundException $exception): NotFoundHttpException => new NotFoundHttpException('Not Found.', $exception),
+        );
 
         $exceptions->shouldRenderJsonWhen(
             // mcp e os endpoints OAuth de maquina: clientes de API, que querem

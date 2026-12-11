@@ -39,6 +39,40 @@ class StaffRateLimitsTest extends TestCase
         $this->actingAs($admin)->post('/user/confirm-password', ['password' => 'outra'])->assertTooManyRequests();
     }
 
+    public function test_confirming_the_password_is_throttled_across_ips(): void
+    {
+        // So por conta+IP, quem rodasse IPs tinha mais 5 tentativas por
+        // minuto em cada um (2.a ronda de 2026-12-10).
+        $admin = User::factory()->admin()->create();
+
+        for ($i = 1; $i <= 20; $i++) {
+            $this->actingAs($admin)->withServerVariables(['REMOTE_ADDR' => "203.0.113.{$i}"])
+                ->post('/user/confirm-password', ['password' => 'errada-'.$i]);
+        }
+
+        $this->actingAs($admin)->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
+            ->post('/user/confirm-password', ['password' => 'outra'])
+            ->assertTooManyRequests();
+    }
+
+    public function test_two_factor_codes_have_a_daily_cap(): void
+    {
+        // 5 por minuto sem tecto diario davam 7200 tentativas por dia a quem
+        // ja tinha a password (2.a ronda de 2026-12-10).
+        $admin = User::factory()->admin()->withTwoFactor()->create();
+
+        for ($i = 0; $i < 30; $i++) {
+            $this->travel(1)->minutes();
+            $this->withSession(['login.id' => $admin->id, 'login.remember' => false])
+                ->post('/two-factor-challenge', ['code' => '000000']);
+        }
+
+        $this->travel(1)->minutes();
+        $this->withSession(['login.id' => $admin->id, 'login.remember' => false])
+            ->post('/two-factor-challenge', ['code' => '000000'])
+            ->assertTooManyRequests();
+    }
+
     public function test_the_login_of_one_email_is_throttled_across_ips(): void
     {
         // O limite era email+IP: com muitos IPs, tentativas sem fim contra

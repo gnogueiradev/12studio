@@ -75,7 +75,12 @@ class ConversationController extends Controller
         // Os anexos das notas internas da loja nunca saem para o cliente.
         abort_unless($attachment->conversation_id === $conversation->id && ! $attachment->message->internal, 404);
 
-        return Storage::disk('local')->download($attachment->path, $attachment->original_name);
+        return Storage::disk('local')->download($attachment->path, $attachment->original_name, [
+            // Sempre um descarregamento opaco: o tipo detetado pelo conteudo
+            // (um .obj com HTML dentro dava text/html) nunca chega ao browser.
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'no-store, private',
+        ]);
     }
 
     /** A pagina "Perdeste o link?". */

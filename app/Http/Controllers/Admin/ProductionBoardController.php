@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\OrderItem;
 use App\Services\OrderQuoteService;
 use App\Support\OrderPresenter;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -18,25 +17,10 @@ use Inertia\Response;
  */
 class ProductionBoardController extends Controller
 {
-    /**
-     * Quanto tempo um item pronto fica na coluna "Pronto". Depois disso ja
-     * nao e trabalho da oficina: a encomenda continua na lista de encomendas
-     * ("Pronto a enviar") ate sair.
-     */
-    private const READY_VISIBLE_HOURS = 24;
-
-    /** Encomendas que ja sairam: os itens prontos delas saem logo do quadro. */
-    private const GONE_ORDER_STATUSES = ['shipped', 'delivered'];
-
     public function __invoke(OrderQuoteService $quotes): Response
     {
         $items = OrderItem::query()
-            ->whereIn('production_status', ['awaiting_production', 'printing', 'quality_check', 'ready'])
-            // Encomendas mortas nao ocupam o quadro.
-            ->whereHas('order', fn ($query) => $query->whereNotIn('status', ['cancelled', 'refunded']))
-            ->where(fn (Builder $query) => $query
-                ->where('production_status', '!=', 'ready')
-                ->orWhere(fn (Builder $ready) => $this->stillFreshlyReady($ready)))
+            ->onProductionBoard()
             ->with([
                 'order.approvedQuote.attachments',
                 // A variante so entra pelo tempo de impressao estimado.
@@ -66,30 +50,8 @@ class ProductionBoardController extends Controller
             'items' => $items
                 ->map(fn (OrderItem $item): array => $this->card($item, $byOrder->get($item->order_id), $quotes))
                 ->all(),
-            'readyVisibleHours' => self::READY_VISIBLE_HOURS,
+            'readyVisibleHours' => OrderItem::READY_VISIBLE_HOURS,
         ]);
-    }
-
-    /**
-     * Pronto ha menos de READY_VISIBLE_HOURS, e com a encomenda ainda ca
-     * dentro. "Pronto desde" e a ultima entrada em `ready` no historico do
-     * item; sem historico (itens anteriores a ele), a ultima alteracao.
-     *
-     * @param  Builder<OrderItem>  $query
-     */
-    private function stillFreshlyReady(Builder $query): void
-    {
-        $since = now()->subHours(self::READY_VISIBLE_HOURS);
-
-        $query->where('production_status', 'ready')
-            ->whereHas('order', fn ($order) => $order->whereNotIn('status', self::GONE_ORDER_STATUSES))
-            ->where(fn (Builder $fresh) => $fresh
-                ->whereHas('statusHistories', fn ($history) => $history
-                    ->where('to_status', 'ready')
-                    ->where('created_at', '>=', $since))
-                ->orWhere(fn (Builder $legacy) => $legacy
-                    ->whereDoesntHave('statusHistories', fn ($history) => $history->where('to_status', 'ready'))
-                    ->where('updated_at', '>=', $since)));
     }
 
     /**

@@ -22,7 +22,11 @@ class AddToCartRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'variant_id' => ['required', 'integer', 'exists:variants,id'],
+            // Sem `exists`: "id invalido" contra "nao se pode comprar" dizia
+            // quais ids eram variantes de rascunhos ou arquivados. Uma variante
+            // que nao existe recusa-se no CartController com a mesma mensagem
+            // das que nao estao a venda (pen testing de 2026-12-10).
+            'variant_id' => ['required', 'integer', 'min:1'],
             'qty' => ['required', 'integer', 'min:1', 'max:'.(int) config('shop.cart.max_qty')],
             'personalization' => ['nullable', 'array'],
             // Só valores simples: o CartService limpa e confere cada um contra

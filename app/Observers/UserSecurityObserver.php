@@ -5,6 +5,7 @@ namespace App\Observers;
 use App\Alerts\SecurityAlerts;
 use App\Models\User;
 use App\Services\ApiKeyService;
+use Illuminate\Support\Str;
 
 /**
  * Revoga todas as chaves de API (e ligacoes OAuth) de uma conta quando ela
@@ -28,7 +29,14 @@ class UserSecurityObserver
 
     public function updated(User $user): void
     {
-        if (! $user->wasChanged(self::SENSITIVE)) {
+        // O email de uma conta da equipa e o destino do proximo link de
+        // reposicao: muda-lo e o primeiro passo de quem quer ficar com a
+        // conta. Ate aqui nao deixava rasto nem matava as chaves (revisao de
+        // seguranca de 2026-12-10). O dos clientes muda pelo backoffice e nao
+        // tem chaves.
+        $staffEmailChanged = $user->wasChanged('email') && $user->isStaff();
+
+        if (! $user->wasChanged(self::SENSITIVE) && ! $staffEmailChanged) {
             return;
         }
 
@@ -39,8 +47,18 @@ class UserSecurityObserver
         // StaffService com o contexto — aqui so as chaves que morreram.
         if ($user->wasChanged('password')) {
             $this->alerts->passwordChanged($user, $revoked);
-        } else {
+        } elseif ($user->wasChanged(self::SENSITIVE)) {
             $this->alerts->keysAutoRevoked($user, $revoked, $user->wasChanged('disabled_at') ? 'Conta desativada' : 'O papel mudou');
+        }
+
+        if ($staffEmailChanged) {
+            // O "lembrar-me" de outros browsers deixa de valer: quem mudou o
+            // email numa sessao roubada nao fica com as outras abertas.
+            // O email antigo le-se antes: o saveQuietly() sincroniza o original.
+            $previous = (string) $user->getOriginal('email');
+            $user->forceFill(['remember_token' => Str::random(60)])->saveQuietly();
+
+            $this->alerts->staffEmailChanged($user, $previous, $revoked);
         }
     }
 }

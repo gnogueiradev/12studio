@@ -9,6 +9,7 @@ use Illuminate\Auth\Events\Login;
 use Illuminate\Events\Dispatcher;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
+use Laravel\Fortify\Events\TwoFactorAuthenticationFailed;
 use Laravel\Fortify\Fortify;
 use Laravel\Passkeys\Events\PasskeyDeleted;
 use Laravel\Passkeys\Events\PasskeyRegistered;
@@ -65,6 +66,11 @@ class AuthEventSubscriber
         $this->alerts->twoFactor($event->user, false);
     }
 
+    public function handleTwoFactorFailed(TwoFactorAuthenticationFailed $event): void
+    {
+        $this->alerts->twoFactorFailed($event->user);
+    }
+
     public function handlePasskeyRegistered(PasskeyRegistered $event): void
     {
         if ($event->user instanceof User) {
@@ -90,6 +96,7 @@ class AuthEventSubscriber
             Lockout::class => 'handleLockout',
             TwoFactorAuthenticationConfirmed::class => 'handleTwoFactorConfirmed',
             TwoFactorAuthenticationDisabled::class => 'handleTwoFactorDisabled',
+            TwoFactorAuthenticationFailed::class => 'handleTwoFactorFailed',
             PasskeyRegistered::class => 'handlePasskeyRegistered',
             PasskeyDeleted::class => 'handlePasskeyDeleted',
         ];
