@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Store;
 
+use App\Customers\CustomerSession;
 use App\Customers\GoogleSignIn;
 use App\Http\Controllers\Controller;
 use App\Models\NewsletterSubscription;
@@ -10,7 +11,6 @@ use App\Services\StoreSettings;
 use App\Support\LocalizedUrl;
 use App\Support\SafeReturnPath;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Laravel\Socialite\AbstractUser;
@@ -97,8 +97,7 @@ class GoogleLoginController extends Controller
             return $this->refuse($locale);
         }
 
-        Auth::guard('customer')->login($user, remember: true);
-        $request->session()->regenerate();
+        CustomerSession::start($request, $user, remember: true);
 
         // O Google provou o email, e a caixa (nunca marcada por omissao) e um
         // consentimento explicito: a inscricao fica logo confirmada.

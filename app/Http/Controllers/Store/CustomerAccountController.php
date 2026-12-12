@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Store;
 
 use App\Customers\CustomerDirectory;
+use App\Customers\CustomerSession;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Shop\UpdateCustomerDetailsRequest;
 use App\Models\NewsletterSubscription;
@@ -17,9 +18,12 @@ use App\Shop\Reorder;
 use App\Store\Seo;
 use App\Store\VerifiedReviews;
 use App\Support\LocalizedUrl;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -132,7 +136,8 @@ class CustomerAccountController extends Controller
 
     /**
      * A newsletter mensal, à parte das ofertas. A conta tem o email provado
-     * (entrou por link ou pelo Google): ligar inscreve logo, sem confirmação.
+     * (confirmou o registo, definiu a palavra-passe por link, ou entrou pelo
+     * Google): ligar inscreve logo, sem confirmação.
      */
     public function updateNewsletter(Request $request): Response
     {
@@ -152,6 +157,49 @@ class CustomerAccountController extends Controller
         }
 
         $this->toast(trans($enabled ? 'store.account.newsletter_on' : 'store.account.newsletter_off'));
+
+        return $this->private(redirect(LocalizedUrl::path('/conta')));
+    }
+
+    /**
+     * Mudar a palavra-passe: pede a atual. Quem não a sabe (entrou sempre com
+     * o Google, ou era cliente de uma compra sem conta) usa o "Esqueci-me". O
+     * `remember_token` roda: o "manter a sessão" dos outros aparelhos deixa de
+     * servir.
+     */
+    public function updatePassword(Request $request): Response
+    {
+        $user = $this->user();
+
+        $data = $request->validate([
+            'current_password' => ['required', 'string', 'max:255'],
+            'password' => ['required', 'string', 'max:255', 'confirmed', Password::defaults()],
+        ], [], [
+            'current_password' => trans('store.attributes.current_password'),
+            'password' => trans('store.attributes.password'),
+        ]);
+
+        if (! Hash::check($data['current_password'], $user->password)) {
+            return $this->private(redirect(LocalizedUrl::path('/conta'))
+                ->withErrors(['current_password' => trans('store.account.password_current_wrong')]));
+        }
+
+        // "Manter a sessao" fica como estava neste browser.
+        $guard = Auth::guard('customer');
+        $remember = $guard instanceof SessionGuard && $request->cookies->has($guard->getRecallerName());
+
+        $user->password = Hash::make($data['password']);
+        $user->setRememberToken(Str::random(60));
+        $user->save();
+        // Links de "Esqueci-me" e registos por confirmar ficam sem valor: um
+        // deles desfazia a palavra-passe que se acabou de escolher.
+        $this->customers->endPendingLinks((string) $user->email);
+
+        // Este browser continua dentro (com o cookie "lembrar" novo, se o
+        // tinha); as outras sessoes saem na pagina seguinte.
+        $guard->login($user, $remember);
+        CustomerSession::mark($request, $user);
+        $this->toast(trans('store.account.password_saved'));
 
         return $this->private(redirect(LocalizedUrl::path('/conta')));
     }

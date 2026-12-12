@@ -3,6 +3,8 @@
 namespace App\Customers;
 
 use App\Email\Locale\MailLocale;
+use App\Models\CustomerLoginToken;
+use App\Models\CustomerRegistration;
 use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
@@ -66,6 +68,19 @@ class CustomerDirectory
         }
 
         return $user->isStaff() || $user->isDisabled() ? false : $user;
+    }
+
+    /**
+     * Uma palavra-passe nova foi escolhida: os links de "Esqueci-me" e os
+     * registos por confirmar deste email deixam de servir. Um deles, usado
+     * depois, desfazia a palavra-passe de agora.
+     */
+    public function endPendingLinks(string $email): void
+    {
+        $email = PromoCode::normalizeEmail($email) ?? $email;
+
+        CustomerLoginToken::query()->where('email', $email)->whereNull('used_at')->update(['used_at' => now()]);
+        CustomerRegistration::query()->where('email', $email)->whereNull('used_at')->update(['used_at' => now()]);
     }
 
     /**

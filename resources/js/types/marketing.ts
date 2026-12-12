@@ -114,7 +114,16 @@ export const EMAIL_KINDS = [
     { value: 'campaign_service', label: 'Campanha: aviso de serviço' },
     { value: 'newsletter_confirmation', label: 'Confirmação da newsletter' },
     { value: 'newsletter_invite', label: 'Convite para a newsletter' },
-    { value: 'customer_login_link', label: 'Link de entrada' },
+    {
+        value: 'customer_login_link',
+        label: 'Link para escolher a palavra-passe',
+    },
+    { value: 'customer_registration', label: 'Confirmação de conta' },
+    {
+        value: 'customer_password_setup',
+        label: 'Escolher palavra-passe (aviso único)',
+    },
+    { value: 'customer_account_exists', label: 'Aviso de conta já existente' },
     { value: 'welcome_promo_code', label: 'Código de boas-vindas' },
     { value: 'repeat_offer', label: 'Oferta de nova compra' },
     { value: 'repeat_offer_reminder', label: 'Lembrete da oferta' },
@@ -168,6 +177,7 @@ export const EMAIL_LOCALES = [
 export const SUBSCRIPTION_SOURCES = [
     { value: 'login_link', label: 'Link de entrada' },
     { value: 'google', label: 'Google' },
+    { value: 'registration', label: 'Criação de conta' },
     { value: 'purchase', label: 'Compra' },
     { value: 'account', label: 'Conta' },
     { value: 'waitlist', label: 'Lista de espera' },

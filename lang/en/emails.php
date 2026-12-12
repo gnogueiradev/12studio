@@ -125,12 +125,39 @@ return [
     ],
 
     'login_link' => [
-        'subject' => 'Your link to sign in to :brand',
-        'title' => 'Sign in to your account',
-        'intro' => 'You asked to sign in to your :brand account. Click the button and, on the page that opens, click “Sign in”.',
+        'subject' => 'Choose your :brand password',
+        'title' => 'Choose a new password',
+        'intro' => 'You asked to choose a new password for your :brand account. Click the button and choose it on the page that opens.',
+        'button' => 'Choose my password',
+        'validity' => 'The link is valid for 20 minutes and only works once. Don’t share it.',
+        'not_you' => 'If you didn’t ask for this, ignore this email. Your password stays the same.',
+    ],
+
+    'password_setup' => [
+        'subject' => 'Your :brand account now has a password',
+        'title' => 'Choose your password',
+        'intro' => 'At :brand you now sign in with your email and a password instead of the email link. Your account stays the same, with your orders and addresses: you just need to choose a password.',
+        'button' => 'Choose my password',
+        'validity' => 'The link is valid for 7 days and only works once. Don’t share it. After that, use “I forgot my password” on the sign-in page.',
+        'not_you' => 'If you don’t have a :brand account, ignore this email.',
+    ],
+
+    'registration' => [
+        'subject' => 'Confirm your :brand account',
+        'title' => 'Confirm your account',
+        'intro' => 'You created an account at :brand. Click the button and, on the page that opens, type the password you chose to activate it.',
+        'button' => 'Confirm my account',
+        'validity' => 'The link is valid for 24 hours and only works once.',
+        'not_you' => 'If you didn’t create this account, ignore this email. Without confirmation, the account stays inactive.',
+    ],
+
+    'account_exists' => [
+        'subject' => 'You already have a :brand account',
+        'title' => 'You already have an account',
+        'intro' => 'Someone (maybe you) tried to create a :brand account with this email, but it already has one. We didn’t change anything.',
         'button' => 'Sign in to my account',
-        'validity' => 'The link is valid for 20 minutes and only works once. Don’t share it: anyone who has it can get into your account.',
-        'not_you' => 'If you didn’t ask for this, ignore this email. No one can sign in without the link.',
+        'recover' => 'Can’t remember your password? [Choose a new one](:url).',
+        'not_you' => 'If it wasn’t you, ignore this email.',
     ],
 
     'newsletter' => [

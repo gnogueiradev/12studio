@@ -85,7 +85,8 @@ class PurchaseController extends Controller
     }
 
     /**
-     * "Guarda os teus dados": o link de entrada vai para o email da compra, e
+     * "Guarda os teus dados": o link para escolher a palavra-passe (e criar a
+     * conta, se ainda nao existir) vai para o email da compra, e
      * a resposta e sempre a mesma (equipa, conta desativada, o que for), para
      * quem tem o link da compra nao descobrir nada sobre esse email. Caminho
      * fixo e nao `back()`: a pagina nao manda Referer.
@@ -97,7 +98,7 @@ class PurchaseController extends Controller
         abort_if($checkout?->order === null, 404);
 
         if ($this->canSaveAccount($checkout)) {
-            $this->links->send($checkout->order->email, locale: app()->getLocale());
+            $this->links->send($checkout->order->email, locale: app()->getLocale(), forPurchase: true);
             LoginLinkBrowser::remember($checkout->order->email);
         }
 

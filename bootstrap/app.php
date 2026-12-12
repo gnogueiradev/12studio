@@ -3,6 +3,7 @@
 use App\Alerts\SystemAlerts;
 use App\Http\Middleware\CanonicalHost;
 use App\Http\Middleware\CloudflareClientIp;
+use App\Http\Middleware\EndStaleCustomerSession;
 use App\Http\Middleware\EnsureAccountUsable;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureCustomerUsable;
@@ -142,6 +143,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Guardado por tests/Feature/ResponseHeaderSizeTest.php.
         $middleware->web(append: [
             HandleAppearance::class,
+            // Antes do Inertia: a sessao de cliente com uma palavra-passe
+            // antiga sai antes de a pagina (e o `storefront.customer`) a ler.
+            EndStaleCustomerSession::class,
             HandleInertiaRequests::class,
             // O Fortify limita o login, o 2FA e as passkeys por
             // config/fortify.php, mas nao le limitador nenhum para as rotas de

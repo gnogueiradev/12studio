@@ -9,6 +9,7 @@ use App\Models\Checkout;
 use App\Models\Conversation;
 use App\Models\ConversationAttachment;
 use App\Models\CustomerLoginToken;
+use App\Models\CustomerRegistration;
 use App\Models\Order;
 use App\Models\OrderDraft;
 use App\Models\PromoCode;
@@ -65,6 +66,7 @@ class AccountErasure
                 $this->privacy->erase($email);
 
                 CustomerLoginToken::query()->whereRaw('lower(trim(email)) = ?', [$email])->delete();
+                CustomerRegistration::query()->whereRaw('lower(trim(email)) = ?', [$email])->delete();
                 DB::table('password_reset_tokens')->whereRaw('lower(trim(email)) = ?', [$email])->delete();
 
                 // As conversas sem encomenda: mensagens, anexos e tokens vao

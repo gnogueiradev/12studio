@@ -1,18 +1,18 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { LogIn } from 'lucide-react';
+import { KeyRound } from 'lucide-react';
 import InputError from '@/components/input-error';
+import NewPasswordFields from '@/components/store/new-password-fields';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 
 /**
- * O /entrar/{token}, aberto a partir do email. Abrir não entra: os leitores de
- * email abrem os links sozinhos e gastavam-no. Quem entra é o botão, com o
- * email mascarado para o cliente ver que é o dele. Link gasto ou expirado:
- * pede-se outro.
+ * O /entrar/{token}, aberto a partir do email do "Esqueci-me": escolher uma
+ * palavra-passe nova. Abrir não faz nada: os leitores de email abrem os links
+ * sozinhos e gastavam-no. Quem grava é o botão, com o email mascarado para o
+ * cliente ver que é o dele. Link gasto ou expirado: pede-se outro.
  *
  * Aberto noutro browser que não o que pediu o link (`needsEmail`), pede-se o
  * email completo: um link mandado por outra pessoa não a põe dentro da conta
@@ -29,17 +29,20 @@ export default function AccountConfirm({
 }) {
     const t = useT();
     const url = useLocalizedUrl();
-    // A caixa nunca vem marcada: é um consentimento, e só vale se for marcada.
-    const form = useForm({ email: '', newsletter: false });
+    const form = useForm({
+        email: '',
+        password: '',
+        password_confirmation: '',
+    });
 
     return (
         <>
-            <Head title={t('account.login_title')}>
+            <Head title={t('account.reset_title')}>
                 <meta name="robots" content="noindex" />
             </Head>
             <div className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 py-16">
                 <h1 className="text-2xl font-semibold tracking-tight">
-                    {t('account.login_title')}
+                    {t('account.reset_title')}
                 </h1>
                 {email === null ? (
                     <>
@@ -47,7 +50,7 @@ export default function AccountConfirm({
                             {t('account.link_invalid')}
                         </p>
                         <Button asChild className="self-start">
-                            <Link href={url('/entrar')}>
+                            <Link href={url('/entrar/recuperar')}>
                                 {t('account.ask_again')}
                             </Link>
                         </Button>
@@ -57,7 +60,13 @@ export default function AccountConfirm({
                         className="flex flex-col gap-4"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            form.post(url(`/entrar/${token}/confirmar`));
+                            form.post(url(`/entrar/${token}/confirmar`), {
+                                onFinish: () =>
+                                    form.reset(
+                                        'password',
+                                        'password_confirmation',
+                                    ),
+                            });
                         }}
                     >
                         <p className="text-muted-foreground">
@@ -89,22 +98,7 @@ export default function AccountConfirm({
                         ) : (
                             <InputError message={form.errors.email} />
                         )}
-                        <div className="flex items-start gap-3">
-                            <Checkbox
-                                id="login-newsletter"
-                                checked={form.data.newsletter}
-                                onCheckedChange={(checked) =>
-                                    form.setData('newsletter', checked === true)
-                                }
-                                className="mt-0.5"
-                            />
-                            <Label
-                                htmlFor="login-newsletter"
-                                className="font-normal"
-                            >
-                                {t('newsletter.consent')}
-                            </Label>
-                        </div>
+                        <NewPasswordFields form={form} />
                         <Button
                             type="submit"
                             disabled={form.processing}
@@ -113,9 +107,9 @@ export default function AccountConfirm({
                             {form.processing ? (
                                 <Spinner />
                             ) : (
-                                <LogIn aria-hidden="true" />
+                                <KeyRound aria-hidden="true" />
                             )}
-                            {t('account.enter')}
+                            {t('account.save_password')}
                         </Button>
                     </form>
                 )}

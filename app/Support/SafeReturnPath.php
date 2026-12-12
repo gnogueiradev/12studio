@@ -13,7 +13,7 @@ class SafeReturnPath
     private const MAX_LENGTH = 255;
 
     /** Entrar, sair e o backoffice, com ou sem prefixo de idioma. */
-    private const FORBIDDEN = '#^(?:/[a-z]{2})?/(?:admin|login|entrar|conta/sair)(?:[/?\#]|$)#i';
+    private const FORBIDDEN = '#^(?:/[a-z]{2})?/(?:admin|login|entrar|criar-conta|conta/sair)(?:[/?\#]|$)#i';
 
     public static function from(?string $path): ?string
     {
