@@ -104,6 +104,8 @@ class NginxVhostConfigTest extends TestCase
             '/entrar/x',
             '/en/entrar/x',
             '/entrar/google/retorno',
+            '/criar-conta/x',
+            '/es/criar-conta/x/ativar',
             '/conversa/x/anexos/42',
             '/fr/conversa/x',
             '/compra/x',

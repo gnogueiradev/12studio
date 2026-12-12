@@ -8,6 +8,7 @@ use App\Http\Controllers\Store\ConversationController;
 use App\Http\Controllers\Store\CookieConsentController;
 use App\Http\Controllers\Store\CustomerAccountController;
 use App\Http\Controllers\Store\CustomerLoginController;
+use App\Http\Controllers\Store\CustomerRegistrationController;
 use App\Http\Controllers\Store\EmailLinkController;
 use App\Http\Controllers\Store\GoogleLoginController;
 use App\Http\Controllers\Store\LandingPageController;
@@ -109,9 +110,14 @@ $storefront = function (): void {
             ->middleware('throttle:conversations')
             ->name('store.checkout.abroad');
 
-        // Entrar na conta de cliente com um link no email. Abrir o link (GET)
-        // so mostra o botao; quem entra e o POST. O limite esta no AppServiceProvider.
+        // Entrar na conta de cliente: email e palavra-passe. O "Esqueci-me"
+        // manda um link; abrir o link (GET) so mostra o formulario, quem grava
+        // a palavra-passe nova e o POST. Os limites estao no AppServiceProvider.
         Route::get('entrar', [CustomerLoginController::class, 'show'])->name('store.login');
+        Route::post('entrar', [CustomerLoginController::class, 'login'])
+            ->middleware('throttle:customer-password')
+            ->name('store.login.attempt');
+        Route::get('entrar/recuperar', [CustomerLoginController::class, 'forgot'])->name('store.login.forgot');
         Route::post('entrar/enviar', [CustomerLoginController::class, 'send'])
             ->middleware('throttle:customer-login')
             ->name('store.login.send');
@@ -122,6 +128,24 @@ $storefront = function (): void {
             ->where('token', '[A-Za-z0-9]{64}')
             ->middleware('throttle:login-link-enter')
             ->name('store.login.enter');
+
+        // Criar conta: a resposta e sempre a mesma, e a conta so funciona
+        // depois de confirmar o email (CustomerRegistrations). O link do email
+        // so mostra a pagina; ativar pede a palavra-passe escolhida.
+        Route::get('criar-conta', [CustomerRegistrationController::class, 'show'])->name('store.register');
+        Route::post('criar-conta', [CustomerRegistrationController::class, 'store'])
+            ->middleware('throttle:customer-login')
+            ->name('store.register.store');
+        Route::post('criar-conta/reenviar', [CustomerRegistrationController::class, 'resend'])
+            ->middleware('throttle:customer-login')
+            ->name('store.register.resend');
+        Route::get('criar-conta/{token}', [CustomerRegistrationController::class, 'confirm'])
+            ->where('token', '[A-Za-z0-9]{64}')
+            ->name('store.register.confirm');
+        Route::post('criar-conta/{token}/ativar', [CustomerRegistrationController::class, 'activate'])
+            ->where('token', '[A-Za-z0-9]{64}')
+            ->middleware('throttle:login-link-enter')
+            ->name('store.register.activate');
 
         // Entrar com o Google: o POST leva a caixa da newsletter e manda para
         // o Google. O regresso esta la em baixo, uma so vez e sem idioma.
@@ -156,6 +180,9 @@ $storefront = function (): void {
             ->name('store.account.offers');
         Route::patch('conta/newsletter', [CustomerAccountController::class, 'updateNewsletter'])
             ->name('store.account.newsletter');
+        Route::patch('conta/palavra-passe', [CustomerAccountController::class, 'updatePassword'])
+            ->middleware('throttle:customer-password')
+            ->name('store.account.password');
         Route::post('conta/encomendas/{number}/comprar-outra-vez', [CustomerAccountController::class, 'reorder'])
             ->middleware('throttle:cart')
             ->name('store.account.reorder');

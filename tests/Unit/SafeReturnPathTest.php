@@ -31,6 +31,8 @@ class SafeReturnPathTest extends TestCase
             'entrar' => ['/entrar', null],
             'entrar in english' => ['/en/entrar', null],
             'entrar with a token' => ['/entrar/abc', null],
+            'registration' => ['/criar-conta', null],
+            'registration link in spanish' => ['/es/criar-conta/abc', null],
             'logout' => ['/conta/sair', null],
             'logout in french' => ['/fr/conta/sair', null],
             'javascript' => ['javascript:x', null],

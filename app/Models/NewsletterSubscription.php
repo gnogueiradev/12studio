@@ -54,6 +54,9 @@ class NewsletterSubscription extends Model
 
     public const SOURCE_GOOGLE = 'google';
 
+    /** A caixa do "Criar conta", ligada quando o email se confirma. */
+    public const SOURCE_REGISTRATION = 'registration';
+
     public const SOURCE_PURCHASE = 'purchase';
 
     public const SOURCE_ACCOUNT = 'account';

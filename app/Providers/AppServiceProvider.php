@@ -385,6 +385,37 @@ class AppServiceProvider extends ServiceProvider
                 ];
         });
 
+        // Entrar na conta de cliente com a palavra-passe (POST /entrar) e
+        // muda-la em /conta. Como o `login` da equipa: email + IP por minuto,
+        // e um teto por hora so pelo email, para muitos IPs nao tentarem sem
+        // fim contra a mesma conta. Sem email (o /conta), conta o IP.
+        RateLimiter::for('customer-password', function (Request $request): array {
+            // Mudar a palavra-passe na conta: a atual e o que se adivinha, e
+            // quem tem uma sessao roubada muda de IP a vontade. Limite pela
+            // conta, alem do IP (revisao de seguranca de 2026-12-12).
+            $customer = $request->user('customer');
+
+            if ($customer !== null) {
+                return [
+                    Limit::perMinute(5)->by('customer-password:ip:'.ClientIp::key($request)),
+                    Limit::perHour(10)->by('customer-password:user:'.$customer->getAuthIdentifier()),
+                ];
+            }
+
+            $email = $request->input('email');
+            $inbox = is_string($email) ? PromoCode::inboxOf($email) : null;
+
+            return $inbox !== null
+                ? [
+                    Limit::perMinute(5)->by('customer-password:email:'.$inbox.'|'.ClientIp::key($request)),
+                    Limit::perHour(20)->by('customer-password:inbox:'.$inbox),
+                    ...$this->wide($request, 'customer-password', perHour: 100),
+                ]
+                : [
+                    Limit::perMinute(5)->by('customer-password:ip:'.ClientIp::key($request)),
+                ];
+        });
+
         // O botao "Entrar" de um link (POST /entrar/{token}/confirmar). Noutro
         // browser pede-se o email completo, e a pagina mostra-o mascarado
         // ("a***@exemplo.pt"): sem limite, quem apanhasse o link de outra

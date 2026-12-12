@@ -14,6 +14,7 @@ use App\Services\SettingService;
 use App\Services\StoreSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -24,10 +25,12 @@ use Tests\Feature\Stripe\FakesStripe;
 use Tests\TestCase;
 
 /**
- * Entrar com um link no email: a resposta e sempre a mesma, abrir o link nao
- * gasta nada (os leitores de email abrem-no sozinhos), so o botao entra, e uma
- * vez. A equipa nunca entra por aqui, e sair da conta de cliente nao tira
- * ninguem do backoffice no mesmo browser.
+ * O link por email para escolher a palavra-passe ("Esqueci-me", e a primeira
+ * de quem ja era cliente): a resposta e sempre a mesma, abrir o link nao gasta
+ * nada (os leitores de email abrem-no sozinhos), so o formulario grava e
+ * entra, e uma vez. A equipa nunca entra por aqui, e sair da conta de cliente
+ * nao tira ninguem do backoffice no mesmo browser. Entrar com a palavra-passe:
+ * CustomerPasswordLoginTest; criar conta: CustomerRegistrationTest.
  */
 class CustomerLoginTest extends TestCase
 {
@@ -44,7 +47,8 @@ class CustomerLoginTest extends TestCase
         app(SettingService::class)->set(StoreSettings::KEY_SHOP, 'on');
     }
 
-    /** Um link valido, como o `send` o criaria. */
+    private const PASSWORD = 'nova-palavra-passe';
+
     /**
      * Um link pedido NESTE browser (o cookie que o pedido deixa): e o caso de
      * todos os dias. O de outro browser esta nos testes do email escrito.
@@ -66,10 +70,19 @@ class CustomerLoginTest extends TestCase
         return $token;
     }
 
-    /** @return TestResponse<Response> */
-    private function enter(string $token): TestResponse
+    /**
+     * O formulario do link: a palavra-passe nova, repetida.
+     *
+     * @param  array<string, string>  $extra
+     * @return TestResponse<Response>
+     */
+    private function enter(string $token, array $extra = [], string $prefix = ''): TestResponse
     {
-        return $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar');
+        return $this->from($prefix.'/entrar/'.$token)->post($prefix.'/entrar/'.$token.'/confirmar', [
+            'password' => self::PASSWORD,
+            'password_confirmation' => self::PASSWORD,
+            ...$extra,
+        ]);
     }
 
     public function test_the_form_answers_the_same_for_any_email(): void
@@ -80,9 +93,9 @@ class CustomerLoginTest extends TestCase
         $answers = [];
 
         foreach (['ninguem@exemplo.pt', ' ANA@exemplo.pt ', $admin->email] as $email) {
-            $response = $this->from('/entrar')->post('/entrar/enviar', ['email' => $email]);
+            $response = $this->from('/entrar/recuperar')->post('/entrar/enviar', ['email' => $email]);
 
-            $response->assertRedirect('/entrar');
+            $response->assertRedirect('/entrar/recuperar');
             $response->assertHeader('X-Robots-Tag', 'noindex, nofollow');
             $response->assertHeader('Referrer-Policy', 'no-referrer');
             $answers[] = [$response->headers->get('Location'), session('inertia.flash_data.toast')];
@@ -91,8 +104,9 @@ class CustomerLoginTest extends TestCase
         $this->assertSame([$answers[0], $answers[0], $answers[0]], $answers);
         $this->assertSame('success', $answers[0][1]['type']);
 
-        Mail::assertQueued(CustomerLoginLinkMail::class, 2);
-        Mail::assertQueued(CustomerLoginLinkMail::class, fn (CustomerLoginLinkMail $mail): bool => $mail->hasTo('ninguem@exemplo.pt'));
+        // Sem conta nao sai nada: cria-se pelo registo.
+        Mail::assertQueued(CustomerLoginLinkMail::class, 1);
+        Mail::assertNotQueued(CustomerLoginLinkMail::class, fn (CustomerLoginLinkMail $mail): bool => $mail->hasTo('ninguem@exemplo.pt'));
         Mail::assertQueued(CustomerLoginLinkMail::class, fn (CustomerLoginLinkMail $mail): bool => $mail->hasTo($customer->email));
         Mail::assertNotQueued(CustomerLoginLinkMail::class, fn (CustomerLoginLinkMail $mail): bool => $mail->hasTo($admin->email));
 
@@ -105,27 +119,41 @@ class CustomerLoginTest extends TestCase
         $this->assertSame(hash('sha256', $token), $row->token_hash);
         $this->assertEqualsWithDelta(now()->addMinutes(20)->getTimestamp(), $row->expires_at->getTimestamp(), 2);
         $this->assertSame(0, CustomerLoginToken::query()->where('email', $admin->email)->count());
+        $this->assertSame(0, CustomerLoginToken::query()->where('email', 'ninguem@exemplo.pt')->count());
+    }
+
+    public function test_the_forgot_page_shows_the_form(): void
+    {
+        $this->get('/entrar/recuperar?voltar=/finalizar')
+            ->assertOk()
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('store/account/forgot')
+                ->where('returnTo', '/finalizar'));
     }
 
     public function test_the_form_always_returns_to_the_login_page(): void
     {
         // Sem Referer (a pagina nao o manda), ou com um de fora: volta sempre
-        // ao /entrar do idioma, nunca para onde o pedido diz que veio.
-        $this->post('/entrar/enviar', ['email' => 'ana@exemplo.pt'])->assertRedirect('/entrar');
+        // ao /entrar/recuperar do idioma, nunca para onde o pedido diz que veio.
+        $this->post('/entrar/enviar', ['email' => 'ana@exemplo.pt'])->assertRedirect('/entrar/recuperar');
         $this->from('https://outro.example/armadilha')->post('/en/entrar/enviar', ['email' => 'ana@exemplo.pt'])
-            ->assertRedirect('/en/entrar');
+            ->assertRedirect('/en/entrar/recuperar');
     }
 
     public function test_the_form_is_rate_limited_per_email(): void
     {
+        User::factory()->create(['email' => 'ana@exemplo.pt']);
+        User::factory()->create(['email' => 'rui@exemplo.pt']);
+
         foreach (range(1, 3) as $ignored) {
-            $this->from('/entrar')->post('/entrar/enviar', ['email' => 'ana@exemplo.pt'])->assertRedirect('/entrar');
+            $this->from('/entrar')->post('/entrar/enviar', ['email' => 'ana@exemplo.pt'])->assertRedirect('/entrar/recuperar');
         }
 
         // O mesmo limite para qualquer email, exista ou nao: um 429 nao diz
         // nada sobre a conta, e nao sai mais nenhum email.
         $this->from('/entrar')->post('/entrar/enviar', ['email' => 'ANA@exemplo.pt'])->assertTooManyRequests();
-        $this->from('/entrar')->post('/entrar/enviar', ['email' => 'rui@exemplo.pt'])->assertRedirect('/entrar');
+        $this->from('/entrar')->post('/entrar/enviar', ['email' => 'rui@exemplo.pt'])->assertRedirect('/entrar/recuperar');
 
         Mail::assertQueued(CustomerLoginLinkMail::class, 4);
     }
@@ -138,7 +166,7 @@ class CustomerLoginTest extends TestCase
         foreach (range(1, 15) as $i) {
             $this->withServerVariables(['REMOTE_ADDR' => "203.0.113.{$i}"])
                 ->from('/entrar')->post('/entrar/enviar', ['email' => "ana+{$i}@gmail.com"])
-                ->assertRedirect('/entrar');
+                ->assertRedirect('/entrar/recuperar');
         }
 
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
@@ -157,7 +185,7 @@ class CustomerLoginTest extends TestCase
 
         $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.10'])
             ->from('/entrar')->post('/entrar/enviar', ['email' => 'ana@exemplo.pt'])
-            ->assertRedirect('/entrar');
+            ->assertRedirect('/entrar/recuperar');
     }
 
     public function test_the_browser_that_asked_for_the_link_enters_without_typing(): void
@@ -180,7 +208,7 @@ class CustomerLoginTest extends TestCase
         $path = (string) parse_url($url, PHP_URL_PATH);
 
         $this->get($path)->assertInertia(fn (Assert $page) => $page->where('needsEmail', false));
-        $this->from($path)->post($path.'/confirmar')->assertRedirect('/conta');
+        $this->enter(Str::afterLast($path, '/'))->assertRedirect('/conta');
         $this->assertAuthenticatedAs($customer, 'customer');
     }
 
@@ -195,13 +223,13 @@ class CustomerLoginTest extends TestCase
 
         // So o botao, sem o email: nao entra e o link nao se gasta.
         $this->enter($token)->assertSessionHasErrors('email');
-        $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => 'atacante@exemplo.pt'])
+        $this->enter($token, ['email' => 'atacante@exemplo.pt'])
             ->assertSessionHasErrors(['email' => trans('store.account.confirm_email_wrong')]);
         $this->assertGuest('customer');
         $this->assertNull(CustomerLoginToken::query()->sole()->used_at);
+        $this->assertFalse(Hash::check(self::PASSWORD, (string) $customer->fresh()?->password));
 
-        $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => ' ANA@exemplo.pt '])
-            ->assertRedirect('/conta');
+        $this->enter($token, ['email' => ' ANA@exemplo.pt '])->assertRedirect('/conta');
         $this->assertAuthenticatedAs($customer, 'customer');
     }
 
@@ -216,12 +244,12 @@ class CustomerLoginTest extends TestCase
 
         foreach (range(1, 5) as $i) {
             $this->withServerVariables(['REMOTE_ADDR' => "203.0.113.{$i}"])
-                ->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => "palpite{$i}@exemplo.pt"])
+                ->enter($token, ['email' => "palpite{$i}@exemplo.pt"])
                 ->assertSessionHasErrors('email');
         }
 
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
-            ->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => 'ana@exemplo.pt'])
+            ->enter($token, ['email' => 'ana@exemplo.pt'])
             ->assertTooManyRequests();
         $this->assertGuest('customer');
         $this->assertNull(CustomerLoginToken::query()->sole()->used_at);
@@ -233,12 +261,12 @@ class CustomerLoginTest extends TestCase
         // chega se forem muitos.
         foreach (range(1, 10) as $i) {
             $token = $this->tokenFor("cliente{$i}@exemplo.pt", sameBrowser: false);
-            $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => 'palpite@exemplo.pt'])
+            $this->enter($token, ['email' => 'palpite@exemplo.pt'])
                 ->assertSessionHasErrors('email');
         }
 
         $token = $this->tokenFor('outra@exemplo.pt', sameBrowser: false);
-        $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['email' => 'palpite@exemplo.pt'])
+        $this->enter($token, ['email' => 'palpite@exemplo.pt'])
             ->assertTooManyRequests();
     }
 
@@ -260,16 +288,23 @@ class CustomerLoginTest extends TestCase
         $this->assertSame(0, User::query()->count());
     }
 
-    public function test_posting_the_link_signs_in_once(): void
+    public function test_posting_the_link_saves_the_password_and_signs_in_once(): void
     {
-        $customer = User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt', 'remember_token' => 'antigo']);
         $token = $this->tokenFor('ana@exemplo.pt');
 
         $response = $this->enter($token);
 
         $response->assertRedirect('/conta');
+        $response->assertSessionHas('inertia.flash_data.toast.message', trans('store.account.password_saved'));
+        // A palavra-passe nova fica, e o "manter a sessao" dos outros
+        // aparelhos deixa de servir.
+        $this->assertTrue(Hash::check(self::PASSWORD, (string) $customer->fresh()?->password));
+        $this->assertNotSame('antigo', $customer->fresh()?->getRememberToken());
         $response->assertHeader('Referrer-Policy', 'no-referrer');
-        $response->assertCookie(Auth::guard('customer')->getRecallerName());
+        // Sem "manter a sessao": o link pode ter sido aberto num computador
+        // que nao e da pessoa.
+        $response->assertCookieMissing(Auth::guard('customer')->getRecallerName());
         $this->assertAuthenticatedAs($customer, 'customer');
         $this->assertGuest('web');
         $this->assertNotNull(CustomerLoginToken::query()->sole()->used_at);
@@ -277,13 +312,26 @@ class CustomerLoginTest extends TestCase
         Auth::guard('customer')->logout();
 
         $this->enter($token)
-            ->assertRedirect('/entrar')
+            ->assertRedirect('/entrar/recuperar')
             ->assertSessionHas('inertia.flash_data.toast.type', 'error')
             ->assertSessionHas('inertia.flash_data.toast.message', trans('store.account.link_invalid'));
         $this->assertGuest('customer');
 
         // Ja usado, a pagina do link tambem o diz.
         $this->get('/entrar/'.$token)->assertOk()->assertInertia(fn (Assert $page) => $page->where('email', null));
+    }
+
+    public function test_the_new_password_follows_the_rules(): void
+    {
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $token = $this->tokenFor('ana@exemplo.pt');
+
+        $this->enter($token, ['password_confirmation' => 'outra-coisa'])->assertSessionHasErrors('password');
+        $this->enter($token, ['password' => 'curta', 'password_confirmation' => 'curta'])->assertSessionHasErrors('password');
+
+        $this->assertGuest('customer');
+        $this->assertNull(CustomerLoginToken::query()->sole()->used_at);
+        $this->assertFalse(Hash::check('curta', (string) $customer->fresh()?->password));
     }
 
     public function test_entering_expires_the_other_unused_links_of_that_email(): void
@@ -300,7 +348,7 @@ class CustomerLoginTest extends TestCase
         // Um link antigo esquecido na caixa ja nao entra (2.a ronda de
         // 2026-12-10); o de outra pessoa nao e tocado.
         $this->tokenFor('ana@exemplo.pt');
-        $this->enter($older)->assertRedirect('/entrar');
+        $this->enter($older)->assertRedirect('/entrar/recuperar');
         $this->assertGuest('customer');
         $this->assertNull(CustomerLoginToken::query()->where('token_hash', hash('sha256', $someoneElse))->value('used_at'));
     }
@@ -312,11 +360,16 @@ class CustomerLoginTest extends TestCase
         $this->travel(21)->minutes();
 
         $this->get('/entrar/'.$token)->assertOk()->assertInertia(fn (Assert $page) => $page->where('email', null));
-        $this->enter($token)->assertRedirect('/entrar');
+        $this->enter($token)->assertRedirect('/entrar/recuperar');
         $this->assertGuest('customer');
         $this->assertSame(0, User::query()->count());
     }
 
+    /**
+     * So um link da pagina da compra (o "Guarda os teus dados") chega aqui
+     * sem conta: o Multibanco por pagar ainda nao a criou. O link prova o
+     * email, e a conta nasce com a palavra-passe escolhida.
+     */
     public function test_the_first_entry_creates_the_customer_and_links_old_orders_by_email(): void
     {
         $other = User::factory()->create(['email' => 'rui@exemplo.pt']);
@@ -330,6 +383,7 @@ class CustomerLoginTest extends TestCase
         $this->assertAuthenticatedAs($ana, 'customer');
         $this->assertFalse($ana->isStaff());
         $this->assertNotNull($ana->email_verified_at);
+        $this->assertTrue(Hash::check(self::PASSWORD, (string) $ana->password));
         $this->assertSame($ana->id, $first->fresh()?->user_id);
         $this->assertSame($ana->id, $second->fresh()?->user_id);
         $this->assertSame($other->id, $linked->fresh()?->user_id);
@@ -391,16 +445,17 @@ class CustomerLoginTest extends TestCase
         $disabled = User::factory()->disabled()->create(['email' => 'saiu@exemplo.pt']);
 
         foreach ([$admin, $production, $disabled] as $user) {
-            $this->from('/entrar')->post('/entrar/enviar', ['email' => $user->email])->assertRedirect('/entrar');
+            $this->from('/entrar')->post('/entrar/enviar', ['email' => $user->email])->assertRedirect('/entrar/recuperar');
 
             // Mesmo com um link na mao (criado antes de a conta mudar).
             $token = $this->tokenFor((string) $user->email);
-            $this->enter($token)->assertRedirect('/entrar');
+            $this->enter($token)->assertRedirect('/entrar/recuperar');
             $this->assertGuest('customer');
         }
 
         Mail::assertNothingQueued();
         $this->assertSame(3, User::query()->count());
+        $this->assertFalse(Hash::check(self::PASSWORD, (string) $admin->fresh()?->password));
     }
 
     public function test_customer_logout_keeps_the_staff_session(): void
@@ -433,9 +488,13 @@ class CustomerLoginTest extends TestCase
             app(SettingService::class)->set(StoreSettings::KEY_SHOP, $mode);
 
             $this->get('/entrar')->assertNotFound();
+            $this->post('/entrar', ['email' => 'ana@exemplo.pt', 'password' => self::PASSWORD])->assertNotFound();
+            $this->get('/entrar/recuperar')->assertNotFound();
             $this->post('/entrar/enviar', ['email' => 'ana@exemplo.pt'])->assertNotFound();
             $this->get('/entrar/'.$token)->assertNotFound();
             $this->post('/entrar/'.$token.'/confirmar')->assertNotFound();
+            $this->get('/criar-conta')->assertNotFound();
+            $this->post('/criar-conta', ['email' => 'rui@exemplo.pt'])->assertNotFound();
         }
 
         Mail::assertNothingQueued();
@@ -459,20 +518,26 @@ class CustomerLoginTest extends TestCase
 
     public function test_the_language_prefix_keeps_the_link_in_that_language(): void
     {
-        $this->from('/en/entrar')->post('/en/entrar/enviar', ['email' => 'ana@exemplo.pt'])->assertRedirect('/en/entrar');
+        User::factory()->create(['email' => 'ana@exemplo.pt']);
+        $this->from('/en/entrar')->post('/en/entrar/enviar', ['email' => 'ana@exemplo.pt'])->assertRedirect('/en/entrar/recuperar');
 
         $mail = Mail::queued(CustomerLoginLinkMail::class)->sole();
         $this->assertMatchesRegularExpression('#/en/entrar/[A-Za-z0-9]{64}$#', $mail->url);
         $this->assertStringStartsWith(rtrim((string) config('app.url'), '/').'/', $mail->url);
 
         $token = $this->tokenFor('ana@exemplo.pt');
-        $this->from('/en/entrar/'.$token)->post('/en/entrar/'.$token.'/confirmar')->assertRedirect('/en/conta');
+        $this->enter($token, prefix: '/en')->assertRedirect('/en/conta');
     }
 
     /** O link que `send` mandou, como o cliente o abre, devolvido como o token. */
     private function sentToken(string $returnTo, string $email = 'ana@exemplo.pt'): string
     {
-        $asked = $this->from('/entrar')->post('/entrar/enviar', ['email' => $email, 'voltar' => $returnTo])->assertRedirect('/entrar');
+        // O "Esqueci-me" so manda o link a quem ja tem conta.
+        if (! User::query()->where('email', $email)->exists()) {
+            User::factory()->create(['email' => $email]);
+        }
+
+        $asked = $this->from('/entrar')->post('/entrar/enviar', ['email' => $email, 'voltar' => $returnTo])->assertRedirect('/entrar/recuperar');
         $this->keepLinkBrowserCookie($asked);
 
         return $this->sentTokenFromQueue();
@@ -522,42 +587,12 @@ class CustomerLoginTest extends TestCase
         $this->enter($token)->assertRedirect('/conta');
     }
 
-    public function test_entering_with_the_box_ticked_subscribes_confirmed(): void
+    public function test_the_password_link_subscribes_nothing(): void
     {
-        $token = $this->tokenFor('ana@exemplo.pt');
+        // A caixa da newsletter saiu do link: esta no "Criar conta" e no
+        // Google. Um campo forjado no pedido nao inscreve ninguem.
+        $this->enter($this->tokenFor('ana@exemplo.pt'), ['newsletter' => '1'])->assertRedirect('/conta');
 
-        $this->from('/entrar/'.$token)->post('/entrar/'.$token.'/confirmar', ['newsletter' => '1'])->assertRedirect('/conta');
-
-        $subscription = NewsletterSubscription::query()->sole();
-        $this->assertSame('ana@exemplo.pt', $subscription->email);
-        $this->assertSame(NewsletterSubscription::STATUS_CONFIRMED, $subscription->status);
-        $this->assertSame(NewsletterSubscription::SOURCE_LOGIN_LINK, $subscription->source);
-        $this->assertSame(User::query()->where('email', 'ana@exemplo.pt')->value('id'), $subscription->user_id);
-    }
-
-    public function test_entering_without_the_box_subscribes_nothing(): void
-    {
-        $token = $this->tokenFor('ana@exemplo.pt');
-
-        $this->enter($token)->assertRedirect('/conta');
-
-        $this->assertSame(0, NewsletterSubscription::query()->count());
-    }
-
-    public function test_a_spent_link_with_the_box_ticked_subscribes_nothing(): void
-    {
-        $this->from('/entrar/x')->post('/entrar/'.str_repeat('a', 64).'/confirmar', ['newsletter' => '1']);
-
-        $this->assertSame(0, NewsletterSubscription::query()->count());
-    }
-
-    public function test_the_box_typed_at_entrar_does_not_travel_with_the_link(): void
-    {
-        $asked = $this->from('/entrar')->post('/entrar/enviar', ['email' => 'ana@exemplo.pt', 'newsletter' => '1'])->assertRedirect('/entrar');
-        $this->keepLinkBrowserCookie($asked);
-
-        $this->assertSame(0, NewsletterSubscription::query()->count());
-        $this->enter($this->sentTokenFromQueue())->assertRedirect('/conta');
         $this->assertSame(0, NewsletterSubscription::query()->count());
     }
 

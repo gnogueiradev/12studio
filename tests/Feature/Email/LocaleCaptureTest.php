@@ -248,7 +248,7 @@ class LocaleCaptureTest extends TestCase
         ]);
         $this->withCookie(LoginLinkBrowser::COOKIE, (string) PromoCode::normalizeEmail('ana@exemplo.pt'));
 
-        $this->from("/fr/entrar/{$token}")->post("/fr/entrar/{$token}/confirmar");
+        $this->from("/fr/entrar/{$token}")->post("/fr/entrar/{$token}/confirmar", ['password' => 'nova-palavra-passe', 'password_confirmation' => 'nova-palavra-passe']);
 
         $this->assertSame('fr', $user->refresh()->locale);
     }
@@ -263,7 +263,7 @@ class LocaleCaptureTest extends TestCase
         ]);
         $this->withCookie(LoginLinkBrowser::COOKIE, 'nova@exemplo.pt');
 
-        $this->from("/en/entrar/{$token}")->post("/en/entrar/{$token}/confirmar");
+        $this->from("/en/entrar/{$token}")->post("/en/entrar/{$token}/confirmar", ['password' => 'nova-palavra-passe', 'password_confirmation' => 'nova-palavra-passe']);
 
         $this->assertSame('en', User::query()->where('email', 'nova@exemplo.pt')->sole()->locale);
     }

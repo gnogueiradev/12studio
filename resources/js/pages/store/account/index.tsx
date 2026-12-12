@@ -2,6 +2,7 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { LogOut } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import InputError from '@/components/input-error';
+import NewPasswordFields from '@/components/store/new-password-fields';
 import { OrderStatus } from '@/components/store/order-status';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -336,7 +337,77 @@ export default function AccountIndex({
                         </Label>
                     </div>
                 </section>
+
+                <PasswordSection />
             </div>
         </>
+    );
+}
+
+/**
+ * "Mudar a palavra-passe": a atual e a nova. Quem não sabe a atual (entrou
+ * sempre com o Google, ou era cliente de uma compra sem conta) usa o
+ * "Esqueci-me da palavra-passe".
+ */
+function PasswordSection() {
+    const t = useT();
+    const url = useLocalizedUrl();
+    const form = useForm({
+        current_password: '',
+        password: '',
+        password_confirmation: '',
+    });
+
+    return (
+        <section aria-labelledby="account-password">
+            <h2 id="account-password" className="mb-4 text-lg font-semibold">
+                {t('account.password_title')}
+            </h2>
+            <form
+                className="flex max-w-md flex-col gap-4"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    form.patch(url('/conta/palavra-passe'), {
+                        preserveScroll: true,
+                        onSuccess: () => form.reset(),
+                        onError: () =>
+                            form.reset(
+                                'current_password',
+                                'password',
+                                'password_confirmation',
+                            ),
+                    });
+                }}
+            >
+                <div className="flex flex-col gap-2">
+                    <Label htmlFor="account-current-password">
+                        {t('account.current_password')}
+                    </Label>
+                    <Input
+                        id="account-current-password"
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        value={form.data.current_password}
+                        onChange={(event) =>
+                            form.setData('current_password', event.target.value)
+                        }
+                    />
+                    <p className="text-sm text-muted-foreground">
+                        {t('account.password_text')}
+                    </p>
+                    <InputError message={form.errors.current_password} />
+                </div>
+                <NewPasswordFields form={form} idPrefix="account" />
+                <Button
+                    type="submit"
+                    disabled={form.processing}
+                    className="self-start"
+                >
+                    {form.processing && <Spinner />}
+                    {t('account.password_change')}
+                </Button>
+            </form>
+        </section>
     );
 }

@@ -125,12 +125,39 @@ return [
     ],
 
     'login_link' => [
-        'subject' => 'Ton lien pour te connecter à :brand',
-        'title' => 'Te connecter à ton compte',
-        'intro' => 'Tu as demandé à te connecter à ton compte :brand. Clique sur le bouton puis, sur la page qui s’ouvre, sur « Se connecter ».',
+        'subject' => 'Choisis ton mot de passe :brand',
+        'title' => 'Choisir un nouveau mot de passe',
+        'intro' => 'Tu as demandé à choisir un nouveau mot de passe pour ton compte :brand. Clique sur le bouton et choisis-le sur la page qui s’ouvre.',
+        'button' => 'Choisir mon mot de passe',
+        'validity' => 'Le lien est valable 20 minutes et ne fonctionne qu’une fois. Ne le partage pas.',
+        'not_you' => 'Si ce n’est pas toi qui l’as demandé, ignore cet e-mail. Ton mot de passe ne change pas.',
+    ],
+
+    'password_setup' => [
+        'subject' => 'Ton compte :brand a maintenant un mot de passe',
+        'title' => 'Choisis ton mot de passe',
+        'intro' => 'Chez :brand, on se connecte maintenant avec son e-mail et un mot de passe, au lieu du lien par e-mail. Ton compte reste le même, avec tes commandes et tes adresses : il te suffit de choisir un mot de passe.',
+        'button' => 'Choisir mon mot de passe',
+        'validity' => 'Le lien est valable 7 jours et ne fonctionne qu’une fois. Ne le partage pas. Ensuite, utilise « J’ai oublié mon mot de passe » sur la page de connexion.',
+        'not_you' => 'Si tu n’as pas de compte :brand, ignore cet e-mail.',
+    ],
+
+    'registration' => [
+        'subject' => 'Confirme ton compte :brand',
+        'title' => 'Confirme ton compte',
+        'intro' => 'Tu as créé un compte chez :brand. Clique sur le bouton et, sur la page qui s’ouvre, écris le mot de passe que tu as choisi pour l’activer.',
+        'button' => 'Confirmer mon compte',
+        'validity' => 'Le lien est valable 24 heures et ne fonctionne qu’une fois.',
+        'not_you' => 'Si ce n’est pas toi qui as créé ce compte, ignore cet e-mail. Sans confirmation, le compte reste inactif.',
+    ],
+
+    'account_exists' => [
+        'subject' => 'Tu as déjà un compte :brand',
+        'title' => 'Tu as déjà un compte',
+        'intro' => 'Quelqu’un (peut-être toi) a essayé de créer un compte :brand avec cet e-mail, mais il en a déjà un. Nous n’avons rien changé.',
         'button' => 'Me connecter',
-        'validity' => 'Le lien est valable 20 minutes et ne fonctionne qu’une fois. Ne le partage pas : la personne qui l’a peut entrer dans ton compte.',
-        'not_you' => 'Si ce n’est pas toi qui l’as demandé, ignore cet e-mail. Personne ne peut entrer sans le lien.',
+        'recover' => 'Tu ne te souviens plus du mot de passe ? [Choisis-en un nouveau](:url).',
+        'not_you' => 'Si ce n’était pas toi, ignore cet e-mail.',
     ],
 
     'newsletter' => [

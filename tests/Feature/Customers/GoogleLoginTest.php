@@ -306,14 +306,14 @@ class GoogleLoginTest extends TestCase
         $this->returnFromGoogle(['locale' => 'en'], '?error=access_denied')
             ->assertRedirect('/en/entrar')
             ->assertSessionMissing('google_login');
-        $this->assertSame('Could not sign in with Google. Please try again or use the email link.', session('inertia.flash_data.toast')['message']);
+        $this->assertSame('Could not sign in with Google. Please try again or sign in with your email and password.', session('inertia.flash_data.toast')['message']);
         $this->assertSame('error', session('inertia.flash_data.toast')['type']);
 
         foreach ([new InvalidStateException, new RuntimeException('Google em baixo')] as $exception) {
             Socialite::fake('google', fn () => throw $exception);
 
             $this->returnFromGoogle()->assertRedirect('/entrar');
-            $this->assertSame('Não foi possível entrar com o Google. Tenta outra vez ou usa o link por email.', session('inertia.flash_data.toast')['message']);
+            $this->assertSame('Não foi possível entrar com o Google. Tenta outra vez ou entra com o email e a palavra-passe.', session('inertia.flash_data.toast')['message']);
         }
 
         // Sem sessao do POST (o retorno aberto a mao), tambem.

@@ -133,12 +133,39 @@ return [
     ],
 
     'login_link' => [
-        'subject' => 'O teu link para entrar na :brand',
-        'title' => 'Entrar na tua conta',
-        'intro' => 'Pediste para entrar na tua conta da :brand. Carrega no botão e, na página que abrir, em "Entrar".',
+        'subject' => 'Escolhe a tua palavra-passe da :brand',
+        'title' => 'Escolher uma palavra-passe nova',
+        'intro' => 'Pediste para escolher uma palavra-passe nova na tua conta da :brand. Carrega no botão e escolhe-a na página que abrir.',
+        'button' => 'Escolher a palavra-passe',
+        'validity' => 'O link vale 20 minutos e só funciona uma vez. Não o partilhes.',
+        'not_you' => 'Se não foste tu a pedir, ignora este email. A tua palavra-passe não muda.',
+    ],
+
+    'password_setup' => [
+        'subject' => 'A tua conta da :brand agora tem palavra-passe',
+        'title' => 'Escolhe a tua palavra-passe',
+        'intro' => 'Na :brand passou a entrar-se na conta com o email e uma palavra-passe, em vez do link por email. A tua conta continua igual, com as encomendas e as moradas: só falta escolheres a palavra-passe.',
+        'button' => 'Escolher a palavra-passe',
+        'validity' => 'O link vale 7 dias e só funciona uma vez. Não o partilhes. Depois disso, usa “Esqueci-me da palavra-passe” na página de entrada.',
+        'not_you' => 'Se não tens conta na :brand, ignora este email.',
+    ],
+
+    'registration' => [
+        'subject' => 'Confirma a tua conta da :brand',
+        'title' => 'Confirma a tua conta',
+        'intro' => 'Criaste uma conta na :brand. Carrega no botão e, na página que abrir, escreve a palavra-passe que escolheste para a ativar.',
+        'button' => 'Confirmar a conta',
+        'validity' => 'O link vale 24 horas e só funciona uma vez.',
+        'not_you' => 'Se não foste tu a criar a conta, ignora este email. Sem confirmação, a conta não fica ativa.',
+    ],
+
+    'account_exists' => [
+        'subject' => 'Já tens conta na :brand',
+        'title' => 'Já tens conta',
+        'intro' => 'Alguém (talvez tu) tentou criar uma conta na :brand com este email, mas ele já tem conta. Não mudámos nada.',
         'button' => 'Entrar na conta',
-        'validity' => 'O link vale 20 minutos e só funciona uma vez. Não o partilhes: quem o tiver entra na tua conta.',
-        'not_you' => 'Se não foste tu a pedir, ignora este email. Ninguém entra sem o link.',
+        'recover' => 'Não te lembras da palavra-passe? [Escolhe uma nova](:url).',
+        'not_you' => 'Se não foste tu, ignora este email.',
     ],
 
     'newsletter' => [

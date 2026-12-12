@@ -9,6 +9,7 @@ use App\Models\Conversation;
 use App\Models\ConversationAttachment;
 use App\Models\CookieConsentLog;
 use App\Models\CustomerLoginToken;
+use App\Models\CustomerRegistration;
 use App\Models\EmailLink;
 use App\Models\McpActivity;
 use App\Models\NewsletterSubscription;
@@ -72,7 +73,7 @@ $alertOnFailure(Schedule::command('mcp:prune-clients')
 // parados ha 12 meses, ofertas de voltar a comprar aos 24 meses e a lista da
 // pagina "em breve" 30 dias depois do convite (12 meses sem convite). A lista
 // e explicita: um modelo Prunable que nao esteja aqui nunca e podado.
-$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, NewsletterSubscription::class, OutboundEmail::class, EmailLink::class, AutomationRun::class, StockAlert::class, ProductView::class, CookieConsentLog::class, OrderDraft::class, RepeatOffer::class, NotifySubscription::class]])
+$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, CustomerRegistration::class, NewsletterSubscription::class, OutboundEmail::class, EmailLink::class, AutomationRun::class, StockAlert::class, ProductView::class, CookieConsentLog::class, OrderDraft::class, RepeatOffer::class, NotifySubscription::class]])
     ->dailyAt('04:45')
     ->withoutOverlapping(), 'model:prune');
 
