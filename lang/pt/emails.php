@@ -28,7 +28,8 @@ return [
     ],
 
     'common' => [
-        'thanks' => 'Obrigado,',
+        'thanks' => 'Com carinho,',
+        'tagline' => 'Designed with purpose.',
         'view_shop' => 'Ver a loja',
         'back_to_cart' => 'Voltar ao carrinho',
         'cart_prices_note' => 'Os preços e o stock são os de hoje: confirmas tudo antes de pagar.',
@@ -144,7 +145,7 @@ return [
     'password_setup' => [
         'subject' => 'A tua conta da :brand agora tem palavra-passe',
         'title' => 'Escolhe a tua palavra-passe',
-        'intro' => 'Na :brand passou a entrar-se na conta com o email e uma palavra-passe, em vez do link por email. A tua conta continua igual, com as encomendas e as moradas: só falta escolheres a palavra-passe.',
+        'intro' => 'Na :brand, agora entras na tua conta com o email e uma palavra-passe, em vez do link por email. A tua conta continua igual, com as encomendas e as moradas: só falta escolheres a palavra-passe.',
         'button' => 'Escolher a palavra-passe',
         'validity' => 'O link vale 7 dias e só funciona uma vez. Não o partilhes. Depois disso, usa “Esqueci-me da palavra-passe” na página de entrada.',
         'not_you' => 'Se não tens conta na :brand, ignora este email.',
@@ -162,7 +163,7 @@ return [
     'account_exists' => [
         'subject' => 'Já tens conta na :brand',
         'title' => 'Já tens conta',
-        'intro' => 'Alguém (talvez tu) tentou criar uma conta na :brand com este email, mas ele já tem conta. Não mudámos nada.',
+        'intro' => 'Alguém (talvez tu) tentou criar uma conta na :brand com este email, mas esse email já tem conta. Não mudámos nada.',
         'button' => 'Entrar na conta',
         'recover' => 'Não te lembras da palavra-passe? [Escolhe uma nova](:url).',
         'not_you' => 'Se não foste tu, ignora este email.',

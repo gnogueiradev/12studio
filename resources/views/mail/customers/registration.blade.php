@@ -12,5 +12,6 @@
 {!! __('emails.registration.not_you') !!}
 
 {!! __('emails.common.thanks') !!}<br>
-{{ $brand }}
+{{ $brand }}<br>
+{!! __('emails.common.tagline') !!}
 </x-mail::message>

@@ -23,6 +23,7 @@ return [
 
     'common' => [
         'thanks' => 'Thank you,',
+        'tagline' => 'Designed with purpose.',
         'view_shop' => 'View the shop',
         'back_to_cart' => 'Back to your cart',
         'cart_prices_note' => 'Prices and stock are today’s: you’ll confirm everything before you pay.',

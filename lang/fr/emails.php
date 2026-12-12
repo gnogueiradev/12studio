@@ -23,6 +23,7 @@ return [
 
     'common' => [
         'thanks' => 'Merci,',
+        'tagline' => 'Designed with purpose.',
         'view_shop' => 'Voir la boutique',
         'back_to_cart' => 'Retour au panier',
         'cart_prices_note' => 'Les prix et le stock sont ceux d’aujourd’hui : tu confirmes tout avant de payer.',

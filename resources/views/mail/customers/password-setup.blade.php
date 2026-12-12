@@ -12,5 +12,6 @@
 {!! __('emails.password_setup.not_you', ['brand' => e($brand)]) !!}
 
 {!! __('emails.common.thanks') !!}<br>
-{{ $brand }}
+{{ $brand }}<br>
+{!! __('emails.common.tagline') !!}
 </x-mail::message>
