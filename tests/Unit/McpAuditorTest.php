@@ -14,6 +14,7 @@ class McpAuditorTest extends TestCase
             'name' => 'Vaso',
             'password' => 'segredo',
             'nested' => ['token' => 'abc', 'ok' => 1],
+            'confirmacao' => 'abcdefghij',
         ]);
 
         $this->assertSame(['name' => 'Vaso', 'nested' => ['ok' => 1]], $clean);

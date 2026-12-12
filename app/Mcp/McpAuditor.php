@@ -23,7 +23,9 @@ class McpAuditor
 {
     /** Chaves que nunca chegam a BD. */
     // Os bytes de uma fotografia nao sao um segredo, mas tambem nao sao rasto.
-    private const SECRET_KEYS = ['password', 'password_confirmation', 'token', 'secret', 'api_key', 'image_base64'];
+    // A "confirmacao" dos dois passos vale uma vez, mas enquanto vale autoriza:
+    // nao vai para a BD nem para o Discord.
+    private const SECRET_KEYS = ['password', 'password_confirmation', 'token', 'secret', 'api_key', 'image_base64', 'confirmacao'];
 
     /** URLs de que so fica o servidor: a query string pode trazer um token. */
     private const HOST_ONLY_KEYS = ['image_url'];
