@@ -393,9 +393,14 @@ class AppServiceProvider extends ServiceProvider
             // Mudar a palavra-passe na conta: a atual e o que se adivinha, e
             // quem tem uma sessao roubada muda de IP a vontade. Limite pela
             // conta, alem do IP (revisao de seguranca de 2026-12-12).
+            //
+            // So na rota de mudar a palavra-passe: no POST /entrar quem tem
+            // sessao iniciada esta a tentar o email de OUTRA pessoa, e o limite
+            // que conta e o por email (o teto por vitima), nao o da conta de
+            // quem tenta (revisao de seguranca de 2026-12-12, 2.a ronda).
             $customer = $request->user('customer');
 
-            if ($customer !== null) {
+            if ($customer !== null && $request->routeIs('store.account.password', 'i18n.store.account.password')) {
                 return [
                     Limit::perMinute(5)->by('customer-password:ip:'.ClientIp::key($request)),
                     Limit::perHour(10)->by('customer-password:user:'.$customer->getAuthIdentifier()),

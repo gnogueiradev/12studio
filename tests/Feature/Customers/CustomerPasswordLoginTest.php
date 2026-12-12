@@ -66,7 +66,7 @@ class CustomerPasswordLoginTest extends TestCase
             ->assertHeader('Referrer-Policy', 'no-referrer')
             ->assertInertia(fn (Assert $page) => $page
                 ->component('store/account/login')
-                ->where('unconfirmed', false));
+                ->missing('unconfirmed'));
     }
 
     public function test_a_confirmed_customer_signs_in_with_the_password(): void
@@ -176,7 +176,12 @@ class CustomerPasswordLoginTest extends TestCase
             ->assertTooManyRequests();
     }
 
-    public function test_the_password_of_an_unconfirmed_registration_says_so(): void
+    /**
+     * Uma mensagem propria para o registo por confirmar dizia que emails ja
+     * tinham conta: regista-se o email de outra pessoa com uma palavra-passe
+     * e tenta-se entrar com ela. Agora a resposta e a mesma de qualquer erro.
+     */
+    public function test_the_password_of_an_unconfirmed_registration_gets_the_same_error(): void
     {
         CustomerRegistration::query()->create([
             'email' => 'ana@exemplo.pt',
@@ -186,20 +191,40 @@ class CustomerPasswordLoginTest extends TestCase
             'expires_at' => now()->addDay(),
         ]);
 
-        // A errada nao diz nada sobre o registo.
-        $this->login('ana@exemplo.pt', 'errada-de-todo')
-            ->assertSessionHasErrors(['email' => trans('store.account.login_failed')])
-            ->assertSessionMissing('customer_unconfirmed');
+        $wrong = $this->login('ana@exemplo.pt', 'errada-de-todo')
+            ->assertSessionHasErrors(['email' => trans('store.account.login_failed')]);
 
-        $this->login('ana@exemplo.pt')
+        $right = $this->login('ana@exemplo.pt')
             ->assertRedirect('/entrar')
-            ->assertSessionHasErrors(['email' => trans('store.account.not_confirmed')])
-            ->assertSessionHas('customer_unconfirmed', true);
+            ->assertSessionHasErrors(['email' => trans('store.account.login_failed')]);
+        $this->assertSame($wrong->headers->get('Location'), $right->headers->get('Location'));
         $this->assertGuest('customer');
 
-        // A pagina seguinte oferece o reenvio.
-        $this->get('/entrar')->assertInertia(fn (Assert $page) => $page->where('unconfirmed', true));
+        // A pagina seguinte nao sabe de registo nenhum.
+        $this->get('/entrar')->assertInertia(fn (Assert $page) => $page->missing('unconfirmed'));
         $this->assertSame(0, User::query()->count());
+    }
+
+    /**
+     * Com sessao iniciada na propria conta, o POST /entrar a tentar o email de
+     * outra pessoa cai no mesmo teto por email que um visitante: a conta de
+     * quem tenta nao troca o limite por vitima pelo limite dela.
+     */
+    public function test_a_signed_in_customer_cannot_try_another_account_without_end(): void
+    {
+        $this->customer();
+        $attacker = $this->customer('rui@exemplo.pt');
+        $this->actingAs($attacker, 'customer');
+
+        foreach (range(1, 20) as $i) {
+            $this->withServerVariables(['REMOTE_ADDR' => "203.0.113.{$i}"])
+                ->login('ana@exemplo.pt', 'errada-'.$i)
+                ->assertSessionHasErrors('email');
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
+            ->login('ana@exemplo.pt')
+            ->assertTooManyRequests();
     }
 
     public function test_the_fields_are_required(): void
@@ -267,6 +292,7 @@ class CustomerPasswordLoginTest extends TestCase
     {
         $customer = $this->customer();
         $this->login('ana@exemplo.pt')->assertRedirect('/conta');
+        $sessionBefore = session()->getId();
 
         CustomerLoginToken::query()->create([
             'email' => 'ana@exemplo.pt',
@@ -281,6 +307,8 @@ class CustomerPasswordLoginTest extends TestCase
         ])->assertRedirect('/conta')
             // Nao tinha "manter a sessao" neste browser: continua sem ele.
             ->assertCookieMissing(Auth::guard('customer')->getRecallerName());
+        // Id de sessao novo: um apanhado antes da mudanca deixa de servir.
+        $this->assertNotSame($sessionBefore, session()->getId());
 
         Auth::forgetGuards();
         $this->get('/conta')->assertOk();
