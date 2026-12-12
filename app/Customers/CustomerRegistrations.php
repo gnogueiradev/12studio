@@ -104,33 +104,6 @@ class CustomerRegistrations
         $this->issue($email, $pending->name, $pending->password, $pending->newsletter, $pending->return_to, $storable, $mailLocale);
     }
 
-    /**
-     * Ha um registo por confirmar deste email com esta palavra-passe? Serve
-     * para o "Entrar" dizer "ainda nao confirmaste" a quem a escreveu certa,
-     * e a mais ninguem.
-     */
-    public function awaitsConfirmation(string $email, string $password): bool
-    {
-        $email = PromoCode::normalizeEmail($email);
-
-        if ($email === null) {
-            return false;
-        }
-
-        // So ha um por usar de cada vez (o `issue` mata os anteriores). Sem
-        // nenhum, o mesmo bcrypt contra o engodo: o tempo nao diz que ha um
-        // registo por confirmar.
-        $hash = CustomerRegistration::query()
-            ->where('email', $email)
-            ->whereNull('used_at')
-            ->latest('id')
-            ->value('password');
-
-        $matches = Hash::check($password, is_string($hash) ? $hash : DecoyHash::value());
-
-        return is_string($hash) && $matches;
-    }
-
     /** O email de um link que ainda serve, sem o gastar. */
     public function pendingEmail(string $token): ?string
     {

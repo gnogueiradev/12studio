@@ -239,7 +239,7 @@ class CustomerRegistrationTest extends TestCase
         // A conta nao mudou, e o atacante nao entra com a palavra-passe dele.
         $this->assertSame($before, (string) $ana->fresh()?->password);
         $this->from('/entrar')->post('/entrar', ['email' => 'ana@exemplo.pt', 'password' => 'do-atacante'])
-            ->assertSessionHasErrors(['email' => trans('store.account.not_confirmed')]);
+            ->assertSessionHasErrors(['email' => trans('store.account.login_failed')]);
         $this->assertGuest('customer');
 
         // A dona do email abre o link, mas nao sabe a palavra-passe dele.
