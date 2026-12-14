@@ -48,7 +48,9 @@ use Illuminate\View\Middleware\ShareErrorsFromSession;
 |
 */
 
-$middleware = ['store.locale', 'store.shared', 'store.open'];
+// `store.campaign`: de onde chegou o visitante (UTMs), para a encomenda
+// (App\Marketing\CampaignOrigin).
+$middleware = ['store.locale', 'store.shared', 'store.open', 'store.campaign'];
 
 $storefront = function (): void {
     Route::get('/', PageController::class)->defaults('page', 'home')->name('home');

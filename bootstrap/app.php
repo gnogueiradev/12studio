@@ -2,6 +2,7 @@
 
 use App\Alerts\SystemAlerts;
 use App\Http\Middleware\CanonicalHost;
+use App\Http\Middleware\CaptureCampaignOrigin;
 use App\Http\Middleware\CloudflareClientIp;
 use App\Http\Middleware\EndStaleCustomerSession;
 use App\Http\Middleware\EnsureAccountUsable;
@@ -188,6 +189,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'login-gate' => EnsureLoginGate::class,
             // Montra fechada -> "em breve" (o admin passa, em pre-visualizacao).
             'store.open' => EnsureStoreOpen::class,
+            'store.campaign' => CaptureCampaignOrigin::class,
             // Carrinho e compra: 404 enquanto as compras estao desligadas.
             'shop.open' => EnsureShopOpen::class,
             // A area do cliente: desativado ou passado a equipa, sai da guarda `customer`.

@@ -240,6 +240,12 @@ class OrderService
                 'currency' => 'EUR',
                 'shipping_address' => $data['shipping_address'],
                 'guest_access_token' => Str::random(64),
+                'utm_source' => $data['utm_source'] ?? null,
+                'utm_medium' => $data['utm_medium'] ?? null,
+                'utm_campaign' => $data['utm_campaign'] ?? null,
+                'utm_term' => $data['utm_term'] ?? null,
+                'utm_content' => $data['utm_content'] ?? null,
+                'referrer_host' => $data['referrer_host'] ?? null,
             ]);
 
             /** @var array<int, string> $short */
@@ -317,6 +323,12 @@ class OrderService
      *     total_cents: int,
      *     note: string,
      *     lines: array<int, array<string, mixed>>,
+     *     utm_source?: string|null,
+     *     utm_medium?: string|null,
+     *     utm_campaign?: string|null,
+     *     utm_term?: string|null,
+     *     utm_content?: string|null,
+     *     referrer_host?: string|null,
      * }  $data
      * @param  (Closure(Order): void)|null  $record
      */

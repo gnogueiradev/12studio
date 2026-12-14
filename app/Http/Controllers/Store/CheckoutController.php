@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Store;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Shop\StartCheckoutRequest;
+use App\Marketing\CampaignOrigin;
 use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\User;
@@ -206,6 +207,7 @@ class CheckoutController extends Controller
                 ClientIp::key($request),
                 ClientIp::wideKey($request),
                 $request->expectedGiftVariantId(),
+                CampaignOrigin::fromSession($request),
             );
         } catch (ValidationException $exception) {
             // As contas mudaram (um preco, o stock, ou um codigo pessoal que

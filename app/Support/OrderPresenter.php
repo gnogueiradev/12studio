@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Etsy\EtsyException;
 use App\Etsy\EtsyShipping;
+use App\Marketing\CampaignOrigin;
 use App\Models\EtsyReceipt;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -44,6 +45,8 @@ class OrderPresenter
             'paymentStatus' => $order->payment_status,
             'paymentMethod' => $order->payment_method,
             'salesChannel' => $order->sales_channel,
+            // De onde chegou (UTMs e site), so nas compras da montra.
+            'campaignOrigin' => CampaignOrigin::present($order->getAttributes()),
             'externalOrderReference' => $order->external_order_reference,
             'createdBy' => $order->createdBy?->name,
             'subtotalCents' => $order->subtotal_cents,

@@ -93,6 +93,12 @@ $alertOnFailure(Schedule::command('conversations:forget-ips')
     ->dailyAt('04:50')
     ->withoutOverlapping(), 'conversations:forget-ips');
 
+// De onde chegou quem comprou (UTMs) so serve para medir a publicidade: sai
+// das encomendas aos 24 meses, como promete a politica de privacidade.
+$alertOnFailure(Schedule::command('orders:forget-campaign-origin')
+    ->dailyAt('04:52')
+    ->withoutOverlapping(), 'orders:forget-campaign-origin');
+
 // Encomendas com mais de 10 anos civis (o prazo fiscal): saem os dados de quem
 // comprou, como promete a politica de privacidade. A encomenda fica.
 $alertOnFailure(Schedule::command('orders:anonymize')

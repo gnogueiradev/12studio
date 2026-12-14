@@ -369,7 +369,19 @@ class ContactPrivacy
                 'attribution_link_id' => null,
                 'attribution_source_type' => null,
                 'attribution_source_id' => null,
+                // E de onde chegou (UTMs, CampaignOrigin): o mesmo tipo de dado.
+                ...array_fill_keys(CampaignOrigin::COLUMNS, null),
             ]);
+
+            Checkout::query()
+                ->whereNotNull('campaign_origin')
+                ->where(fn ($query) => $query
+                    ->whereIn('order_id', $orders)
+                    ->orWhereRaw("lower(trim(json_extract(customer, '$.email'))) = ?", [$email])
+                    ->orWhereIn('user_id', $accounts)
+                    ->orWhereIn('cart_id', Cart::query()->whereIn('user_id', $accounts)->select('id')))
+                ->toBase()
+                ->update(['campaign_origin' => null]);
 
             // Os pessoais por usar deixam de servir; os usados ficam, presos a
             // uma encomenda.

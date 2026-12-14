@@ -100,6 +100,16 @@ export function previousProductionStatus(current: string): string | null {
     return step(current, -1);
 }
 
+/** Os `utm_*` do link e o domínio de onde veio (App\\Marketing\\CampaignOrigin). */
+export type CampaignOrigin = {
+    source: string | null;
+    medium: string | null;
+    campaign: string | null;
+    term: string | null;
+    content: string | null;
+    referrer: string | null;
+};
+
 export type OrderRow = {
     id: number;
     orderNumber: string;
@@ -109,6 +119,9 @@ export type OrderRow = {
     status: string;
     paymentStatus: string;
     salesChannel: string;
+    /** O `utm_source` do link por onde chegou (compras da montra), ou null. */
+    utmSource: string | null;
+    utmCampaign: string | null;
     totalCents: number;
     stockIssue: boolean;
     itemsCount: number;
@@ -244,6 +257,8 @@ export type OrderDetail = {
     paymentStatus: string;
     paymentMethod: string | null;
     salesChannel: string;
+    /** De onde chegou quem comprou na montra (UTMs e site); null sem origem. */
+    campaignOrigin: CampaignOrigin | null;
     externalOrderReference: string | null;
     createdBy: string | null;
     subtotalCents: number;

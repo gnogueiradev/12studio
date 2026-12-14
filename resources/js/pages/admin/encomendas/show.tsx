@@ -1028,6 +1028,49 @@ export default function OrdersShow({
                             )}
                         </Card>
 
+                        {order.campaignOrigin && (
+                            <Card title="Origem">
+                                <dl className="flex flex-col gap-2">
+                                    {(
+                                        [
+                                            [
+                                                'Fonte',
+                                                order.campaignOrigin.source,
+                                            ],
+                                            [
+                                                'Meio',
+                                                order.campaignOrigin.medium,
+                                            ],
+                                            [
+                                                'Campanha',
+                                                order.campaignOrigin.campaign,
+                                            ],
+                                            [
+                                                'Conjunto',
+                                                order.campaignOrigin.term,
+                                            ],
+                                            [
+                                                'Anúncio',
+                                                order.campaignOrigin.content,
+                                            ],
+                                            [
+                                                'Veio de',
+                                                order.campaignOrigin.referrer,
+                                            ],
+                                        ] as const
+                                    )
+                                        .filter(([, value]) => value !== null)
+                                        .map(([term, value]) => (
+                                            <Row key={term} term={term}>
+                                                <span className="break-all">
+                                                    {value}
+                                                </span>
+                                            </Row>
+                                        ))}
+                                </dl>
+                            </Card>
+                        )}
+
                         <Card
                             title="Envio e notas"
                             action={

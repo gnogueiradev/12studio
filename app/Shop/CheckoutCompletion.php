@@ -5,6 +5,7 @@ namespace App\Shop;
 use App\Customers\CustomerDirectory;
 use App\Email\Locale\MailLocale;
 use App\Mail\OrderConfirmationMail;
+use App\Marketing\CampaignOrigin;
 use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\Order;
@@ -132,6 +133,8 @@ class CheckoutCompletion
             'total_cents' => $checkout->total_cents,
             'note' => 'Compra na loja online.',
             'lines' => $checkout->items_snapshot,
+            // De onde chegou quem comprou (UTMs), para saber que anuncio vende.
+            ...CampaignOrigin::orderColumns($checkout->campaign_origin),
         ], function (Order $order) use ($checkout): void {
             // Os dados pessoais passam a viver na encomenda: o checkout, que
             // fica como rasto dela, deixa de os guardar (a pagina /compra so
