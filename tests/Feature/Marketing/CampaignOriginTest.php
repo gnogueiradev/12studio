@@ -174,9 +174,20 @@ class CampaignOriginTest extends TestCase
         $this->withHeader('Referer', 'https://www.bing.com/')->get(route('home'));
         $this->assertSame('ig', $this->storedOrigin()['source'] ?? null);
 
+        // Nem a volta do pagamento.
+        $this->withHeader('Referer', 'https://checkout.stripe.com/c/pay/cs_test')->get(route('home'));
+        $this->assertSame('ig', $this->storedOrigin()['source'] ?? null);
+
         // Nem a navegacao dentro da loja.
         $this->withHeader('Referer', 'http://localhost/produtos')->get(route('home'));
         $this->assertSame('ig', $this->storedOrigin()['source'] ?? null);
+    }
+
+    public function test_the_return_from_the_payment_page_is_not_an_origin(): void
+    {
+        $this->withHeader('Referer', 'https://checkout.stripe.com/c/pay/cs_test')->get(route('home'));
+
+        $this->assertNull($this->storedOrigin());
     }
 
     public function test_link_text_is_cleaned_and_cut(): void

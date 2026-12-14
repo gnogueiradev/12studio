@@ -38,6 +38,12 @@ final class CampaignOrigin
     /** Uma origem mais velha do que isto ja nao explica a compra. */
     public const MAX_AGE_DAYS = 30;
 
+    /**
+     * Sites que devolvem o cliente a loja a meio de uma visita (o pagamento,
+     * o login do Google): nao sao de onde ele veio.
+     */
+    private const IGNORED_REFERRERS = ['stripe.com', 'accounts.google.com'];
+
     /** Quanto tempo a origem fica na encomenda (a politica de privacidade promete-o). */
     public const RETENTION_MONTHS = 24;
 
@@ -197,6 +203,12 @@ final class CampaignOrigin
 
         if ($host === null || $host === self::cleanHost($request->getHost())) {
             return null;
+        }
+
+        foreach (self::IGNORED_REFERRERS as $ignored) {
+            if ($host === $ignored || str_ends_with($host, '.'.$ignored)) {
+                return null;
+            }
         }
 
         return $host;
