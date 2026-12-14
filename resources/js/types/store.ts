@@ -64,10 +64,12 @@ export type Storefront = {
     customer: { name: string } | null;
     /** O aviso de cookies (App\Store\CookieConsent). */
     cookies: CookieConsentState;
+    /** O Pixel da Meta (App\\Marketing\\MetaPixel); null = desligado. */
+    metaPixelId: string | null;
 };
 
 /** Uma categoria opcional do aviso de cookies; as necessárias não se escolhem. */
-export type CookieCategory = 'media' | 'personalization';
+export type CookieCategory = 'media' | 'personalization' | 'marketing';
 
 export type CookieConsentState = {
     /** O visitante já escolheu (e viu todas as categorias de hoje). */

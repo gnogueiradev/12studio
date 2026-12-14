@@ -48,6 +48,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $payment_failed_at
  * @property array{link_id?: mixed, clicked_at?: mixed}|null $attribution
  * @property array<string, mixed>|null $campaign_origin
+ * @property array{fbp?: string|null, fbc?: string|null, user_agent?: string|null}|null $meta_signals
  * @property CarbonImmutable|null $expires_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -55,7 +56,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'user_id', 'token', 'cart_id', 'order_id', 'items_snapshot', 'customer', 'shipping_address',
     'subtotal_cents', 'shipping_cents', 'discount_cents', 'promo_code_id', 'promo_code', 'total_cents',
-    'locale', 'marketing_opt_out', 'stripe_session_id', 'status', 'expires_at', 'ip_hash', 'attribution', 'campaign_origin',
+    'locale', 'marketing_opt_out', 'stripe_session_id', 'status', 'expires_at', 'ip_hash', 'attribution', 'campaign_origin', 'meta_signals',
     'ip_wide_hash', 'multibanco', 'payment_failed_at',
 ])]
 class Checkout extends Model
@@ -91,6 +92,7 @@ class Checkout extends Model
             'payment_failed_at' => 'datetime',
             'attribution' => 'array',
             'campaign_origin' => 'array',
+            'meta_signals' => 'array',
         ];
     }
 

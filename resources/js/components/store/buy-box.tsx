@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
+import { metaValue, trackMeta } from '@/lib/meta-pixel';
 import { usePrice } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { CartData } from '@/types/shop';
@@ -103,6 +104,13 @@ export function BuyBox({
                     const flash = page.flash as { cart?: CartData };
 
                     if (flash.cart) {
+                        trackMeta('AddToCart', {
+                            content_ids: [String(variant.id)],
+                            content_type: 'product',
+                            content_name: product.name,
+                            currency: 'EUR',
+                            value: metaValue(variant.price * quantity),
+                        });
                         setCart(flash.cart);
                         setDrawerOpen(true);
                         setQty(1);

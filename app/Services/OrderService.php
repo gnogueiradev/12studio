@@ -8,7 +8,9 @@ use App\Email\Locale\MailLocale;
 use App\Etsy\EtsyHooks;
 use App\Events\OrderItemProductionChanged;
 use App\Events\OrderStatusChanged;
+use App\Jobs\SendMetaPurchase;
 use App\Marketing\Attribution;
+use App\Marketing\MetaPixel;
 use App\Models\GiftCampaign;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -645,6 +647,12 @@ class OrderService
             // compra. Um erro la fica no relatorio e nao toca no pagamento.
             if (isset($attributes['paid_at'])) {
                 Attribution::assign($order);
+
+                // A compra para a Conversions API da Meta, depois do commit e
+                // so com Pixel e token: sem consentimento o job nao manda nada.
+                if (MetaPixel::serverEnabled() && $order->sales_channel === 'website') {
+                    SendMetaPurchase::dispatch((int) $order->getKey())->afterCommit();
+                }
             }
 
             $this->recordOrderHistory(

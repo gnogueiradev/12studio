@@ -200,6 +200,10 @@ return [
                 'title' => 'Suggestions based on what you view',
                 'text' => 'When you are signed in, we record the pieces you view so we can remind you of them and suggest others by email.',
             ],
+            'marketing' => [
+                'title' => 'Advertising (Meta)',
+                'text' => 'Turns on the Meta Pixel: Facebook and Instagram learn that you visited the shop and whether you bought, so we can measure our ads and show them to people who are interested. Meta may combine this with what it already knows about you.',
+            ],
         ],
         'cookie' => [
             'session' => 'Keeps your visit going.',
@@ -212,6 +216,9 @@ return [
             'youtube' => 'Video playback and YouTube (Google) player preferences.',
             'vimeo' => 'Video playback and Vimeo statistics.',
             'views' => 'Not a cookie: the pieces you view are recorded in your account (90 days).',
+            'fbp' => 'Identifies this browser to Meta (Pixel).',
+            'fbc' => 'Keeps the click on a Meta ad that brought you here.',
+            'meta' => 'Meta’s own cookies and records on Facebook and Instagram.',
         ],
         'lasts' => [
             '2h' => '2 hours',

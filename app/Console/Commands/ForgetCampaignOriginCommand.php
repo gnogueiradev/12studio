@@ -40,9 +40,9 @@ class ForgetCampaignOriginCommand extends Command
 
         $checkouts = Checkout::query()
             ->where('created_at', '<', $cutoff)
-            ->whereNotNull('campaign_origin')
+            ->where(fn ($query) => $query->whereNotNull('campaign_origin')->orWhereNotNull('meta_signals'))
             ->toBase()
-            ->update(['campaign_origin' => null]);
+            ->update(['campaign_origin' => null, 'meta_signals' => null]);
 
         $this->info("Origem apagada em {$orders} encomenda(s) e {$checkouts} checkout(s).");
 

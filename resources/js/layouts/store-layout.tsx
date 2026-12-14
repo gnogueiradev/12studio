@@ -8,6 +8,7 @@ import {
     CookieBanner,
     CookieConsentProvider,
 } from '@/components/store/cookie-consent';
+import { MetaPixelTracker } from '@/components/store/meta-pixel-tracker';
 import { StoreFooter } from '@/components/store/store-footer';
 import { StoreHeader } from '@/components/store/store-header';
 import { useLocale, useT } from '@/lib/i18n';
@@ -31,6 +32,7 @@ const EMPTY_STOREFRONT: Storefront = {
     customer: null,
     // Sem a prop não há aviso — nem vídeos de fora.
     cookies: { decided: true, categories: [], offered: [] },
+    metaPixelId: null,
 };
 
 /**
@@ -129,6 +131,7 @@ export default function StoreLayout({
                 </a>
 
                 <CookieBanner />
+                <MetaPixelTracker pixelId={storefront.metaPixelId} />
 
                 {storePreview && (
                     <div

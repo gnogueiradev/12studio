@@ -200,6 +200,10 @@ return [
                 'title' => 'Suggestions selon ce que vous regardez',
                 'text' => 'Quand vous êtes connecté, nous enregistrons les pièces que vous regardez pour vous les rappeler et vous en suggérer d’autres par email.',
             ],
+            'marketing' => [
+                'title' => 'Publicité (Meta)',
+                'text' => 'Active le Pixel Meta : Facebook et Instagram savent que vous avez visité la boutique et si vous avez acheté, pour que nous puissions mesurer nos publicités et les montrer aux personnes intéressées. Meta peut combiner cela avec ce qu’elle sait déjà de vous.',
+            ],
         ],
         'cookie' => [
             'session' => 'Maintient votre visite.',
@@ -212,6 +216,9 @@ return [
             'youtube' => 'Lecture de la vidéo et préférences du lecteur YouTube (Google).',
             'vimeo' => 'Lecture de la vidéo et statistiques de Vimeo.',
             'views' => 'Ce n’est pas un cookie : les pièces que vous regardez sont enregistrées dans votre compte (90 jours).',
+            'fbp' => 'Identifie ce navigateur auprès de Meta (Pixel).',
+            'fbc' => 'Conserve le clic sur une publicité Meta qui vous a amené ici.',
+            'meta' => 'Cookies et enregistrements propres à Meta sur Facebook et Instagram.',
         ],
         'lasts' => [
             '2h' => '2 heures',
