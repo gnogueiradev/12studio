@@ -192,6 +192,9 @@ class OrderDetailPresenterTest extends TestCase
         // Ja com indicativo, fica como esta.
         $this->assertSame('https://wa.me/351912345678', $make(['contact_preference' => 'whatsapp', 'phone' => '+351 912 345 678'])['contactLink']);
         $this->assertSame('https://wa.me/447911123456', $make(['contact_preference' => 'whatsapp', 'phone' => '+44 7911 123456'])['contactLink']);
+        // O indicativo escrito com 00 em vez do +.
+        $this->assertSame('https://wa.me/351912345678', $make(['contact_preference' => 'whatsapp', 'phone' => '00351 912 345 678'])['contactLink']);
+        $this->assertSame('tel:+447911123456', $make(['contact_preference' => 'phone', 'phone' => '0044 7911 123456'])['contactLink']);
         // Falta o dado do meio escolhido.
         $this->assertNull($make(['contact_preference' => 'whatsapp', 'phone' => null])['contactLink']);
 

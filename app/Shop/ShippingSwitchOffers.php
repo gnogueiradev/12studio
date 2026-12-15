@@ -47,13 +47,15 @@ class ShippingSwitchOffers
 
     /**
      * So se propoe numa entrega em mao ja paga, ainda em aberto e sem outra
-     * proposta a andar. E a regra do `offer()` e do botao da ficha.
+     * proposta a andar. Uma marcada como enviada ja saiu das maos do dono:
+     * passar a CTT nao serve de nada. E a regra do `offer()` e do botao da
+     * ficha.
      */
     public function canOffer(Order $order): bool
     {
         return $order->isHandDelivery()
             && $order->isPaid()
-            && ! in_array($order->status, self::CLOSED, true)
+            && ! in_array($order->status, [...self::CLOSED, 'shipped'], true)
             && $order->openShippingSwitchOffer() === null;
     }
 

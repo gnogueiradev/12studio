@@ -317,6 +317,19 @@ class StripeEvents
             // Stripe repetia-o durante tres dias.
             $this->orders->notePayment($order, $note.' A encomenda fica no estado em que estava.');
         }
+
+        // Os portes de uma proposta de envio por CTT foram pagos noutro
+        // pagamento: o reembolso da encomenda nao os leva.
+        $postage = $full
+            ? $order->shippingSwitchOffers()->where('status', ShippingSwitchOffer::PAID)->first()
+            : null;
+
+        if ($postage !== null) {
+            $this->orders->notePayment($order, sprintf(
+                'Atenção: os portes CTT (%s) foram pagos à parte — reembolsa-os também no Stripe.',
+                $this->euros($postage->amount_cents),
+            ));
+        }
     }
 
     /**

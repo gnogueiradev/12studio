@@ -66,9 +66,11 @@ return [
         ],
         'payment_received' => [
             'title' => 'Recebemos o teu pagamento',
+            'hand_delivery' => 'Como escolheste a entrega em mão, combinamos contigo o dia e a hora quando estiver pronta.',
         ],
         'in_production' => [
             'title' => 'A tua encomenda já está a ser feita',
+            'hand_delivery' => 'Como escolheste a entrega em mão, combinamos contigo o dia e a hora quando estiver pronta.',
         ],
         'cancelled' => [
             'title' => 'A tua encomenda foi cancelada',

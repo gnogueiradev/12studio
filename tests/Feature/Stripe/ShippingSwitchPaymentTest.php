@@ -252,6 +252,30 @@ class ShippingSwitchPaymentTest extends TestCase
         $this->assertSame([], $this->stripeCalls);
     }
 
+    public function test_a_paid_offer_on_an_order_closed_later_says_only_that_it_is_paid(): void
+    {
+        $offer = $this->offer(['status' => ShippingSwitchOffer::PAID, 'paid_at' => now()], ['status' => 'cancelled']);
+
+        $this->get($this->link($offer))->assertInertia(fn (Assert $page) => $page->where('state', 'paid_closed'));
+
+        $offer->order->update(['status' => 'in_production']);
+        $this->get($this->link($offer))->assertInertia(fn (Assert $page) => $page->where('state', 'paid'));
+    }
+
+    public function test_paying_a_dead_offer_tells_the_customer_it_will_be_refunded(): void
+    {
+        $offer = $this->offer();
+        $offer->update(['status' => ShippingSwitchOffer::WITHDRAWN, 'withdrawn_at' => now()]);
+
+        $this->send($this->event('checkout.session.completed', $this->paidSession($offer)))->assertNoContent();
+
+        $this->get($this->link($offer))->assertInertia(fn (Assert $page) => $page
+            ->where('state', 'refund')
+            ->where('amountCents', 450));
+        $this->post($this->link($offer));
+        $this->assertSame([], $this->stripeCallsTo('POST', 'checkout/sessions'));
+    }
+
     public function test_a_paid_offer_switches_the_order_to_ctt(): void
     {
         $offer = $this->offer();
@@ -424,6 +448,30 @@ class ShippingSwitchPaymentTest extends TestCase
 
         $this->assertSame('refunded', $order->refresh()->payment_status);
         $this->assertSame(0, $order->statusHistories()->where('note', 'like', 'Portes reembolsados%')->count());
+    }
+
+    public function test_refunding_the_order_reminds_the_owner_of_the_separate_postage(): void
+    {
+        $offer = $this->offer(order: ['stripe_payment_intent_id' => 'pi_original']);
+        $this->send($this->event('checkout.session.completed', $this->paidSession($offer)))->assertNoContent();
+        $order = $offer->order->refresh();
+
+        $this->send($this->event('charge.refunded', ['payment_intent' => 'pi_original', 'amount' => 3000, 'amount_refunded' => 3000, 'refunded' => true]))->assertNoContent();
+
+        $this->assertSame('refunded', $order->refresh()->payment_status);
+        $this->assertSame(1, $order->statusHistories()
+            ->where('note', 'Atenção: os portes CTT (4,50 €) foram pagos à parte — reembolsa-os também no Stripe.')
+            ->count());
+    }
+
+    public function test_a_partial_refund_of_the_order_does_not_mention_the_postage(): void
+    {
+        $offer = $this->offer(order: ['stripe_payment_intent_id' => 'pi_original']);
+        $this->send($this->event('checkout.session.completed', $this->paidSession($offer)))->assertNoContent();
+
+        $this->send($this->event('charge.refunded', ['payment_intent' => 'pi_original', 'amount' => 3000, 'amount_refunded' => 1000, 'refunded' => false]))->assertNoContent();
+
+        $this->assertSame(0, $offer->order->statusHistories()->where('note', 'like', 'Atenção: os portes CTT%')->count());
     }
 
     public function test_the_account_shows_the_open_offer(): void

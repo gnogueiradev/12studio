@@ -96,6 +96,7 @@ class ShippingSwitchOfferTest extends TestCase
         return [
             'post' => [['delivery_method' => 'post']],
             'unpaid' => [['payment_status' => 'pending', 'status' => 'pending_payment']],
+            'shipped' => [['status' => 'shipped']],
             'delivered' => [['status' => 'delivered']],
             'cancelled' => [['status' => 'cancelled']],
             'refunded' => [['status' => 'refunded']],
@@ -197,6 +198,9 @@ class ShippingSwitchOfferTest extends TestCase
                 ->where('order.shippingOffer', null));
 
         $this->actingAs($this->admin)->get(route('admin.encomendas.show', $this->handOrder(['delivery_method' => 'post'])))
+            ->assertInertia(fn (Assert $page) => $page->where('order.canOfferShipping', false));
+
+        $this->actingAs($this->admin)->get(route('admin.encomendas.show', $this->handOrder(['status' => 'shipped'])))
             ->assertInertia(fn (Assert $page) => $page->where('order.canOfferShipping', false));
     }
 

@@ -32,6 +32,7 @@ class OrderAlerts
                 ->field('Referência externa', $order->external_order_reference)
                 ->field('Total', $this->money($order->total_cents))
                 ->field('Pagamento', $this->paymentLabel($order))
+                ->field('Envio', $order->isHandDelivery() ? Order::HAND_DELIVERY_METHOD_NAME : null)
                 // So o nome do meio, nunca o telefone nem o email.
                 ->field('Contacto', $order->isHandDelivery() ? Labels::of(Labels::CONTACT_PREFERENCES, $order->contact_preference) : null)
                 ->field('Registada por', $this->sender->actor($by))
@@ -144,6 +145,8 @@ class OrderAlerts
                     ->field('Email de envio', match (true) {
                         // Na Etsy quem avisa o comprador e a Etsy.
                         $order->isFromEtsy() => 'Não se aplica — a Etsy avisa o comprador',
+                        // A entrega em mao combina-se com o cliente: nao sai o aviso de envio.
+                        $order->isHandDelivery() => 'Não se aplica — entrega em mão',
                         $order->email === null => 'Sem email — cliente não foi avisado',
                         default => 'Enviado ao cliente',
                     }, inline: false);

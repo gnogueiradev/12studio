@@ -48,6 +48,10 @@ class PurchaseController extends Controller
 
         $state = $this->state($checkout);
         $withOrder = in_array($state, ['paid', 'awaiting_payment'], true);
+        // Com encomenda, as contas e a forma de entrega sao as dela: a mao que
+        // passou a CTT (portes pagos a parte) ja nao e o que a compra congelou.
+        $source = $checkout->order ?? $checkout;
+        $hand = $source->delivery_method === Order::DELIVERY_HAND;
 
         $response = Inertia::render('store/purchase', [
             'purchase' => [
@@ -60,16 +64,14 @@ class PurchaseController extends Controller
                     'lineCents' => (int) $line['line_total_cents'],
                     'isGift' => ($line['gift_campaign_id'] ?? null) !== null,
                 ], $checkout->items_snapshot),
-                'subtotalCents' => $checkout->subtotal_cents,
-                'discountCents' => $checkout->discount_cents,
-                'shippingCents' => $checkout->shipping_cents,
-                'totalCents' => $checkout->total_cents,
+                'subtotalCents' => $source->subtotal_cents,
+                'discountCents' => $source->discount_cents,
+                'shippingCents' => $source->shipping_cents,
+                'totalCents' => $source->total_cents,
                 'leadDays' => $withOrder ? $this->leadDays($checkout) : null,
                 'canSaveAccount' => $withOrder && $this->canSaveAccount($checkout),
-                'delivery' => $checkout->delivery_method === Order::DELIVERY_HAND ? 'hand' : 'post',
-                'contactPreference' => $checkout->delivery_method === Order::DELIVERY_HAND
-                    ? $this->contactPreference($checkout)
-                    : null,
+                'delivery' => $hand ? 'hand' : 'post',
+                'contactPreference' => $hand ? $this->contactPreference($checkout) : null,
                 'multibanco' => $this->multibanco($checkout, $state),
                 'canJoinNewsletter' => $this->canJoinNewsletter($checkout),
             ],

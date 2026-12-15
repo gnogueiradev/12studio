@@ -5,6 +5,7 @@ namespace Tests\Feature\Email\Templates;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\TemplateCatalog;
 use App\Mail\OrderConfirmationMail;
+use App\Mail\OrderInProductionMail;
 use App\Mail\OrderPaymentReceivedMail;
 use App\Mail\OrderShippedMail;
 use App\Models\Order;
@@ -178,6 +179,33 @@ class OrderMailTemplatesTest extends TestCase
 
         $this->assertStringContainsString('Entrega em mão em: 4000-123 Porto', $text);
         $this->assertStringNotContainsString('Envio para', $text);
+    }
+
+    public function test_payment_received_and_in_production_tell_a_hand_delivery_it_is_arranged(): void
+    {
+        $line = 'Como escolheste a entrega em mão, combinamos contigo o dia e a hora quando estiver pronta.';
+        $order = $this->order([
+            'status' => 'paid',
+            'payment_status' => 'paid',
+            'paid_at' => now(),
+            'delivery_method' => Order::DELIVERY_HAND,
+            'contact_preference' => 'phone',
+            'shipping_cents' => 0,
+            'shipping_method_name' => Order::HAND_DELIVERY_METHOD_NAME,
+        ]);
+
+        foreach ([new OrderPaymentReceivedMail($order), new OrderInProductionMail($order)] as $mail) {
+            ['html' => $html, 'text' => $text] = $this->renderMail($mail);
+
+            $this->assertStringContainsString($line, $html);
+            $this->assertStringContainsString($line, $text);
+        }
+
+        $order->update(['delivery_method' => Order::DELIVERY_POST]);
+
+        foreach ([new OrderPaymentReceivedMail($order->refresh()), new OrderInProductionMail($order)] as $mail) {
+            $this->assertStringNotContainsString('entrega em mão', $this->renderMail($mail)['html']);
+        }
     }
 
     public function test_an_edited_intro_and_subject_are_used_with_variables(): void

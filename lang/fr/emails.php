@@ -59,9 +59,11 @@ return [
         ],
         'payment_received' => [
             'title' => 'Nous avons reçu ton paiement',
+            'hand_delivery' => 'Comme tu as choisi la remise en main propre, nous conviendrons avec toi du jour et de l’heure quand elle sera prête.',
         ],
         'in_production' => [
             'title' => 'Ta commande est en cours de fabrication',
+            'hand_delivery' => 'Comme tu as choisi la remise en main propre, nous conviendrons avec toi du jour et de l’heure quand elle sera prête.',
         ],
         'cancelled' => [
             'title' => 'Ta commande a été annulée',

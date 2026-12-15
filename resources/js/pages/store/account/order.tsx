@@ -159,9 +159,11 @@ export default function AccountOrderPage({ order }: { order: AccountOrder }) {
                         {t('cart.shipping')}
                     </dt>
                     <dd className="text-right tabular-nums">
-                        {order.shippingCents === 0
-                            ? t('cart.free')
-                            : price(order.shippingCents)}
+                        {order.delivery === 'hand'
+                            ? t('checkout.delivery.summary_hand')
+                            : order.shippingCents === 0
+                              ? t('cart.free')
+                              : price(order.shippingCents)}
                     </dd>
                     <dt className="font-semibold">{t('cart.total')}</dt>
                     <dd className="text-right font-semibold tabular-nums">

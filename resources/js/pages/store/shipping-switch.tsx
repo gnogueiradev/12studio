@@ -8,7 +8,7 @@ import { useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
 
 type Props = {
-    state: 'payable' | 'paid' | 'unavailable';
+    state: 'payable' | 'paid' | 'paid_closed' | 'unavailable' | 'refund';
     orderNumber: string;
     amountCents: number;
     returning: boolean;
@@ -108,9 +108,25 @@ export default function ShippingSwitchPage({
                     </Message>
                 )}
 
+                {/* Pagos, mas a encomenda já seguiu ou fechou: sem o "vamos enviar". */}
+                {state === 'paid_closed' && (
+                    <Message icon={<CircleCheck className="text-success" />}>
+                        {t('shipping_switch.paid_closed')}
+                    </Message>
+                )}
+
                 {state === 'unavailable' && (
                     <Message icon={<Ban className="text-muted-foreground" />}>
                         {t('shipping_switch.unavailable')}
+                    </Message>
+                )}
+
+                {/* Pagou uma proposta que já não estava em aberto: devolve-se. */}
+                {state === 'refund' && (
+                    <Message icon={<Ban className="text-muted-foreground" />}>
+                        {t('shipping_switch.refund', {
+                            amount: price(amountCents),
+                        })}
                     </Message>
                 )}
             </div>

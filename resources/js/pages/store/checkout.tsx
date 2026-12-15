@@ -180,6 +180,7 @@ function DeliveryChoice({
     contact,
     error,
     handTooLow,
+    postShippingCents,
     onDelivery,
     onContact,
 }: {
@@ -189,6 +190,8 @@ function DeliveryChoice({
     error?: string;
     /** Sem portes, o total ficava abaixo do mínimo do Stripe: só o correio. */
     handTooLow: boolean;
+    /** Os portes do correio para este carrinho (0 = já grátis). */
+    postShippingCents: number;
     onDelivery: (value: 'post' | 'hand') => void;
     onContact: (value: ContactPreference) => void;
 }) {
@@ -279,7 +282,12 @@ function DeliveryChoice({
                     className="mt-0.5 size-4 accent-primary"
                 />
                 <span className="font-medium">
-                    {t('checkout.delivery.post')}
+                    {postShippingCents === 0
+                        ? t('checkout.delivery.post_free')
+                        : t('checkout.delivery.post_paid', {
+                              amount: price(postShippingCents),
+                              threshold: price(handDelivery.freeAboveCents),
+                          })}
                 </span>
             </label>
             <InputError
@@ -852,6 +860,7 @@ export default function CheckoutPage({
                                     otherErrors.contact_preference
                                 }
                                 handTooLow={handBlocked}
+                                postShippingCents={summary.shippingCents}
                                 onDelivery={(value) =>
                                     setData((form) => ({
                                         ...form,

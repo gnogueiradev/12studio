@@ -1134,7 +1134,8 @@ class CheckoutTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('handDelivery.postalCodes', ['4400'])
                 ->where('handDelivery.shippingCents', 450)
-                ->where('handDelivery.minimumCents', 50));
+                ->where('handDelivery.minimumCents', 50)
+                ->where('handDelivery.freeAboveCents', 2500));
     }
 
     public function test_hand_delivery_in_gaia_pays_without_shipping(): void

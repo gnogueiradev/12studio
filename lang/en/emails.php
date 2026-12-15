@@ -59,9 +59,11 @@ return [
         ],
         'payment_received' => [
             'title' => 'We’ve received your payment',
+            'hand_delivery' => 'As you chose hand delivery, we’ll arrange the day and time with you once it’s ready.',
         ],
         'in_production' => [
             'title' => 'Your order is being made',
+            'hand_delivery' => 'As you chose hand delivery, we’ll arrange the day and time with you once it’s ready.',
         ],
         'cancelled' => [
             'title' => 'Your order has been cancelled',

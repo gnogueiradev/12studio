@@ -94,7 +94,33 @@ class OrderAlertsTest extends TestCase
 
         $this->assertStringContainsString('Contacto', $text);
         $this->assertStringContainsString('WhatsApp', $text);
+        $this->assertStringContainsString('Envio', $text);
+        $this->assertStringContainsString(Order::HAND_DELIVERY_METHOD_NAME, $text);
         $this->assertNoCustomerData($text);
+    }
+
+    public function test_a_post_order_alert_has_no_hand_delivery_line(): void
+    {
+        $order = $this->manualOrder();
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::ORDERS, "Nova encomenda {$order->order_number}"));
+
+        $this->assertStringNotContainsString(Order::HAND_DELIVERY_METHOD_NAME, $text);
+    }
+
+    public function test_a_hand_order_marked_shipped_says_no_shipping_mail(): void
+    {
+        $order = $this->manualOrder(['payment_status' => 'paid']);
+        $order->forceFill(['delivery_method' => 'hand', 'contact_preference' => 'phone'])->save();
+        $order->items()->update(['production_status' => 'ready']);
+        $this->orders->transitionOrder($order->refresh(), 'ready_to_ship', $this->admin);
+
+        $this->orders->transitionOrder($order->refresh(), 'shipped', $this->admin);
+
+        $shipped = $this->embedText($this->alertEmbed(AlertChannel::ORDERS, "Enviada — {$order->order_number}"));
+        $this->assertStringContainsString('Não se aplica — entrega em mão', $shipped);
+        $this->assertStringNotContainsString('Enviado ao cliente', $shipped);
+        $this->assertNoCustomerData($shipped);
     }
 
     /**

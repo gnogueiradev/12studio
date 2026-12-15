@@ -26,6 +26,9 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  */
 class ShippingSwitchPaymentController extends Controller
 {
+    /** Estados em que o "vamos enviar pelos CTT" ja nao e verdade. */
+    private const PAST_SENDING = ['shipped', 'delivered', 'cancelled', 'refunded'];
+
     public function show(Request $request, StripeClient $stripe, string $token): SymfonyResponse
     {
         $offer = $this->offer($stripe, $token);
@@ -83,15 +86,19 @@ class ShippingSwitchPaymentController extends Controller
     }
 
     /**
-     * paid: os portes ja estao pagos. unavailable: a proposta foi retirada, ou
-     * a encomenda ja nao esta em entrega em mao por fechar. payable: o botao.
+     * paid: os portes ja estao pagos (paid_closed quando a encomenda ja seguiu
+     * ou fechou depois: sem o "vamos enviar"). unavailable: a proposta foi
+     * retirada, ou a encomenda ja nao esta em entrega em mao por fechar;
+     * refund quando o cliente chegou a pagar essa proposta morta (o aviso do
+     * Stripe guardou o pagamento nela sem a dar por paga). payable: o botao.
      */
     private function state(ShippingSwitchOffer $offer): string
     {
         return match (true) {
-            $offer->status === ShippingSwitchOffer::PAID => 'paid',
-            ! ShippingSwitchOffers::payable($offer, $offer->order) => 'unavailable',
-            default => 'payable',
+            $offer->status === ShippingSwitchOffer::PAID => in_array($offer->order->status, self::PAST_SENDING, true) ? 'paid_closed' : 'paid',
+            ShippingSwitchOffers::payable($offer, $offer->order) => 'payable',
+            $offer->stripe_payment_intent_id !== null => 'refund',
+            default => 'unavailable',
         };
     }
 }

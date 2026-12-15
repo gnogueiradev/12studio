@@ -379,8 +379,9 @@ encomenda. Onde se apagam ou anonimizam os dados pessoais de uma encomenda
 
 ## Depois do deploy (passos do dono)
 
-1. `php artisan migrate` (colunas novas em `checkouts` e `orders`, mais a
-   tabela das propostas de envio; tudo aditivo, conferir antes com `--pretend`).
+1. A migração corre sozinha no deploy (o Jenkins faz `db:backup` e
+   `migrate --force`): colunas novas em `checkouts` e `orders`, mais a tabela das
+   propostas de envio, tudo aditivo. Confirmar no log do deploy que correu.
 2. Em Definições → Estado da loja, conferir a lista de códigos postais de Gaia.
 3. Com as compras em `staff`, experimentar uma compra com morada de Gaia. Depois,
    ligar a opção para todos.

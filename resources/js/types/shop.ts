@@ -121,6 +121,8 @@ export type HandDeliveryData = {
     shippingCents: number;
     /** O mínimo que o Stripe cobra: sem portes, um código pode ficar abaixo. */
     minimumCents: number;
+    /** A partir de que subtotal o correio é grátis, para o rótulo do correio. */
+    freeAboveCents: number;
 } | null;
 
 export type CheckoutFormData = {

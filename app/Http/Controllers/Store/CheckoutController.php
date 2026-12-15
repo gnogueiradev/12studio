@@ -74,6 +74,8 @@ class CheckoutController extends Controller
                 'postalCodes' => $this->handDelivery->postalCodes(),
                 'shippingCents' => (int) config('shop.shipping.national_cents'),
                 'minimumCents' => Quote::MINIMUM_TOTAL_CENTS,
+                // O "(gratis a partir de ...)" do rotulo do correio.
+                'freeAboveCents' => (int) config('shop.shipping.free_above_cents'),
             ] : null,
             // Porque o Multibanco nao vai aparecer na pagina do Stripe, ou
             // null (MultibancoPolicy). O "Pagar" decide outra vez, com as

@@ -142,6 +142,11 @@ class OrderPresenter
 
         $digits = preg_replace('/\D+/', '', (string) $order->phone) ?? '';
 
+        // O indicativo escrito com 00 em vez do + (00351 912...).
+        if (str_starts_with($digits, '00')) {
+            $digits = substr($digits, 2);
+        }
+
         if ($digits === '') {
             return null;
         }

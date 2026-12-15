@@ -61,7 +61,7 @@ class PurchasePageTest extends TestCase
 
     public function test_after_payment_it_shows_the_order(): void
     {
-        $order = Order::factory()->paid()->create(['order_number' => '2026-0042']);
+        $order = Order::factory()->paid()->create(['order_number' => '2026-0042', 'subtotal_cents' => 1500, 'shipping_cents' => 450, 'total_cents' => 1950]);
         $checkout = $this->checkout(['order_id' => $order->id, 'status' => 'completed']);
 
         $this->open($checkout)->assertOk()->assertInertia(fn (Assert $page) => $page
@@ -89,6 +89,43 @@ class PurchasePageTest extends TestCase
         $this->open($checkout)->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('purchase.delivery', 'hand')
             ->where('purchase.contactPreference', 'whatsapp'));
+    }
+
+    public function test_a_hand_delivery_switched_to_ctt_shows_the_order_as_it_is_now(): void
+    {
+        // Comprada em mao (0 € de portes); depois o cliente pagou os portes
+        // da proposta e a encomenda passou a CTT.
+        $order = Order::factory()->paid()->create([
+            'delivery_method' => 'post',
+            'contact_preference' => 'phone',
+            'subtotal_cents' => 1500,
+            'shipping_cents' => 450,
+            'total_cents' => 1950,
+        ]);
+        $checkout = $this->checkout([
+            'order_id' => $order->id,
+            'status' => 'completed',
+            'delivery_method' => 'hand',
+            'shipping_cents' => 0,
+            'total_cents' => 1500,
+        ]);
+
+        $this->open($checkout)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('purchase.delivery', 'post')
+            ->where('purchase.contactPreference', null)
+            ->where('purchase.shippingCents', 450)
+            ->where('purchase.totalCents', 1950));
+    }
+
+    public function test_before_the_order_exists_the_frozen_purchase_is_shown(): void
+    {
+        $checkout = $this->checkout(['delivery_method' => 'hand', 'shipping_cents' => 0, 'total_cents' => 1500, 'customer' => ['name' => 'Ana', 'email' => 'ana@example.com', 'phone' => '912345678', 'nif' => null, 'contact_preference' => 'email']]);
+
+        $this->open($checkout)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('purchase.delivery', 'hand')
+            ->where('purchase.contactPreference', 'email')
+            ->where('purchase.shippingCents', 0)
+            ->where('purchase.totalCents', 1500));
     }
 
     public function test_a_posted_purchase_has_no_contact_preference(): void

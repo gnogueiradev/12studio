@@ -148,6 +148,8 @@ export default function OrdersShow({
     operations,
 }: Props) {
     const isPaid = order.paymentStatus === 'paid';
+    // A entrega em mão já feita: o bloco deixa de ser "a combinar".
+    const delivered = order.status === 'delivered';
 
     // Cancelada ou reembolsada não muda de valor. Espelha a guarda do
     // OrderService::setAdjustment — quem recusa continua a ser o servidor;
@@ -369,6 +371,61 @@ export default function OrdersShow({
                     </div>
                 </div>
 
+                {/* No topo: é o que falta fazer nesta encomenda. */}
+                {order.deliveryMethod === 'hand' && (
+                    <div className="flex flex-col gap-1 rounded-xl border border-gold/40 bg-secondary/50 p-4 text-sm">
+                        <p className="font-semibold">
+                            {delivered
+                                ? 'Entregue em mão'
+                                : 'Entrega em mão — a combinar'}
+                        </p>
+                        <p className="text-muted-foreground">
+                            {order.contactPreference === null ? (
+                                'O cliente não indicou como prefere ser contactado.'
+                            ) : (
+                                <>
+                                    Prefere{' '}
+                                    {CONTACT_PREFERENCE_LABELS[
+                                        order.contactPreference
+                                    ] ?? order.contactPreference}
+                                    :{' '}
+                                    {order.contactLink !== null ? (
+                                        <a
+                                            href={order.contactLink}
+                                            target={
+                                                order.contactPreference ===
+                                                'whatsapp'
+                                                    ? '_blank'
+                                                    : undefined
+                                            }
+                                            rel="noreferrer"
+                                            className="font-medium text-foreground underline underline-offset-4"
+                                        >
+                                            {order.contactPreference === 'email'
+                                                ? order.email
+                                                : order.phone}
+                                        </a>
+                                    ) : (
+                                        <>
+                                            sem esse contacto na encomenda
+                                            {[order.phone, order.email].filter(
+                                                Boolean,
+                                            ).length > 0 &&
+                                                ` (tem ${[
+                                                    order.phone,
+                                                    order.email,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')})`}
+                                        </>
+                                    )}
+                                </>
+                            )}
+                        </p>
+                        {!delivered && <ShippingOffer order={order} />}
+                    </div>
+                )}
+
                 {approvedQuote && (
                     <Card title="Orçamento aprovado">
                         <p className="text-sm text-muted-foreground">
@@ -519,58 +576,6 @@ export default function OrdersShow({
                         <AlertTriangle className="size-4 shrink-0" />O cliente
                         pagou mas o stock não pôde ser descontado. Resolver
                         manualmente antes de expedir.
-                    </div>
-                )}
-
-                {order.deliveryMethod === 'hand' && (
-                    <div className="flex flex-col gap-1 rounded-xl border border-gold/40 bg-secondary/50 p-4 text-sm">
-                        <p className="font-semibold">
-                            Entrega em mão — a combinar
-                        </p>
-                        <p className="text-muted-foreground">
-                            {order.contactPreference === null ? (
-                                'O cliente não indicou como prefere ser contactado.'
-                            ) : (
-                                <>
-                                    Prefere{' '}
-                                    {CONTACT_PREFERENCE_LABELS[
-                                        order.contactPreference
-                                    ] ?? order.contactPreference}
-                                    :{' '}
-                                    {order.contactLink !== null ? (
-                                        <a
-                                            href={order.contactLink}
-                                            target={
-                                                order.contactPreference ===
-                                                'whatsapp'
-                                                    ? '_blank'
-                                                    : undefined
-                                            }
-                                            rel="noreferrer"
-                                            className="font-medium text-foreground underline underline-offset-4"
-                                        >
-                                            {order.contactPreference === 'email'
-                                                ? order.email
-                                                : order.phone}
-                                        </a>
-                                    ) : (
-                                        <>
-                                            sem esse contacto na encomenda
-                                            {[order.phone, order.email].filter(
-                                                Boolean,
-                                            ).length > 0 &&
-                                                ` (tem ${[
-                                                    order.phone,
-                                                    order.email,
-                                                ]
-                                                    .filter(Boolean)
-                                                    .join(' · ')})`}
-                                        </>
-                                    )}
-                                </>
-                            )}
-                        </p>
-                        <ShippingOffer order={order} />
                     </div>
                 )}
 
