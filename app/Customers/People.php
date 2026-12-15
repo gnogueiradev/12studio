@@ -86,8 +86,9 @@ class People
      * para a pagina devolvida.
      *
      * Os filtros `customer_type`, `sales_channel` e `tag` so apanham quem tem
-     * ficha. O `sales_channel` e "tem pelo menos uma encomenda valida nesse
-     * canal", pelas encomendas que contam para os numeros da linha.
+     * ficha. O `sales_channel` e o dos Clientes de hoje: a ficha tem pelo
+     * menos uma encomenda nesse canal, em qualquer estado (so os numeros da
+     * linha contam as validas).
      *
      * Uma chave desconhecida ou um valor invalido dao InvalidArgumentException.
      *
@@ -250,7 +251,7 @@ class People
         $orders = DB::query()
             ->fromSub(
                 Purchases::validOrdersAllowingNoEmail()
-                    ->select(['id', 'user_id', 'email', 'customer_name', 'total_cents', 'created_at', 'sales_channel'])
+                    ->select(['id', 'user_id', 'email', 'customer_name', 'total_cents', 'created_at'])
                     ->toBase(),
                 'valid_orders',
             )
@@ -399,9 +400,14 @@ class People
         }
 
         if ($filters['sales_channel'] !== null) {
-            $query->whereNotNull('accounts.id')->whereIn(
-                'people.person_key',
-                $this->personOrders()->where('sales_channel', $filters['sales_channel'])->select('person_key'),
+            // Como os Clientes de hoje (`whereHas('orders')`): uma encomenda
+            // da ficha nesse canal, em qualquer estado.
+            $query->whereIn(
+                'account_users.id',
+                DB::table('orders')
+                    ->where('sales_channel', $filters['sales_channel'])
+                    ->whereNotNull('user_id')
+                    ->select('user_id'),
             );
         }
 

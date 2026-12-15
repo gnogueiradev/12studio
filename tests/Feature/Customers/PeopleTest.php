@@ -192,6 +192,15 @@ class PeopleTest extends TestCase
         $this->assertSame([], $this->keys(['sales_channel' => 'etsy']));
         $this->assertSame(['empresa@x.pt'], $this->keys(['tag' => 'vip']));
 
+        // O canal e o dos Clientes de hoje: qualquer encomenda da ficha nesse
+        // canal, em qualquer estado. So os numeros contam as validas.
+        $vinted = User::factory()->create(['email' => 'vinted@x.pt']);
+        Order::factory()->channel('vinted')->create(['user_id' => $vinted->id, 'email' => 'vinted@x.pt']);
+        $this->order('convidado.vinted@x.pt', ['sales_channel' => 'vinted']);
+
+        $this->assertSame(['vinted@x.pt'], $this->keys(['sales_channel' => 'vinted']));
+        $this->assertSame(0, $this->people()->list(['sales_channel' => 'vinted'], 1)->items()[0]->ordersCount);
+
         $row = $this->people()->list(['tag' => 'vip'], 1)->items()[0];
         $this->assertSame(['VIP'], $row->tags);
         $this->assertSame('empresa', $row->customerType);
