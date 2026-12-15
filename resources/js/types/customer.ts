@@ -52,6 +52,47 @@ export type PersonRow = {
     href: string;
 };
 
+/** A pessoa na ficha (`admin/clientes/show`): a linha da lista e mais. */
+export type PersonDetail = Omit<PersonRow, 'href'> & {
+    /** A chave das rotas por email (notas, exportar, apagar); null sem email. */
+    contactKey: string | null;
+    /** A língua guardada (a da inscrição, senão a da conta); null para quem existia antes das línguas. */
+    locale: string | null;
+    /** O dia em que a conta nasceu; null sem ficha. */
+    createdAt: string | null;
+    /** O canal mais frequente nas encomendas (qualquer estado); null sem encomendas. */
+    usualChannel: string | null;
+};
+
+/** A ficha (`users`) por trás da pessoa, só com ficha. */
+export type PersonAccount = {
+    id: number;
+    name: string;
+    phone: string | null;
+    nif: string | null;
+    adminNote: string | null;
+    address: {
+        line1: string;
+        line2: string | null;
+        postalCode: string;
+        city: string;
+        country: string;
+    } | null;
+};
+
+/** Uma encomenda da pessoa, de qualquer estado. */
+export type PersonOrder = {
+    id: number;
+    orderNumber: string;
+    status: string;
+    paymentStatus: string;
+    salesChannel: string;
+    totalCents: number;
+    createdAt: string | null;
+    /** A campanha ou automação de onde veio a compra. */
+    attribution: string | null;
+};
+
 export type CustomerDetail = {
     id: number;
     name: string;

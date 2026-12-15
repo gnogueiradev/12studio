@@ -134,9 +134,10 @@ export default function CustomersIndex({
     const [creating, setCreating] = useState(false);
 
     /*
-     * `?editar={id}` põe o modal de edição no URL (é para onde a linha de quem
-     * tem ficha aponta, até a ficha ter página própria), e é isso que o faz
-     * reabrir no cliente certo depois de gravar e sobreviver a uma recarga.
+     * `?editar={id}` põe o modal de edição no URL (as linhas levam à ficha,
+     * `admin.clientes.show`, mas o servidor ainda pode voltar aqui com ele),
+     * e é isso que o faz reabrir no cliente certo depois de gravar e
+     * sobreviver a uma recarga.
      *
      * O id é estado local e o cliente é uma prop: separá-los é o que impede o
      * modal de abrir com os dados do cliente anterior. O efeito abre o modal

@@ -594,7 +594,7 @@ class ContactPrivacyTest extends TestCase
         $this->actingAs($owner)
             ->withSession(['auth.password_confirmed_at' => time()])
             ->delete($url)
-            ->assertRedirect(route('admin.marketing.contacts.index'));
+            ->assertRedirect(route('admin.clientes.index'));
 
         $this->assertDatabaseMissing('newsletter_subscriptions', ['email' => 'ana@exemplo.pt']);
         $this->assertDatabaseHas('orders', ['order_number' => '2026-0042', 'email' => 'ana@exemplo.pt']);

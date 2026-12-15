@@ -134,7 +134,7 @@ class Contacts
                 ->first(),
             orders: Order::query()
                 ->whereRaw('lower(trim(email)) = ?', [$email])
-                ->select(['id', 'order_number', 'created_at', 'total_cents', 'status', 'payment_status', 'attribution_source_type', 'attribution_source_id'])
+                ->select(ContactProfile::ORDER_COLUMNS)
                 ->orderByDesc('created_at')
                 ->orderByDesc('id')
                 ->get(),

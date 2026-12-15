@@ -293,9 +293,9 @@ class CustomerIndexTest extends TestCase
             $this->assertStringNotContainsString('@', rawurldecode($row['href']));
 
             if ($row['userId'] === null) {
-                $this->assertStringStartsWith('/admin/marketing/contactos/', $row['href']);
+                $this->assertStringStartsWith('/admin/clientes/contacto/', $row['href']);
             } else {
-                $this->assertSame('/admin/clientes?editar='.$customer->id, $row['href']);
+                $this->assertSame('/admin/clientes/'.$customer->id, $row['href']);
             }
         }
     }

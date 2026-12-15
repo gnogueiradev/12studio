@@ -2,28 +2,21 @@
 
 namespace App\Http\Controllers\Admin\Marketing;
 
+use App\Http\Controllers\Admin\PersonController;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
-use App\Marketing\Attribution;
 use App\Marketing\ContactKey;
 use App\Marketing\ContactPrivacy;
-use App\Marketing\ContactRow;
 use App\Marketing\Contacts;
-use App\Models\ContactNote;
-use App\Models\Order;
-use App\Models\OutboundEmail;
 use App\Support\QueryText;
-use App\Support\ShortDate;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Inertia\Inertia;
-use Inertia\Response;
 
 /**
- * Os contactos no backoffice: a lista (`App\Marketing\Contacts`) e a ficha de
- * cada um. A ficha abre por uma `ContactKey`, nunca pelo email no URL.
+ * Os enderecos antigos dos Contactos (a lista e a ficha seguem para os
+ * Clientes) e os direitos do RGPD por email: exportar e apagar os dados de
+ * marketing. A pessoa vai por uma `ContactKey`, nunca pelo email no URL.
  */
 class ContactController extends Controller
 {
@@ -58,74 +51,13 @@ class ContactController extends Controller
         return redirect()->route('admin.clientes.index', $query, 301);
     }
 
-    public function show(Request $request, string $key): Response
+    /**
+     * A ficha dos Contactos passou para a ficha unica dos Clientes: o
+     * endereco antigo segue (301) para a da conta ou para a da chave.
+     */
+    public function show(string $key): RedirectResponse
     {
-        $profile = $this->contacts->find(ContactKey::decode($key));
-
-        abort_if($profile === null, 404);
-
-        $user = $profile->user;
-        $subscription = $profile->subscription;
-
-        return Inertia::render('admin/contactos/show', [
-            'contact' => [
-                ...$this->row($profile->row),
-                // A chave do URL, para as notas voltarem a esta mesma ficha.
-                'key' => $key,
-                // A lingua guardada (a da inscricao, senao a da conta), ou null.
-                'locale' => $profile->locale(),
-                'account' => $user === null ? null : [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'createdAt' => $user->created_at?->format('Y-m-d'),
-                ],
-            ],
-            'subscription' => $subscription === null ? null : [
-                'status' => $subscription->status,
-                'source' => $subscription->source,
-                'consentVersion' => $subscription->consent_version,
-                // Os temas que aceitou (os de uma v1: o resumo mensal).
-                'topics' => $subscription->topicList(),
-                'confirmedAt' => $subscription->confirmed_at?->format('Y-m-d H:i'),
-                'unsubscribedAt' => $subscription->unsubscribed_at?->format('Y-m-d H:i'),
-                'createdAt' => $subscription->created_at?->format('Y-m-d H:i'),
-            ],
-            'orders' => $profile->orders->map(fn (Order $order): array => [
-                'id' => $order->id,
-                'orderNumber' => $order->order_number,
-                'status' => $order->status,
-                'paymentStatus' => $order->payment_status,
-                'totalCents' => $order->total_cents,
-                'createdAt' => $order->created_at?->format('Y-m-d H:i'),
-                // De que campanha ou automacao veio a compra (ou null).
-                'attribution' => Attribution::label($order),
-            ])->all(),
-            'emails' => $profile->emails->map(fn (OutboundEmail $email): array => [
-                'id' => $email->id,
-                'family' => $email->family,
-                'kind' => $email->kind,
-                'status' => $email->status,
-                'skipReason' => $email->skip_reason,
-                'problem' => $email->problem,
-                'createdAt' => $email->created_at?->format('Y-m-d H:i'),
-                'sentAt' => $email->sent_at?->format('Y-m-d H:i'),
-                'clicks' => (int) $email->getAttribute('clicks_total'),
-                // O primeiro clique em qualquer link do email (null sem cliques).
-                'clickedAt' => is_string($first = $email->getAttribute('first_clicked_at'))
-                    ? CarbonImmutable::parse($first)->format('Y-m-d H:i')
-                    : null,
-            ])->all(),
-            'emailsLimit' => Contacts::PROFILE_EMAILS,
-            'notes' => $profile->notes->map(fn (ContactNote $note): array => [
-                'id' => $note->id,
-                'body' => $note->body,
-                // Null quando a conta do autor saiu.
-                'author' => $note->author?->name,
-                'createdAt' => $note->created_at?->format('Y-m-d H:i'),
-            ])->all(),
-            // Apagar e so do dono (a rota tambem o exige).
-            'canErase' => $request->user()?->isOwner() ?? false,
-        ]);
+        return redirect()->to(PersonController::urlForEmail(ContactKey::decode($key)), 301);
     }
 
     /**
@@ -163,25 +95,6 @@ class ContactController extends Controller
 
         $this->toast('Dados de marketing apagados. As encomendas ficam.');
 
-        return to_route('admin.marketing.contacts.index');
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function row(ContactRow $row): array
-    {
-        return [
-            'key' => ContactKey::encode($row->email),
-            'email' => $row->email,
-            'name' => $row->name,
-            'subscribed' => $row->subscribed,
-            'inCustomerBase' => $row->inCustomerBase,
-            'suppression' => $row->suppression,
-            'ordersCount' => $row->ordersCount,
-            'totalCents' => $row->totalCents,
-            'lastOrderAt' => $row->lastOrderAt?->format('Y-m-d H:i'),
-            'lastOrderAtShort' => ShortDate::of($row->lastOrderAt),
-        ];
+        return to_route('admin.clientes.index');
     }
 }

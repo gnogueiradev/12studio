@@ -1,34 +1,3 @@
-/**
- * Uma linha da lista de contactos (`App\Marketing\ContactRow`). A `key` é a
- * chave cifrada da ficha: o email nunca vai num URL.
- */
-export type ContactRow = {
-    key: string;
-    email: string;
-    /** O da conta; sem conta, o da encomenda paga mais recente. */
-    name: string | null;
-    /** Inscrição na newsletter confirmada. */
-    subscribed: boolean;
-    /** Na base do "cliente" (`App\Customers\CustomerBase`). */
-    inCustomerBase: boolean;
-    /** O motivo mais forte da supressão, ou null. */
-    suppression: string | null;
-    /** Só as pagas, nem canceladas nem reembolsadas. */
-    ordersCount: number;
-    /** Idem: o total das encomendas pagas. */
-    totalCents: number;
-    lastOrderAt: string | null;
-    /** "09 ago", já formatado pelo servidor. */
-    lastOrderAtShort: string | null;
-};
-
-export type ContactDetail = ContactRow & {
-    /** A língua guardada (a da inscrição, senão a da conta); null para quem existia antes das línguas. */
-    locale: string | null;
-    /** A conta de cliente com este email, se houver. */
-    account: { id: number; name: string; createdAt: string | null } | null;
-};
-
 /** A inscrição na newsletter, com a prova do consentimento. */
 export type ContactSubscription = {
     status: string;
@@ -39,18 +8,6 @@ export type ContactSubscription = {
     confirmedAt: string | null;
     unsubscribedAt: string | null;
     createdAt: string | null;
-};
-
-/** Uma encomenda do email, de qualquer estado. */
-export type ContactOrder = {
-    id: number;
-    orderNumber: string;
-    status: string;
-    paymentStatus: string;
-    totalCents: number;
-    createdAt: string | null;
-    /** A campanha ou automação de onde veio a compra. */
-    attribution: string | null;
 };
 
 /** Uma linha da caixa de saída (`outbound_emails`). */

@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/sheet';
 import { EMAIL_STATUS_TONES } from '@/lib/email-status';
 import { label } from '@/lib/options';
-import { show as contactShow } from '@/routes/admin/marketing/contacts';
+import { contact as personShow } from '@/routes/admin/clientes';
 import { index } from '@/routes/admin/marketing/emails';
 import type {
     SentEmailDetail,
@@ -172,7 +172,7 @@ export default function SentEmails({
                 <div>
                     {row.contactKey !== null ? (
                         <Link
-                            href={contactShow(row.contactKey)}
+                            href={personShow(row.contactKey)}
                             className="font-medium hover:underline"
                         >
                             {row.name ?? row.email}

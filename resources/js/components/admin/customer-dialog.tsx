@@ -35,6 +35,8 @@ type Props = {
     /** Null cria; um cliente edita. */
     editing: CustomerEditing | null;
     tagSuggestions: string[];
+    /** Aberto na ficha: o servidor volta a ela em vez de ir para a lista. */
+    from?: 'ficha';
 };
 
 /**
@@ -55,13 +57,15 @@ export function CustomerDialog({
     onOpenChange,
     editing,
     tagSuggestions,
+    from,
 }: Props) {
     /*
      * `after` diz ao servidor para onde ir depois de gravar. Viaja no próprio
      * formulário, e não em estado à parte, porque é isso que o `useForm`
      * submete — um `useState` paralelo teria de ser costurado ao payload na
      * submissão, e é aí que estas coisas se dessincronizam. A editar não
-     * existe: aí grava-se e fica-se na listagem.
+     * existe: aí grava-se e fica-se na listagem — ou na ficha, quando o
+     * `from` o diz (viaja no formulário pela mesma razão).
      */
     const {
         data,
@@ -72,9 +76,9 @@ export function CustomerDialog({
         errors,
         reset,
         clearErrors,
-    } = useForm<CustomerFormData & { after: string }>(
+    } = useForm<CustomerFormData & { after: string; from: string }>(
         editing === null
-            ? { ...EMPTY_CUSTOMER_FORM, after: 'list' }
+            ? { ...EMPTY_CUSTOMER_FORM, after: 'list', from: from ?? '' }
             : {
                   name: editing.customer.name,
                   email: editing.customer.email ?? '',
@@ -89,6 +93,7 @@ export function CustomerDialog({
                   city: editing.customer.city ?? '',
                   country: editing.customer.country,
                   after: 'list',
+                  from: from ?? '',
               },
     );
 

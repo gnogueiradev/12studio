@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Customers\AccountErasure;
+use App\Customers\CustomerEditing;
 use App\Customers\People;
 use App\Customers\PersonRow;
 use App\Http\Controllers\Controller;
@@ -10,7 +11,6 @@ use App\Http\Requests\AdminActionRequest;
 use App\Http\Requests\Customer\StoreCustomerRequest;
 use App\Http\Requests\Customer\UpdateCustomerRequest;
 use App\Marketing\ContactKey;
-use App\Models\Address;
 use App\Models\Order;
 use App\Models\Tag;
 use App\Models\User;
@@ -27,9 +27,9 @@ use Inertia\Response;
 /**
  * Cliente = User::scopeCustomers() (nem admin nem equipa).
  *
- * Nao ha paginas de formulario: criar e editar acontecem os dois no modal da
- * listagem, como nos produtos. O formulario e o historico de encomendas, que
- * antes partilhavam a pagina `edit`, sao agora os dois separadores do modal.
+ * A lista e a de pessoas (`People`); cada pessoa tem a sua ficha
+ * (`PersonController`). Criar e editar acontecem os dois no modal
+ * (`CustomerDialog`), aberto na lista ou na ficha.
  */
 class CustomerController extends Controller
 {
@@ -147,18 +147,15 @@ class CustomerController extends Controller
             'lastOrderAt' => $row->lastOrderAt?->format('Y-m-d H:i'),
             'lastOrderAtShort' => ShortDate::of($row->lastOrderAt),
             'href' => $row->userId === null
-                ? route('admin.marketing.contacts.show', ContactKey::encode($row->key), false)
+                ? route('admin.clientes.contact', ContactKey::encode($row->key), false)
                 : $this->recordHref($row->userId),
         ];
     }
 
-    /**
-     * Para onde leva a linha de quem tem ficha. Ate a ficha ter pagina propria
-     * (`admin.clientes.show`), e o modal de editar, por `?editar`.
-     */
+    /** Para onde leva a linha de quem tem ficha: a ficha, pelo id. */
     private function recordHref(int $userId): string
     {
-        return route('admin.clientes.index', ['editar' => $userId], false);
+        return route('admin.clientes.show', $userId, false);
     }
 
     /**
@@ -171,8 +168,8 @@ class CustomerController extends Controller
      *
      * O modal pede-o com um recarregamento parcial (`only: ['editing']`). O
      * parametro fica no URL de proposito: e o que faz o modal reabrir no
-     * cliente certo depois de gravar, e o que torna `/admin/clientes?editar=7`
-     * um endereco que se pode partilhar. Mesmo mecanismo dos produtos.
+     * cliente certo depois de gravar. Mesmo mecanismo dos produtos. As linhas
+     * da lista ja nao levam aqui (levam a ficha), mas o "Novo cliente" sim.
      *
      * @return array<string, mixed>|null
      */
@@ -184,52 +181,9 @@ class CustomerController extends Controller
             return null;
         }
 
-        $customer = User::query()
-            ->customers()
-            ->with(['addresses', 'tags'])
-            ->find((int) $id);
+        $customer = User::query()->customers()->find((int) $id);
 
-        if ($customer === null) {
-            return null;
-        }
-
-        // Da coleccao, nao do builder: um cliente pode nao ter morada.
-        $address = $customer->addresses->first();
-
-        return [
-            'customer' => [
-                'id' => $customer->id,
-                'name' => $customer->name,
-                'email' => $customer->email,
-                'customerType' => $customer->customer_type,
-                'phone' => $customer->phone,
-                'nif' => $customer->nif,
-                'adminNote' => $customer->admin_note,
-                // Nomes e nao ids: o TagInput nunca soube o que e uma chave
-                // primaria, e e isso que o torna reutilizavel aqui sem tocar
-                // numa linha do componente.
-                'tags' => $customer->tags->pluck('name')->all(),
-                ...$this->addressFields($address),
-                'createdAt' => $customer->created_at?->format('Y-m-d'),
-                'canDelete' => ! $customer->orders()->exists(),
-                // Apagar a pedido do cliente (RGPD) e so do dono, como o
-                // apagamento dos contactos.
-                'canErase' => $request->user()?->isOwner() ?? false,
-            ],
-            'orders' => $customer->orders()
-                ->orderByDesc('created_at')
-                ->get()
-                ->map(fn (Order $order): array => [
-                    'id' => $order->id,
-                    'orderNumber' => $order->order_number,
-                    'status' => $order->status,
-                    'paymentStatus' => $order->payment_status,
-                    'salesChannel' => $order->sales_channel,
-                    'totalCents' => $order->total_cents,
-                    'createdAt' => $order->created_at?->format('Y-m-d'),
-                ])
-                ->all(),
-        ];
+        return $customer === null ? null : CustomerEditing::payload($customer, $request->user());
     }
 
     public function store(StoreCustomerRequest $request): RedirectResponse
@@ -243,7 +197,12 @@ class CustomerController extends Controller
         // (fica onde estava, a ver o cliente novo na tabela) ou 'order' (a
         // checkbox "Criar encomenda a seguir" — a encomenda manual tem o seu
         // proprio seletor de cliente). Sem indicacao nenhuma, reabre o modal no
-        // cliente acabado de criar, para lhe acabar a ficha.
+        // cliente acabado de criar, para lhe acabar a ficha. Da ficha
+        // (`from=ficha`) volta-se a ela.
+        if ($this->fromProfile($request)) {
+            return back();
+        }
+
         return match (QueryText::input($request, 'after')) {
             'order' => to_route('admin.encomendas.create'),
             'list' => to_route('admin.clientes.index'),
@@ -259,7 +218,14 @@ class CustomerController extends Controller
 
         $this->toast('Cliente atualizado.');
 
-        return to_route('admin.clientes.index');
+        // Editado na ficha (`from=ficha`): fica-se nela.
+        return $this->fromProfile($request) ? back() : to_route('admin.clientes.index');
+    }
+
+    /** O modal foi aberto na ficha da pessoa, e nao na lista. */
+    private function fromProfile(Request $request): bool
+    {
+        return QueryText::input($request, 'from') === 'ficha';
     }
 
     /**
@@ -325,24 +291,6 @@ class CustomerController extends Controller
             'recurring' => $customers()->has('orders', '>=', 2)->count(),
             'newThisMonth' => $customers()->where('created_at', '>=', CarbonImmutable::now()->startOfMonth())->count(),
             'averagePaidCents' => $paidTotals->isEmpty() ? 0 : (int) round($paidTotals->avg()),
-        ];
-    }
-
-    /**
-     * Um cliente pode nao ter morada — no backoffice cria-se um cliente so com
-     * o nome. O formulario recebe sempre as mesmas chaves, vazias quando nao
-     * ha.
-     *
-     * @return array<string, string|null>
-     */
-    private function addressFields(?Address $address): array
-    {
-        return [
-            'line1' => $address?->line1,
-            'line2' => $address?->line2,
-            'postalCode' => $address?->postal_code,
-            'city' => $address?->city,
-            'country' => $address === null ? 'PT' : $address->country,
         ];
     }
 

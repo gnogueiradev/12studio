@@ -189,11 +189,11 @@ class AbandonedCartPageTest extends TestCase
         }
 
         // A chave e cifrada de forma aleatoria: compara-se o que ela guarda.
-        $prefix = route('admin.marketing.contacts.show', 'KEY');
+        $prefix = route('admin.clientes.contact', 'KEY');
         $prefix = substr($prefix, 0, -3);
         $this->assertStringStartsWith($prefix, (string) $links['conhecida@x.pt']);
         $this->assertSame('conhecida@x.pt', ContactKey::decode(substr((string) $links['conhecida@x.pt'], strlen($prefix))));
         $this->assertNull($links['desconhecida@x.pt']);
-        $this->assertSame(route('admin.clientes.index', ['editar' => $customer->id]), $links['cliente@x.pt']);
+        $this->assertSame(route('admin.clientes.show', $customer), $links['cliente@x.pt']);
     }
 }

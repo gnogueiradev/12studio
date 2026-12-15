@@ -36,7 +36,7 @@ import {
 import { label } from '@/lib/options';
 import { postJson } from '@/lib/post-json';
 import { cn } from '@/lib/utils';
-import { index as clientes } from '@/routes/admin/clientes';
+import { show as showCustomer } from '@/routes/admin/clientes';
 import {
     ajuste,
     detalhes,
@@ -784,15 +784,8 @@ export default function OrdersShow({
 
                             {order.customerId !== null && (
                                 <div className="flex gap-2 print:hidden">
-                                    {/*
-                                     * A ficha do cliente não é uma página: o
-                                     * `?editar` leva à listagem com o modal
-                                     * aberto no cliente certo.
-                                     */}
                                     <Link
-                                        href={clientes({
-                                            query: { editar: order.customerId },
-                                        })}
+                                        href={showCustomer(order.customerId)}
                                         className="flex-1 rounded-lg border border-border/60 px-2.5 py-2 text-center text-[13px] transition-colors hover:bg-secondary/60"
                                     >
                                         Ver cliente

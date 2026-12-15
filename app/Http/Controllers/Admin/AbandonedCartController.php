@@ -126,11 +126,11 @@ class AbandonedCartController extends Controller
     private function personHref(AbandonedRow $row, array $known): ?string
     {
         if ($row->userId !== null) {
-            return route('admin.clientes.index', ['editar' => $row->userId]);
+            return route('admin.clientes.show', $row->userId);
         }
 
         if ($row->email !== null && isset($known[$row->email])) {
-            return route('admin.marketing.contacts.show', ContactKey::encode($row->email));
+            return route('admin.clientes.contact', ContactKey::encode($row->email));
         }
 
         return null;
