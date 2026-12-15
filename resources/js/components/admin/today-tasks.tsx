@@ -73,7 +73,7 @@ export function TodayTasks({
                               ? 'Entrega em mão por combinar'
                               : 'Entregas em mão por combinar',
                       action: 'Ver encomendas',
-                      href: ordersIndex(),
+                      href: ordersIndex({ query: { delivery: 'hand' } }),
                   },
               ]
             : []),
@@ -88,7 +88,7 @@ export function TodayTasks({
                               ? 'Parada à espera do cliente'
                               : 'Paradas à espera do cliente',
                       action: 'Ver encomendas',
-                      href: ordersIndex(),
+                      href: ordersIndex({ query: { delivery: 'hand' } }),
                   },
               ]
             : []),

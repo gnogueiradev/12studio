@@ -49,6 +49,43 @@ class OrderIndexTest extends TestCase
                 ->where('filters.sales_channel', 'vinted'));
     }
 
+    public function test_the_delivery_filter_shows_only_hand_deliveries(): void
+    {
+        Order::factory()->create(['customer_name' => 'Em mao', 'delivery_method' => Order::DELIVERY_HAND]);
+        Order::factory()->create(['customer_name' => 'Correio', 'delivery_method' => Order::DELIVERY_POST]);
+        // Encomendas de antes da entrega em mao nao tem forma gravada: sao correio.
+        Order::factory()->create(['customer_name' => 'Antiga', 'delivery_method' => null]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.encomendas.index', ['delivery' => 'hand']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('orders.data', 1)
+                ->where('orders.data.0.customerName', 'Em mao')
+                ->where('filters.delivery', 'hand'));
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.encomendas.index', ['delivery' => 'post']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('orders.data', 2)
+                ->where('filters.delivery', 'post'));
+    }
+
+    public function test_the_delivery_filter_counts_the_status_chips_and_ignores_unknown_values(): void
+    {
+        Order::factory()->create(['status' => 'paid', 'delivery_method' => Order::DELIVERY_HAND]);
+        Order::factory()->create(['status' => 'paid', 'delivery_method' => Order::DELIVERY_POST]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.encomendas.index', ['delivery' => 'hand']))
+            ->assertInertia(fn (Assert $page) => $page->where('statusCounts.paid', 1));
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.encomendas.index', ['delivery' => 'drone']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('orders.data', 2)
+                ->where('filters.delivery', ''));
+    }
+
     public function test_search_matches_the_order_number(): void
     {
         $order = Order::factory()->create();

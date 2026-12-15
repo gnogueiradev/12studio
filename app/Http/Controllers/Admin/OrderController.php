@@ -57,6 +57,11 @@ class OrderController extends Controller
             // A fonte do link (utm_source: `fb`, `ig`, `instagram`...), para
             // saber que encomendas vieram de que anuncio.
             'utm_source' => QueryText::query($request, 'utm_source', ''),
+            // Forma de entrega: `hand` (em mão) ou `post` (correio, que inclui as
+            // encomendas antigas sem forma gravada). Outro valor = sem filtro.
+            'delivery' => in_array($delivery = QueryText::query($request, 'delivery', ''), [Order::DELIVERY_HAND, Order::DELIVERY_POST], true)
+                ? $delivery
+                : '',
         ];
 
         // Base com todos os filtros MENOS o estado. As chips de estado contam
@@ -67,6 +72,10 @@ class OrderController extends Controller
             ->when($filters['payment_status'] !== '', fn ($query) => $query->where('payment_status', $filters['payment_status']))
             ->when($filters['sales_channel'] !== '', fn ($query) => $query->where('sales_channel', $filters['sales_channel']))
             ->when($filters['utm_source'] !== '', fn ($query) => $query->where('utm_source', $filters['utm_source']))
+            ->when($filters['delivery'] === Order::DELIVERY_HAND, fn ($query) => $query->where('delivery_method', Order::DELIVERY_HAND))
+            ->when($filters['delivery'] === Order::DELIVERY_POST, fn ($query) => $query->where(
+                fn ($inner) => $inner->whereNull('delivery_method')->orWhere('delivery_method', '!=', Order::DELIVERY_HAND),
+            ))
             ->when($filters['search'] !== '', fn ($query) => $query->where(function ($inner) use ($filters): void {
                 SearchText::whereLike($inner, 'order_number', $filters['search']);
                 SearchText::orWhereLike($inner, 'customer_name', $filters['search']);

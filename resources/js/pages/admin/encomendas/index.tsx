@@ -48,6 +48,8 @@ type Filters = {
     tag: string;
     /** O `utm_source` (fb, ig, instagram...), ou '' sem filtro. */
     utm_source: string;
+    /** `hand` (em mão), `post` (correio), ou '' sem filtro. */
+    delivery: string;
 };
 
 type Props = {
@@ -344,6 +346,26 @@ export default function OrdersIndex({
                                     {channel.label}
                                 </SelectItem>
                             ))}
+                        </SelectContent>
+                    </Select>
+
+                    <Select
+                        value={filters.delivery || ALL}
+                        onValueChange={(value) =>
+                            applyFilters({
+                                delivery: value === ALL ? '' : value,
+                            })
+                        }
+                    >
+                        <SelectTrigger className="w-40" aria-label="Entrega">
+                            <SelectValue placeholder="Entrega" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={ALL}>
+                                Todas as entregas
+                            </SelectItem>
+                            <SelectItem value="hand">Em mão</SelectItem>
+                            <SelectItem value="post">Correio</SelectItem>
                         </SelectContent>
                     </Select>
 
