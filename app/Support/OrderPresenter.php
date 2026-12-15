@@ -10,11 +10,11 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemStatusHistory;
 use App\Models\OrderStatusHistory;
+use App\Shop\Personalization\PersonalizationDisplay;
 use App\Shop\ShippingSwitchOffers;
 use App\Stripe\StripeCheckout;
 use App\Stripe\StripeClient;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Str;
 
 /**
  * Traduz uma encomenda para a forma que as paginas Inertia consomem
@@ -340,18 +340,8 @@ class OrderPresenter
      */
     public static function personalization(OrderItem $item): array
     {
-        $entries = [];
-
-        foreach ($item->personalization ?? [] as $key => $value) {
-            $entries[] = [
-                'label' => Str::of((string) $key)->replace('_', ' ')->ucfirst()->value(),
-                'value' => is_scalar($value)
-                    ? (string) $value
-                    : (json_encode($value, JSON_UNESCAPED_UNICODE) ?: ''),
-            ];
-        }
-
-        return $entries;
+        // A variante traz tambem o produto apagado (Variant::product e withTrashed).
+        return PersonalizationDisplay::pairs($item->variant?->product, $item->personalization ?? [], 'pt');
     }
 
     /**

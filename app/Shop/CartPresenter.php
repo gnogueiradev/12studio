@@ -5,6 +5,7 @@ namespace App\Shop;
 use App\Gifts\GiftOffer;
 use App\Models\Cart;
 use App\Models\Variant;
+use App\Shop\Personalization\PersonalizationDisplay;
 use App\Store\ProductDetail;
 use App\Support\LocalizedUrl;
 
@@ -160,22 +161,6 @@ final class CartPresenter
      */
     private static function personalization(QuoteLine $line, string $locale): array
     {
-        $labels = [];
-
-        foreach ($line->variant->product->personalizationFieldList() as $field) {
-            $translated = $field['label_i18n'][$locale] ?? null;
-
-            $labels[(string) $field['key']] = is_string($translated) && $translated !== ''
-                ? $translated
-                : (is_string($field['label'] ?? null) ? $field['label'] : (string) $field['key']);
-        }
-
-        $pairs = [];
-
-        foreach ($line->personalization ?? [] as $key => $value) {
-            $pairs[] = ['label' => $labels[$key] ?? (string) $key, 'value' => (string) $value];
-        }
-
-        return $pairs;
+        return PersonalizationDisplay::pairs($line->variant->product, $line->personalization ?? [], $locale);
     }
 }

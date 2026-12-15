@@ -271,6 +271,11 @@ function SummaryLine({ line }: { line: CartLine }) {
                         <span className="text-foreground">{field.value}</span>
                     </p>
                 ))}
+                {line.personalization.length > 0 && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        {t('checkout.check_personalization')}
+                    </p>
+                )}
             </div>
             <p className="shrink-0 text-sm font-medium">
                 {line.isGift ? t('cart.gift.free') : price(line.lineCents)}

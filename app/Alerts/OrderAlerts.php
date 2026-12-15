@@ -5,7 +5,9 @@ namespace App\Alerts;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\User;
+use App\Shop\Personalization\PersonalizationDisplay;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -263,8 +265,14 @@ class OrderAlerts
 
     private function itemLines(Order $order): string
     {
-        return $order->items()->get()
-            ->map(fn (OrderItem $item): string => "{$item->qty}× {$this->itemName($item)}")
+        return $order->items()->with('variant.product')->get()
+            ->map(fn (OrderItem $item): string => collect([
+                "{$item->qty}× {$this->itemName($item)}",
+                ...array_map(
+                    fn (array $pair): string => '  ↳ '.$pair['label'].': '.Str::limit($pair['value'], 100),
+                    PersonalizationDisplay::pairs($item->variant?->product, $item->personalization ?? [], 'pt'),
+                ),
+            ])->implode("\n"))
             ->implode("\n");
     }
 

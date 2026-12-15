@@ -5,6 +5,7 @@ namespace Tests\Feature\Alerts;
 use App\Alerts\AlertChannel;
 use App\Alerts\OrderAlerts;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\OrderService;
@@ -78,6 +79,25 @@ class OrderAlertsTest extends TestCase
 
         $this->assertNoCustomerData($text);
         $this->assertSame(route('admin.encomendas.show', $order), $embed['url']);
+    }
+
+    public function test_it_lists_personalization_under_each_item(): void
+    {
+        $product = Product::factory()->create(['personalization_fields' => [
+            ['key' => 'nome', 'label' => 'Nome a gravar', 'type' => 'text', 'required' => false],
+        ]]);
+        $variant = Variant::factory()->for($product)->create();
+        $order = $this->manualOrder();
+        $order->items()->update(['variant_id' => $variant->id, 'personalization' => json_encode(['nome' => 'Mariana', 'etsy_note' => str_repeat('x', 300)])]);
+        $this->fakeDiscord();
+
+        app(OrderAlerts::class)->created($order->refresh(), null);
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::ORDERS, "Nova encomenda {$order->order_number}"));
+        $this->assertStringContainsString('2× Vaso Geo (M)', $text);
+        $this->assertStringContainsString('↳ Nome a gravar: Mariana', $text);
+        $this->assertStringContainsString('↳ Etsy note: '.str_repeat('x', 100).'...', $text);
+        $this->assertStringNotContainsString(str_repeat('x', 101), $text);
     }
 
     public function test_a_hand_delivery_alert_says_how_to_contact(): void

@@ -477,6 +477,7 @@ return [
     'checkout' => [
         'title' => 'Finalizar compra',
         'back' => 'Voltar ao carrinho',
+        'check_personalization' => 'Confere o texto: a peça é feita tal como escreveste.',
         'details' => 'Os teus dados',
         'address' => 'Morada de envio',
         'name' => 'Nome',

@@ -69,7 +69,7 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
             with: [
                 // O dinheiro e os nomes dos produtos (ProductNames) na lingua do email.
                 'mailLocale' => $this->mailLocale(),
-                'order' => $this->order->loadMissing('items'),
+                'order' => $this->order->loadMissing('items.variant.product'),
                 'intro' => $prose['intro'],
                 'outro' => $prose['outro'],
                 // Uma introducao sem o numero (ou apagada) nao o tira do email.

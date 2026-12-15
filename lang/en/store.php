@@ -469,6 +469,7 @@ return [
     'checkout' => [
         'title' => 'Checkout',
         'back' => 'Back to cart',
+        'check_personalization' => 'Check the text: the piece is made exactly as you wrote it.',
         'details' => 'Your details',
         'address' => 'Shipping address',
         'name' => 'Full name',

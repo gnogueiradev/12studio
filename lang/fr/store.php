@@ -469,6 +469,7 @@ return [
     'checkout' => [
         'title' => 'Finaliser la commande',
         'back' => 'Retour au panier',
+        'check_personalization' => 'Vérifie le texte : la pièce est faite exactement comme tu l\'as écrit.',
         'details' => 'Tes coordonnées',
         'address' => 'Adresse de livraison',
         'name' => 'Nom',

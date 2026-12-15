@@ -469,6 +469,7 @@ return [
     'checkout' => [
         'title' => 'Finalizar compra',
         'back' => 'Volver al carrito',
+        'check_personalization' => 'Revisa el texto: la pieza se hace tal como lo has escrito.',
         'details' => 'Tus datos',
         'address' => 'Dirección de envío',
         'name' => 'Nombre',
