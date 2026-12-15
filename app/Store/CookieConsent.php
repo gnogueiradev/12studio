@@ -2,6 +2,7 @@
 
 namespace App\Store;
 
+use App\Marketing\MetaPixel;
 use App\Marketing\ViewTracking;
 use App\Models\CookieConsentLog;
 use Illuminate\Http\Request;
@@ -17,6 +18,9 @@ use Symfony\Component\HttpFoundation\Cookie;
  *
  *   media           — os videos do YouTube e do Vimeo dos blocos de video.
  *                     Sem ela o iframe nem carrega (blocks/video.tsx).
+ *   marketing       — o Pixel da Meta e a Conversions API (App\Marketing\MetaPixel).
+ *                     So e oferecida com o META_PIXEL_ID posto; sem ela o
+ *                     script nao carrega e o servidor nao manda nada.
  *   personalization — o registo das pecas que um cliente com sessao ve (o
  *                     "Viu e nao comprou"). So e oferecida com o interruptor
  *                     ViewTracking ligado; sem ela nada se regista.
@@ -41,6 +45,8 @@ final class CookieConsent
 
     public const PERSONALIZATION = 'personalization';
 
+    public const MARKETING = 'marketing';
+
     /** De onde veio a escolha: o aviso, o painel ou o botao de um video. */
     public const ACTIONS = ['accept_all', 'reject_all', 'custom', 'video'];
 
@@ -58,6 +64,12 @@ final class CookieConsent
 
         if ($this->tracking->enabled()) {
             $offered[] = self::PERSONALIZATION;
+        }
+
+        // Uma categoria nova nas oferecidas volta a mostrar o aviso a quem ja
+        // tinha escolhido (prop()): nao e preciso subir a VERSION.
+        if (MetaPixel::enabled()) {
+            $offered[] = self::MARKETING;
         }
 
         return $offered;
@@ -172,7 +184,7 @@ final class CookieConsent
      */
     private static function clean(array $values): array
     {
-        $known = [self::MEDIA, self::PERSONALIZATION];
+        $known = [self::MEDIA, self::PERSONALIZATION, self::MARKETING];
 
         return array_values(array_unique(array_filter(
             $values,

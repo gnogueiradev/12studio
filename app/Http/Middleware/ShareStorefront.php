@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Marketing\MetaPixel;
 use App\Models\Category;
 use App\Services\StoreMenus;
 use App\Services\StoreSettings;
@@ -75,6 +76,9 @@ class ShareStorefront
             // O aviso de cookies: se este visitante ja escolheu, o que aceitou
             // e as categorias que a loja tem hoje (App\Store\CookieConsent).
             'cookies' => app(CookieConsent::class)->prop(request()),
+            // O Pixel da Meta (null = desligado). So carrega com a categoria
+            // `marketing` aceite (resources/js/lib/meta-pixel.ts).
+            'metaPixelId' => MetaPixel::pixelId(),
         ]);
     }
 

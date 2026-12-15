@@ -2,6 +2,7 @@
 
 use App\Alerts\SystemAlerts;
 use App\Http\Middleware\CanonicalHost;
+use App\Http\Middleware\CaptureCampaignOrigin;
 use App\Http\Middleware\CloudflareClientIp;
 use App\Http\Middleware\EndStaleCustomerSession;
 use App\Http\Middleware\EnsureAccountUsable;
@@ -130,7 +131,9 @@ return Application::configure(basePath: dirname(__DIR__))
             ];
         }, subdomains: false);
 
-        $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
+        // `_fbp`/`_fbc`: escritos pelo Pixel da Meta no browser (com consentimento),
+        // nunca pelo Laravel; encriptados nao se liam (App\Marketing\MetaPixel).
+        $middleware->encryptCookies(except: ['appearance', 'sidebar_state', '_fbp', '_fbc']);
 
         // O AddLinkHeadersForPreloadedAssets do starter kit NAO entra aqui: punha
         // num unico header `Link` os 26 assets que o Vite pre-carrega, 2 439
@@ -188,6 +191,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'login-gate' => EnsureLoginGate::class,
             // Montra fechada -> "em breve" (o admin passa, em pre-visualizacao).
             'store.open' => EnsureStoreOpen::class,
+            'store.campaign' => CaptureCampaignOrigin::class,
             // Carrinho e compra: 404 enquanto as compras estao desligadas.
             'shop.open' => EnsureShopOpen::class,
             // A area do cliente: desativado ou passado a equipa, sai da guarda `customer`.

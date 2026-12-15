@@ -37,6 +37,7 @@ class OrdersListTool extends StudioTool
             'from' => $schema->string()->description('Data inicial (AAAA-MM-DD), inclusive.'),
             'to' => $schema->string()->description('Data final (AAAA-MM-DD), inclusive.'),
             'search' => $schema->string()->max(50)->description('Parte do número da encomenda.'),
+            'utm_source' => $schema->string()->max(100)->description('Só encomendas da loja que chegaram por links com este utm_source (ex.: fb, ig, instagram).'),
             ...$this->paginationSchema($schema),
         ];
     }
@@ -50,6 +51,7 @@ class OrdersListTool extends StudioTool
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'search' => ['nullable', 'string', 'max:50'],
+            'utm_source' => ['nullable', 'string', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:'.self::PER_PAGE_MAX],
         ]);
@@ -62,6 +64,7 @@ class OrdersListTool extends StudioTool
             ->when(isset($filters['payment_status']), fn (Builder $query) => $query->where('payment_status', $filters['payment_status']))
             ->when(isset($filters['sales_channel']), fn (Builder $query) => $query->where('sales_channel', $filters['sales_channel']))
             ->when(isset($filters['from']), fn (Builder $query) => $query->whereDate('created_at', '>=', $filters['from']))
+            ->when(isset($filters['utm_source']), fn (Builder $query) => $query->where('utm_source', $filters['utm_source']))
             ->when(isset($filters['to']), fn (Builder $query) => $query->whereDate('created_at', '<=', $filters['to']))
             // So o numero: procurar por nome ou email daria ao modelo uma forma
             // de confirmar dados pessoais que a resposta nao mostra.

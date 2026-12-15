@@ -46,6 +46,8 @@ type Filters = {
     sales_channel: string;
     /** Slug da etiqueta, ou '' sem filtro. */
     tag: string;
+    /** O `utm_source` (fb, ig, instagram...), ou '' sem filtro. */
+    utm_source: string;
 };
 
 type Props = {
@@ -57,6 +59,8 @@ type Props = {
     draftsCount: number;
     /** Só as que alguma encomenda usa — as outras dariam zero resultados. */
     tagOptions: Option[];
+    /** Os `utm_source` que alguma encomenda tem. */
+    utmSourceOptions: string[];
     /** Há loja da Etsy ligada de onde importar. */
     etsyConnected: boolean;
 };
@@ -84,6 +88,7 @@ export default function OrdersIndex({
     statusCounts,
     draftsCount,
     tagOptions,
+    utmSourceOptions,
     etsyConnected,
 }: Props) {
     const [search, setSearch] = useState(filters.search);
@@ -174,7 +179,11 @@ export default function OrdersIndex({
             key: 'channel',
             header: 'Canal',
             className: 'text-muted-foreground',
-            cell: (order) => label(SALES_CHANNELS, order.salesChannel),
+            // Com origem de um link (UTMs), a fonte ao lado: "Site · ig".
+            cell: (order) =>
+                order.utmSource
+                    ? `${label(SALES_CHANNELS, order.salesChannel)} · ${order.utmSource}`
+                    : label(SALES_CHANNELS, order.salesChannel),
         },
         {
             key: 'payment',
@@ -332,6 +341,31 @@ export default function OrdersIndex({
                             ))}
                         </SelectContent>
                     </Select>
+
+                    {utmSourceOptions.length > 0 && (
+                        <Select
+                            value={filters.utm_source || ALL}
+                            onValueChange={(value) =>
+                                applyFilters({
+                                    utm_source: value === ALL ? '' : value,
+                                })
+                            }
+                        >
+                            <SelectTrigger className="w-40">
+                                <SelectValue placeholder="Origem" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value={ALL}>
+                                    Todas as origens
+                                </SelectItem>
+                                {utmSourceOptions.map((source) => (
+                                    <SelectItem key={source} value={source}>
+                                        {source}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    )}
 
                     <TagFilter
                         value={filters.tag}

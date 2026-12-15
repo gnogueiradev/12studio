@@ -83,6 +83,11 @@ const COOKIES: Record<'necessary' | CookieCategory, CookieRow[]> = {
         { name: 'Vimeo', purpose: 'vimeo', lasts: 'third' },
     ],
     personalization: [{ purpose: 'views', lasts: '90d' }],
+    marketing: [
+        { name: '_fbp', purpose: 'fbp', lasts: '90d' },
+        { name: '_fbc', purpose: 'fbc', lasts: '90d' },
+        { name: 'Meta', purpose: 'meta', lasts: 'third' },
+    ],
 };
 
 /**

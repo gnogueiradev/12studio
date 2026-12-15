@@ -54,6 +54,9 @@ class OrderController extends Controller
             'payment_status' => QueryText::query($request, 'payment_status', ''),
             'sales_channel' => QueryText::query($request, 'sales_channel', ''),
             'tag' => QueryText::query($request, 'tag', ''),
+            // A fonte do link (utm_source: `fb`, `ig`, `instagram`...), para
+            // saber que encomendas vieram de que anuncio.
+            'utm_source' => QueryText::query($request, 'utm_source', ''),
         ];
 
         // Base com todos os filtros MENOS o estado. As chips de estado contam
@@ -63,6 +66,7 @@ class OrderController extends Controller
         $scoped = fn () => Order::query()
             ->when($filters['payment_status'] !== '', fn ($query) => $query->where('payment_status', $filters['payment_status']))
             ->when($filters['sales_channel'] !== '', fn ($query) => $query->where('sales_channel', $filters['sales_channel']))
+            ->when($filters['utm_source'] !== '', fn ($query) => $query->where('utm_source', $filters['utm_source']))
             ->when($filters['search'] !== '', fn ($query) => $query->where(function ($inner) use ($filters): void {
                 SearchText::whereLike($inner, 'order_number', $filters['search']);
                 SearchText::orWhereLike($inner, 'customer_name', $filters['search']);
@@ -103,6 +107,8 @@ class OrderController extends Controller
                 'status' => $order->status,
                 'paymentStatus' => $order->payment_status,
                 'salesChannel' => $order->sales_channel,
+                'utmSource' => $order->utm_source,
+                'utmCampaign' => $order->utm_campaign,
                 'totalCents' => $order->total_cents,
                 'stockIssue' => $order->stock_issue,
                 'itemsCount' => $order->items->count(),
@@ -121,6 +127,14 @@ class OrderController extends Controller
                 ->where('created_by_user_id', $request->user()?->getKey())
                 ->count(),
             'tagOptions' => $this->tagService->optionsFor(Tag::SCOPE_ORDER),
+            // So as fontes que alguma encomenda tem: as outras dariam zero.
+            'utmSourceOptions' => Order::query()
+                ->whereNotNull('utm_source')
+                ->distinct()
+                ->orderBy('utm_source')
+                ->limit(50)
+                ->pluck('utm_source')
+                ->all(),
             // Ha loja da Etsy de onde importar? (O botao "Importar da Etsy".)
             'etsyConnected' => (bool) config('etsy.enabled') && EtsyConnection::query()->whereNull('broken_at')->exists(),
         ]);

@@ -82,6 +82,7 @@ use Illuminate\Support\Carbon;
     'attribution_link_id', 'attribution_source_type', 'attribution_source_id',
     'promised_ship_on', 'shipping_cost_cents', 'payment_fee_cents', 'other_cost_cents',
     'locale',
+    'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'referrer_host',
 ])]
 #[Hidden(['guest_access_token'])]
 class Order extends Model

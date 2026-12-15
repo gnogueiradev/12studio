@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Presenters;
 
+use App\Marketing\CampaignOrigin;
 use App\Mcp\McpFormat;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -37,6 +38,8 @@ final class OrderPresenter
             'status' => $order->status,
             'payment_status' => $order->payment_status,
             'sales_channel' => $order->sales_channel,
+            'utm_source' => McpFormat::untrusted($order->utm_source),
+            'utm_campaign' => McpFormat::untrusted($order->utm_campaign),
             'total' => McpFormat::money($order->total_cents),
             'items' => (int) ($order->getAttribute('items_count') ?? $order->items->count()),
             'stock_issue' => $order->stock_issue,
@@ -49,6 +52,7 @@ final class OrderPresenter
     public static function detail(Order $order): array
     {
         $city = is_array($order->shipping_address) ? ($order->shipping_address['city'] ?? null) : null;
+        $origin = CampaignOrigin::present($order->getAttributes());
 
         return [
             'id' => $order->id,
@@ -58,6 +62,10 @@ final class OrderPresenter
             'payment_status' => $order->payment_status,
             'payment_method' => $order->payment_method,
             'sales_channel' => $order->sales_channel,
+            // Texto de um link (UTMs): pode vir de qualquer pessoa.
+            'campaign_origin' => $origin === null
+                ? null
+                : array_map(fn (?string $value): ?string => McpFormat::untrusted($value), $origin),
             'external_reference' => McpFormat::untrusted($order->external_order_reference),
             'next_statuses' => BackofficeOrderPresenter::availableStatuses($order),
             'customer' => [
