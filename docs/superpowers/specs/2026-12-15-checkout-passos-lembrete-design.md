@@ -358,3 +358,7 @@ versão. O construtor faz es/en/fr a partir do pt.
 - R12: o rodapé do lembrete diz que o email foi deixado ao finalizar uma compra e que é o único lembrete dessa compra; o dono pode querer outro texto.
 - R13: um lembrete por compra vale entre as duas automações (carrinho e pagamento abandonado).
 - R14: o apagamento RGPD não levanta o "não quero mais lembretes"; guarda-se só o hash, porque é uma oposição que continuamos a respeitar.
+- R15: o 1.º passo grava a caixa que a página mostrou (`carts.reminder_mode`); só concede com a caixa de pedido dos dois lados e marcada, a caixa de recusa marcada é sempre recusa, e a rota (b) só vale para `reminder_mode = opt_out`.
+- R16: um carrinho ou checkout de visitante sem família não gera corrida: o email não provado não fica em `automation_runs`.
+- R17: se o 1.º passo não grava e o email é outro, o do carrinho perde o consentimento (e, com a caixa de recusa, fica recusado).
+- R18: um erro que não é de validação no 1.º passo (429, 5xx, rede) segue para o 2.º passo sem gravar.
