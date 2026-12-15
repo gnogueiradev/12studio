@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Variant;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -195,5 +196,36 @@ class AbandonedCartPageTest extends TestCase
         $this->assertSame('conhecida@x.pt', ContactKey::decode(substr((string) $links['conhecida@x.pt'], strlen($prefix))));
         $this->assertNull($links['desconhecida@x.pt']);
         $this->assertSame(route('admin.clientes.show', $customer), $links['cliente@x.pt']);
+    }
+
+    /**
+     * A regra corre uma vez por pedido e cada carrinho cota-se uma vez: o
+     * custo de cada carrinho a mais fica no de uma cotacao, nao em quatro
+     * (antes: separador, resumo com abandonados e recuperados, e contagem
+     * dos "a decorrer", cada um com a regra inteira).
+     */
+    public function test_the_rule_runs_once_per_request(): void
+    {
+        $admin = $this->admin();
+
+        $queries = function (int $carts) use ($admin): int {
+            foreach (range(1, $carts) as $ignored) {
+                $this->cartFor(User::factory()->create());
+            }
+
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->actingAs($admin)->get(route('admin.carrinhos.index'))->assertOk();
+            DB::disableQueryLog();
+
+            return count(DB::getQueryLog());
+        };
+
+        $withTen = $queries(10);
+        $withTwenty = $queries(10);
+
+        $this->assertSame(20, Cart::query()->count());
+        // Uma cotacao sao umas 7 consultas; quatro passagens davam ~28.
+        $this->assertLessThanOrEqual(10 * 10, $withTwenty - $withTen, "10 carrinhos: {$withTen} consultas; 20: {$withTwenty}.");
     }
 }

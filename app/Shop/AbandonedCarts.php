@@ -46,21 +46,47 @@ final class AbandonedCarts
     public const LIMIT = 2000;
 
     /**
+     * Os tres separadores e o resumo de uma so vez: os candidatos calculam-se
+     * uma vez (e cada carrinho cota-se uma vez) e tudo o resto sai deles. E o
+     * que a pagina usa; `rows` e `summary` sao atalhos para uma parte.
+     *
+     * @return array{abandoned: Collection<int, AbandonedRow>, running: Collection<int, AbandonedRow>, recovered: Collection<int, AbandonedRow>, summary: array{abandonedCount: int, abandonedCents: int, recoveredCount: int, recoveredCents: int, anonymousCount: int}}
+     */
+    public static function snapshot(int $days, CarbonImmutable $now): array
+    {
+        // Lido uma vez por pedido, para os candidatos e para as corridas.
+        $enabled = self::reminderSwitches();
+        $candidates = self::candidates($days, $now, $enabled);
+
+        $abandoned = self::newestFirst($candidates
+            ->filter(fn (AbandonedRow $row): bool => ! self::isRunning($row, $now) && $row->recovery === null));
+        $running = self::newestFirst($candidates
+            ->filter(fn (AbandonedRow $row): bool => self::isRunning($row, $now) && $row->recovery === null));
+        $recovered = self::newestFirst(self::recovered($candidates, $days, $now, $enabled));
+
+        return [
+            'abandoned' => $abandoned,
+            'running' => $running,
+            'recovered' => $recovered,
+            'summary' => self::summarize($abandoned, $recovered, $days, $now),
+        ];
+    }
+
+    /**
+     * As linhas de um separador (um separador desconhecido le-se como
+     * `abandoned`).
+     *
      * @return Collection<int, AbandonedRow>
      */
     public static function rows(string $tab, int $days, CarbonImmutable $now): Collection
     {
-        $rows = match ($tab) {
-            'running' => self::candidates($days, $now)
-                ->filter(fn (AbandonedRow $row): bool => self::isRunning($row, $now) && $row->recovery === null),
-            'recovered' => self::recovered($days, $now),
-            default => self::candidates($days, $now)
-                ->filter(fn (AbandonedRow $row): bool => ! self::isRunning($row, $now) && $row->recovery === null),
-        };
+        $snapshot = self::snapshot($days, $now);
 
-        return $rows
-            ->sort(fn (AbandonedRow $a, AbandonedRow $b): int => [$b->startedAt->getTimestamp(), $b->id] <=> [$a->startedAt->getTimestamp(), $a->id])
-            ->values();
+        return match ($tab) {
+            'running' => $snapshot['running'],
+            'recovered' => $snapshot['recovered'],
+            default => $snapshot['abandoned'],
+        };
     }
 
     /**
@@ -68,9 +94,27 @@ final class AbandonedCarts
      */
     public static function summary(int $days, CarbonImmutable $now): array
     {
-        $abandoned = self::rows('abandoned', $days, $now);
-        $recovered = self::rows('recovered', $days, $now);
+        return self::snapshot($days, $now)['summary'];
+    }
 
+    /**
+     * @param  Collection<int, AbandonedRow>  $rows
+     * @return Collection<int, AbandonedRow>
+     */
+    private static function newestFirst(Collection $rows): Collection
+    {
+        return $rows
+            ->sort(fn (AbandonedRow $a, AbandonedRow $b): int => [$b->startedAt->getTimestamp(), $b->id] <=> [$a->startedAt->getTimestamp(), $a->id])
+            ->values();
+    }
+
+    /**
+     * @param  Collection<int, AbandonedRow>  $abandoned
+     * @param  Collection<int, AbandonedRow>  $recovered
+     * @return array{abandonedCount: int, abandonedCents: int, recoveredCount: int, recoveredCents: int, anonymousCount: int}
+     */
+    private static function summarize(Collection $abandoned, Collection $recovered, int $days, CarbonImmutable $now): array
+    {
         return [
             'abandonedCount' => $abandoned->count(),
             'abandonedCents' => (int) $abandoned->sum(fn (AbandonedRow $row): int => $row->valueCents ?? 0),
@@ -93,9 +137,10 @@ final class AbandonedCarts
     /**
      * Os checkouts e os carrinhos candidatos, com recuperacao e lembrete.
      *
+     * @param  array{checkout: bool, cart: bool}  $enabled
      * @return Collection<int, AbandonedRow>
      */
-    private static function candidates(int $days, CarbonImmutable $now): Collection
+    private static function candidates(int $days, CarbonImmutable $now, array $enabled): Collection
     {
         $since = $now->subDays($days);
         $staff = self::staffEmails();
@@ -103,7 +148,6 @@ final class AbandonedCarts
         $checkouts = self::latestCheckouts($since, $staff);
         $carts = self::latestCarts($since, $now, $checkouts);
 
-        $enabled = self::reminderSwitches();
         $reminders = self::reminders($checkouts, $carts);
 
         /** @var list<array{source: string, model: Checkout|Cart, email: ?string, userId: ?int, startedAt: CarbonImmutable}> $subjects */
@@ -195,11 +239,13 @@ final class AbandonedCarts
      * Os candidatos com recuperacao, mais as corridas do carrinho abandonado
      * do periodo cuja pessoa comprou (sem linhas: o carrinho esvaziou-se).
      *
+     * @param  Collection<int, AbandonedRow>  $candidates
+     * @param  array{checkout: bool, cart: bool}  $enabled
      * @return Collection<int, AbandonedRow>
      */
-    private static function recovered(int $days, CarbonImmutable $now): Collection
+    private static function recovered(Collection $candidates, int $days, CarbonImmutable $now, array $enabled): Collection
     {
-        $rows = self::candidates($days, $now)->filter(fn (AbandonedRow $row): bool => $row->recovery !== null)->values();
+        $rows = $candidates->filter(fn (AbandonedRow $row): bool => $row->recovery !== null)->values();
         $seen = array_fill_keys($rows->pluck('email')->filter()->all(), true);
         $staff = self::staffEmails();
 
@@ -226,16 +272,18 @@ final class AbandonedCarts
         }
 
         $recoveries = self::recoveriesFor($subjects);
-        $enabled = self::reminderSwitches();
         $reminders = self::indexRuns($runs->load('outboundEmail'));
 
         foreach ($runs as $i => $run) {
             $email = $subjects[$i]['email'];
-            if ($recoveries[$i] === null || isset($seen[$email])) {
+            // Um email nulo nao junta corridas: cada uma conta por si.
+            if ($recoveries[$i] === null || ($email !== null && isset($seen[$email]))) {
                 continue;
             }
 
-            $seen[$email] = true;
+            if ($email !== null) {
+                $seen[$email] = true;
+            }
             $cart = $carts->get($run->subject_id);
 
             $rows->push(new AbandonedRow(
@@ -375,7 +423,7 @@ final class AbandonedCarts
     }
 
     /**
-     * Se as duas automacoes dos lembretes estao ligadas, lido uma vez por chamada.
+     * Se as duas automacoes dos lembretes estao ligadas, lido uma vez por `snapshot`.
      *
      * @return array{checkout: bool, cart: bool}
      */

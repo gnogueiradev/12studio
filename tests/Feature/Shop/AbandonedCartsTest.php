@@ -230,6 +230,21 @@ class AbandonedCartsTest extends TestCase
         $this->assertSame('checkout', $rows->first()->source);
     }
 
+    public function test_recovered_runs_without_an_email_are_not_merged_into_one(): void
+    {
+        foreach ([1, 2] as $i) {
+            $user = User::factory()->create(['email' => null]);
+            $cart = Cart::factory()->create(['user_id' => $user->id]);
+            AutomationRun::factory()->create([
+                'automation' => AbandonedCartAutomation::KEY, 'subject_type' => 'cart', 'subject_id' => $cart->id,
+                'email' => ' ', 'created_at' => $this->now->subDays(3),
+            ]);
+            Order::factory()->paid()->create(['email' => null, 'user_id' => $user->id, 'created_at' => $this->now->subDays($i)]);
+        }
+
+        $this->assertCount(2, AbandonedCarts::rows('recovered', 30, $this->now));
+    }
+
     public function test_an_old_recovered_run_is_not_hidden_by_a_newer_run_without_purchase(): void
     {
         $old = AutomationRun::factory()->create([

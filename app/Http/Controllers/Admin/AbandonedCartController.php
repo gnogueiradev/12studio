@@ -44,9 +44,11 @@ class AbandonedCartController extends Controller
         $page = $this->string($request, 'page');
         $page = $page !== null && ctype_digit($page) && (int) $page >= 1 && strlen($page) < 7 ? (int) $page : 1;
 
-        $now = CarbonImmutable::now();
-        $rows = AbandonedCarts::rows($tab, $days, $now);
-        $summary = AbandonedCarts::summary($days, $now);
+        // A regra corre uma vez: os tres separadores, as contagens e o resumo
+        // saem todos do mesmo calculo.
+        $snapshot = AbandonedCarts::snapshot($days, CarbonImmutable::now());
+        $rows = $snapshot[$tab];
+        $summary = $snapshot['summary'];
 
         $paginator = new LengthAwarePaginator(
             $rows->forPage($page, self::PER_PAGE)->values(),
@@ -67,12 +69,10 @@ class AbandonedCartController extends Controller
             'rows' => $paginator,
             'summary' => $summary,
             'filters' => ['separador' => $slug, 'dias' => $days],
-            // Os abandonados e os recuperados vem do resumo (ja calculados);
-            // so os "a decorrer" precisam de uma passagem propria.
             'tabCounts' => [
-                'abandoned' => $summary['abandonedCount'],
-                'running' => AbandonedCarts::rows('running', $days, $now)->count(),
-                'recovered' => $summary['recoveredCount'],
+                'abandoned' => $snapshot['abandoned']->count(),
+                'running' => $snapshot['running']->count(),
+                'recovered' => $snapshot['recovered']->count(),
             ],
             'checkoutsPrunedNote' => $days === 60,
         ]);
