@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Models\Variant;
+use App\Stats\DailyCounter;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -72,6 +73,9 @@ class CartService
                 $cart->token = Str::random(64);
                 $this->claim($cart);
                 $cart->save();
+
+                // O carrinho nasce aqui: conta uma vez, nao a cada linha.
+                DailyCounter::bump(DailyCounter::CART);
             }
 
             try {

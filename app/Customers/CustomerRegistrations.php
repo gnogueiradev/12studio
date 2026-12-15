@@ -8,6 +8,7 @@ use App\Mail\CustomerRegistrationMail;
 use App\Models\CustomerRegistration;
 use App\Models\PromoCode;
 use App\Models\User;
+use App\Stats\DailyCounter;
 use App\Support\LocalizedUrl;
 use App\Support\SafeReturnPath;
 use Illuminate\Auth\Events\Registered;
@@ -169,6 +170,9 @@ class CustomerRegistrations
             $this->directory->endPendingLinks($registration->email);
 
             $this->directory->rememberLocale($owner, $locale ?? $registration->locale);
+
+            // Conta confirmada: um degrau do funil (contado ja, nao consultado depois).
+            DailyCounter::bump(DailyCounter::ACCOUNT);
 
             return [$owner, $this->directory->proveEmail($owner)];
         });

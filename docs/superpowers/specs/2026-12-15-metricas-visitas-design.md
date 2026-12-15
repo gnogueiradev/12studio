@@ -155,11 +155,13 @@ O dono deixou o "como" comigo ("avança"); vou com a 1.
 | Entraram | `entry` dos contadores |
 | Viram um produto | páginas de produto vistas (contagem de páginas, não de pessoas — rotulado assim) |
 | Carrinho com coisas | contado **no momento** em que um carrinho recebe a primeira linha (contador do dia, no `CartService`) |
-| Criaram conta | clientes registados no dia (consulta à BD: as contas não se apagam sozinhas) |
+| Criaram conta | contado **no momento** em que o registo se confirma ou o Google cria a conta (contador do dia, em `CustomerRegistrations` e `GoogleSignIn`) |
 | Começaram o checkout | contado **no momento** em que nasce um `Checkout` (contador do dia) |
-| Compraram | encomendas da loja online pagas no dia (consulta à BD) |
+| Compraram | contado **no momento** em que o checkout cria a encomenda (contador do dia, em `CheckoutCompletion`) |
 
-*(Minha decisão depois da revisão: `carts` e `checkouts` sem encomenda são
+*(Minha decisão depois da revisão: os cinco degraus cobrem o mesmo período
+(desde que a contagem foi ligada), por isso as contas e as encomendas contam-se
+no momento, como os outros; `carts` e `checkouts` sem encomenda são
 apagados ao fim de uns dias, por isso consultá-los mais tarde contava menos nos
 dias antigos. Contar no momento mantém o histórico honesto; começa no dia em
 que a contagem for ligada, como as visitas.)*

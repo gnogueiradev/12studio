@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Services\OrderService;
+use App\Stats\DailyCounter;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -148,6 +149,10 @@ class CheckoutCompletion
 
             $this->clearLeftovers($checkout);
         });
+
+        // So aqui, onde a encomenda nasce: o aviso e a pagina de retorno
+        // chamam `orderFor` ambos, e o segundo so le a que ja existe.
+        DailyCounter::bump(DailyCounter::ORDER);
 
         // Nao devia acontecer (so se limpam os dados de quem ja nao se paga),
         // mas o pagamento nao depende disso: o dinheiro chegou, por isso a
