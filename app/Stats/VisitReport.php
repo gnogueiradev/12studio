@@ -34,6 +34,42 @@ final class VisitReport
 
     public function __construct(private readonly VisitStats $stats) {}
 
+    /** O intervalo que a pagina mostra: `$days` fora de 7/30/90 vale 30. */
+    public static function normalizeRange(int $days): int
+    {
+        return in_array($days, self::RANGES, true) ? $days : self::DEFAULT_RANGE;
+    }
+
+    /**
+     * O bloco "agora" (o painel inicial e a pagina Visitas, que o vao
+     * buscando sozinhos). Nunca parte quem o mostra: uma falha a ler vai ao
+     * relatorio so com a classe da excecao e o bloco mostra zeros.
+     *
+     * @return array{enabled: bool, since: ?string, online: array{total: int, product: int}, entriesToday: int, entriesYesterdaySameHour: int}
+     */
+    public function live(CarbonInterface $now): array
+    {
+        try {
+            return $this->now($now);
+        } catch (Throwable $exception) {
+            report(new RuntimeException('Visitas por ler: '.class_basename($exception)));
+        }
+
+        try {
+            $enabled = $this->stats->countingEnabled();
+        } catch (Throwable) {
+            $enabled = false;
+        }
+
+        return [
+            'enabled' => $enabled,
+            'since' => null,
+            'online' => ['total' => 0, 'product' => 0],
+            'entriesToday' => 0,
+            'entriesYesterdaySameHour' => 0,
+        ];
+    }
+
     /**
      * Os dois cartoes do painel inicial.
      *
@@ -75,7 +111,7 @@ final class VisitReport
      */
     public function range(int $days, CarbonInterface $now): array
     {
-        $days = in_array($days, self::RANGES, true) ? $days : self::DEFAULT_RANGE;
+        $days = self::normalizeRange($days);
         $today = CarbonImmutable::instance($now)->startOfDay();
         $from = $today->subDays($days - 1);
         $to = $today->addDay();

@@ -23,13 +23,16 @@ class VisitsController extends Controller
 {
     public function index(AdminActionRequest $request, VisitReport $report): Response
     {
-        $days = (int) $request->query('dias', VisitReport::DEFAULT_RANGE);
-        $data = $report->range($days, CarbonImmutable::now());
+        $days = VisitReport::normalizeRange((int) $request->query('dias', VisitReport::DEFAULT_RANGE));
 
+        // Em closures: o bloco "agora" recarrega-se sozinho (usePoll, so
+        // `live`) e o relatorio do periodo, a consulta mais pesada, so corre
+        // quando a pagina abre.
         return Inertia::render('admin/marketing/estatisticas', [
-            'days' => count($data['days']),
-            'report' => $data,
-            'canToggle' => $request->user()?->isOwner() === true,
+            'days' => fn (): int => $days,
+            'report' => fn (): array => $report->range($days, CarbonImmutable::now()),
+            'live' => fn (): array => $report->live(CarbonImmutable::now()),
+            'canToggle' => fn (): bool => $request->user()?->isOwner() === true,
         ]);
     }
 

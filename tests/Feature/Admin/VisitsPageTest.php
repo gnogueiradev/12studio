@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Stats\DailyCounter;
 use App\Stats\VisitStats;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -179,5 +180,84 @@ class VisitsPageTest extends TestCase
                 ->where('visits.entriesYesterdaySameHour', 0)
                 ->where('visits.online.total', 0)
                 ->where('visits.online.product', 0));
+    }
+
+    public function test_a_pagina_traz_o_bloco_agora_e_recarrega_so_esse(): void
+    {
+        app(VisitStats::class)->enableCounting();
+        $this->entriesToday(6);
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('admin.marketing.stats'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('live.enabled', true)
+                ->where('live.entriesToday', 6)
+                ->where('live.online', ['total' => 0, 'product' => 0])
+                ->reloadOnly('live', fn (Assert $reload) => $reload
+                    ->missing('report')
+                    ->missing('days')
+                    ->where('live.entriesToday', 6)));
+    }
+
+    public function test_recarregar_so_o_agora_nao_corre_o_relatorio_do_periodo(): void
+    {
+        app(VisitStats::class)->enableCounting();
+        $this->entriesToday(2);
+        $admin = User::factory()->admin()->create();
+
+        $queries = $this->partialQueries($admin, route('admin.marketing.stats'), 'admin/marketing/estatisticas', 'live');
+
+        // O relatorio do periodo e o unico que le a amostra do percurso.
+        $this->assertSame([], array_values(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'site_visit_hits'))));
+    }
+
+    public function test_recarregar_so_as_visitas_do_painel_nao_le_as_encomendas_nem_o_stock(): void
+    {
+        app(VisitStats::class)->enableCounting();
+        $admin = User::factory()->admin()->create();
+
+        $queries = $this->partialQueries($admin, route('admin.dashboard'), 'admin/dashboard', 'visits');
+
+        $this->assertSame([], array_values(array_filter(
+            $queries,
+            fn (string $sql): bool => str_contains($sql, '"orders"') || str_contains($sql, '"variants"') || str_contains($sql, '"order_items"'),
+        )));
+    }
+
+    private function entriesToday(int $count): void
+    {
+        SiteDailyCount::query()->create([
+            'day' => '2026-12-15',
+            'metric' => DailyCounter::ENTRY,
+            'dimension' => '',
+            'value' => '',
+            'count' => $count,
+        ]);
+    }
+
+    /**
+     * Um recarregamento parcial do Inertia (o que o usePoll faz) e as queries
+     * que correu.
+     *
+     * @return list<string>
+     */
+    private function partialQueries(User $user, string $url, string $component, string $only): array
+    {
+        $this->actingAs($user);
+        // A versao dos assets que a app calcula (senao o Inertia responde 409).
+        $version = (string) $this->get($url)->viewData('page')['version'];
+        DB::enableQueryLog();
+
+        $this->get($url, [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => $version,
+            'X-Inertia-Partial-Component' => $component,
+            'X-Inertia-Partial-Data' => $only,
+        ])->assertOk()->assertJsonPath('props.'.$only.'.enabled', true);
+
+        $queries = array_map(fn (array $query): string => $query['query'], DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $queries;
     }
 }

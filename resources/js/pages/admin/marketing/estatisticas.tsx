@@ -2,6 +2,10 @@ import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Panel } from '@/components/admin/panel';
+import {
+    VisitNowCards,
+    useLiveVisits,
+} from '@/components/admin/visit-now-cards';
 import { VisitsChart } from '@/components/admin/visits-chart';
 import { RankedList, formatCount } from '@/components/admin/visits-lists';
 import InputError from '@/components/input-error';
@@ -13,6 +17,7 @@ import {
     counting as countingRoute,
     journeys as journeysRoute,
 } from '@/routes/admin/marketing/stats';
+import type { DashboardVisits } from '@/types/dashboard';
 import type { VisitFunnel, VisitReportData, VisitSample } from '@/types/visits';
 import {
     countryLabel,
@@ -25,6 +30,8 @@ import {
 type Props = {
     days: number;
     report: VisitReportData;
+    /** O bloco "agora": vai-se buscando sozinho de 15 em 15 segundos. */
+    live: DashboardVisits;
     /** Só o dono liga ou desliga a contagem e o percurso. */
     canToggle: boolean;
 };
@@ -43,8 +50,9 @@ function duration(seconds: number): string {
  * As visitas da loja: entradas por dia, páginas, origens, aparelhos, países, o
  * funil e o percurso de quem aceitou "Estatísticas". Só números agregados.
  */
-export default function Visits({ days, report, canToggle }: Props) {
+export default function Visits({ days, report, live, canToggle }: Props) {
     const hasHistory = report.enabled || report.since !== null;
+    useLiveVisits('live', live.enabled);
 
     return (
         <>
@@ -97,6 +105,8 @@ export default function Visits({ days, report, canToggle }: Props) {
                         reminder="Liga só depois de a política de privacidade falar do percurso e dos cookies opcionais «Estatísticas» (ponto 4). Só se liga com a contagem ligada."
                     />
                 </div>
+
+                {live.enabled && <VisitNowCards visits={live} linked={false} />}
 
                 {!report.enabled && (
                     <Panel title="A contagem está desligada">

@@ -11,13 +11,10 @@ use App\Models\Variant;
 use App\Services\OrderOperations;
 use App\Services\StoreSettings;
 use App\Stats\VisitReport;
-use App\Stats\VisitStats;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
-use RuntimeException;
-use Throwable;
 
 /**
  * Pagina de entrada do backoffice. Substitui o Route::inertia() da Fase 1,
@@ -48,52 +45,26 @@ class DashboardController extends Controller
     {
         $now = CarbonImmutable::now();
 
+        // Tudo em closures: os cartoes das visitas recarregam-se sozinhos
+        // (usePoll, so `visits`) e o Inertia so corre as closures pedidas. Com
+        // valores ja calculados, cada recarga refazia o painel inteiro.
         return Inertia::render('admin/dashboard', [
-            'today' => $this->today($now),
-            'deadlineWarnings' => $operations->warningCount(),
-            'storeOpen' => $store->isOpen(),
-            'todo' => $this->todo(),
-            'kpis' => $this->kpis($now),
+            'today' => fn (): string => $this->today($now),
+            'deadlineWarnings' => fn (): int => $operations->warningCount(),
+            'storeOpen' => fn (): bool => $store->isOpen(),
+            'todo' => fn (): array => $this->todo(),
+            'kpis' => fn (): array => $this->kpis($now),
             // Fichas de cliente novas hoje e este mes (em Lisboa) e o total.
-            'customers' => NewCustomers::counts($now),
-            'statusCounts' => $this->statusCounts(),
-            'weeklySales' => $this->weeklySales($now),
-            'recentOrders' => $this->recentOrders(),
-            'production' => $this->production(),
-            'alerts' => $this->alerts($now),
+            'customers' => fn (): array => NewCustomers::counts($now),
+            'statusCounts' => fn (): array => $this->statusCounts(),
+            'weeklySales' => fn (): array => $this->weeklySales($now),
+            'recentOrders' => fn (): array => $this->recentOrders(),
+            'production' => fn (): array => $this->production(),
+            'alerts' => fn (): array => $this->alerts($now),
             // Os dois cartoes das visitas (online agora e entradas de hoje).
-            'visits' => $this->visits($visits, $now),
+            // A hora e a do pedido: numa recarga tem de ser a de agora.
+            'visits' => fn (): array => $visits->live(CarbonImmutable::now()),
         ]);
-    }
-
-    /**
-     * Os cartoes das visitas nunca partem o painel: uma falha a ler (a data
-     * do inicio, os totais, os contadores ou o online) vai ao relatorio so com
-     * a classe da excecao e os cartoes mostram zeros.
-     *
-     * @return array{enabled: bool, since: ?string, online: array{total: int, product: int}, entriesToday: int, entriesYesterdaySameHour: int}
-     */
-    private function visits(VisitReport $visits, CarbonImmutable $now): array
-    {
-        try {
-            return $visits->now($now);
-        } catch (Throwable $exception) {
-            report(new RuntimeException('Visitas por ler: '.class_basename($exception)));
-        }
-
-        try {
-            $enabled = app(VisitStats::class)->countingEnabled();
-        } catch (Throwable) {
-            $enabled = false;
-        }
-
-        return [
-            'enabled' => $enabled,
-            'since' => null,
-            'online' => ['total' => 0, 'product' => 0],
-            'entriesToday' => 0,
-            'entriesYesterdaySameHour' => 0,
-        ];
     }
 
     /**
