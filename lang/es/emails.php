@@ -46,6 +46,7 @@ return [
             'ship_to' => 'Envío a: **:postal_code :city**',
             'hand_delivery' => 'Entrega en mano en Gaia — acordamos contigo el día y la hora por :method.',
             'hand_to' => 'Entrega en mano en: :postal_code :city',
+            'hand_delivery_plain' => 'Entrega en mano en Gaia — acordamos contigo el día y la hora.',
             'not_yours' => 'Si no has hecho este pedido, ignora este email y no pagues nada.',
             'multibanco_next' => 'En cuanto llegue el pago, te avisamos y empezamos a prepararlo todo.',
             'pending_next' => 'En cuanto se confirme el pago, empezamos a prepararlo todo.',

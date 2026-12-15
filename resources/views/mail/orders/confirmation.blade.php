@@ -25,8 +25,10 @@ nomes na lingua do email (`$mailLocale`). --}}
 {!! __('emails.orders.confirmation.discount', ['code' => e($order->promo_code), 'amount' => e(\App\Email\Locale\MailFormat::money($order->discount_cents, $mailLocale))]) !!}
 @endif
 
-@if ($order->isHandDelivery())
+@if ($order->isHandDelivery() && filled($order->contact_preference))
 {!! __('emails.orders.confirmation.hand_delivery', ['method' => e(__('store.checkout.delivery.contact.'.$order->contact_preference, [], $mailLocale))]) !!}
+@elseif ($order->isHandDelivery())
+{!! __('emails.orders.confirmation.hand_delivery_plain') !!}
 @elseif ($order->shipping_cents > 0)
 {!! __('emails.orders.confirmation.shipping', ['amount' => e(\App\Email\Locale\MailFormat::money($order->shipping_cents, $mailLocale))]) !!}
 @endif

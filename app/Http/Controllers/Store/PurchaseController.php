@@ -26,8 +26,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * A pagina onde o Stripe devolve o cliente (`success_url`). Chega muitas vezes
  * antes do aviso do Stripe, por isso diz "a confirmar" e a pagina atualiza-se
- * sozinha. So le: nao cria nada nem fala com o Stripe, e o link â€” que pode ser
- * partilhado ou guardado â€” nunca mostra dados pessoais.
+ * sozinha. So le: nao cria nada nem fala com o Stripe, e o link — que pode ser
+ * partilhado ou guardado — nunca mostra dados pessoais.
  */
 class PurchaseController extends Controller
 {
@@ -167,7 +167,7 @@ class PurchaseController extends Controller
 
     /**
      * A referencia Multibanco por pagar, a que o aviso do Stripe guardou. Nao
-     * e um dado pessoal â€” com ela so se paga esta encomenda â€” e le-se da
+     * e um dado pessoal — com ela so se paga esta encomenda — e le-se da
      * encomenda, sem perguntar ao Stripe.
      *
      * @return array{entity: string, reference: string, expiresAt: string, voucherUrl: string|null}|null
