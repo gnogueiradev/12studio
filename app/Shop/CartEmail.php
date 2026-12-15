@@ -14,8 +14,9 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
- * O email do carrinho (passo 1 do checkout) e a prova do consentimento para
- * UM lembrete do carrinho abandonado.
+ * O email do carrinho (passo 1 do checkout) e a prova do consentimento da
+ * caixa de novidades, ofertas e lembretes (que autoriza tambem UM lembrete do
+ * carrinho abandonado).
  *
  * O email vive EMAIL_DAYS no carrinho (expire); a prova (CartReminderConsent)
  * fica RETENTION_DAYS. Cada marcar/desmarcar da caixa e uma linha nova — so se
@@ -37,11 +38,9 @@ class CartEmail
      *
      * `$wantsReminder`: true concede, false retira o consentimento em vigor,
      * null nao lhe toca (o pedido nao vale, mas tambem nao e um desmarcar; um
-     * email novo retira na mesma o do anterior). `$mode` e a caixa que a
-     * pagina mostrou (ReminderOffer::OPT_IN/OPT_OUT, ou nula sem caixa): fica
-     * no carrinho a cada gravacao (R15).
+     * email novo retira na mesma o do anterior).
      */
-    public function remember(Cart $cart, string $email, ?bool $wantsReminder, string $locale, bool $verified = false, ?string $mode = null): bool
+    public function remember(Cart $cart, string $email, ?bool $wantsReminder, string $locale, bool $verified = false): bool
     {
         if (Auth::guard('web')->user()?->isStaff() === true) {
             return false;
@@ -76,7 +75,7 @@ class CartEmail
             return false;
         }
 
-        $firstEmail = DB::transaction(function () use ($cart, $email, $wantsReminder, $locale, $verified, $mode): bool {
+        $firstEmail = DB::transaction(function () use ($cart, $email, $wantsReminder, $locale, $verified): bool {
             $first = $cart->email_at === null;
             $changed = $cart->email !== $email;
 
@@ -85,7 +84,6 @@ class CartEmail
                 $cart->email_at = CarbonImmutable::now();
             }
 
-            $cart->reminder_mode = $mode;
             $current = $cart->reminder_consent_id === null ? null : $cart->reminderConsent;
 
             if ($current !== null && ($changed || $wantsReminder === false)) {
@@ -121,35 +119,28 @@ class CartEmail
     /**
      * O passo 1 nao gravou (um teto, o dos codigos, a equipa...) e o email
      * submetido nao e o do carrinho: o ultimo ato da pessoa e "nao e esse
-     * endereco" (R17). Retira o consentimento em vigor e, com a caixa de
-     * recusa a mostra (`$refuse`), recusa o email do carrinho, para a rota
-     * (b) tambem o deixar. Sem email no carrinho, ou com o mesmo, nada.
+     * endereco" (R17). Retira o consentimento em vigor. Sem email no
+     * carrinho, com o mesmo, ou sem consentimento em vigor, nada.
      */
-    public function abandon(Cart $cart, string $email, string $locale, bool $refuse): void
+    public function abandon(Cart $cart, string $email, string $locale): void
     {
         $cart->refresh();
         $current = $cart->email;
 
-        if ($current === null || PromoCode::normalizeEmail($email) === $current) {
+        if ($current === null || PromoCode::normalizeEmail($email) === $current || $cart->reminder_consent_id === null) {
             return;
         }
 
-        DB::transaction(function () use ($cart, $current, $locale, $refuse): void {
-            if ($cart->reminder_consent_id !== null) {
-                $consent = $cart->reminderConsent;
+        DB::transaction(function () use ($cart, $locale): void {
+            $consent = $cart->reminderConsent;
 
-                if ($consent !== null && $consent->action === CartReminderConsent::ACTION_GRANTED) {
-                    $this->record($cart, $consent->email, CartReminderConsent::ACTION_WITHDRAWN, $locale);
-                }
-
-                $cart->reminder_consent_id = null;
-                $this->persist($cart);
-                $cart->unsetRelation('reminderConsent');
+            if ($consent !== null && $consent->action === CartReminderConsent::ACTION_GRANTED) {
+                $this->record($cart, $consent->email, CartReminderConsent::ACTION_WITHDRAWN, $locale);
             }
 
-            if ($refuse) {
-                $this->refuse($cart, $current, $locale);
-            }
+            $cart->reminder_consent_id = null;
+            $this->persist($cart);
+            $cart->unsetRelation('reminderConsent');
         });
     }
 
@@ -175,47 +166,9 @@ class CartEmail
     }
 
     /**
-     * A recusa do modo `opt_out` ("Nao quero um lembrete"): uma linha
-     * `withdrawn`, uma so por carrinho e email.
-     */
-    public function refuse(Cart $cart, string $email, string $locale): void
-    {
-        $email = PromoCode::normalizeEmail($email);
-
-        if ($email === null || $this->refused($cart, $email)) {
-            return;
-        }
-
-        $this->record($cart, $email, CartReminderConsent::ACTION_WITHDRAWN, $locale);
-
-        // consentFor e refused nunca discordam: a recusa do email do carrinho
-        // desliga o consentimento em vigor.
-        if ($cart->email === $email && $cart->reminder_consent_id !== null) {
-            $cart->reminder_consent_id = null;
-            $this->persist($cart);
-        }
-    }
-
-    /**
-     * Desfaz a recusa do modo `opt_out` (a pessoa desmarcou "Nao quero um
-     * lembrete"): uma linha `unrefused`, so se a ultima deste carrinho e email
-     * e `withdrawn`. Nao e um consentimento: nao toca o consentimento em vigor
-     * nem levanta o pedido de nao receber lembretes.
-     */
-    public function unrefuse(Cart $cart, string $email, string $locale): void
-    {
-        $email = PromoCode::normalizeEmail($email);
-
-        if ($email === null || ! $this->refused($cart, $email)) {
-            return;
-        }
-
-        $this->record($cart, $email, CartReminderConsent::ACTION_UNREFUSED, $locale);
-    }
-
-    /**
      * A ultima linha deste carrinho e email e `withdrawn` (nao ha um `granted`
-     * depois). Um retirar depois de um dar tambem conta como recusa.
+     * depois). Um retirar depois de um dar tambem conta como recusa, e as
+     * recusas antigas da rota (b), que saiu, tambem.
      */
     public function refused(Cart $cart, string $email): bool
     {
@@ -270,6 +223,7 @@ class CartEmail
             'locale' => $locale,
             'action' => $action,
             'verified' => $verified,
+            'source' => CartReminderConsent::SOURCE_CHECKOUT,
             'created_at' => CarbonImmutable::now(),
         ]);
     }

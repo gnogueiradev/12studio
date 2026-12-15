@@ -9,7 +9,6 @@ use App\Automations\Automations;
 use App\Automations\RepeatOfferAutomation;
 use App\Email\EmailFamily;
 use App\Email\Templates\EmailTemplates;
-use App\Marketing\CartReminderSwitch;
 use App\Mcp\McpAuditor;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\AutomationsListTool;
@@ -112,20 +111,12 @@ class AutomationToolsTest extends TestCase
         return $token;
     }
 
-    public function test_o_mcp_mostra_o_estado(): void
+    public function test_o_mcp_ja_nao_mostra_o_interruptor_da_rota_b(): void
     {
         $this->reader()->tool(AutomationsListTool::class)
             ->assertOk()
             ->assertStructuredContent(fn (AssertableJson $json) => $json
-                ->where('cart_reminder_without_consent', false)
-                ->etc());
-
-        app(CartReminderSwitch::class)->enable();
-
-        $this->reader()->tool(AutomationsListTool::class)
-            ->assertOk()
-            ->assertStructuredContent(fn (AssertableJson $json) => $json
-                ->where('cart_reminder_without_consent', true)
+                ->missing('cart_reminder_without_consent')
                 ->etc());
     }
 
@@ -194,8 +185,14 @@ class AutomationToolsTest extends TestCase
         $this->assertSame([EmailFamily::CUSTOMER], $rows[RepeatOfferAutomation::KEY]['families']);
         $this->assertArrayNotHasKey('family', $rows[RepeatOfferAutomation::KEY]);
 
-        // A descricao para o agente tambem fala do `reminder`.
-        $this->assertStringContainsString('"reminder"', app(AutomationsListTool::class)->description());
+        // A descricao para o agente tambem fala do `reminder`: so a quem
+        // marcou a caixa (a rota (b) saiu).
+        $description = app(AutomationsListTool::class)->description();
+        $this->assertStringContainsString('"reminder"', $description);
+        $this->assertStringContainsString('só o recebe se marcou a caixa no checkout', $description);
+        $this->assertStringNotContainsString('interruptor ligado', $description);
+        $this->assertStringNotContainsString('cart_reminder_without_consent', $description);
+        $this->assertStringContainsString('ou a um visitante que marcou a caixa no finalizar', $rows[AbandonedCartAutomation::KEY]['description']);
     }
 
     public function test_list_survives_a_failing_count(): void

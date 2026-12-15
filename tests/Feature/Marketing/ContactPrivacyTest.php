@@ -655,7 +655,7 @@ class ContactPrivacyTest extends TestCase
     {
         $cart = Cart::factory()->create();
         CartItem::factory()->for($cart)->create(['qty' => 2]);
-        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt', mode: 'opt_in');
+        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt');
 
         return $cart->fresh();
     }
@@ -669,15 +669,16 @@ class ContactPrivacyTest extends TestCase
 
         $this->assertCount(1, $export['carts']);
         $this->assertSame('granted', $export['carts'][0]['consent']);
-        // O modo da caixa que a pessoa viu (R15).
-        $this->assertSame('opt_in', $export['carts'][0]['reminder_mode']);
+        // A coluna da rota (b) ja nao se grava: so os carrinhos antigos a tem.
+        $this->assertNull($export['carts'][0]['reminder_mode']);
         $this->assertSame($cart->email_at?->format(DATE_ATOM), $export['carts'][0]['email_at']);
         $this->assertCount(1, $export['carts'][0]['lines']);
         $this->assertSame(2, $export['carts'][0]['lines'][0]['qty']);
 
         $this->assertCount(1, $export['reminder_consents']);
         $this->assertSame('granted', $export['reminder_consents'][0]['action']);
-        $this->assertSame(1, $export['reminder_consents'][0]['text_version']);
+        $this->assertSame(2, $export['reminder_consents'][0]['text_version']);
+        $this->assertSame('checkout', $export['reminder_consents'][0]['source']);
         $this->assertSame('pt', $export['reminder_consents'][0]['locale']);
         $this->assertFalse($export['reminder_consents'][0]['verified']);
         $this->assertArrayHasKey('created_at', $export['reminder_consents'][0]);
@@ -695,6 +696,8 @@ class ContactPrivacyTest extends TestCase
     public function test_erase_limpa_o_email_do_carrinho_e_as_provas(): void
     {
         $cart = $this->reminderCart('visitante@exemplo.pt');
+        // Um carrinho antigo ainda tem a coluna da rota (b).
+        Cart::query()->whereKey($cart->id)->toBase()->update(['reminder_mode' => 'opt_in']);
         $other = $this->reminderCart('outra@exemplo.pt');
         $updatedAt = $cart->updated_at;
         $this->assertNotNull($cart->reminder_consent_id);
