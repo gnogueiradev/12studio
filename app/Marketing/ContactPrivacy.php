@@ -374,14 +374,14 @@ class ContactPrivacy
             ]);
 
             Checkout::query()
-                ->whereNotNull('campaign_origin')
+                ->where(fn ($query) => $query->whereNotNull('campaign_origin')->orWhereNotNull('meta_signals'))
                 ->where(fn ($query) => $query
                     ->whereIn('order_id', $orders)
                     ->orWhereRaw("lower(trim(json_extract(customer, '$.email'))) = ?", [$email])
                     ->orWhereIn('user_id', $accounts)
                     ->orWhereIn('cart_id', Cart::query()->whereIn('user_id', $accounts)->select('id')))
                 ->toBase()
-                ->update(['campaign_origin' => null]);
+                ->update(['campaign_origin' => null, 'meta_signals' => null]);
 
             // Os pessoais por usar deixam de servir; os usados ficam, presos a
             // uma encomenda.

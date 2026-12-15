@@ -200,6 +200,10 @@ return [
                 'title' => 'Sugerencias según lo que ves',
                 'text' => 'Con la sesión iniciada, registramos las piezas que ves para recordártelas y sugerirte otras por email.',
             ],
+            'marketing' => [
+                'title' => 'Publicidad (Meta)',
+                'text' => 'Activa el Píxel de Meta: Facebook e Instagram saben que visitaste la tienda y si compraste, para que podamos medir nuestros anuncios y mostrarlos a quien le interesen. Meta puede combinarlo con lo que ya sabe de ti.',
+            ],
         ],
         'cookie' => [
             'session' => 'Mantiene tu visita.',
@@ -212,6 +216,9 @@ return [
             'youtube' => 'Reproducción del vídeo y preferencias del reproductor de YouTube (Google).',
             'vimeo' => 'Reproducción del vídeo y estadísticas de Vimeo.',
             'views' => 'No es una cookie: las piezas que ves quedan registradas en tu cuenta (90 días).',
+            'fbp' => 'Identifica este navegador ante Meta (Píxel).',
+            'fbc' => 'Guarda el clic en un anuncio de Meta que te trajo aquí.',
+            'meta' => 'Cookies y registros propios de Meta en Facebook e Instagram.',
         ],
         'lasts' => [
             '2h' => '2 horas',

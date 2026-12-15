@@ -131,7 +131,9 @@ return Application::configure(basePath: dirname(__DIR__))
             ];
         }, subdomains: false);
 
-        $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
+        // `_fbp`/`_fbc`: escritos pelo Pixel da Meta no browser (com consentimento),
+        // nunca pelo Laravel; encriptados nao se liam (App\Marketing\MetaPixel).
+        $middleware->encryptCookies(except: ['appearance', 'sidebar_state', '_fbp', '_fbc']);
 
         // O AddLinkHeadersForPreloadedAssets do starter kit NAO entra aqui: punha
         // num unico header `Link` os 26 assets que o Vite pre-carrega, 2 439

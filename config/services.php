@@ -40,6 +40,18 @@ return [
         'guzzle' => ['connect_timeout' => 5, 'timeout' => 10],
     ],
 
+    // Meta (Facebook/Instagram): o Pixel na montra e a Conversions API no
+    // servidor (App\Marketing\MetaPixel). Sem META_PIXEL_ID nada liga: nem o
+    // script, nem a categoria "Publicidade" no aviso de cookies, nem o CSP.
+    // Sem META_CAPI_TOKEN o Pixel corre, mas o servidor nao manda as compras.
+    // META_TEST_EVENT_CODE (Events Manager -> Testar eventos) so para testar.
+    'meta' => [
+        'pixel_id' => env('META_PIXEL_ID'),
+        'capi_token' => env('META_CAPI_TOKEN'),
+        'test_event_code' => env('META_TEST_EVENT_CODE'),
+        'graph_version' => env('META_GRAPH_VERSION', 'v25.0'),
+    ],
+
     // Brevo (SMTP): o webhook de devolucoes e queixas vai em
     // /webhooks/email/{segredo}. Sem segredo, a rota responde 404.
     'brevo' => [

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Marketing\MetaPixel;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -128,7 +129,7 @@ class SecurityHeaders
         }
 
         if ($request->routeIs('home', 'store.*', 'i18n.*')) {
-            return $this->withVideoFrames(self::CONTENT_SECURITY_POLICY);
+            return $this->withMetaPixel($this->withVideoFrames(self::CONTENT_SECURITY_POLICY));
         }
 
         if ($request->routeIs('payment-link.show')) {
@@ -162,6 +163,30 @@ class SecurityHeaders
     private function withVideoFrames(array $policy): array
     {
         return [...$policy, "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com"];
+    }
+
+    /**
+     * O Pixel da Meta, so na montra e so com o META_PIXEL_ID posto: o script
+     * vem de connect.facebook.net (que tambem serve a configuracao do pixel)
+     * e os eventos vao para www.facebook.com/tr, por imagem ou por fetch. O
+     * script so carrega com a categoria `marketing` aceite
+     * (resources/js/lib/meta-pixel.ts); o CSP so o deixa existir.
+     *
+     * @param  array<int, string>  $policy
+     * @return array<int, string>
+     */
+    private function withMetaPixel(array $policy): array
+    {
+        if (! MetaPixel::enabled()) {
+            return $policy;
+        }
+
+        return array_map(fn (string $directive): string => match (true) {
+            str_starts_with($directive, 'script-src ') => $directive.' https://connect.facebook.net',
+            str_starts_with($directive, 'img-src ') => $directive.' https://www.facebook.com',
+            str_starts_with($directive, 'connect-src ') => $directive.' https://www.facebook.com https://connect.facebook.net',
+            default => $directive,
+        }, $policy);
     }
 
     /** As pre-visualizacoes do editor de paginas e da newsletter (so admin — ver as rotas). Os templates usam srcDoc: nao precisam. */
