@@ -29,6 +29,9 @@ final class VisitReport
     /** Linhas em cada lista. */
     public const TOP = 10;
 
+    /** Segundos de pausa que acabam uma visita da amostra (30 minutos). */
+    public const VISIT_GAP = 1800;
+
     public function __construct(private readonly VisitStats $stats) {}
 
     /**
@@ -204,12 +207,19 @@ final class VisitReport
      * paginas de saida, os percursos mais comuns e o tempo medio. As linhas
      * lem-se por visita, ja ordenadas, sem as guardar todas em memoria.
      *
+     * O id da visita vive no sessionStorage enquanto o separador estiver
+     * aberto, por isso um `visit_id` pode juntar dias. Divide-se em visitas
+     * logicas: mais de 30 minutos entre o fim de uma linha e o inicio da
+     * seguinte comeca outra. So contam as que comecam dentro do periodo; as
+     * linhas de 30 minutos antes servem so para ver se uma visita ja vinha
+     * de tras.
+     *
      * @return array{visits: int, exits: list<array{path: string, visits: int}>, paths: list<array{steps: list<string>, visits: int}>, avgSeconds: int}
      */
     private function sample(CarbonImmutable $from): array
     {
         $hits = SiteVisitHit::query()
-            ->where('seen_at', '>=', $from)
+            ->where('seen_at', '>=', $from->subSeconds(self::VISIT_GAP))
             ->orderBy('visit_id')
             ->orderBy('seen_at')
             ->orderBy('id')
@@ -217,25 +227,37 @@ final class VisitReport
             ->cursor();
 
         $tally = new VisitTally;
+        $fromTs = $from->getTimestamp();
         $current = null;
         $steps = [];
         $started = 0;
         $ended = 0;
+        $previousEnd = 0;
+
+        $flush = static function () use ($tally, &$steps, &$started, &$ended, $fromTs): void {
+            if ($started >= $fromTs) {
+                $tally->add($steps, $started, $ended);
+            }
+        };
 
         foreach ($hits as $hit) {
-            if ($hit->visit_id !== $current) {
-                $tally->add($steps, $started, $ended);
+            $seen = $hit->seen_at->getTimestamp();
+            $hitEnd = max($seen, $hit->last_seen_at->getTimestamp());
+
+            if ($hit->visit_id !== $current || $seen - $previousEnd > self::VISIT_GAP) {
+                $flush();
                 $current = $hit->visit_id;
                 $steps = [];
-                $started = $hit->seen_at->getTimestamp();
-                $ended = $started;
+                $started = $seen;
+                $ended = $seen;
             }
 
             $steps[] = $hit->path;
-            $ended = max($ended, $hit->last_seen_at->getTimestamp(), $hit->seen_at->getTimestamp());
+            $ended = max($ended, $hitEnd);
+            $previousEnd = $hitEnd;
         }
 
-        $tally->add($steps, $started, $ended);
+        $flush();
 
         return [
             'visits' => $tally->visits,

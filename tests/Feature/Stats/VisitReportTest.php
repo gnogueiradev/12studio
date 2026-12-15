@@ -160,6 +160,59 @@ class VisitReportTest extends TestCase
         $this->assertSame(100, $this->report()->range(7, now())['sample']['avgSeconds']);
     }
 
+    public function test_o_mesmo_visit_id_com_mais_de_30_minutos_de_pausa_sao_duas_visitas(): void
+    {
+        // O separador ficou aberto tres dias: duas visitas, cada uma com a
+        // sua saida, o seu percurso e o seu tempo.
+        $this->hit('v1', '/', '2026-12-10 10:00:00', '2026-12-10 10:00:30');
+        $this->hit('v1', '/produtos/a', '2026-12-10 10:01:00', '2026-12-10 10:02:00');
+        $this->hit('v1', '/carrinho', '2026-12-13 15:00:00', '2026-12-13 15:01:00');
+
+        $sample = $this->report()->range(7, now())['sample'];
+
+        $this->assertSame(2, $sample['visits']);
+        $this->assertSame([
+            ['path' => '/carrinho', 'visits' => 1],
+            ['path' => '/produtos/a', 'visits' => 1],
+        ], $sample['exits']);
+        $this->assertSame([
+            ['steps' => ['/', '/produtos/a'], 'visits' => 1],
+            ['steps' => ['/carrinho'], 'visits' => 1],
+        ], $sample['paths']);
+        // (120 + 60) / 2, e nao os tres dias.
+        $this->assertSame(90, $sample['avgSeconds']);
+    }
+
+    public function test_uma_pausa_ate_30_minutos_continua_a_mesma_visita(): void
+    {
+        $this->hit('v1', '/', '2026-12-15 10:00:00', '2026-12-15 10:05:00');
+        $this->hit('v1', '/a', '2026-12-15 10:35:00', '2026-12-15 10:36:00');
+
+        $sample = $this->report()->range(7, now())['sample'];
+
+        $this->assertSame(1, $sample['visits']);
+        $this->assertSame(2160, $sample['avgSeconds']);
+    }
+
+    public function test_so_contam_as_visitas_que_comecam_dentro_do_periodo(): void
+    {
+        // O periodo de 7 dias comeca a 2026-12-09 00:00.
+        // v1 comecou antes e continuou depois da meia-noite: nao conta, nem
+        // aparece cortada a meio.
+        $this->hit('v1', '/a', '2026-12-08 23:50:00', '2026-12-08 23:55:00');
+        $this->hit('v1', '/b', '2026-12-09 00:10:00', '2026-12-09 00:11:00');
+        // v2: a pausa e longa, a segunda parte e uma visita nova, dentro.
+        $this->hit('v2', '/c', '2026-12-08 22:00:00', '2026-12-08 22:01:00');
+        $this->hit('v2', '/d', '2026-12-09 01:00:00', '2026-12-09 01:02:00');
+
+        $sample = $this->report()->range(7, now())['sample'];
+
+        $this->assertSame(1, $sample['visits']);
+        $this->assertSame([['path' => '/d', 'visits' => 1]], $sample['exits']);
+        $this->assertSame([['steps' => ['/d'], 'visits' => 1]], $sample['paths']);
+        $this->assertSame(120, $sample['avgSeconds']);
+    }
+
     public function test_sem_amostra_o_tempo_medio_e_zero(): void
     {
         $sample = $this->report()->range(7, now())['sample'];
