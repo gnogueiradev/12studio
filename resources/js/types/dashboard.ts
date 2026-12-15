@@ -77,3 +77,15 @@ export type DashboardAlert = {
     label: string;
     href: string;
 };
+
+/** Os dois cartões das visitas (App\Stats\VisitReport::now). */
+export type DashboardVisits = {
+    /** Contagem ligada? Desligada, os cartões dizem-no. */
+    enabled: boolean;
+    /** O dia mais antigo com contadores (`AAAA-MM-DD`), se houver histórico. */
+    since: string | null;
+    online: { total: number; product: number };
+    entriesToday: number;
+    /** Entradas de ontem até à hora de agora. */
+    entriesYesterdaySameHour: number;
+};

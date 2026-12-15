@@ -9,6 +9,7 @@ use App\Models\OrderItem;
 use App\Models\Variant;
 use App\Services\OrderOperations;
 use App\Services\StoreSettings;
+use App\Stats\VisitReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Inertia\Inertia;
@@ -39,7 +40,7 @@ class DashboardController extends Controller
      */
     private ?Collection $lowStock = null;
 
-    public function __invoke(StoreSettings $store, OrderOperations $operations): Response
+    public function __invoke(StoreSettings $store, OrderOperations $operations, VisitReport $visits): Response
     {
         $now = CarbonImmutable::now();
 
@@ -54,6 +55,8 @@ class DashboardController extends Controller
             'recentOrders' => $this->recentOrders(),
             'production' => $this->production(),
             'alerts' => $this->alerts($now),
+            // Os dois cartoes das visitas (online agora e entradas de hoje).
+            'visits' => $visits->now($now),
         ]);
     }
 
