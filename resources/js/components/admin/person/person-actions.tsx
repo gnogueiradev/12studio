@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { Download, MoreHorizontal, Trash2, UserX } from 'lucide-react';
 import { useState } from 'react';
+import { AccountEraseDialog } from '@/components/admin/account-erase-dialog';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,6 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { erase } from '@/routes/admin/clientes';
 import {
     destroy as destroyContact,
     exportMethod,
@@ -21,7 +21,7 @@ type Props = {
     /** A chave do email; null sem email (sem dados de marketing). */
     contactKey: string | null;
     /** A ficha; null sem conta. */
-    userId: number | null;
+    account: { id: number; name: string } | null;
     /** Só o dono apaga (as rotas também pedem a password outra vez). */
     canErase: boolean;
 };
@@ -31,7 +31,7 @@ type Props = {
  * isso um link normal e não do Inertia), apagar os dados de marketing e
  * apagar a conta a pedido do cliente. Cada apagar diz o que sai e o que fica.
  */
-export function PersonActions({ contactKey, userId, canErase }: Props) {
+export function PersonActions({ contactKey, account, canErase }: Props) {
     const [confirming, setConfirming] = useState<
         'marketing' | 'account' | null
     >(null);
@@ -39,7 +39,7 @@ export function PersonActions({ contactKey, userId, canErase }: Props) {
     const [error, setError] = useState<string | undefined>();
 
     const canEraseMarketing = canErase && contactKey !== null;
-    const canEraseAccount = canErase && userId !== null;
+    const canEraseAccount = canErase && account !== null;
 
     if (contactKey === null && !canEraseAccount) {
         return null;
@@ -137,26 +137,14 @@ export function PersonActions({ contactKey, userId, canErase }: Props) {
                 />
             )}
 
-            {canEraseAccount && (
-                <ConfirmDialog
+            {canErase && account !== null && (
+                <AccountEraseDialog
                     open={confirming === 'account'}
                     onOpenChange={(open) =>
                         setConfirming(open ? 'account' : null)
                     }
-                    title="Apagar a conta a pedido do cliente"
-                    description={
-                        <>
-                            <p>
-                                Apaga a conta e anonimiza as encomendas. As
-                                encomendas ficam, sem os dados pessoais.
-                            </p>
-                            <p className="mt-2">Não se pode desfazer.</p>
-                        </>
-                    }
-                    confirmLabel="Apagar conta"
-                    destructive
-                    processing={processing}
-                    onConfirm={() => run(erase(userId).url)}
+                    customerId={account.id}
+                    name={account.name}
                 />
             )}
         </>

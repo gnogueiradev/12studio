@@ -36,7 +36,6 @@ import {
 import { label } from '@/lib/options';
 import { postJson } from '@/lib/post-json';
 import { cn } from '@/lib/utils';
-import { show as showCustomer } from '@/routes/admin/clientes';
 import {
     ajuste,
     detalhes,
@@ -784,12 +783,14 @@ export default function OrdersShow({
 
                             {order.customerId !== null && (
                                 <div className="flex gap-2 print:hidden">
-                                    <Link
-                                        href={showCustomer(order.customerId)}
-                                        className="flex-1 rounded-lg border border-border/60 px-2.5 py-2 text-center text-[13px] transition-colors hover:bg-secondary/60"
-                                    >
-                                        Ver cliente
-                                    </Link>
+                                    {order.customerHref !== null && (
+                                        <Link
+                                            href={order.customerHref}
+                                            className="flex-1 rounded-lg border border-border/60 px-2.5 py-2 text-center text-[13px] transition-colors hover:bg-secondary/60"
+                                        >
+                                            Ver cliente
+                                        </Link>
+                                    )}
                                     <Link
                                         href={index({
                                             query: {

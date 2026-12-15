@@ -141,7 +141,7 @@ export default function PersonShow({
                         )}
                         <PersonActions
                             contactKey={person.contactKey}
-                            userId={account?.id ?? null}
+                            account={account}
                             canErase={canErase}
                         />
                     </div>

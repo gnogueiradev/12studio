@@ -253,6 +253,8 @@ export type OrderDetail = {
     phone: string | null;
     nif: string | null;
     customerId: number | null;
+    /** A ficha do cliente ("Ver cliente"); null sem conta ou com uma conta da equipa. */
+    customerHref: string | null;
     status: string;
     paymentStatus: string;
     paymentMethod: string | null;

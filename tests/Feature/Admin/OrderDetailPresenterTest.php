@@ -9,6 +9,7 @@ use App\Services\OrderService;
 use App\Support\OrderPresenter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 /**
@@ -127,5 +128,35 @@ class OrderDetailPresenterTest extends TestCase
 
         $this->assertSame(3, OrderPresenter::detail($order)['customerOrdersCount']);
         $this->assertNull(OrderPresenter::detail(Order::factory()->create())['customerOrdersCount']);
+    }
+
+    /**
+     * "Ver cliente" leva a ficha (`admin.clientes.show`), que da 404 a equipa:
+     * a encomenda de uma conta da equipa nao tem a ligacao.
+     */
+    public function test_the_customer_link_only_exists_for_a_customer_account(): void
+    {
+        $customer = User::factory()->create();
+        $staff = User::factory()->production()->create();
+
+        $cases = [
+            [Order::factory()->create(['user_id' => $customer->id]), '/admin/clientes/'.$customer->id],
+            [Order::factory()->create(['user_id' => $this->admin->id]), null],
+            [Order::factory()->create(['user_id' => $staff->id]), null],
+            [Order::factory()->create(['user_id' => null]), null],
+        ];
+
+        foreach ($cases as [$order, $href]) {
+            $this->actingAs($this->admin)
+                ->get(route('admin.encomendas.show', $order))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->component('admin/encomendas/show')
+                    ->where('order.customerHref', $href));
+        }
+
+        $this->actingAs($this->admin)
+            ->get('/admin/clientes/'.$customer->id)
+            ->assertOk();
     }
 }

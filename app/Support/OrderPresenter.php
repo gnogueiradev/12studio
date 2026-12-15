@@ -31,7 +31,7 @@ class OrderPresenter
      */
     public static function detail(Order $order): array
     {
-        $order->load(['items.statusHistories.changedBy', 'statusHistories.changedBy', 'createdBy', 'tags']);
+        $order->load(['items.statusHistories.changedBy', 'statusHistories.changedBy', 'createdBy', 'tags', 'user']);
 
         return [
             'id' => $order->id,
@@ -41,6 +41,11 @@ class OrderPresenter
             'phone' => $order->phone,
             'nif' => $order->nif,
             'customerId' => $order->user_id,
+            // A ficha do cliente ("Ver cliente"). So de um cliente: a ficha da
+            // equipa da 404.
+            'customerHref' => $order->user === null || $order->user->isStaff()
+                ? null
+                : route('admin.clientes.show', $order->user->id, false),
             'status' => $order->status,
             'paymentStatus' => $order->payment_status,
             'paymentMethod' => $order->payment_method,
