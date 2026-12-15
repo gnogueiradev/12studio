@@ -210,6 +210,8 @@ class CheckoutController extends Controller
                 $request->expectedGiftVariantId(),
                 CampaignOrigin::fromSession($request),
                 MetaPixel::signals($request),
+                $request->delivery(),
+                $request->contactPreference(),
             );
         } catch (ValidationException $exception) {
             // As contas mudaram (um preco, o stock, ou um codigo pessoal que

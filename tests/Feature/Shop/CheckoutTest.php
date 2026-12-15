@@ -1101,6 +1101,119 @@ class CheckoutTest extends TestCase
         $this->assertSame(2850, $session['amount_total']);
     }
 
+    private function handDeliveryOn(bool $enabled = true): void
+    {
+        app(SettingService::class)->set(StoreSettings::KEY_HAND_DELIVERY, ['enabled' => $enabled, 'postal_codes' => ['4400']]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function handCustomer(array $overrides = []): array
+    {
+        return $this->customer(1000, [
+            'postal_code' => '4400-123',
+            'city' => 'Vila Nova de Gaia',
+            'delivery' => 'hand',
+            'contact_preference' => 'whatsapp',
+            ...$overrides,
+        ]);
+    }
+
+    public function test_hand_delivery_in_gaia_pays_without_shipping(): void
+    {
+        $this->handDeliveryOn();
+        $cart = $this->cartWith(1000, 1);
+
+        $this->pay($cart, $this->handCustomer())->assertSessionHasNoErrors();
+
+        $checkout = Checkout::query()->sole();
+        $this->assertSame('hand', $checkout->delivery_method);
+        $this->assertSame(0, $checkout->shipping_cents);
+        $this->assertSame(1000, $checkout->total_cents);
+        $this->assertSame('whatsapp', $checkout->customer['contact_preference']);
+        $session = array_values($this->stripe['sessions'])[0];
+        $this->assertArrayNotHasKey('shipping_options', $session['request']);
+    }
+
+    public function test_a_badly_written_gaia_code_is_refused_not_charged(): void
+    {
+        $this->handDeliveryOn();
+        $cart = $this->cartWith(1000, 1);
+
+        $this->pay($cart, $this->handCustomer(['postal_code' => '4400 123']))->assertSessionHasErrors('postal_code');
+
+        $this->assertSame(0, Checkout::query()->count());
+    }
+
+    public function test_the_owner_switching_it_off_mid_checkout_refuses_hand(): void
+    {
+        $this->handDeliveryOn();
+        $cart = $this->cartWith(1000, 1);
+        $this->holding($cart)->get('/finalizar')->assertOk();
+
+        $this->handDeliveryOn(false);
+
+        $this->pay($cart, $this->handCustomer())->assertSessionHasErrors(['delivery' => trans('store.checkout.errors.hand_delivery')]);
+
+        $this->assertSame(0, Checkout::query()->count());
+    }
+
+    public function test_hand_delivery_outside_gaia_is_refused(): void
+    {
+        $this->handDeliveryOn();
+        $cart = $this->cartWith(1000, 1);
+        $this->stripeCalls = [];
+
+        $this->pay($cart, $this->handCustomer(['postal_code' => '1000-001']))->assertSessionHasErrors('delivery');
+
+        $this->assertSame(0, Checkout::query()->count());
+        $this->assertSame([], $this->stripeCalls);
+    }
+
+    public function test_hand_delivery_switched_off_is_refused(): void
+    {
+        $this->handDeliveryOn(false);
+        $cart = $this->cartWith(1000, 1);
+
+        $this->pay($cart, $this->handCustomer())->assertSessionHasErrors('delivery');
+
+        $this->assertSame(0, Checkout::query()->count());
+    }
+
+    public function test_hand_delivery_needs_a_contact_preference(): void
+    {
+        $this->handDeliveryOn();
+        $cart = $this->cartWith(1000, 1);
+
+        $this->pay($cart, $this->handCustomer(['contact_preference' => null]))->assertSessionHasErrors('contact_preference');
+
+        $this->assertSame(0, Checkout::query()->count());
+    }
+
+    public function test_a_hand_total_with_post_chosen_is_refused(): void
+    {
+        $this->handDeliveryOn();
+        $cart = $this->cartWith(1000, 1);
+
+        $this->pay($cart, $this->handCustomer(['delivery' => 'post']))
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.total_changed')]);
+
+        $this->assertSame(0, Checkout::query()->count());
+    }
+
+    public function test_an_old_page_without_delivery_still_pays_by_post(): void
+    {
+        $cart = $this->cartWith(1000, 1);
+
+        $this->pay($cart, $this->customer(1450))->assertSessionHasNoErrors();
+
+        $checkout = Checkout::query()->sole();
+        $this->assertContains($checkout->delivery_method, [null, 'post']);
+        $this->assertSame(450, $checkout->shipping_cents);
+    }
+
     public function test_paying_without_a_cart_creates_nothing(): void
     {
         $this->cartWith();

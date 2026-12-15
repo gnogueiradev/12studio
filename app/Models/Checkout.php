@@ -30,7 +30,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $cart_id
  * @property int|null $order_id
  * @property array<int, array<string, mixed>> $items_snapshot
- * @property array{name: string, email: string, phone: string, nif: string|null}|null $customer
+ * @property array{name: string, email: string, phone: string, nif: string|null, contact_preference?: string|null}|null $customer
  * @property array{name: string, line1: string, line2: string|null, postalCode: string, city: string, country: string, phone: string}|null $shipping_address
  * @property string|null $delivery_method 'post' (CTT) ou 'hand' (em mao); nulo vale correio
  * @property int $subtotal_cents

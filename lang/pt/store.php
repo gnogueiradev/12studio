@@ -531,6 +531,7 @@ return [
             'cart' => 'O teu carrinho mudou e já não se pode pagar assim. Revê-o antes de continuar.',
             'promo_emails' => 'Experimentaste demasiados emails diferentes com códigos de desconto. Tenta outra vez amanhã ou fala connosco.',
             'total_changed' => 'O total mudou para o que vês agora: confirma-o e carrega outra vez em Pagar.',
+            'hand_delivery' => 'A entrega em mão só está disponível para moradas em Gaia.',
             'gift_choice' => 'Escolhe o teu brinde antes de pagar: com este código de desconto, o valor da compra dá outro brinde.',
             'gift_changed' => 'O brinde mudou entretanto (esgotou ou a campanha acabou). Confirma o resumo e carrega outra vez em Pagar.',
             'payment' => 'Não foi possível abrir o pagamento. Tenta outra vez daqui a pouco.',

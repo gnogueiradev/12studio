@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Shop;
 
+use App\Models\Order;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -53,6 +54,9 @@ class StartCheckoutRequest extends FormRequest
             'expected_total_cents' => ['required', 'integer'],
             // O brinde que o resumo mostrava (0 = nenhum); sem ele, nao se confere.
             'expected_gift_variant_id' => ['nullable', 'integer', 'min:0'],
+            // A forma de entrega que o cliente viu; sem ela (pagina antiga) e CTT.
+            'delivery' => ['nullable', 'in:post,hand'],
+            'contact_preference' => ['required_if:delivery,hand', 'nullable', 'in:phone,whatsapp,email'],
         ];
     }
 
@@ -152,6 +156,20 @@ class StartCheckoutRequest extends FormRequest
             'postal_code' => (string) $this->validated('postal_code'),
             'city' => (string) $this->validated('city'),
         ];
+    }
+
+    /** 'hand' ou 'post'; 'post' quando o pedido nao traz a escolha. */
+    public function delivery(): string
+    {
+        return $this->input('delivery') === Order::DELIVERY_HAND ? Order::DELIVERY_HAND : Order::DELIVERY_POST;
+    }
+
+    /** Como o cliente quer ser contactado na entrega em mao; null nos CTT. */
+    public function contactPreference(): ?string
+    {
+        return $this->delivery() === Order::DELIVERY_HAND && $this->filled('contact_preference')
+            ? (string) $this->validated('contact_preference')
+            : null;
     }
 
     /** O brinde que o cliente viu: null quando o pedido nao o traz. */

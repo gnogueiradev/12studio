@@ -6,6 +6,7 @@ use App\Customers\CustomerDirectory;
 use App\Customers\WelcomeHousehold;
 use App\Models\Cart;
 use App\Models\Checkout;
+use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Stripe\StripeCheckout;
@@ -70,6 +71,7 @@ class CheckoutService
         private CustomerDirectory $customers,
         private MultibancoPolicy $multibanco,
         private WelcomeHousehold $welcome,
+        private HandDelivery $handDelivery,
     ) {}
 
     /**
@@ -84,7 +86,7 @@ class CheckoutService
      * @throws ValidationException quando o carrinho nao deixa pagar, o codigo nao vale ou o total mudou
      * @throws StripeException
      */
-    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null, ?string $ip = null, ?string $wideIp = null, ?int $expectedGiftVariantId = null, ?array $campaignOrigin = null, ?array $metaSignals = null): string
+    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null, ?string $ip = null, ?string $wideIp = null, ?int $expectedGiftVariantId = null, ?array $campaignOrigin = null, ?array $metaSignals = null, string $delivery = Order::DELIVERY_POST, ?string $contactPreference = null): string
     {
         // Dois cliques (ou duas abas) ao mesmo tempo liam a mesma sessao
         // anterior e abriam duas novas, ambas pagaveis. Um de cada vez.
@@ -95,7 +97,7 @@ class CheckoutService
         }
 
         try {
-            return $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, self::ipHash($ip), self::ipHash($wideIp), $expectedGiftVariantId, $campaignOrigin, $metaSignals);
+            return $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, self::ipHash($ip), self::ipHash($wideIp), $expectedGiftVariantId, $campaignOrigin, $metaSignals, $delivery, $contactPreference);
         } finally {
             $lock->release();
         }
@@ -194,7 +196,7 @@ class CheckoutService
      * @param  array<string, mixed>|null  $campaignOrigin
      * @param  array<string, mixed>|null  $metaSignals
      */
-    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash = null, ?string $wideHash = null, ?int $expectedGiftVariantId = null, ?array $campaignOrigin = null, ?array $metaSignals = null): string
+    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash = null, ?string $wideHash = null, ?int $expectedGiftVariantId = null, ?array $campaignOrigin = null, ?array $metaSignals = null, string $delivery = Order::DELIVERY_POST, ?string $contactPreference = null): string
     {
         // Ja pago vem primeiro: quem pagou (ou gerou a referencia) e voltou
         // atras vai ver essa compra, mesmo que um preco tenha mudado entretanto.
@@ -204,7 +206,7 @@ class CheckoutService
             return url(LocalizedUrl::path("/compra/{$paid->token}", $locale));
         }
 
-        $checkout = $this->withPromoLock($cart, fn (): Checkout => $this->reserve($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, $ipHash, $wideHash, $expectedGiftVariantId, $campaignOrigin, $metaSignals));
+        $checkout = $this->withPromoLock($cart, fn (): Checkout => $this->reserve($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, $ipHash, $wideHash, $expectedGiftVariantId, $campaignOrigin, $metaSignals, $delivery, $contactPreference));
 
         // A compra nova ja existe (e segura o codigo): se a anterior nao se
         // deixar expirar, ou afinal foi paga, a nova nao chega a abrir.
@@ -255,9 +257,16 @@ class CheckoutService
      * @param  array<string, mixed>|null  $campaignOrigin
      * @param  array<string, mixed>|null  $metaSignals
      */
-    private function reserve(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash, ?string $wideHash, ?int $expectedGiftVariantId, ?array $campaignOrigin = null, ?array $metaSignals = null): Checkout
+    private function reserve(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash, ?string $wideHash, ?int $expectedGiftVariantId, ?array $campaignOrigin = null, ?array $metaSignals = null, string $delivery = Order::DELIVERY_POST, ?string $contactPreference = null): Checkout
     {
-        $quote = $this->quoter->quote($cart, $customer['email']);
+        // A entrega em mao so vale com a opcao ligada e a morada nos codigos
+        // do dono: a pagina pode ser de antes de ele a desligar.
+        if ($delivery === Order::DELIVERY_HAND
+            && (! $this->handDelivery->available() || ! $this->handDelivery->covers($address['postal_code']))) {
+            throw ValidationException::withMessages(['delivery' => trans('store.checkout.errors.hand_delivery')]);
+        }
+
+        $quote = $this->quoter->quote($cart, $customer['email'], $delivery);
 
         // Com este email o carrinho cai num escalao de brinde que pede uma
         // escolha (um codigo pessoal baixou a base): diz-se isso, nao um
@@ -320,7 +329,8 @@ class CheckoutService
             'token' => Str::random(64),
             'cart_id' => $cart->id,
             'items_snapshot' => $lines,
-            'customer' => $customer,
+            'delivery_method' => $delivery,
+            'customer' => $delivery === Order::DELIVERY_HAND ? [...$customer, 'contact_preference' => $contactPreference] : $customer,
             'shipping_address' => [
                 'name' => $customer['name'],
                 'line1' => $address['line1'],

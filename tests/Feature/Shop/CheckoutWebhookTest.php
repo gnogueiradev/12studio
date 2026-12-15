@@ -94,7 +94,7 @@ class CheckoutWebhookTest extends TestCase
     }
 
     /** O "Pagar" a serio: o retrato e a sessao sao os que a producao escreve. */
-    private function pay(Cart $cart, int $expectedTotalCents): Checkout
+    private function pay(Cart $cart, int $expectedTotalCents, array $extra = []): Checkout
     {
         $this->withCookie((string) config('shop.cart.cookie'), $cart->token)
             ->from('/finalizar')
@@ -109,6 +109,7 @@ class CheckoutWebhookTest extends TestCase
                 'city' => 'Lisboa',
                 'terms' => '1',
                 'expected_total_cents' => $expectedTotalCents,
+                ...$extra,
             ])
             ->assertSessionHasNoErrors();
 
@@ -228,6 +229,29 @@ class CheckoutWebhookTest extends TestCase
         $this->assertTrue($order->statusHistories()->where('note', 'Compra na loja online.')->exists());
         $this->assertTrue($order->statusHistories()->where('note', 'like', '%Pago na loja online.')->exists());
         $this->assertFalse($order->statusHistories()->where('note', 'like', '%Pago pelo link%')->exists());
+    }
+
+    public function test_a_hand_delivery_purchase_becomes_a_hand_delivery_order(): void
+    {
+        app(SettingService::class)->set(StoreSettings::KEY_HAND_DELIVERY, ['enabled' => true, 'postal_codes' => ['4400']]);
+        $cart = $this->cartWith();
+        $this->stripePaymentIntent('pi_123', ['latest_charge' => ['payment_method_details' => ['type' => 'card']]]);
+
+        $checkout = $this->pay($cart, 3000, [
+            'postal_code' => '4400-123',
+            'city' => 'Vila Nova de Gaia',
+            'delivery' => 'hand',
+            'contact_preference' => 'whatsapp',
+        ]);
+
+        $this->send($this->event('checkout.session.completed', $this->stripeSession($checkout)))->assertNoContent();
+
+        $order = $this->onlyOrder();
+        $this->assertSame('hand', $order->delivery_method);
+        $this->assertSame('whatsapp', $order->contact_preference);
+        $this->assertSame(0, $order->shipping_cents);
+        $this->assertSame('Entrega em mão — Gaia', $order->shipping_method_name);
+        $this->assertSame(3000, $order->total_cents);
     }
 
     public function test_the_order_follows_the_frozen_purchase_not_the_cart(): void

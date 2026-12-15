@@ -522,6 +522,7 @@ return [
             'cart' => 'Ton panier a changé et ne peut plus être payé ainsi. Vérifie-le avant de continuer.',
             'promo_emails' => 'Tu as essayé trop d’adresses e-mail différentes avec des codes de réduction. Réessaie demain ou contacte-nous.',
             'total_changed' => 'Le total a changé pour celui affiché maintenant : vérifie-le et clique à nouveau sur Payer.',
+            'hand_delivery' => 'La remise en main propre n’est disponible que pour les adresses à Gaia.',
             'gift_choice' => 'Choisis ton cadeau avant de payer : avec ce code de réduction, le montant de la commande donne droit à un autre cadeau.',
             'gift_changed' => 'Le cadeau a changé (épuisé ou campagne terminée). Vérifie le récapitulatif et clique à nouveau sur Payer.',
             'payment' => 'Impossible d’ouvrir le paiement. Réessaie dans un instant.',
