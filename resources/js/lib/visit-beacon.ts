@@ -28,8 +28,32 @@ type Options = {
     component: string;
 };
 
+/**
+ * 32 caracteres [A-Za-z0-9], sem nunca falhar: `crypto.randomUUID` não existe
+ * em http simples nem no Safari antes do 15.4.
+ */
 function newId(): string {
-    return crypto.randomUUID().replace(/-/g, '');
+    try {
+        if (typeof crypto.randomUUID === 'function') {
+            return crypto.randomUUID().replace(/-/g, '');
+        }
+
+        if (typeof crypto.getRandomValues === 'function') {
+            return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+                b.toString(16).padStart(2, '0'),
+            ).join('');
+        }
+    } catch {
+        // Cai para o Math.random.
+    }
+
+    let id = '';
+
+    while (id.length < 32) {
+        id += Math.random().toString(36).slice(2);
+    }
+
+    return id.slice(0, 32);
 }
 
 /** O id deste separador: só em memória, muda a cada carregamento. */
@@ -109,6 +133,15 @@ function send(url: string, body: Record<string, unknown>): void {
 
 /** Arranca o beacon; devolve a função que o desliga. */
 export function startVisitBeacon(options: Options): () => void {
+    try {
+        return start(options);
+    } catch {
+        // Medir nunca parte a página: um erro aqui não chega ao React.
+        return () => {};
+    }
+}
+
+function start(options: Options): () => void {
     if (typeof window === 'undefined') {
         return () => {};
     }
@@ -119,6 +152,14 @@ export function startVisitBeacon(options: Options): () => void {
     let lastUrl: string | null = null;
 
     const post = (kind: Kind, entry: boolean): void => {
+        try {
+            postNow(kind, entry);
+        } catch {
+            // Medir nunca parte a página.
+        }
+    };
+
+    const postNow = (kind: Kind, entry: boolean): void => {
         if (component === ERROR_COMPONENT) {
             return;
         }
@@ -160,7 +201,11 @@ export function startVisitBeacon(options: Options): () => void {
     }, PING_MS);
 
     return () => {
-        stopNavigate();
-        window.clearInterval(timer);
+        try {
+            stopNavigate();
+            window.clearInterval(timer);
+        } catch {
+            // Nada a desfazer.
+        }
     };
 }
