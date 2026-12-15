@@ -396,6 +396,72 @@
  * inteira para os estilizar. As cores saem dos tokens, nunca de hex fixos,
  * para o texto acompanhar o modo claro/escuro.
  */
+/*
+ * Barra de deslocamento discreta: fina, sem setas nem calha, e só aparece
+ * com o rato por cima (ou o foco lá dentro). Feita para a barra lateral do
+ * backoffice, cujo scroll nativo do Windows destoava do resto.
+ *
+ * O Chromium e o Safari usam os ::-webkit-scrollbar. As propriedades padrão
+ * (`scrollbar-width`/`scrollbar-color`) ficam só para quem não os conhece
+ * (Firefox): no Chromium 121+, defini-las desliga os ::-webkit-scrollbar e
+ * voltavam as setas do Windows.
+ */
+@utility scrollbar-subtle {
+    &::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+
+    &::-webkit-scrollbar-track,
+    &::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+
+    &::-webkit-scrollbar-button {
+        display: none;
+    }
+
+    &::-webkit-scrollbar-thumb {
+        border: 2px solid transparent;
+        border-radius: 9999px;
+        background-clip: padding-box;
+        background-color: transparent;
+    }
+
+    &:hover::-webkit-scrollbar-thumb,
+    &:focus-within::-webkit-scrollbar-thumb {
+        background-color: color-mix(
+            in oklab,
+            var(--muted-foreground) 45%,
+            transparent
+        );
+    }
+
+    &::-webkit-scrollbar-thumb:hover,
+    &::-webkit-scrollbar-thumb:active {
+        background-color: color-mix(
+            in oklab,
+            var(--muted-foreground) 75%,
+            transparent
+        );
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+        scrollbar-width: thin;
+        scrollbar-color: transparent transparent;
+
+        &:hover,
+        &:focus-within {
+            scrollbar-color: color-mix(
+                    in oklab,
+                    var(--muted-foreground) 45%,
+                    transparent
+                )
+                transparent;
+        }
+    }
+}
+
 @layer components {
     .rich-text {
         @apply text-foreground;

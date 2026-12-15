@@ -310,7 +310,7 @@ export function AppSidebar() {
                 </SidebarMenu>
             </SidebarHeader>
 
-            <SidebarContent>
+            <SidebarContent className="scrollbar-subtle">
                 <NavMain groups={groups} />
             </SidebarContent>
 
