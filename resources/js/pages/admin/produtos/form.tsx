@@ -2,6 +2,7 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import { ContentTranslations } from '@/components/admin/content-translations';
 import type { ContentTranslation } from '@/components/admin/content-translations';
+import { PersonalizationEditor } from '@/components/admin/personalization-editor';
 import { ProductSidebar } from '@/components/admin/product-form/sidebar';
 import { StagedPhotos } from '@/components/admin/product-form/staged-photos';
 import {
@@ -133,6 +134,21 @@ export default function ProductForm({
         seo_description: editing?.product.seoDescription ?? '',
         market_price: editing?.product.marketPrice ?? '',
         market_price_source: editing?.product.marketPriceSource ?? '',
+        personalization_fields: (
+            editing?.product.personalizationFields ?? []
+        ).map((field) => ({
+            key: field.key,
+            label: field.label,
+            type: field.type,
+            required: field.required,
+            maxLength: field.maxLength,
+            options: field.options.map((option) => ({
+                value: option.value,
+                locked: true,
+            })),
+        })),
+        personalization_surcharge:
+            editing?.product.personalizationSurcharge ?? '',
         images: [],
         variants: {
             color_ids: [],
@@ -175,23 +191,39 @@ export default function ProductForm({
             matrixIsPrintable(data.variants, colors));
 
     const submit = () => {
-        if (editing !== null) {
-            transform((current) => {
+        transform((current) => {
+            /*
+             * O `locked` é só do ecrã. As traduções ficam no servidor, que as
+             * mantém por chave e por valor quando o pedido não as traz.
+             */
+            const payload = {
+                ...current,
+                personalization_fields: current.personalization_fields.map(
+                    (field) => ({
+                        ...field,
+                        options: field.options.map((option) => ({
+                            value: option.value,
+                        })),
+                    }),
+                ),
+            } as Partial<Record<keyof ProductFormData, unknown>>;
+
+            if (editing !== null) {
                 /*
-                 * A matriz e os ficheiros são exclusivos da criação — uma chave
-                 * que não vai no pedido é uma tabela que o servidor não toca. A
-                 * galeria e as variantes de um produto que já existe editam-se
-                 * pelos endpoints próprios, não por um update ao produto.
+                 * A matriz e os ficheiros são exclusivos da criação — uma
+                 * chave que não vai no pedido é uma tabela que o servidor não
+                 * toca. A galeria e as variantes de um produto que já existe
+                 * editam-se pelos endpoints próprios, não por um update ao
+                 * produto.
                  */
-                const payload: Partial<ProductFormData> = { ...current };
                 delete payload.images;
                 delete payload.variants;
+            }
 
-                return payload;
-            });
+            return payload;
+        });
 
-            // `patch` e não `put`: o payload não traz colunas que o formulário
-            // não mostra, e um PUT prometia substituir o recurso inteiro.
+        if (editing !== null) {
             patch(update(editing.product.id).url, { preserveScroll: true });
 
             return;
@@ -584,6 +616,25 @@ export default function ProductForm({
                                     />
                                 </section>
                             )}
+
+                            <section>
+                                <SectionTitle note="Nome a gravar, letra, nota...">
+                                    Personalização
+                                </SectionTitle>
+                                <PersonalizationEditor
+                                    fields={data.personalization_fields}
+                                    surcharge={data.personalization_surcharge}
+                                    onChange={(fields, surcharge) => {
+                                        setData((current) => ({
+                                            ...current,
+                                            personalization_fields: fields,
+                                            personalization_surcharge:
+                                                surcharge,
+                                        }));
+                                    }}
+                                    errors={messages}
+                                />
+                            </section>
 
                             {/*
                              * Recolhido por omissão: são os campos que ninguém

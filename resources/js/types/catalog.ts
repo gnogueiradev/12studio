@@ -236,6 +236,32 @@ export type ProductDetail = {
     marketPrice: string | null;
     /** URL ou nota curta: de onde veio o preço de mercado. */
     marketPriceSource: string | null;
+    /** Os campos gravados, como o servidor os guarda (com traduções). */
+    personalizationFields: {
+        key: string;
+        label: string;
+        type: PersonalizationFieldInput['type'];
+        required: boolean;
+        maxLength: number | null;
+        options: { value: string }[];
+    }[];
+    /** Euros com IVA; vazio = sem sobretaxa. */
+    personalizationSurcharge: string;
+};
+
+/**
+ * Um campo de personalização no editor. O `locked` é só do ecrã: as opções
+ * que já vinham gravadas ficam só de leitura (renomear partia as traduções e
+ * as encomendas antigas); não vai no pedido.
+ */
+export type PersonalizationFieldInput = {
+    /** Só existe nos campos já gravados; nunca se mostra nem se edita. */
+    key?: string;
+    label: string;
+    type: 'text' | 'number' | 'choice' | 'note';
+    required: boolean;
+    maxLength: number | null;
+    options: { value: string; locked: boolean }[];
 };
 
 /**
@@ -273,6 +299,10 @@ export type ProductFormData = {
     market_price: string;
     /** De onde veio: um URL ou uma nota ("LUME ALYQO 22,90"). */
     market_price_source: string;
+    /** A lista toda de cada vez: vazia limpa a personalização do produto. */
+    personalization_fields: PersonalizationFieldInput[];
+    /** Euros com IVA; vazio = sem sobretaxa. */
+    personalization_surcharge: string;
     /** Só ao criar: viajam no mesmo POST, em multipart. */
     images: File[];
     /** Só ao criar: cor × material × tamanho, multiplicados no servidor. */
