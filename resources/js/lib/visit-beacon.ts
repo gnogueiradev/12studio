@@ -92,23 +92,69 @@ function visitId(journeys: boolean): string | null {
     }
 }
 
+/**
+ * Um recarregar ou o "para trás"/"para a frente" do browser: a pessoa já
+ * estava na loja. Nunca falha: sem a API conta como navegação normal.
+ */
+function isReloadOrHistory(): boolean {
+    try {
+        const navigation = performance.getEntriesByType('navigation')[0] as
+            PerformanceNavigationTiming | undefined;
+
+        return (
+            navigation?.type === 'reload' || navigation?.type === 'back_forward'
+        );
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Quem volta do pagamento no Stripe ou do login do Google já estava na
+ * loja: não é uma entrada nova.
+ */
+function isReturnFlow(host: string): boolean {
+    return (
+        host === 'stripe.com' ||
+        host.endsWith('.stripe.com') ||
+        host === 'accounts.google.com'
+    );
+}
+
 /** Entrada = chegou de fora do site (ou sem referrer). */
 function isEntry(): boolean {
+    if (isReloadOrHistory()) {
+        return false;
+    }
+
     if (document.referrer === '') {
         return true;
     }
 
     try {
-        return new URL(document.referrer).host !== window.location.host;
+        const referrer = new URL(document.referrer);
+
+        if (isReturnFlow(referrer.hostname.toLowerCase())) {
+            return false;
+        }
+
+        return referrer.host !== window.location.host;
     } catch {
         return true;
     }
 }
 
 function send(url: string, body: Record<string, unknown>): void {
-    try {
-        const json = JSON.stringify(body);
+    let json: string;
 
+    try {
+        json = JSON.stringify(body);
+    } catch {
+        // Medir nunca parte a página.
+        return;
+    }
+
+    try {
         if (
             typeof navigator.sendBeacon === 'function' &&
             navigator.sendBeacon(
@@ -118,7 +164,11 @@ function send(url: string, body: Record<string, unknown>): void {
         ) {
             return;
         }
+    } catch {
+        // O sendBeacon rebentou: segue para o fetch, como quando devolve false.
+    }
 
+    try {
         void fetch(url, {
             method: 'POST',
             keepalive: true,
@@ -185,12 +235,17 @@ function start(options: Options): () => void {
     const stopNavigate = router.on('navigate', (event) => {
         component = event.detail.page.component;
 
-        // Um recarregar parcial no mesmo endereço não é uma página nova.
-        if (event.detail.page.url === lastUrl) {
+        // Um recarregar parcial no mesmo endereço não é uma página nova. Lê-se
+        // o endereço do browser (o Inertia já o atualizou) e nunca o
+        // `page.url`: esse vem do `fullUrl()` do servidor, com os parâmetros
+        // ordenados, e no primeiro carregamento não batia com o `lastUrl`.
+        const url = window.location.pathname + window.location.search;
+
+        if (url === lastUrl) {
             return;
         }
 
-        lastUrl = event.detail.page.url;
+        lastUrl = url;
         post('view', false);
     });
 
