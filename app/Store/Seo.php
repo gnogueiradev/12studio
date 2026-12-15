@@ -41,8 +41,12 @@ final class Seo
 
         // Sem descricao propria (o catalogo, uma pagina sem SEO preenchido),
         // a frase da marca: uma pagina sem meta description perde no Google.
+        // A frase escreve-se so em portugues, por isso noutro idioma vale a
+        // descricao da loja nesse idioma: uma pagina francesa com a descricao
+        // em portugues era das que o Google rastreia e nao indexa.
         if ($description === null || trim(strip_tags($description)) === '') {
-            $description = app(BrandSettings::class)->tagline();
+            $tagline = $locale === $default ? trim(app(BrandSettings::class)->tagline()) : '';
+            $description = $tagline !== '' ? $tagline : (string) trans('seo.home_description');
         }
 
         $alternates = [];
@@ -65,7 +69,7 @@ final class Seo
             'title' => $title === '' ? $brand : "{$title} - {$brand}",
             'description' => trim($description) === ''
                 ? null
-                : Str::limit(trim((string) preg_replace('/\s+/', ' ', strip_tags($description))), 160),
+                : Str::limit(self::plainText($description), 160),
             'canonical' => url(LocalizedUrl::path($path, $localized ? $locale : $default)),
             'alternates' => $alternates,
             'image' => $image === null ? null : url($image),
@@ -76,6 +80,23 @@ final class Seo
             'jsonLd' => $jsonLd,
             'robots' => $index ? null : 'noindex',
         ];
+    }
+
+    /**
+     * O HTML de uma descricao em texto corrido, para a meta description e o
+     * JSON-LD. Cada bloco (titulo, paragrafo, item de lista, quebra de linha)
+     * fica separado do seguinte por um espaco: o strip_tags sozinho colava
+     * "Estojo com Flores" a "Protege os teus oculos". As etiquetas dentro da
+     * frase (negrito, link) nao ganham espaco, que dava "palavra ,". As
+     * entidades passam a caracteres: o Blade e o @json escapam-nas outra vez,
+     * e "&amp;" saia "&amp;amp;".
+     */
+    public static function plainText(string $html): string
+    {
+        $spaced = (string) preg_replace('#<(?=/?(?:p|h[1-6]|li|ul|ol|div|blockquote|br|tr|td|th)\b)#i', ' <', $html);
+        $text = html_entity_decode(strip_tags($spaced), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return trim((string) preg_replace('/\s+/u', ' ', $text));
     }
 
     /**

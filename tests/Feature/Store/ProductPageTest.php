@@ -273,6 +273,23 @@ class ProductPageTest extends TestCase
     }
 
     /**
+     * Sem descricao SEO, a do produto em texto: cada bloco (titulo, paragrafo,
+     * item de lista) separado do seguinte por um espaco, e nao "FloresProtege";
+     * as entidades ja como caracteres, para o Blade e o JSON nao as escaparem
+     * duas vezes. Etiquetas dentro da frase (o negrito) nao ganham espaco.
+     */
+    public function test_the_description_excerpt_keeps_blocks_apart(): void
+    {
+        $this->vaso()->update(['description' => '<h3>🌸 Vaso Ondas</h3><p>Protege as <strong>tuas</strong> plantas!</p><ul><li><p>Sala &amp; quarto.</p></li></ul>']);
+
+        $html = $this->get('/produtos/vaso-ondas')->getContent();
+
+        $this->assertStringContainsString('<meta name="description" content="🌸 Vaso Ondas Protege as tuas plantas! Sala &amp; quarto.">', $html);
+        // O JSON-LD sai com JSON_HEX_AMP: o "&" vai como escape unicode (e nao &amp;).
+        $this->assertStringContainsString('"description":"🌸 Vaso Ondas Protege as tuas plantas! Sala \\u0026 quarto."', $html);
+    }
+
+    /**
      * Com varias variantes, um ProductGroup com uma Offer por variante (o
      * formato do Google para variantes): o preco exato de cada uma, e nao um
      * intervalo, e o endereco que abre a pagina nela.

@@ -55,6 +55,25 @@ class StorefrontTest extends TestCase
     }
 
     /**
+     * A frase da marca escreve-se so em portugues: noutro idioma, a descricao
+     * por omissao e a da loja nesse idioma. Uma pagina francesa com a meta
+     * description em portugues e das que o Google rastreia e nao indexa.
+     */
+    public function test_in_other_languages_a_page_without_its_own_description_uses_the_translated_one(): void
+    {
+        app(Pages::class)->system('contact');
+        $tagline = app(BrandSettings::class)->tagline();
+
+        foreach (['es', 'en', 'fr'] as $locale) {
+            $expected = (string) trans('seo.home_description', [], $locale);
+            $this->assertNotSame($tagline, $expected);
+
+            $this->get("/{$locale}/contacto")
+                ->assertSee('<meta name="description" content="'.e($expected).'">', false);
+        }
+    }
+
+    /**
      * A pagina inicial nasce sem titulo SEO: em vez de so o nome da marca,
      * uma frase sobre o que a loja vende, ate o dono escrever a sua.
      */

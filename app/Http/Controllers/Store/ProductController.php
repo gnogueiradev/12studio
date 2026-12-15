@@ -108,7 +108,7 @@ class ProductController extends Controller
             '@type' => $group ? 'ProductGroup' : 'Product',
             'productGroupID' => $group ? (string) $product->id : null,
             'name' => $detail['name'],
-            'description' => trim(strip_tags((string) $detail['description'])) ?: null,
+            'description' => Seo::plainText((string) $detail['description']) ?: null,
             'image' => $image === null ? null : [url($image)],
             'url' => $url,
             'brand' => ['@type' => 'Brand', 'name' => app(BrandSettings::class)->name()],
