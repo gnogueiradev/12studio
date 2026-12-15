@@ -8,6 +8,7 @@ use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\PromoCode;
 use App\Models\User;
+use App\Stats\DailyCounter;
 use App\Stripe\StripeCheckout;
 use App\Stripe\StripeClient;
 use App\Stripe\StripeException;
@@ -314,7 +315,11 @@ class CheckoutService
             'gift_campaign_id' => $line->giftCampaignId,
         ], $quote->lines);
 
-        return Checkout::query()->create([
+        // So o primeiro checkout do carrinho conta no funil (pagar outra vez
+        // nao e outra pessoa a comecar).
+        $firstOfCart = ! Checkout::query()->where('cart_id', $cart->id)->exists();
+
+        $checkout = Checkout::query()->create([
             'user_id' => $account?->id,
             'marketing_opt_out' => $marketingOptOut,
             'token' => Str::random(64),
@@ -356,6 +361,12 @@ class CheckoutService
             // `marketing` aceite: o aviso do Stripe manda a compra a Meta.
             'meta_signals' => $metaSignals,
         ]);
+
+        if ($firstOfCart) {
+            DailyCounter::bumpFunnel(DailyCounter::CHECKOUT);
+        }
+
+        return $checkout;
     }
 
     /**

@@ -27,6 +27,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class CloudflareClientIp
 {
+    /** Atributo do pedido: o pedido veio mesmo pela Cloudflare. */
+    public const TRUSTED = 'cloudflare.trusted';
+
     public function handle(Request $request, Closure $next): Response
     {
         if (config('trustedproxy.cloudflare') === true) {
@@ -63,5 +66,9 @@ class CloudflareClientIp
         }
 
         $request->headers->set('X-Forwarded-For', $connecting);
+
+        // Marca de que as duas pontas se confirmaram: so assim os cabecalhos
+        // da Cloudflare (CF-IPCountry) valem como verdade.
+        $request->attributes->set(self::TRUSTED, true);
     }
 }

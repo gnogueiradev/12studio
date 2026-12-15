@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
+    BarChart3,
     Boxes,
     Calculator,
     ExternalLink,
@@ -166,6 +167,14 @@ const backofficeNavGroups: NavGroup[] = [
                 title: 'Painel',
                 href: '/admin/marketing',
                 icon: Megaphone,
+            },
+            {
+                // Quantas pessoas entram na loja, por onde andam e onde
+                // desistem (só números totais).
+                title: 'Visitas',
+                href: '/admin/marketing/estatisticas',
+                match: '/admin/marketing/estatisticas',
+                icon: BarChart3,
             },
             {
                 // Tudo o que a loja mandou, família a família.

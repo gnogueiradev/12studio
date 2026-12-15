@@ -11,6 +11,7 @@ import {
 import { MetaPixelTracker } from '@/components/store/meta-pixel-tracker';
 import { StoreFooter } from '@/components/store/store-footer';
 import { StoreHeader } from '@/components/store/store-header';
+import { VisitBeaconTracker } from '@/components/store/visit-beacon-tracker';
 import { useLocale, useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { estado as storeSettings } from '@/routes/admin/definicoes';
@@ -33,6 +34,7 @@ const EMPTY_STOREFRONT: Storefront = {
     // Sem a prop não há aviso — nem vídeos de fora.
     cookies: { decided: true, categories: [], offered: [] },
     metaPixelId: null,
+    visitStats: { track: false },
 };
 
 /**
@@ -132,6 +134,10 @@ export default function StoreLayout({
 
                 <CookieBanner />
                 <MetaPixelTracker pixelId={storefront.metaPixelId} />
+                <VisitBeaconTracker
+                    track={storefront.visitStats.track}
+                    component={component}
+                />
 
                 {storePreview && (
                     <div

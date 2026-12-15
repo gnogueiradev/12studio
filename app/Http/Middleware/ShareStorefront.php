@@ -10,7 +10,9 @@ use App\Services\ThemeSettings;
 use App\Shop\CartPresenter;
 use App\Shop\CartService;
 use App\Shop\ShopGate;
+use App\Stats\VisitStats;
 use App\Store\CookieConsent;
+use App\Store\StorePage;
 use App\Support\LocalizedUrl;
 use Closure;
 use Illuminate\Http\Request;
@@ -79,6 +81,10 @@ class ShareStorefront
             // O Pixel da Meta (null = desligado). So carrega com a categoria
             // `marketing` aceite (resources/js/lib/meta-pixel.ts).
             'metaPixelId' => MetaPixel::pixelId(),
+            // Se esta pagina conta como visita: o POST /v nao tem sessao e
+            // nao distingue a equipa nem a pre-visualizacao do editor, por
+            // isso e aqui que ficam de fora (resources/js/lib/visit-beacon.ts).
+            'visitStats' => ['track' => $this->tracksVisit()],
         ]);
     }
 
@@ -89,6 +95,14 @@ class ShareStorefront
     private function shopOpen(): bool
     {
         return app(ShopGate::class)->allows(Auth::guard('web')->user());
+    }
+
+    /** Conta como visita: contagem ligada, e nem equipa nem pre-visualizacao. */
+    private function tracksVisit(): bool
+    {
+        return app(VisitStats::class)->countingEnabled()
+            && Auth::guard('web')->user()?->isStaff() !== true
+            && request()->attributes->get(StorePage::PREVIEW) !== true;
     }
 
     /** @return array{name: string}|null */

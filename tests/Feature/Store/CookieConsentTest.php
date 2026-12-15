@@ -4,6 +4,7 @@ namespace Tests\Feature\Store;
 
 use App\Marketing\ViewTracking;
 use App\Models\CookieConsentLog;
+use App\Stats\VisitStats;
 use App\Store\CookieConsent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -203,6 +204,59 @@ class CookieConsentTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('storefront.cookies.decided', false)
                 ->where('storefront.cookies.categories', ['media']));
+    }
+
+    public function test_estatisticas_so_se_oferece_com_o_percurso_ligado(): void
+    {
+        $this->get('/')->assertInertia(fn (Assert $page) => $page
+            ->where('storefront.cookies.offered', ['media']));
+
+        app(VisitStats::class)->enableCounting();
+
+        $this->get('/')->assertInertia(fn (Assert $page) => $page
+            ->where('storefront.cookies.offered', ['media']));
+
+        app(VisitStats::class)->enableJourneys();
+
+        $this->get('/')->assertInertia(fn (Assert $page) => $page
+            ->where('storefront.cookies.offered', ['media', 'statistics']));
+    }
+
+    public function test_categoria_nova_volta_a_mostrar_o_aviso(): void
+    {
+        $stats = app(VisitStats::class);
+        $stats->enableCounting();
+
+        $this->withConsent(['media'], offered: ['media'])
+            ->get('/')
+            ->assertInertia(fn (Assert $page) => $page->where('storefront.cookies.decided', true));
+
+        $stats->enableJourneys();
+
+        $this->withConsent(['media'], offered: ['media'])
+            ->get('/')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('storefront.cookies.decided', false)
+                ->where('storefront.cookies.categories', ['media']));
+    }
+
+    public function test_aceitar_estatisticas_fica_no_registo(): void
+    {
+        $stats = app(VisitStats::class);
+        $stats->enableCounting();
+        $stats->enableJourneys();
+
+        $response = $this->postJson(route('store.cookies'), ['categories' => ['statistics'], 'action' => 'custom'])->assertOk();
+
+        $this->assertSame(['statistics'], $this->savedCookie($response)['c']);
+        $log = CookieConsentLog::query()->firstOrFail();
+        $this->assertSame(['statistics'], $log->categories);
+        $this->assertSame(['media', 'statistics'], $log->offered);
+    }
+
+    public function test_estatisticas_recusada_com_o_percurso_desligado(): void
+    {
+        $this->postJson(route('store.cookies'), ['categories' => ['statistics'], 'action' => 'custom'])->assertStatus(422);
     }
 
     public function test_a_tampered_cookie_counts_as_no_choice(): void

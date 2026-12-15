@@ -10,10 +10,14 @@ use App\Models\OrderItem;
 use App\Models\Variant;
 use App\Services\OrderOperations;
 use App\Services\StoreSettings;
+use App\Stats\VisitReport;
+use App\Stats\VisitStats;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
+use Throwable;
 
 /**
  * Pagina de entrada do backoffice. Substitui o Route::inertia() da Fase 1,
@@ -40,7 +44,7 @@ class DashboardController extends Controller
      */
     private ?Collection $lowStock = null;
 
-    public function __invoke(StoreSettings $store, OrderOperations $operations): Response
+    public function __invoke(StoreSettings $store, OrderOperations $operations, VisitReport $visits): Response
     {
         $now = CarbonImmutable::now();
 
@@ -57,7 +61,39 @@ class DashboardController extends Controller
             'recentOrders' => $this->recentOrders(),
             'production' => $this->production(),
             'alerts' => $this->alerts($now),
+            // Os dois cartoes das visitas (online agora e entradas de hoje).
+            'visits' => $this->visits($visits, $now),
         ]);
+    }
+
+    /**
+     * Os cartoes das visitas nunca partem o painel: uma falha a ler (a data
+     * do inicio, os totais, os contadores ou o online) vai ao relatorio so com
+     * a classe da excecao e os cartoes mostram zeros.
+     *
+     * @return array{enabled: bool, since: ?string, online: array{total: int, product: int}, entriesToday: int, entriesYesterdaySameHour: int}
+     */
+    private function visits(VisitReport $visits, CarbonImmutable $now): array
+    {
+        try {
+            return $visits->now($now);
+        } catch (Throwable $exception) {
+            report(new RuntimeException('Visitas por ler: '.class_basename($exception)));
+        }
+
+        try {
+            $enabled = app(VisitStats::class)->countingEnabled();
+        } catch (Throwable) {
+            $enabled = false;
+        }
+
+        return [
+            'enabled' => $enabled,
+            'since' => null,
+            'online' => ['total' => 0, 'product' => 0],
+            'entriesToday' => 0,
+            'entriesYesterdaySameHour' => 0,
+        ];
     }
 
     /**

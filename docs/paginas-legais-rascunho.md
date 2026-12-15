@@ -120,7 +120,7 @@ em que a fizeste.
 
 ## /privacidade — Privacidade
 
-**Introdução:** Que dados pedimos, para quê e durante quanto tempo. Atualizado a 25 de novembro de 2026.
+**Introdução:** Que dados pedimos, para quê e durante quanto tempo. Atualizado a 15 de dezembro de 2026.
 
 ### Responsável pelo tratamento
 
@@ -135,15 +135,27 @@ geral@twelvestudio.pt.
 - **Quando nos escreves** (contacto, "Tenho interesse" ou pedido de peça
   personalizada): nome, email, telefone se o deres, a mensagem e os ficheiros que
   anexares. Guardamos também o endereço IP de onde enviaste, para travar abusos.
-- **A tua conta:** quando compras, guardamos os teus dados (nome, email, telemóvel,
-  NIF e morada) numa conta de cliente, para não teres de os escrever outra vez.
-  Entras nela com um link que te enviamos por email, sem password. Só vês as
-  encomendas depois de abrires esse link.
+- **A tua conta:** quando compras ou crias conta, guardamos os teus dados (nome,
+  email, telemóvel, NIF e morada) numa conta de cliente, para não teres de os
+  escrever outra vez. Entras nela com o teu email e uma palavra-passe, guardada de
+  forma que nem nós a conseguimos ler. A conta só funciona depois de confirmares
+  o email, no link que te enviamos.
 - **Quando visitas o site:** os cookies técnicos descritos abaixo. A sessão guarda
-  o endereço IP e o tipo de browser.
+  o endereço IP e o tipo de browser. Contamos também, só em números totais por
+  dia, as páginas vistas (os links privados contam só como "/entrar/*"), de onde
+  vens (Google, Instagram, email, entrada direta, nome da campanha…), o tipo de
+  aparelho (telemóvel, tablet ou computador), o país (que nos diz a Cloudflare,
+  que está à frente do site) e a hora de chegada. Não usamos cookies para isto e
+  não guardamos o teu IP nem nenhum identificador do browser. Para sabermos
+  quantas pessoas estão no site agora, um número aleatório que só vive no
+  separador aberto (não é um cookie, nem fica guardado no teu aparelho) fica
+  2 minutos no nosso servidor. Estes totais não identificam ninguém. Se aceitares
+  as estatísticas no aviso de cookies, guardamos também o percurso da tua visita,
+  como se explica em «Cookies».
 
-Não usamos ferramentas de estatística ou publicidade, não sabemos se abres os
-nossos emails, e não vendemos dados a ninguém.
+Usamos estatísticas próprias, sem empresas de fora: não usamos o Google
+Analytics, nem a análise web da Cloudflare, nem ferramentas de publicidade. Não
+sabemos se abres os nossos emails, e não vendemos dados a ninguém.
 
 ### Para que os usamos
 
@@ -154,6 +166,11 @@ nossos emails, e não vendemos dados a ninguém.
   guardarmos os ficheiros.
 - **Emitir faturas e cumprir as obrigações fiscais.** É uma obrigação legal.
 - **Proteger o site contra abusos.** É o nosso interesse legítimo.
+- **Perceber como a loja é usada** (as estatísticas em totais diários, sem
+  identificar ninguém). É o nosso interesse legítimo.
+- **Ver por onde passam as visitas** (o percurso e o tempo em cada página, para
+  vermos onde as visitas acabam e que caminhos são comuns). Só com o teu
+  consentimento, que podes retirar quando quiseres em «Definições de cookies».
 - **Mandar-te uma oferta para voltares a comprar.** Umas semanas depois de uma
   compra, enviamos-te por email um código pessoal de desconto e, antes de expirar,
   um lembrete. Fazemo-lo por seres nosso cliente, como a lei das comunicações
@@ -185,7 +202,11 @@ carregam conteúdo destes serviços quando carregas em reproduzir.
   anexados são apagados 6 meses depois do fecho e o endereço IP ao fim de 30 dias.
 - **Conta de cliente:** enquanto a quiseres. Para a apagares, escreve-nos; os dados
   das encomendas ficam o tempo que a lei fiscal obriga.
-- **Links de entrada:** valem 20 minutos e servem uma só vez.
+- **Links enviados por email** (confirmar a conta, escolher a palavra-passe):
+  servem uma só vez. O de confirmar a conta vale 24 horas; o de escolher uma
+  palavra-passe nova, 20 minutos.
+- **Percurso das visitas** (só se aceitaste as estatísticas): 90 dias.
+- **Totais diários das visitas:** sem limite, porque não identificam ninguém.
 - **Cópias de segurança:** guardamos as dos últimos 14 dias.
 
 ### Os teus direitos
@@ -203,7 +224,7 @@ Se achares que não tratámos bem os teus dados, podes apresentar queixa à CNPD
 Os cookies necessários fazem o site funcionar e não precisam da tua autorização.
 Os outros só depois de os aceitares no aviso de cookies, e podes mudar de ideias
 quando quiseres em «Definições de cookies», no fundo de cada página. Não usamos
-cookies de estatística nem de publicidade.
+cookies de publicidade.
 
 <!-- O editor da montra não tem tabelas: a lista é a forma que sobrevive. -->
 
@@ -213,7 +234,8 @@ cookies de estatística nem de publicidade.
 - **XSRF-TOKEN:** segurança dos formulários. Dura 2 horas.
 - **12studio_carrinho:** guarda o teu carrinho. Dura 60 dias.
 - **remember_customer_…:** mantém-te dentro da tua conta. Dura 60 dias.
-- **login_link:** lembra o email a que pediste o link de entrada. Dura 30 minutos.
+- **login_link:** lembra o email a que pediste um link (por exemplo, para escolher
+  uma palavra-passe nova). Dura 30 minutos.
 - **appearance:** lembra o tema claro ou escuro. Dura 1 ano.
 - **12studio_cookies:** guarda a tua escolha sobre cookies. Dura 6 meses; depois
   perguntamos outra vez.
@@ -224,6 +246,11 @@ cookies de estatística nem de publicidade.
   para um vídeo. Esses serviços podem guardar cookies deles e saber que visitaste
   a página; as regras são as do [YouTube (Google)](https://policies.google.com/privacy)
   e do [Vimeo](https://vimeo.com/privacy).
+- **Estatísticas:** guardamos no browser um número de visita aleatório
+  (`12studio_visita`, no armazenamento da sessão), até fechares o separador.
+  Registamos as páginas dessa visita e o tempo que lá passas, para vermos onde
+  as visitas acabam e que percursos são comuns. Estes registos são apagados ao
+  fim de 90 dias e nunca saem do nosso servidor.
 
 <!-- Se ligares o registo das visitas (Marketing → "Viu e não comprou"), o aviso
      passa a oferecer "Sugestões com base no que vês" e esta lista tem de ganhar:
