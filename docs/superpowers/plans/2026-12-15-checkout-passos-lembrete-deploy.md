@@ -50,3 +50,14 @@ Um email de pagamento abandonado a um checkout de visitante, cujo email escrito 
 
 - Fazer uma compra de teste com a caixa marcada, deixar o carrinho por terminar e confirmar que chega um só lembrete, com o rodapé e o link de recusa a funcionar.
 - Confirmar no backoffice que o carrinho aparece com o email e o estado do lembrete.
+
+## Antes de ligar o interruptor "Lembrete a quem não recusou" (rota b)
+
+Além do parecer jurídico, há quatro correções de código a fazer antes de ligar o interruptor. Nenhuma tem efeito com o interruptor desligado.
+
+1. **Página do checkout** (`checkout.tsx`): quando o modo muda com a página aberta, repor o visto da caixa e gravar o modo no momento em que se marca. Hoje um "Não quero" marcado pode reaparecer marcado como "Quero".
+2. **Falha no passo 1 em modo de recusa:** com R18, um 429/5xx no passo 1 avança sem gravar. Em modo de recusa, a recusa marcada perde-se. É preciso guardá-la ou repetir o pedido.
+3. **Recusa recusada pelo limite de emails:** quando o limite de emails por carrinho recusa o próprio email do carrinho, `CartEmail::abandon` sai cedo e não grava a recusa. Gravar a recusa nesse caso também.
+4. **Textos:** a descrição da automação "Carrinho abandonado" (`AbandonedCartAutomation::description()`) ainda diz "cliente com sessão iniciada". A nota do backoffice deve dizer que a rota (b) só apanha emails dados com a caixa de recusa à vista (R15). Falta também um teste da rota (b) para pagamentos de visitantes.
+
+Nota para quem já correu a migração `2026_12_16_000010` numa BD local antes do R15: a coluna `carts.reminder_mode` só existe se a migração voltar atrás e correr de novo. Em produção a migração ainda não correu.
