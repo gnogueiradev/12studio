@@ -216,6 +216,12 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
             ->where('date', '[0-9]{1,18}')
             ->name('marketing.dates.destroy');
 
+        // Os emails enviados (App\Email\SentEmails): so leitura, para qualquer
+        // admin. A pessoa filtra-se por uma `ContactKey` (`pessoa`), nunca
+        // pelo email no URL.
+        Route::get('marketing/emails', [Admin\Marketing\SentEmailController::class, 'index'])
+            ->name('marketing.emails.index');
+
         // Os contactos (App\Marketing\Contacts). A ficha abre por uma chave
         // cifrada (App\Marketing\ContactKey): o email nunca vai no URL.
         Route::get('marketing/contactos', [Admin\Marketing\ContactController::class, 'index'])

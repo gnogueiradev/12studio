@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { EMAIL_STATUS_TONES } from '@/lib/email-status';
 import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
 import { index as customersIndex } from '@/routes/admin/clientes';
@@ -54,15 +55,6 @@ type Props = {
     notes: ContactNote[];
     /** Só o dono apaga (a rota também pede a password outra vez). */
     canErase: boolean;
-};
-
-const EMAIL_STATUS_TONES: Record<string, Tone> = {
-    queued: 'neutral',
-    sending: 'info',
-    sent: 'success',
-    failed: 'danger',
-    unknown: 'warning',
-    skipped: 'neutral',
 };
 
 const SUBSCRIPTION_TONES: Record<string, Tone> = {

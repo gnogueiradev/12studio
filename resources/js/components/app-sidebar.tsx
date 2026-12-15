@@ -16,6 +16,7 @@ import {
     Package,
     Palette,
     Printer,
+    Send,
     Settings,
     ShoppingBag,
     ShoppingCart,
@@ -159,6 +160,13 @@ const backofficeNavGroups: NavGroup[] = [
                 title: 'Painel',
                 href: '/admin/marketing',
                 icon: Megaphone,
+            },
+            {
+                // Tudo o que a loja mandou, família a família.
+                title: 'Emails enviados',
+                href: '/admin/marketing/emails',
+                match: '/admin/marketing/emails',
+                icon: Send,
             },
             {
                 // A newsletter e os outros tipos de campanha (o caminho ficou).

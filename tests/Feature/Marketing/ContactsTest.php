@@ -14,6 +14,7 @@ use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\TestCase;
 
@@ -86,6 +87,24 @@ class ContactsTest extends TestCase
         $this->assertSame(1, $row->ordersCount);
         $this->assertSame(1500, $row->totalCents);
         $this->assertNotNull($row->lastOrderAt);
+    }
+
+    public function test_known_keeps_only_the_contacts_without_staff_in_one_query(): void
+    {
+        User::factory()->create(['name' => 'Ana Silva', 'email' => 'Ana@X.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'rui@x.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'equipa@x.pt']);
+        User::factory()->admin()->create(['email' => 'equipa@x.pt']);
+
+        DB::enableQueryLog();
+        $known = $this->contacts()->known(['ana@x.pt', 'rui@x.pt', 'equipa@x.pt', 'estranho@x.pt', 'ana@x.pt']);
+        $queries = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        $this->assertEqualsCanonicalizing(['ana@x.pt', 'rui@x.pt'], $known);
+        $this->assertSame(1, $queries);
+        $this->assertSame([], $this->contacts()->known([]));
+        $this->assertSame(['ana@x.pt' => 'Ana Silva', 'rui@x.pt' => null], $this->contacts()->knownNames(['ana@x.pt', 'rui@x.pt', 'equipa@x.pt']));
     }
 
     public function test_staff_and_order_less_checkouts_are_not_contacts(): void

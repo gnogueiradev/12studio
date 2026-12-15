@@ -194,7 +194,7 @@ export const NEWSLETTER_TOPICS = [
 ] as const;
 
 export const EMAIL_FAMILIES = [
-    { value: 'transactional', label: 'Transacional' },
+    { value: 'transactional', label: 'Encomenda' },
     { value: 'request', label: 'Pedido' },
     { value: 'customer', label: 'Cliente' },
     { value: 'marketing', label: 'Marketing' },
@@ -338,4 +338,59 @@ export type MarketingCalendar = {
     catalogue: CalendarCatalogueDate[];
     own: CalendarOwnDate[];
     limits: { lead_days: number };
+};
+
+/** Uma linha da página dos emails enviados (`SentEmailController::index`). */
+export type SentEmailRow = {
+    id: number;
+    email: string;
+    /** A chave da ficha; null para quem não é contacto. */
+    contactKey: string | null;
+    name: string | null;
+    family: string;
+    kind: string;
+    /** O assunto da newsletter ou a automação (com o passo); null num email directo. */
+    sourceLabel: string | null;
+    status: string;
+    skipReason: string | null;
+    /** O aviso da Brevo (`SUPPRESSION_REASONS`). */
+    problem: string | null;
+    /** "2026-12-15 10:00", hora de Lisboa. */
+    nextAttemptAt: string | null;
+    sentAt: string | null;
+    createdAt: string | null;
+    /** Cliques somados; null com a medição desligada. */
+    clicks: number | null;
+};
+
+/** A query string da página, com `''` onde não há filtro. */
+export type SentEmailFilters = {
+    q: string;
+    familia: string;
+    estado: string;
+    tipo: string;
+    origem: string;
+    /** `AAAA-MM-DD`, em Lisboa. */
+    de: string;
+    ate: string;
+    /** A `ContactKey` da pessoa. */
+    pessoa: string;
+};
+
+export type SentEmailSources = {
+    automations: { value: string; label: string }[];
+    newsletters: { value: string; label: string }[];
+};
+
+/** O detalhe de um email, carregado com `?ver={id}`. */
+export type SentEmailDetail = {
+    id: number;
+    attempts: number;
+    providerMessageId: string | null;
+    templateVersion: number | null;
+    locale: string | null;
+    variant: string | null;
+    links: { url: string; clicks: number; firstClickedAt: string | null }[];
+    /** A pré-visualização do template do tipo, se houver um. */
+    templatePreviewUrl: string | null;
 };

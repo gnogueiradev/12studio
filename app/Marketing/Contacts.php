@@ -154,6 +154,43 @@ class Contacts
     }
 
     /**
+     * Dos emails recebidos (ja normalizados), os que estao na uniao dos
+     * contactos, sem a equipa. Uma so consulta.
+     *
+     * @param  list<string>  $emails
+     * @return list<string>
+     */
+    public function known(array $emails): array
+    {
+        return array_keys($this->knownNames($emails));
+    }
+
+    /**
+     * O mesmo que `known`, com o nome de cada um (null sem nome), pelo email.
+     * Uma so consulta.
+     *
+     * @param  list<string>  $emails
+     * @return array<string, string|null>
+     */
+    public function knownNames(array $emails): array
+    {
+        $emails = array_values(array_unique($emails));
+
+        if ($emails === []) {
+            return [];
+        }
+
+        $names = [];
+
+        foreach ($this->query()->whereIn('contacts.email', $emails)->get() as $record) {
+            $name = data_get($record, 'name');
+            $names[(string) data_get($record, 'email')] = is_string($name) ? $name : null;
+        }
+
+        return $names;
+    }
+
+    /**
      * A uniao dos emails, com os agregados das encomendas por LEFT JOIN a
      * subconsultas agrupadas (nada de subconsultas correlacionadas por linha).
      */
