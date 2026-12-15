@@ -32,6 +32,13 @@ export type DashboardKpis = {
     lowStockNames: string[];
 };
 
+/** Fichas de cliente novas (dias e mês de Lisboa) e o total. */
+export type DashboardCustomers = {
+    today: number;
+    month: number;
+    total: number;
+};
+
 export type StatusCount = {
     status: string;
     count: number;

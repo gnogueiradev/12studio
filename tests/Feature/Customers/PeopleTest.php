@@ -70,7 +70,8 @@ class PeopleTest extends TestCase
         $this->assertSame($ana->id, $row->userId);
         $this->assertSame('ana@x.pt', $row->email);
         $this->assertSame('Ana Silva', $row->name);
-        $this->assertSame('record', $row->origin);
+        // Email confirmado (o do factory): tem conta na loja.
+        $this->assertSame('account', $row->origin);
         $this->assertTrue($row->subscribed);
         $this->assertSame(2, $row->ordersCount);
         $this->assertSame(4000, $row->totalCents);
@@ -101,10 +102,12 @@ class PeopleTest extends TestCase
         $this->assertSame(now()->subDay()->toDateString(), $row->lastOrderAt?->toDateString());
     }
 
-    public function test_origin_is_record_then_bought_then_newsletter_and_counts_sum_to_total(): void
+    public function test_origin_is_account_then_record_then_bought_then_newsletter_and_counts_sum_to_total(): void
     {
-        // Ficha sem compras e sem inscricao.
-        User::factory()->create(['email' => 'ficha@x.pt']);
+        // Conta na loja (email confirmado), sem compras e sem inscricao.
+        User::factory()->create(['email' => 'conta@x.pt']);
+        // Ficha sem email confirmado (nasceu numa compra ou no backoffice).
+        User::factory()->unverified()->create(['email' => 'ficha@x.pt']);
         // Comprou sem conta, e tambem inscrito: ganha "comprou".
         NewsletterSubscription::factory()->create(['email' => 'compra@x.pt']);
         $this->order('compra@x.pt', ['customer_name' => 'Marta Lopes']);
@@ -115,6 +118,7 @@ class PeopleTest extends TestCase
 
         $rows = collect($this->people()->list([], 1, 50)->items())->keyBy('key');
 
+        $this->assertSame('account', $rows['conta@x.pt']->origin);
         $this->assertSame('record', $rows['ficha@x.pt']->origin);
         $this->assertSame('bought', $rows['compra@x.pt']->origin);
         $this->assertSame('Marta Lopes', $rows['compra@x.pt']->name);
@@ -127,9 +131,11 @@ class PeopleTest extends TestCase
 
         $counts = $this->people()->originCounts([]);
 
-        $this->assertSame(['record' => 1, 'bought' => 2, 'newsletter' => 1], $counts);
-        $this->assertSame(4, array_sum($counts));
-        $this->assertSame(4, $this->people()->list([], 1)->total());
+        $this->assertSame(['account' => 1, 'record' => 1, 'bought' => 2, 'newsletter' => 1], $counts);
+        $this->assertSame(5, array_sum($counts));
+        $this->assertSame(5, $this->people()->list([], 1)->total());
+        $this->assertSame(['conta@x.pt'], $this->keys(['origin' => 'account']));
+        $this->assertSame(['ficha@x.pt'], $this->keys(['origin' => 'record']));
         $this->assertEqualsCanonicalizing(['compra@x.pt', 'outra@x.pt'], $this->keys(['origin' => 'bought']));
     }
 
@@ -145,7 +151,7 @@ class PeopleTest extends TestCase
         User::factory()->admin()->withoutEmail()->create();
 
         $this->assertSame([], $this->keys());
-        $this->assertSame(['record' => 0, 'bought' => 0, 'newsletter' => 0], $this->people()->originCounts([]));
+        $this->assertSame(['account' => 0, 'record' => 0, 'bought' => 0, 'newsletter' => 0], $this->people()->originCounts([]));
 
         $this->order('cliente@x.pt');
 
@@ -220,7 +226,7 @@ class PeopleTest extends TestCase
 
         $this->assertSame(['compra@x.pt'], $this->keys($filters));
         $this->assertSame(
-            ['record' => 1, 'bought' => 1, 'newsletter' => 1],
+            ['account' => 1, 'record' => 0, 'bought' => 1, 'newsletter' => 1],
             $this->people()->originCounts($filters),
         );
     }

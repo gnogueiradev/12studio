@@ -68,7 +68,7 @@ class PersonProfilePageTest extends TestCase
                 ->component('admin/clientes/show')
                 ->where('person.userId', $ana->id)
                 ->where('person.email', 'ana@exemplo.pt')
-                ->where('person.origin', 'record')
+                ->where('person.origin', 'account')
                 ->where('person.ordersCount', 2)
                 ->where('person.usualChannel', 'website')
                 ->where('person.contactKey', fn (string $key) => ContactKey::decode($key) === 'ana@exemplo.pt')

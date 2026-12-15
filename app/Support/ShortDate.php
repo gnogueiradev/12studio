@@ -31,4 +31,24 @@ class ShortDate
             ? null
             : $at->format('d').' '.self::MONTHS[(int) $at->format('n')];
     }
+
+    /**
+     * O dia em Lisboa (`email.timezone`): "09 ago" este ano, "09 ago 2025"
+     * nos anteriores. Para datas que podem ser antigas, como a da ficha de um
+     * cliente, onde o dia sem o ano enganava.
+     */
+    public static function ofDay(?CarbonInterface $at, ?CarbonInterface $now = null): ?string
+    {
+        if ($at === null) {
+            return null;
+        }
+
+        $timezone = (string) config('email.timezone');
+        $local = $at->toImmutable()->setTimezone($timezone);
+        $year = ($now ?? now())->toImmutable()->setTimezone($timezone)->year;
+
+        $day = (string) self::of($local);
+
+        return $local->year === $year ? $day : $day.' '.$local->year;
+    }
 }
