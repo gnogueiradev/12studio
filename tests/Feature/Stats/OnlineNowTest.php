@@ -3,11 +3,14 @@
 namespace Tests\Feature\Stats;
 
 use App\Stats\OnlineNow;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class OnlineNowTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -65,10 +68,26 @@ class OnlineNowTest extends TestCase
     public function test_as_expiradas_sao_podadas_a_cada_touch(): void
     {
         OnlineNow::touch('a', false);
-        $this->travel(130)->seconds();
+        $this->travel(100)->seconds();
+        // Renova a chave, para que so a poda (e nao o TTL da chave) possa tirar o 'a'.
+        OnlineNow::touch('c', false);
+        $this->travel(30)->seconds();
         OnlineNow::touch('b', false);
 
-        $this->assertSame(['b'], array_keys(Cache::get('stats:online')));
+        $this->assertSame(['c', 'b'], array_keys(Cache::get('stats:online')));
+    }
+
+    public function test_funciona_na_cache_da_base_de_dados(): void
+    {
+        config(['cache.default' => 'database']);
+        Cache::setDefaultDriver('database');
+        Cache::forget('stats:online');
+
+        OnlineNow::touch('a', false);
+        OnlineNow::touch('b', true);
+        OnlineNow::touch('a', false);
+
+        $this->assertSame(['total' => 2, 'product' => 1], OnlineNow::count());
     }
 
     public function test_guarda_no_maximo_2000_entradas_e_descarta_a_mais_antiga(): void
