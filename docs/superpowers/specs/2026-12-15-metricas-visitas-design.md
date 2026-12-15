@@ -157,7 +157,7 @@ O dono deixou o "como" comigo ("avança"); vou com a 1.
 | Viram um produto | páginas de produto vistas (contagem de páginas, não de pessoas — rotulado assim) |
 | Carrinho com coisas | contado **no momento** em que um carrinho recebe a primeira linha (contador do dia, no `CartService`) |
 | Criaram conta | contado **no momento** em que o registo se confirma ou o Google cria a conta (contador do dia, em `CustomerRegistrations` e `GoogleSignIn`) |
-| Começaram o checkout | contado **no momento** em que nasce um `Checkout` (contador do dia) |
+| Foram pagar | contado **no momento** em que nasce o primeiro `Checkout` do carrinho, ou seja no clique em "Pagar" (o `CheckoutService` reserva o stock), e não quando `/finalizar` abre (contador do dia) |
 | Compraram | contado **no momento** em que o checkout cria a encomenda (contador do dia, em `CheckoutCompletion`) |
 
 *(Minha decisão depois da revisão: os cinco degraus cobrem o mesmo período

@@ -85,6 +85,16 @@ export function countryLabel(code: string): string {
     }
 }
 
+/** "2026-11-20" → "20 de novembro de 2026". */
+export function longDate(value: string): string {
+    const [year, month, day] = value.split('-').map(Number);
+
+    return new Intl.DateTimeFormat('pt-PT', {
+        dateStyle: 'long',
+        timeZone: 'UTC',
+    }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
 export function pathLabel(path: string): string {
     return path === OTHER_PATH ? 'Outras páginas' : path;
 }

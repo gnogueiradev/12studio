@@ -17,6 +17,7 @@ import type { VisitFunnel, VisitReportData, VisitSample } from '@/types/visits';
 import {
     countryLabel,
     deviceLabel,
+    longDate,
     pathLabel,
     sourceLabel,
 } from '@/types/visits';
@@ -29,16 +30,6 @@ type Props = {
 };
 
 const RANGES = [7, 30, 90];
-
-/** "2026-11-20" → "20 de novembro de 2026". */
-function longDate(value: string): string {
-    const [year, month, day] = value.split('-').map(Number);
-
-    return new Intl.DateTimeFormat('pt-PT', {
-        dateStyle: 'long',
-        timeZone: 'UTC',
-    }).format(new Date(Date.UTC(year, month - 1, day)));
-}
 
 /** 150 → "2 min 30 s". */
 function duration(seconds: number): string {
@@ -259,7 +250,7 @@ const FUNNEL_STEPS: { key: keyof VisitFunnel; label: string }[] = [
     { key: 'productViews', label: 'Viram um produto' },
     { key: 'carts', label: 'Puseram no carrinho' },
     { key: 'accounts', label: 'Criaram conta' },
-    { key: 'checkouts', label: 'Começaram o checkout' },
+    { key: 'checkouts', label: 'Foram pagar' },
     { key: 'orders', label: 'Encomendaram' },
 ];
 

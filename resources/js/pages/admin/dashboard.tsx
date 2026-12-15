@@ -33,6 +33,7 @@ import type {
     WeekBucket,
 } from '@/types/dashboard';
 import { ORDER_STATUSES } from '@/types/order';
+import { longDate } from '@/types/visits';
 
 type Props = {
     today: string;
@@ -364,7 +365,7 @@ function VisitCards({ visits }: { visits: DashboardVisits }) {
                         value="—"
                         hint={
                             visits.since
-                                ? `A contagem está desligada · histórico desde ${visits.since}`
+                                ? `A contagem está desligada · histórico desde ${longDate(visits.since)}`
                                 : 'A contagem está desligada'
                         }
                     />
