@@ -35,7 +35,7 @@ class CartEmail
      * Grava o email no carrinho e trata o consentimento. Devolve false quando
      * nao gravou (equipa, email invalido ou passou o teto).
      */
-    public function remember(Cart $cart, string $email, bool $wantsReminder, string $locale): bool
+    public function remember(Cart $cart, string $email, bool $wantsReminder, string $locale, bool $verified = false): bool
     {
         if (Auth::guard('web')->user()?->isStaff() === true) {
             return false;
@@ -43,13 +43,34 @@ class CartEmail
 
         $email = PromoCode::normalizeEmail($email);
 
-        if ($email === null || ! $this->fits($cart->id, $email)) {
+        if ($email === null) {
             return false;
         }
 
-        $firstEmail = DB::transaction(function () use ($cart, $email, $wantsReminder, $locale): bool {
-            $cart->refresh();
+        $cart->refresh();
 
+        // O teto so conta emails novos: repetir o do carrinho (ou desmarcar a
+        // caixa dele) nunca depende da cache.
+        if ($cart->email !== $email && ! $this->fits($cart->id, $email)) {
+            // Passado o teto nada se grava, mas desmarcar retira sempre o
+            // consentimento em vigor; marcar nunca concede.
+            if (! $wantsReminder && $cart->reminder_consent_id !== null) {
+                DB::transaction(function () use ($cart, $locale): void {
+                    $current = $cart->reminderConsent;
+
+                    if ($current !== null) {
+                        $this->record($cart, $current->email, CartReminderConsent::ACTION_WITHDRAWN, $locale);
+                    }
+
+                    $cart->reminder_consent_id = null;
+                    $this->persist($cart);
+                });
+            }
+
+            return false;
+        }
+
+        $firstEmail = DB::transaction(function () use ($cart, $email, $wantsReminder, $locale, $verified): bool {
             $first = $cart->email_at === null;
             $changed = $cart->email !== $email;
 
@@ -67,11 +88,17 @@ class CartEmail
             }
 
             if ($wantsReminder && ($current === null || $current->action !== CartReminderConsent::ACTION_GRANTED)) {
-                $cart->reminder_consent_id = $this->record($cart, $email, CartReminderConsent::ACTION_GRANTED, $locale)->id;
-                ReminderOptOut::lift($email);
+                $cart->reminder_consent_id = $this->record($cart, $email, CartReminderConsent::ACTION_GRANTED, $locale, $verified)->id;
+
+                // So um email provado (o da conta com sessao) levanta o "nao
+                // quero mais lembretes": qualquer pessoa pode escrever o email
+                // de outra no checkout.
+                if ($verified) {
+                    ReminderOptOut::lift($email);
+                }
             }
 
-            $cart->save();
+            $this->persist($cart);
             $cart->unsetRelation('reminderConsent');
 
             return $first;
@@ -118,6 +145,13 @@ class CartEmail
         }
 
         $this->record($cart, $email, CartReminderConsent::ACTION_WITHDRAWN, $locale);
+
+        // consentFor e refused nunca discordam: a recusa do email do carrinho
+        // desliga o consentimento em vigor.
+        if ($cart->email === $email && $cart->reminder_consent_id !== null) {
+            $cart->reminder_consent_id = null;
+            $this->persist($cart);
+        }
     }
 
     /**
@@ -147,13 +181,28 @@ class CartEmail
      */
     public function expire(CarbonImmutable $now): int
     {
+        // toBase: sem tocar `updated_at`, que quer dizer "o cliente mexeu no
+        // carrinho" (carrinho abandonado e limpeza dos parados).
         return Cart::query()
+            ->toBase()
             ->whereNotNull('email_at')
             ->where('email_at', '<', $now->subDays(self::EMAIL_DAYS))
             ->update(['email' => null, 'email_at' => null, 'reminder_consent_id' => null]);
     }
 
-    private function record(Cart $cart, string $email, string $action, string $locale): CartReminderConsent
+    /** Grava o carrinho sem mexer em `updated_at` (ver expire). */
+    private function persist(Cart $cart): void
+    {
+        $cart->timestamps = false;
+
+        try {
+            $cart->save();
+        } finally {
+            $cart->timestamps = true;
+        }
+    }
+
+    private function record(Cart $cart, string $email, string $action, string $locale, bool $verified = false): CartReminderConsent
     {
         return CartReminderConsent::query()->create([
             'cart_id' => $cart->id,
@@ -161,6 +210,7 @@ class CartEmail
             'text_version' => CartReminderConsent::TEXT_VERSION,
             'locale' => $locale,
             'action' => $action,
+            'verified' => $verified,
             'created_at' => CarbonImmutable::now(),
         ]);
     }

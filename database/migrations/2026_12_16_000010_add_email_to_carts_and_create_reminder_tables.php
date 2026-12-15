@@ -28,6 +28,7 @@ return new class extends Migration
             $table->unsignedSmallInteger('text_version');
             $table->string('locale', 5);
             $table->string('action', 10);
+            $table->boolean('verified')->default(false);
             $table->timestamp('created_at')->index();
         });
 

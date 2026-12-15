@@ -20,9 +20,10 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $text_version
  * @property string $locale
  * @property string $action
+ * @property bool $verified O email era o da conta com sessao (so assim levanta o opt-out)
  * @property CarbonImmutable $created_at
  */
-#[Fillable(['cart_id', 'email', 'text_version', 'locale', 'action', 'created_at'])]
+#[Fillable(['cart_id', 'email', 'text_version', 'locale', 'action', 'verified', 'created_at'])]
 class CartReminderConsent extends Model
 {
     use MassPrunable;
@@ -49,6 +50,7 @@ class CartReminderConsent extends Model
         return [
             'cart_id' => 'integer',
             'text_version' => 'integer',
+            'verified' => 'boolean',
             'created_at' => 'immutable_datetime',
         ];
     }
