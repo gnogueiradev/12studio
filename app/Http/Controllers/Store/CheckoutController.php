@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Store;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Shop\SaveCheckoutEmailRequest;
 use App\Http\Requests\Shop\StartCheckoutRequest;
 use App\Marketing\CampaignOrigin;
 use App\Marketing\MetaPixel;
 use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\User;
+use App\Shop\CartEmail;
 use App\Shop\CartPresenter;
 use App\Shop\CartService;
 use App\Shop\CheckoutService;
@@ -17,6 +19,7 @@ use App\Shop\HandDelivery;
 use App\Shop\MultibancoPolicy;
 use App\Shop\PromoEmailProbes;
 use App\Shop\Quote;
+use App\Shop\ReminderOffer;
 use App\Store\Seo;
 use App\Stripe\StripeException;
 use App\Support\ClientIp;
@@ -41,6 +44,8 @@ class CheckoutController extends Controller
         private PromoEmailProbes $probes,
         private MultibancoPolicy $multibanco,
         private HandDelivery $handDelivery,
+        private CartEmail $emails,
+        private ReminderOffer $reminders,
     ) {}
 
     public function show(Request $request): SymfonyResponse
@@ -54,6 +59,7 @@ class CheckoutController extends Controller
         }
 
         $account = Auth::guard('customer')->user();
+        $emailGiven = $this->emailGiven($request, $current, $account);
 
         $response = Inertia::render('store/checkout', [
             'cart' => $cart,
@@ -64,6 +70,9 @@ class CheckoutController extends Controller
                 : ($current === null ? null : $this->lastCustomer($current)),
             'account' => $account === null ? null : ['email' => $account->email],
             'marketing_opt_out' => $account?->marketing_opt_out_at !== null,
+            // O 1.o passo: o email ja dado nesta sessao e a caixa do lembrete.
+            'email_given' => $emailGiven,
+            'reminder' => $this->reminders->for($current, $account, $emailGiven),
             // O "Moras fora de Portugal?" (ShippingAbroadController).
             'countries' => Countries::options(app()->getLocale()),
             // A entrega em mao em Gaia, ou null se esta desligada. O correio
@@ -97,6 +106,104 @@ class CheckoutController extends Controller
         $response->headers->set('Cache-Control', 'no-store, private');
 
         return $response;
+    }
+
+    /**
+     * O email do 1.o passo: o da conta; senao o do carrinho, so se foi esta
+     * sessao que o deu (o cookie do carrinho dura 60 dias e o email de uma
+     * pessoa nao se mostra a quem abrir o /finalizar noutro browser).
+     */
+    private function emailGiven(Request $request, ?Cart $cart, ?User $account): ?string
+    {
+        if ($account !== null) {
+            return $account->email;
+        }
+
+        if ($cart === null || $cart->email === null || $request->session()->get('checkout.email_cart') !== $cart->id) {
+            return null;
+        }
+
+        return $cart->email;
+    }
+
+    /**
+     * O 1.o passo: grava o email no carrinho (e o consentimento do lembrete).
+     * A resposta e a mesma seja quem for o email, e passado qualquer teto o
+     * passo continua sem gravar e sem erro: nao diz se o email e conhecido.
+     */
+    public function email(SaveCheckoutEmailRequest $request): RedirectResponse
+    {
+        $cart = $this->carts->fromRequest($request) ?? abort(404);
+
+        $account = Auth::guard('customer')->user();
+        // Com sessao, o email e sempre o da conta (e e provado).
+        $email = $account !== null ? $account->email : (string) $request->validated('email');
+        $saved = false;
+
+        $rendered = $request->validated('reminder_mode');
+        $rendered = is_string($rendered) ? $rendered : null;
+
+        if (Auth::guard('web')->user()?->isStaff() !== true) {
+            // Com codigo, o email tambem diz se ja o usou: o mesmo teto do /finalizar/codigo.
+            if ($cart->promo_code === null || $this->probes->allow($request, $cart->id, $email)) {
+                $saved = $this->save($cart, $email, $request->boolean('reminder'), $rendered, $account);
+            }
+        }
+
+        if ($saved) {
+            $request->session()->put('checkout.email_cart', $cart->id);
+        } else {
+            // Nao gravou, por qualquer razao: se o email e outro, o do
+            // carrinho deixa de ter o lembrete (R17). A resposta nao muda.
+            $this->emails->abandon($cart, $email, app()->getLocale(), $rendered === ReminderOffer::OPT_OUT);
+        }
+
+        Inertia::flash('cart', CartPresenter::make($cart, $saved ? $email : null));
+
+        return back();
+    }
+
+    /**
+     * Grava o email e o que a caixa quer dizer. O que conta e a caixa que a
+     * pagina mostrou (`$rendered`, R15), conferida com a de agora: o dono
+     * pode ter mudado o interruptor (ou a automacao) entretanto.
+     *
+     * - a caixa de recusa (`opt_out`) marcada recusa sempre, seja qual for o
+     *   modo de agora; desmarcada so desfaz a recusa com o servidor tambem
+     *   em `opt_out`;
+     * - a caixa de pedido (`opt_in`) marcada so concede com o servidor a
+     *   oferecer a mesma caixa; senao nao concede nem retira. Desmarcada
+     *   retira sempre;
+     * - sem caixa, nada se pede nem se recusa.
+     */
+    private function save(Cart $cart, string $email, bool $ticked, ?string $rendered, ?User $account): bool
+    {
+        $locale = app()->getLocale();
+        $offer = $this->reminders->for($cart, $account);
+        $server = $offer['offered'] ? $offer['mode'] : null;
+        $verified = $account !== null;
+
+        if ($rendered === ReminderOffer::OPT_OUT) {
+            // Nunca se pede consentimento aqui (remember com false guarda so
+            // o email e retira o que houver).
+            $saved = $this->emails->remember($cart, $email, false, $locale, $verified, $rendered);
+
+            if ($saved && $ticked) {
+                $this->emails->refuse($cart, $email, $locale);
+            } elseif ($saved && $server === ReminderOffer::OPT_OUT) {
+                $this->emails->unrefuse($cart, $email, $locale);
+            }
+
+            return $saved;
+        }
+
+        if ($rendered === ReminderOffer::OPT_IN && $ticked) {
+            // So concede se o servidor oferece a mesma caixa; senao o pedido
+            // fica sem efeito (nem e um desmarcar).
+            return $this->emails->remember($cart, $email, $server === ReminderOffer::OPT_IN ? true : null, $locale, $verified, $rendered);
+        }
+
+        return $this->emails->remember($cart, $email, false, $locale, $verified, $rendered);
     }
 
     /**

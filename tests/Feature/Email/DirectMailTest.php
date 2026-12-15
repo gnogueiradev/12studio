@@ -2,9 +2,13 @@
 
 namespace Tests\Feature\Email;
 
+use App\Automations\AbandonedCartAutomation;
+use App\Automations\Automations;
+use App\Automations\AutomationSender;
 use App\Email\EmailFamily;
 use App\Email\Suppressions;
 use App\Jobs\IssueWelcomePromoCode;
+use App\Mail\AbandonedCartMail;
 use App\Mail\ApiKeyCreatedMail;
 use App\Mail\Concerns\DeclaresEmailFamily;
 use App\Mail\CustomerLoginLinkMail;
@@ -12,6 +16,8 @@ use App\Mail\NewsletterMail;
 use App\Mail\OrderConfirmationMail;
 use App\Mail\RepeatOfferMail;
 use App\Mail\RepeatOfferReminderMail;
+use App\Models\Cart;
+use App\Models\CartItem;
 use App\Models\EmailSuppression;
 use App\Models\Newsletter;
 use App\Models\NewsletterSubscription;
@@ -20,6 +26,7 @@ use App\Models\OutboundEmail;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Newsletter\NewsletterSender;
+use App\Shop\CartEmail;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Mail\Factory as MailFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -27,6 +34,7 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -361,5 +369,32 @@ class DirectMailTest extends TestCase
         $log->shouldHaveReceived('log')->withArgs(fn (string $level, string $message, array $context): bool => $message === 'Boas-vindas: email cancelado (supressao).'
             && ! str_contains((string) json_encode($context), 'ana@exemplo.pt'))->once();
         $log->shouldNotHaveReceived('log', ['info', 'Boas-vindas: codigo enviado.', Mockery::any()]);
+    }
+
+    public function test_a_reminder_only_leaves_through_the_outbox(): void
+    {
+        Log::spy();
+
+        // Direto, fora da caixa de saida: um `reminder` nunca sai (so o
+        // aval da corrida o deixa sair, e esse so existe na caixa de saida).
+        Mail::to('ana@exemplo.pt')->send(new AbandonedCartMail(null, [], EmailFamily::REMINDER, 'https://loja.test/r', 'https://loja.test/sair'));
+
+        $this->assertSame([], $this->sentTo());
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message, array $context = []): bool => ($context['family'] ?? null) === EmailFamily::REMINDER
+            && ($context['email_hash'] ?? null) === Suppressions::hash('ana@exemplo.pt')
+            && ! str_contains((string) json_encode($context), 'ana@'))->once();
+
+        // Pela caixa de saida, com a caixa marcada no carrinho, sai.
+        app(Automations::class)->enable(AbandonedCartAutomation::KEY, null);
+        $cart = Cart::factory()->create();
+        CartItem::factory()->for($cart)->create();
+        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', true, 'pt', mode: 'opt_in');
+        DB::table('carts')->where('id', $cart->id)->update(['updated_at' => now()->subHours(30), 'email_at' => now()->subHours(30)]);
+
+        $this->assertSame(1, app(Automations::class)->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        app(AutomationSender::class)->sendBatch(100);
+
+        $this->assertSame(['ana@exemplo.pt'], $this->sentTo());
+        $this->assertSame(EmailFamily::REMINDER, $this->sentMessages()->sole()->getOriginalMessage()->getHeaders()->get(EmailFamily::HEADER)?->getBodyAsString());
     }
 }

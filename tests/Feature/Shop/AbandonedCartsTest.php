@@ -15,6 +15,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
 use App\Shop\AbandonedCarts;
+use App\Shop\CartEmail;
 use App\Shop\CartQuoter;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -492,5 +493,56 @@ class AbandonedCartsTest extends TestCase
         $later = $this->now->addMinutes(61);
         $this->assertSame([], AbandonedCarts::rows('running', 30, $later)->all());
         $this->assertCount(2, AbandonedCarts::rows('abandoned', 30, $later));
+    }
+
+    /** Um carrinho de visitante parado ha 3 horas, com uma linha. */
+    private function guestCart(?string $email = null): Cart
+    {
+        $cart = Cart::factory()->create();
+        CartItem::factory()->for($cart)->create();
+        $cart->forceFill(['updated_at' => $this->now->subHours(3)])->saveQuietly();
+
+        if ($email !== null) {
+            app(CartEmail::class)->remember($cart, $email, true, 'pt');
+            $cart->forceFill(['updated_at' => $this->now->subHours(3)])->saveQuietly();
+        }
+
+        return $cart;
+    }
+
+    public function test_carrinho_com_email_aparece_com_o_estado_do_consentimento(): void
+    {
+        $this->guestCart('com@x.pt');
+
+        $refused = $this->guestCart();
+        app(CartEmail::class)->refuse($refused, 'recusou@x.pt', 'pt');
+        Cart::query()->whereKey($refused->id)->toBase()->update(['email' => 'recusou@x.pt', 'email_at' => $this->now]);
+
+        $none = $this->guestCart();
+        Cart::query()->whereKey($none->id)->toBase()->update(['email' => 'sem@x.pt', 'email_at' => $this->now]);
+
+        $this->guestCart();
+
+        $rows = AbandonedCarts::rows('abandoned', 30, $this->now);
+        $consents = $rows->mapWithKeys(fn ($row) => [(string) $row->email => $row->consent])->all();
+
+        $this->assertEquals(['com@x.pt' => 'granted', 'recusou@x.pt' => 'refused', 'sem@x.pt' => 'none', '' => null], $consents);
+
+        $granted = $rows->firstWhere('email', 'com@x.pt');
+        $this->assertSame('cart', $granted->source);
+        $this->assertNull($granted->userId);
+        // Com email, o lembrete ja nao e "sem email para avisar".
+        $this->assertNotSame('unreachable', $granted->reminder['status']);
+    }
+
+    public function test_sem_email_conta_no_cartao_sem_email(): void
+    {
+        $this->guestCart();
+        $this->guestCart('com@x.pt');
+
+        $summary = AbandonedCarts::summary(30, $this->now);
+
+        $this->assertSame(2, $summary['abandonedCount']);
+        $this->assertSame(1, $summary['anonymousCount']);
     }
 }

@@ -8,10 +8,12 @@ use App\Automations\Automations;
 use App\Automations\AutomationSender;
 use App\Email\EmailFamily;
 use App\Email\GateDecision;
+use App\Email\ReminderPermission;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplatePreview;
 use App\Mail\AbandonedPaymentMail;
 use App\Models\AutomationRun;
+use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -20,6 +22,7 @@ use App\Models\PromoCode;
 use App\Models\User;
 use App\Newsletter\NewsletterTopics;
 use App\Newsletter\Subscriptions;
+use App\Shop\CartEmail;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -146,6 +149,12 @@ class AbandonedPaymentTest extends TestCase
 
     public function test_due_window_newest_checkout_per_email_and_once_a_week(): void
     {
+        // Todos com base (inscritos com os lembretes): um checkout de visitante
+        // sem base nem e candidato (R16).
+        foreach (['ana', 'bruno', 'carla', 'dora', 'ines', 'joana'] as $name) {
+            NewsletterSubscription::factory()->create(['email' => "{$name}@exemplo.pt", 'topics' => NewsletterTopics::ALL]);
+        }
+
         $inside = $this->abandoned('Ana@Exemplo.pt ', 2);
         $nearStart = $this->abandoned('bruno@exemplo.pt', 1.25);
         $nearEnd = $this->abandoned('carla@exemplo.pt', 47.5);
@@ -196,8 +205,7 @@ class AbandonedPaymentTest extends TestCase
             }
         }
 
-        // O varrimento agenda uma vez, corra as vezes que correr (sem base,
-        // a corrida fica sem email).
+        // O varrimento agenda uma vez, corra as vezes que correr.
         $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now());
         $runs = AutomationRun::query()->where('automation', AbandonedPaymentAutomation::KEY)->where('subject_type', 'checkout')->count();
         $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now());
@@ -225,22 +233,21 @@ class AbandonedPaymentTest extends TestCase
         $families = collect($this->automation()->due(CarbonImmutable::now()))
             ->mapWithKeys(fn (AutomationCandidate $candidate): array => [$candidate->email => $candidate->family])
             ->all();
-        $this->assertSame(EmailFamily::CUSTOMER, $families['cliente@exemplo.pt']);
-        $this->assertSame(EmailFamily::CUSTOMER, $families['ambos@exemplo.pt']);
-        $this->assertSame(EmailFamily::MARKETING, $families['leitor@exemplo.pt']);
-        $this->assertNull($families['pendente@exemplo.pt']);
-        $this->assertNull($families['saiu@exemplo.pt']);
-        $this->assertNull($families['ninguem@exemplo.pt']);
+        // Um checkout de visitante sem base nem e candidato (R16): o email
+        // escrito pode ser de um estranho e nao fica 24 meses numa corrida.
+        $this->assertSame([
+            'ambos@exemplo.pt' => EmailFamily::CUSTOMER,
+            'cliente@exemplo.pt' => EmailFamily::CUSTOMER,
+            'leitor@exemplo.pt' => EmailFamily::MARKETING,
+        ], collect($families)->sortKeys()->all());
 
         $this->assertSame(3, $this->automations()->dueCount(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
         $this->assertSame(3, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
 
-        // Sem base: a corrida fica, com o motivo, e sem linha na caixa de saida.
+        // Sem base: nenhuma corrida, nem linha na caixa de saida.
         foreach (['pendente@exemplo.pt', 'saiu@exemplo.pt', 'ninguem@exemplo.pt'] as $email) {
-            $run = AutomationRun::query()->where('subject_id', $checkouts[$email]->id)->sole();
-            $this->assertNull($run->family);
-            $this->assertSame(GateDecision::REASON_NO_BASE, $run->skip_reason);
-            $this->assertSame(0, OutboundEmail::query()->where('automation_run_id', $run->id)->count());
+            $this->assertFalse(AutomationRun::query()->where('subject_id', $checkouts[$email]->id)->exists());
+            $this->assertFalse(AutomationRun::query()->where('email', $email)->exists());
         }
 
         $this->assertSame(
@@ -313,7 +320,8 @@ class AbandonedPaymentTest extends TestCase
         $families = collect($this->automation()->due(CarbonImmutable::now()))
             ->mapWithKeys(fn (AutomationCandidate $candidate): array => [$candidate->email => $candidate->family])
             ->all();
-        $this->assertNull($families['desmarcou@exemplo.pt']);
+        // Um checkout de visitante sem familia nem e candidato (R16).
+        $this->assertArrayNotHasKey('desmarcou@exemplo.pt', $families);
         $this->assertSame(EmailFamily::CUSTOMER, $families['depois@exemplo.pt']);
 
         $this->assertSame(1, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
@@ -420,6 +428,134 @@ class AbandonedPaymentTest extends TestCase
         $headers = $marketing->headers()->text;
         $this->assertSame(EmailFamily::MARKETING, $headers[EmailFamily::HEADER]);
         $this->assertStringContainsString('/newsletter/sair/', $headers['List-Unsubscribe']);
+    }
+
+    public function test_checkout_de_visitante_com_caixa_sai_como_reminder(): void
+    {
+        $cart = Cart::factory()->create();
+        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', true, 'pt');
+        $checkout = $this->abandoned('Ana@Exemplo.pt ', 2, ['cart_id' => $cart->id]);
+
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::REMINDER, AutomationRun::query()->where('subject_id', $checkout->id)->sole()->family);
+
+        $this->deliver();
+
+        Mail::assertSent(AbandonedPaymentMail::class, 1);
+        Mail::assertSent(AbandonedPaymentMail::class, fn (AbandonedPaymentMail $mail): bool => $mail->hasTo('ana@exemplo.pt')
+            && $mail->familyHeaders()[EmailFamily::HEADER] === EmailFamily::REMINDER
+            && str_contains($mail->render(), 'lembretes/sair/')
+            && str_contains($mail->headers()->text['List-Unsubscribe'], 'lembretes/sair/'));
+    }
+
+    public function test_checkout_com_outro_email_que_o_da_caixa_fica_no_base(): void
+    {
+        $cart = Cart::factory()->create();
+        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', true, 'pt');
+        $checkout = $this->abandoned('rui@exemplo.pt', 2, ['cart_id' => $cart->id]);
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        $this->assertFalse(AutomationRun::query()->where('subject_id', $checkout->id)->exists());
+    }
+
+    public function test_checkout_de_conta_sem_base_continua_a_guardar_a_corrida_no_base(): void
+    {
+        // So o de visitante deixa de ter corrida (R16); o de uma conta fica como estava.
+        $user = User::factory()->create(['email' => 'conta@exemplo.pt']);
+        $checkout = $this->abandoned('conta@exemplo.pt', 2, ['user_id' => $user->id]);
+
+        $this->assertSame([$checkout->id], $this->dueIds());
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->where('subject_id', $checkout->id)->sole();
+        $this->assertNull($run->family);
+        $this->assertSame(GateDecision::REASON_NO_BASE, $run->skip_reason);
+    }
+
+    public function test_o_rodape_do_lembrete_de_pagamento_diz_a_razao_certa(): void
+    {
+        $cart = Cart::factory()->create();
+        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', true, 'pt');
+        $this->abandoned('ana@exemplo.pt', 2, ['cart_id' => $cart->id]);
+        $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now());
+        $this->deliver();
+
+        Mail::assertSent(AbandonedPaymentMail::class, function (AbandonedPaymentMail $mail): bool {
+            $html = $mail->render();
+
+            return str_contains($html, 'deixaste este endereço ao finalizar uma compra na loja')
+                && str_contains($html, 'Não quero mais lembretes')
+                && str_contains($html, 'lembretes/sair/')
+                && ! str_contains($html, 'compraste');
+        });
+    }
+
+    public function test_um_lembrete_so_por_compra_o_do_carrinho_ja_enviado_tira_o_do_pagamento(): void
+    {
+        $cart = Cart::factory()->create();
+        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', true, 'pt');
+        // O lembrete do carrinho ja saiu.
+        $run = AutomationRun::factory()->create([
+            'automation' => 'abandoned_cart', 'subject_type' => 'cart', 'subject_id' => $cart->id,
+            'email' => 'ana@exemplo.pt', 'family' => EmailFamily::REMINDER,
+        ]);
+        OutboundEmail::factory()->create(['automation_run_id' => $run->id, 'email' => 'ana@exemplo.pt', 'family' => EmailFamily::REMINDER, 'status' => OutboundEmail::STATUS_SENT]);
+
+        // Abriu o checkout pelo link e este expirou.
+        $checkout = $this->abandoned('ana@exemplo.pt', 2, ['cart_id' => $cart->id]);
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        $this->assertFalse(AutomationRun::query()->where('subject_id', $checkout->id)->where('automation', AbandonedPaymentAutomation::KEY)->exists());
+
+        // O proprio lembrete do carrinho continua a ter aval (so conta o dos outros).
+        $this->assertTrue(app(ReminderPermission::class)->allows('ana@exemplo.pt', $run));
+
+        // E o gate recusaria um segundo, mesmo que a linha existisse.
+        $second = AutomationRun::factory()->create([
+            'automation' => AbandonedPaymentAutomation::KEY, 'subject_type' => 'checkout', 'subject_id' => $checkout->id, 'step' => 2,
+            'email' => 'ana@exemplo.pt', 'family' => EmailFamily::REMINDER,
+        ]);
+        $this->assertFalse(app(ReminderPermission::class)->allows('ana@exemplo.pt', $second));
+    }
+
+    public function test_um_lembrete_so_por_compra_tambem_para_cliente_da_base_com_a_caixa(): void
+    {
+        $this->customer('cliente@exemplo.pt');
+        $cart = Cart::factory()->create();
+        app(CartEmail::class)->remember($cart, 'cliente@exemplo.pt', true, 'pt');
+        // O lembrete do carrinho (reminder) ja saiu.
+        $run = AutomationRun::factory()->create([
+            'automation' => 'abandoned_cart', 'subject_type' => 'cart', 'subject_id' => $cart->id,
+            'email' => 'cliente@exemplo.pt', 'family' => EmailFamily::REMINDER,
+        ]);
+        OutboundEmail::factory()->create(['automation_run_id' => $run->id, 'email' => 'cliente@exemplo.pt', 'family' => EmailFamily::REMINDER, 'status' => OutboundEmail::STATUS_SENT]);
+
+        $checkout = $this->abandoned('cliente@exemplo.pt', 2, ['cart_id' => $cart->id]);
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        $this->assertFalse(AutomationRun::query()->where('subject_id', $checkout->id)->where('automation', AbandonedPaymentAutomation::KEY)->exists());
+    }
+
+    public function test_um_lembrete_que_saltou_nao_tira_o_seguinte(): void
+    {
+        $cart = Cart::factory()->create();
+        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', true, 'pt');
+        $run = AutomationRun::factory()->create([
+            'automation' => 'abandoned_cart', 'subject_type' => 'cart', 'subject_id' => $cart->id,
+            'email' => 'ana@exemplo.pt', 'family' => EmailFamily::REMINDER,
+        ]);
+        OutboundEmail::factory()->create(['automation_run_id' => $run->id, 'email' => 'ana@exemplo.pt', 'family' => EmailFamily::REMINDER, 'status' => OutboundEmail::STATUS_SKIPPED]);
+
+        $this->assertTrue(app(ReminderPermission::class)->allowsForCart('ana@exemplo.pt', $cart));
+    }
+
+    public function test_checkout_de_visitante_com_email_de_cliente_continua_como_customer(): void
+    {
+        $this->customer('cliente@exemplo.pt');
+        $cart = Cart::factory()->create();
+        $checkout = $this->abandoned('cliente@exemplo.pt', 2, ['cart_id' => $cart->id]);
+
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::CUSTOMER, AutomationRun::query()->where('subject_id', $checkout->id)->sole()->family);
     }
 
     public function test_preview_with_sample_data(): void

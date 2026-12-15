@@ -4,6 +4,7 @@ use App\Alerts\SystemAlerts;
 use App\Jobs\ReconcileStripePayments;
 use App\Models\AutomationRun;
 use App\Models\Cart;
+use App\Models\CartReminderConsent;
 use App\Models\Checkout;
 use App\Models\Conversation;
 use App\Models\ConversationAttachment;
@@ -62,6 +63,13 @@ $alertOnFailure(Schedule::command('mcp:prune-clients')
     ->dailyAt('04:40')
     ->withoutOverlapping(), 'mcp:prune-clients');
 
+// O email do carrinho (passo 1 do checkout) so serve para a confirmacao e para
+// um lembrete: sai aos 30 dias. A prova do consentimento fica 3 anos
+// (CartReminderConsent, na lista do model:prune abaixo).
+$alertOnFailure(Schedule::command('carts:forget-emails')
+    ->dailyAt('04:40')
+    ->withoutOverlapping(), 'carts:forget-emails');
+
 // Rasto do MCP com mais de 12 meses (McpActivity::prunable); conversas
 // fechadas ha mais de 24 meses e os anexos delas ao fim de 6 (RGPD); carrinhos
 // parados ha mais dias do que o cookie vive; compras que nao chegaram a
@@ -74,7 +82,7 @@ $alertOnFailure(Schedule::command('mcp:prune-clients')
 // parados ha 12 meses, ofertas de voltar a comprar aos 24 meses e a lista da
 // pagina "em breve" 30 dias depois do convite (12 meses sem convite). A lista
 // e explicita: um modelo Prunable que nao esteja aqui nunca e podado.
-$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, CustomerRegistration::class, NewsletterSubscription::class, OutboundEmail::class, EmailLink::class, AutomationRun::class, StockAlert::class, ProductView::class, CookieConsentLog::class, OrderDraft::class, RepeatOffer::class, NotifySubscription::class, SiteVisitHit::class]])
+$alertOnFailure(Schedule::command('model:prune', ['--model' => [McpActivity::class, ConversationAttachment::class, Conversation::class, Cart::class, Checkout::class, CustomerLoginToken::class, CustomerRegistration::class, NewsletterSubscription::class, OutboundEmail::class, EmailLink::class, AutomationRun::class, StockAlert::class, ProductView::class, CookieConsentLog::class, CartReminderConsent::class, OrderDraft::class, RepeatOffer::class, NotifySubscription::class, SiteVisitHit::class]])
     ->dailyAt('04:45')
     ->withoutOverlapping(), 'model:prune');
 

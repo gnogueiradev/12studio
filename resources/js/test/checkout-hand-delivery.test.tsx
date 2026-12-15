@@ -3,7 +3,7 @@ import { router } from '@inertiajs/react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CheckoutPage from '@/pages/store/checkout';
 import type {
     CartData,
@@ -41,12 +41,16 @@ const HAND: NonNullable<HandDeliveryData> = {
     freeAboveCents: 2500,
 };
 
+// O /finalizar guarda o que se escreveu num rascunho em memória, pelo
+// carrinho: cada teste leva um carrinho novo para não herdar o do anterior.
+let nextLineId = 1;
+
 /** 20,00 € de artigos + 4,50 € de portes. */
 function cart(overrides: Partial<CartData> = {}): CartData {
     return {
         lines: [
             {
-                id: 1,
+                id: nextLineId++,
                 variantId: 1,
                 name: 'Vaso ondulado',
                 label: null,
@@ -123,6 +127,8 @@ function renderCheckout({
                       }
             }
             account={null}
+            email_given="ana@example.test"
+            reminder={{ offered: false, mode: 'opt_in', checked: false }}
             marketing_opt_out={false}
             multibanco_notice={null}
             countries={[]}
@@ -140,6 +146,18 @@ const postRadio = () =>
 const contactRadio = (option: string) =>
     screen.getByRole('radio', { name: `checkout.delivery.contact.${option}` });
 const payButton = () => screen.getAllByRole('button', { name: /^Pagar/ })[0];
+const continueButton = () =>
+    screen.getAllByRole('button', { name: /^checkout\.continue/ })[0];
+
+/** Do 2.º passo (a entrega) para o 3.º (o pagamento). */
+async function toPayment(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(continueButton());
+}
+
+// Com o email já dado, a página abre no 2.º passo, o da entrega.
+beforeEach(() => {
+    window.history.replaceState(null, '', '/finalizar');
+});
 
 async function typePostalCode(
     user: ReturnType<typeof userEvent.setup>,
@@ -181,17 +199,25 @@ describe('checkout: hand delivery in Gaia', () => {
     it('shows the total without postage while hand delivery is chosen', async () => {
         const { user } = renderCheckout({ postalCode: '4400-123' });
 
+        await user.click(contactRadio('whatsapp'));
+        await toPayment(user);
         expect(payButton()).toHaveAccessibleName(/20,00/);
+    });
+
+    it('shows the total with postage when post is chosen', async () => {
+        const { user } = renderCheckout({ postalCode: '4400-123' });
 
         await user.click(postRadio());
+        await toPayment(user);
         expect(payButton()).toHaveAccessibleName(/24,50/);
     });
 
     it('does not pay with hand delivery until a contact is chosen', async () => {
         const { sent, user } = renderCheckout({ postalCode: '4400-123' });
 
-        await user.click(payButton());
+        await toPayment(user);
 
+        expect(screen.queryByRole('button', { name: /^Pagar/ })).toBeNull();
         expect(sent).toHaveLength(0);
         expect(
             screen.getByText('checkout.delivery.contact_required'),
@@ -202,6 +228,7 @@ describe('checkout: hand delivery in Gaia', () => {
         const { sent, user } = renderCheckout({ postalCode: '4400-123' });
 
         await user.click(contactRadio('whatsapp'));
+        await toPayment(user);
         await user.click(payButton());
 
         expect(sent).toHaveLength(1);
@@ -218,6 +245,7 @@ describe('checkout: hand delivery in Gaia', () => {
 
         await user.click(contactRadio('phone'));
         await user.click(postRadio());
+        await toPayment(user);
         await user.click(payButton());
 
         expect(sent).toHaveLength(1);
@@ -239,6 +267,7 @@ describe('checkout: hand delivery in Gaia', () => {
         expect(handRadio()).not.toBeChecked();
         expect(postRadio()).toBeChecked();
 
+        await toPayment(user);
         await user.click(payButton());
 
         expect(sent).toHaveLength(1);
@@ -252,6 +281,7 @@ describe('checkout: hand delivery in Gaia', () => {
     it('shows a delivery error next to Pay when the choice is not on the page', async () => {
         const { sent, user } = renderCheckout({ postalCode: '1000-100' });
 
+        await toPayment(user);
         await user.click(payButton());
         sent[0].options.onError?.({
             delivery: 'A entrega em mão já não está disponível.',
@@ -267,10 +297,12 @@ describe('checkout: hand delivery in Gaia', () => {
         const { sent, user } = renderCheckout({ postalCode: '4400-123' });
 
         await user.click(contactRadio('email'));
+        await toPayment(user);
         await user.click(payButton());
         sent[0].options.onError?.({ delivery: 'Fora da zona.' });
 
-        const group = screen.getByRole('group', {
+        // Um erro de um campo do 2.º passo leva de volta à escolha.
+        const group = await screen.findByRole('group', {
             name: 'checkout.delivery.title',
         });
         expect(

@@ -30,10 +30,10 @@ use Symfony\Component\Mime\Email;
 final class TrackedLinks
 {
     /** As familias medidas: os transacionais e os pedidos nunca. */
-    private const FAMILIES = [EmailFamily::MARKETING, EmailFamily::CUSTOMER];
+    private const FAMILIES = [EmailFamily::MARKETING, EmailFamily::CUSTOMER, EmailFamily::REMINDER];
 
     /** O caminho (ja sem o do APP_URL) dos links que nunca mudam. */
-    private const KEPT_PATHS = '#^(?:/[a-z]{2})?/(?:newsletter/sair|email/preferencias|ofertas/sair|avaliar-compra|e)(?:/|$)#i';
+    private const KEPT_PATHS = '#^(?:/[a-z]{2})?/(?:newsletter/sair|email/preferencias|ofertas/sair|lembretes/sair|avaliar-compra|e)(?:/|$)#i';
 
     /** O valor de cada `href`, entre aspas. */
     private const HREF = '/\bhref\s*=\s*(["\'])(.*?)\1/is';

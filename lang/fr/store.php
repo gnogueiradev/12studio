@@ -471,6 +471,22 @@ return [
         'name' => 'Nom',
         'email' => 'E-mail',
         'email_help' => 'Nous t’envoyons ici la confirmation de la commande.',
+        // O 1.o passo, com a caixa do lembrete: (a) pede-se, (b) recusa-se.
+        'email_help_opt_in' => 'Nous t’envoyons ici la confirmation de la commande et, si tu coches la case, un rappel de cette commande.',
+        'email_help_opt_out' => 'Nous t’envoyons ici la confirmation de la commande et un rappel si tu ne la termines pas.',
+        'reminder' => [
+            'opt_in' => 'Si je ne termine pas, envoyez-moi ce panier par e-mail.',
+            'opt_in_note' => 'Un seul e-mail, uniquement sur cette commande. Aucune inscription à une liste.',
+            'opt_out' => 'Je ne veux pas de rappel de cette commande par e-mail.',
+        ],
+        'steps' => [
+            'label' => 'Étapes de la commande',
+            'contact' => 'Contact',
+            'delivery' => 'Livraison',
+            'payment' => 'Paiement',
+        ],
+        'continue' => 'Continuer',
+        'change' => 'Modifier',
         'phone' => 'Téléphone portable',
         'phone_help' => 'Pour le transporteur, s’il doit te joindre.',
         'nif' => 'NIF portugais',
@@ -687,6 +703,12 @@ return [
         'unsubscribe_text' => 'Appuyez sur le bouton pour ne plus recevoir d\'offres ni de codes de réduction par email. Les emails de vos commandes continueront d\'arriver.',
         'unsubscribe_button' => 'Je ne veux pas d\'offres',
         'unsubscribed' => 'C\'est fait : vous ne recevrez plus d\'offres par email. Si vous changez d\'avis, vous pouvez les réactiver dans votre compte.',
+    ],
+    'reminders' => [
+        'unsubscribe_title' => 'Plus de rappels',
+        'unsubscribe_text' => 'Appuie sur le bouton pour ne plus recevoir de rappels d\'achats non terminés. Cela ne concerne que ces rappels : les emails de tes commandes continuent d\'arriver.',
+        'unsubscribe_button' => 'Je ne veux plus de rappels',
+        'unsubscribed' => 'C\'est fait : tu ne recevras plus de rappels d\'achats non terminés. Les emails de tes commandes continuent d\'arriver.',
     ],
     'newsletter' => [
         'confirm_title' => 'Confirmer l\'inscription à la newsletter',

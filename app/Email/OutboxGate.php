@@ -3,6 +3,7 @@
 namespace App\Email;
 
 use App\Customers\CustomerBase;
+use App\Models\AutomationRun;
 use App\Models\NewsletterSubscription;
 use App\Models\OutboundEmail;
 use App\Models\PromoCode;
@@ -29,15 +30,19 @@ use Carbon\CarbonImmutable;
  *    e por dia de Lisboa (contam os `sent`, `sending` e `unknown`): espera pela
  *    hora de inicio do dia seguinte.
  *
+ * `reminder` (o lembrete unico do carrinho): precisa do aval da
+ * `ReminderPermission` (`no_consent`), que a supressao nao decide sozinha.
+ * Espera pelas horas e conta para o limite como o `customer`.
+ *
  * `request` e `transactional` so passam pela supressao: nao esperam nem
  * contam para o limite. Saltar e de vez; esperar nunca perde o email.
  */
 class OutboxGate
 {
     /** As familias que esperam pelas horas e contam para o limite. */
-    private const PACED = [EmailFamily::MARKETING, EmailFamily::CUSTOMER];
+    private const PACED = [EmailFamily::MARKETING, EmailFamily::CUSTOMER, EmailFamily::REMINDER];
 
-    public function __construct(private Suppressions $suppressions, private SendingRules $rules) {}
+    public function __construct(private Suppressions $suppressions, private SendingRules $rules, private ReminderPermission $reminders) {}
 
     public function check(OutboundEmail $email, CarbonImmutable $now): GateDecision
     {
@@ -59,6 +64,10 @@ class OutboxGate
 
         if ($email->family === EmailFamily::CUSTOMER && ! CustomerBase::includes($email->email)) {
             return GateDecision::skip(GateDecision::REASON_NO_CUSTOMER_BASE);
+        }
+
+        if ($email->family === EmailFamily::REMINDER && ! $this->reminders->allows($email->email, $this->run($email))) {
+            return GateDecision::skip(GateDecision::REASON_NO_CONSENT);
         }
 
         if (! in_array($email->family, self::PACED, true)) {
@@ -88,6 +97,12 @@ class OutboxGate
         }
 
         return GateDecision::send();
+    }
+
+    /** A corrida da linha, lida agora; null sem corrida. */
+    private function run(OutboundEmail $email): ?AutomationRun
+    {
+        return $email->automation_run_id === null ? null : AutomationRun::query()->find($email->automation_run_id);
     }
 
     /**

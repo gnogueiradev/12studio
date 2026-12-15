@@ -11,6 +11,7 @@ use App\Email\GateDecision;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplatePreview;
 use App\Mail\AbandonedCartMail;
+use App\Marketing\CartReminderSwitch;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\CartItem;
@@ -20,18 +21,21 @@ use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\OutboundEmail;
 use App\Models\Product;
+use App\Models\ReminderOptOut;
 use App\Models\User;
 use App\Models\Variant;
 use App\Newsletter\NewsletterTopics;
 use App\Newsletter\Subscriptions;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
+use App\Shop\CartEmail;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
@@ -557,6 +561,380 @@ class AbandonedCartTest extends TestCase
         $this->assertSame('abandoned_cart', $headers[EmailFamily::KIND_HEADER]);
         $this->assertStringContainsString('/ofertas/sair/', $headers['List-Unsubscribe']);
         $this->assertSame('List-Unsubscribe=One-Click', $headers['List-Unsubscribe-Post']);
+    }
+
+    /**
+     * Um carrinho de visitante (sem `user_id`) com uma linha, mexido ha
+     * `$hoursAgo` horas, a que se deu o email ha `$emailHoursAgo` (por
+     * omissao, no mesmo momento), com a caixa marcada ou nao.
+     */
+    private function guestCart(string $email = 'ana@exemplo.pt', bool $wantsReminder = true, float $hoursAgo = 30, ?float $emailHoursAgo = null, ?string $mode = null): Cart
+    {
+        $cart = $this->cart(null, $hoursAgo);
+        // O modo que a pagina mostrou (R15); por omissao, a caixa de pedido.
+        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt', mode: $mode ?? 'opt_in');
+
+        // O remember grava `email_at` agora; recua-o (nao toca em `updated_at`).
+        DB::table('carts')->where('id', $cart->id)->update([
+            'email_at' => now()->subMinutes((int) round(($emailHoursAgo ?? $hoursAgo) * 60)),
+        ]);
+
+        return $cart->refresh();
+    }
+
+    private function runOf(Cart $cart): AutomationRun
+    {
+        return AutomationRun::query()->where('subject_type', 'cart')->where('subject_id', $cart->id)->sole();
+    }
+
+    private function assertNoRunFor(Cart $cart): void
+    {
+        $this->assertFalse(AutomationRun::query()->where('subject_type', 'cart')->where('subject_id', $cart->id)->exists());
+    }
+
+    public function test_visitante_que_marcou_a_caixa_recebe_um_lembrete(): void
+    {
+        $cart = $this->guestCart('Ana@Exemplo.pt');
+
+        $this->assertSame([$cart->id], $this->dueIds());
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::REMINDER, $this->runOf($cart)->family);
+
+        $this->deliver();
+
+        Mail::assertSent(AbandonedCartMail::class, 1);
+        Mail::assertSent(AbandonedCartMail::class, function (AbandonedCartMail $sent): bool {
+            $headers = $sent->familyHeaders();
+
+            return $sent->hasTo('ana@exemplo.pt')
+                && $headers[EmailFamily::HEADER] === EmailFamily::REMINDER
+                && str_contains($sent->render(), 'lembretes/sair/')
+                && str_contains($sent->headers()->text['List-Unsubscribe'], 'lembretes/sair/');
+        });
+    }
+
+    public function test_visitante_sem_caixa_fica_no_base(): void
+    {
+        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false);
+
+        // R16: sem familia, um carrinho de visitante nem e candidato, e nenhuma
+        // corrida guarda o email (que pode ser de um estranho) 24 meses.
+        $this->assertSame([], $this->dueIds());
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+
+        $this->assertNoRunFor($cart);
+        $this->assertSame(0, AutomationRun::query()->where('email', 'ana@exemplo.pt')->count());
+        $this->deliver();
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_o_email_de_um_cliente_num_carrinho_de_visitante_sem_caixa_nao_tira_o_lembrete_da_conta(): void
+    {
+        $user = $this->customer('cliente@exemplo.pt');
+        // Alguem escreve o email do cliente num carrinho de visitante, sem a caixa.
+        $guest = $this->guestCart('Cliente@Exemplo.pt', wantsReminder: false, hoursAgo: 30);
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($guest);
+
+        // Dias depois, o cliente deixa o carrinho da propria conta: dentro
+        // dos 14 dias, o lembrete dele sai na mesma.
+        $this->travel(4)->days();
+        $account = $this->cart($user, 30);
+        $this->assertSame([$account->id], $this->dueIds());
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::CUSTOMER, $this->runOf($account)->family);
+    }
+
+    public function test_visitante_sem_caixa_com_interruptor_recebe(): void
+    {
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false, mode: 'opt_out');
+
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::REMINDER, $this->runOf($cart)->family);
+
+        $this->deliver();
+        Mail::assertSent(AbandonedCartMail::class, fn (AbandonedCartMail $sent): bool => $sent->hasTo('ana@exemplo.pt') && str_contains($sent->render(), 'lembretes/sair/'));
+    }
+
+    public function test_visitante_que_deu_o_email_em_opt_in_nao_entra_na_rota_b(): void
+    {
+        // R15: a caixa que viu era a de pedido, e nao a marcou.
+        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false, mode: 'opt_in');
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+
+        $this->assertSame([], $this->dueIds());
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($cart);
+    }
+
+    public function test_visitante_que_recusou_com_interruptor_nao_recebe(): void
+    {
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false, mode: 'opt_out');
+        app(CartEmail::class)->refuse($cart, 'ana@exemplo.pt', 'pt');
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($cart);
+        $this->deliver();
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_email_de_cliente_da_base_num_carrinho_de_visitante_sem_caixa_nao_recebe(): void
+    {
+        $this->customer('Cliente@Exemplo.pt');
+        $cart = $this->guestCart('cliente@exemplo.pt', wantsReminder: false);
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($cart);
+        $this->deliver();
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_email_de_cliente_da_base_num_carrinho_de_visitante_com_caixa_sai_como_reminder(): void
+    {
+        $this->customer('cliente@exemplo.pt');
+        NewsletterSubscription::factory()->create(['email' => 'cliente@exemplo.pt', 'topics' => NewsletterTopics::ALL]);
+        $cart = $this->guestCart('cliente@exemplo.pt');
+
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::REMINDER, $this->runOf($cart)->family);
+    }
+
+    public function test_um_carrinho_de_visitante_nao_esconde_o_da_conta_do_cliente(): void
+    {
+        $user = $this->customer('cliente@exemplo.pt');
+        $account = $this->cart($user, 60);
+        $this->guestCart('cliente@exemplo.pt', hoursAgo: 30);
+
+        $this->assertSame([$account->id], $this->dueIds());
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $run = AutomationRun::query()->sole();
+        $this->assertSame($account->id, $run->subject_id);
+        $this->assertSame(EmailFamily::CUSTOMER, $run->family);
+    }
+
+    public function test_um_carrinho_mais_recente_da_conta_tira_o_do_visitante_ao_sair(): void
+    {
+        $guest = $this->guestCart('cliente@exemplo.pt', hoursAgo: 30);
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertTrue($this->automation()->stillApplies($this->runOf($guest)));
+
+        $this->travel(5)->minutes();
+        $this->cart(User::factory()->create(['email' => 'Cliente@exemplo.pt']), 0.05);
+
+        $this->assertFalse($this->automation()->stillApplies($this->runOf($guest)));
+    }
+
+    public function test_o_email_da_equipa_com_a_caixa_nao_e_agendado(): void
+    {
+        User::factory()->admin()->create(['email' => 'chefe@exemplo.pt']);
+        User::factory()->production()->create(['email' => 'oficina@exemplo.pt']);
+        $admin = $this->guestCart('Chefe@Exemplo.pt');
+        $production = $this->guestCart('oficina@exemplo.pt');
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($admin);
+        $this->assertNoRunFor($production);
+
+        // Nem ao sair, se a pessoa passar a equipa depois de agendada.
+        $late = $this->guestCart('tarde@exemplo.pt');
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        User::factory()->admin()->create(['email' => 'tarde@exemplo.pt']);
+        $this->assertFalse($this->automation()->stillApplies($this->runOf($late)));
+    }
+
+    public function test_quem_pediu_nao_quero_mais_lembretes_nao_e_agendado(): void
+    {
+        ReminderOptOut::add('ana@exemplo.pt');
+        $cart = $this->guestCart('ana@exemplo.pt');
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($cart);
+    }
+
+    public function test_o_rodape_do_lembrete_diz_a_razao_certa_e_nao_a_de_cliente(): void
+    {
+        $this->guestCart('ana@exemplo.pt');
+        $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now());
+        $this->deliver();
+
+        Mail::assertSent(AbandonedCartMail::class, function (AbandonedCartMail $sent): bool {
+            $html = $sent->render();
+
+            return str_contains($html, 'deixaste este endereço ao finalizar uma compra na loja')
+                && str_contains($html, 'É o único lembrete desta compra')
+                && str_contains($html, 'Não quero mais lembretes')
+                && str_contains($html, 'lembretes/sair/')
+                && ! str_contains($html, 'compraste');
+        });
+    }
+
+    public function test_quem_recusou_as_ofertas_nao_recebe_nem_com_a_caixa(): void
+    {
+        $user = $this->customer('ana@exemplo.pt');
+        $user->forceFill(['marketing_opt_out_at' => now()])->save();
+        $this->guestCart('ana@exemplo.pt');
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(0, AutomationRun::query()->count());
+    }
+
+    public function test_um_so_lembrete_por_compra(): void
+    {
+        $older = $this->guestCart('ana@exemplo.pt', hoursAgo: 40);
+        $newer = $this->guestCart('ana@exemplo.pt', hoursAgo: 30);
+        // O mesmo email em maiusculas, guardado a mao (como um dado antigo).
+        $upper = $this->guestCart('outra@exemplo.pt', hoursAgo: 50);
+        DB::table('carts')->where('id', $upper->id)->update(['email' => 'ANA@Exemplo.pt']);
+
+        $this->assertSame([$newer->id], $this->dueIds());
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(1, AutomationRun::query()->count());
+        $this->assertNotSame($older->id, AutomationRun::query()->sole()->subject_id);
+    }
+
+    public function test_a_conta_tem_prioridade_entre_carrinho_de_cliente_e_de_visitante(): void
+    {
+        $user = $this->customer('ana@exemplo.pt');
+        $account = $this->cart($user, 60);
+        $this->guestCart('ana@exemplo.pt', hoursAgo: 30);
+
+        // Os carrinhos de conta tem prioridade: o de visitante nao lhe tira o email.
+        $this->assertSame([$account->id], $this->dueIds());
+    }
+
+    public function test_janela_do_visitante_conta_o_mais_tardio_entre_escrita_e_email(): void
+    {
+        // Criado ha 4 dias, mas o email deu-se ontem: esta na janela.
+        $recent = $this->guestCart('ana@exemplo.pt', hoursAgo: 96, emailHoursAgo: 30);
+        // Email ha 4 dias e sem atividade desde entao: fora.
+        $this->guestCart('rui@exemplo.pt', hoursAgo: 96);
+        // Email ainda agora (menos de 24 h), carrinho antigo: fora, ainda cedo.
+        $this->guestCart('eva@exemplo.pt', hoursAgo: 30, emailHoursAgo: 2);
+        // Sem email: nunca.
+        $this->cart(null, 30);
+
+        $this->assertSame([$recent->id], $this->dueIds());
+    }
+
+    public function test_pagou_depois_nao_recebe(): void
+    {
+        $this->guestCart('ana@exemplo.pt');
+        Order::factory()->paid()->create(['email' => 'Ana@Exemplo.pt', 'created_at' => now()->subHours(5)]);
+
+        $this->assertSame([], $this->dueIds());
+    }
+
+    public function test_ficou_a_pagar_no_multibanco_nao_recebe(): void
+    {
+        $this->guestCart('ana@exemplo.pt');
+        Order::factory()->create(['email' => 'ana@exemplo.pt', 'status' => 'pending_payment', 'payment_status' => 'pending', 'created_at' => now()->subHours(5)]);
+
+        $this->assertSame([], $this->dueIds());
+    }
+
+    public function test_houve_checkout_fica_para_o_pagamento_abandonado(): void
+    {
+        $cart = $this->guestCart('ana@exemplo.pt');
+        Checkout::factory()->create(['cart_id' => $cart->id, 'created_at' => now()->subHours(40)]);
+
+        $this->assertSame([], $this->dueIds());
+    }
+
+    public function test_desmarcou_depois_de_agendar_salta_ao_sair(): void
+    {
+        $cart = $this->guestCart('ana@exemplo.pt');
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+
+        $this->travel(5)->minutes();
+        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', false, 'pt');
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        // O stillApplies deixa o consentimento ao gate.
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_email_expirado_ao_fim_de_30_dias_nao_sai(): void
+    {
+        $cart = $this->guestCart('ana@exemplo.pt');
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+
+        $this->travel(5)->minutes();
+        // O que o carts:forget-emails faz ao carrinho.
+        DB::table('carts')->where('id', $cart->id)->update(['email' => null, 'email_at' => null, 'reminder_consent_id' => null]);
+        $this->assertFalse($this->automation()->stillApplies($this->runOf($cart)));
+        $this->deliver();
+
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, OutboundEmail::query()->sole()->status);
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_carrinho_de_visitante_com_outro_email_agora_nao_sai(): void
+    {
+        $cart = $this->guestCart('ana@exemplo.pt');
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertTrue($this->automation()->stillApplies($this->runOf($cart)));
+
+        DB::table('carts')->where('id', $cart->id)->update(['email' => 'rui@exemplo.pt']);
+        $this->assertFalse($this->automation()->stillApplies($this->runOf($cart)));
+    }
+
+    public function test_o_visitante_leva_a_lingua_do_consentimento_e_saudacao_sem_nome(): void
+    {
+        $cart = $this->guestCart('ana@exemplo.pt');
+        $cart->reminderConsent?->forceFill(['locale' => 'en'])->save();
+        // A lingua gravada so vale com a loja a mudar de lingua; aqui basta a corrida.
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame('en', OutboundEmail::query()->sole()->locale);
+
+        foreach (['pt' => 'cliente', 'es' => 'cliente', 'en' => 'there', 'fr' => 'à toi'] as $locale => $word) {
+            $mail = new AbandonedCartMail(null, [], EmailFamily::REMINDER, 'https://loja.test/r', 'https://loja.test/sair');
+            $mail->locale($locale);
+            $this->assertStringNotContainsString('Ana', $mail->render());
+            $this->assertStringContainsString($word, $mail->render(), $locale);
+        }
+    }
+
+    public function test_uma_recusa_de_ofertas_antiga_vale_mesmo_com_um_checkout_mais_recente_sem_ela(): void
+    {
+        // Recusou as ofertas num "Pagar" antigo; um checkout mais recente sem
+        // a caixa nao apaga essa recusa.
+        Checkout::factory()->create([
+            'customer' => ['name' => 'Ana', 'email' => 'Ana@Exemplo.pt', 'phone' => '912345678', 'nif' => null],
+            'status' => 'expired', 'marketing_opt_out' => true, 'created_at' => now()->subDays(20),
+        ]);
+        Checkout::factory()->create([
+            'customer' => ['name' => 'Ana', 'email' => 'ana@exemplo.pt', 'phone' => '912345678', 'nif' => null],
+            'status' => 'expired', 'marketing_opt_out' => false, 'created_at' => now()->subDays(10),
+        ]);
+        $cart = $this->guestCart('ana@exemplo.pt');
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($cart);
+    }
+
+    public function test_nao_quero_mais_lembretes_depois_de_agendar_salta_ao_sair_em_qualquer_familia(): void
+    {
+        // Um carrinho da conta de um cliente (familia `customer`), em fila.
+        $cart = $this->cart($this->customer('cliente@exemplo.pt'));
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::CUSTOMER, $this->runOf($cart)->family);
+
+        // Carrega em "Nao quero mais lembretes" (num lembrete de outra compra).
+        $this->travel(5)->minutes();
+        ReminderOptOut::add('Cliente@Exemplo.pt');
+        $this->assertFalse($this->automation()->stillApplies($this->runOf($cart)));
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
+        Mail::assertNothingOutgoing();
     }
 
     public function test_preview_with_sample_data(): void

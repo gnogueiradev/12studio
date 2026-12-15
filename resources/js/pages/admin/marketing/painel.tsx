@@ -18,6 +18,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
 import {
+    cartReminder as cartReminderRoute,
     rules as rulesRoute,
     tracking,
     viewTracking as viewTrackingRoute,
@@ -39,6 +40,7 @@ type Props = {
     statsDays: number;
     clickTracking: boolean;
     viewTracking: boolean;
+    cartReminderWithoutConsent: boolean;
     /** Só o dono liga ou desliga a medição e muda as regras de envio. */
     canToggle: boolean;
     sendingRules: SendingRulesProps;
@@ -87,6 +89,7 @@ export default function MarketingDashboard({
     statsDays,
     clickTracking,
     viewTracking,
+    cartReminderWithoutConsent,
     canToggle,
     sendingRules,
 }: Props) {
@@ -103,6 +106,11 @@ export default function MarketingDashboard({
 
                 <ViewTrackingSwitch
                     enabled={viewTracking}
+                    canToggle={canToggle}
+                />
+
+                <CartReminderSwitch
+                    enabled={cartReminderWithoutConsent}
                     canToggle={canToggle}
                 />
 
@@ -337,6 +345,60 @@ function ViewTrackingSwitch({
                     {enabled
                         ? 'Guardamos que produtos viu cada cliente com sessão iniciada, quantas vezes e quando. Sem cookies, sem endereço IP e sem convidados. Saem aos 90 dias.'
                         : 'Desligado, não se regista nenhuma visita. As já registadas saem aos 90 dias. Serve ao lembrete "Viu e não comprou".'}
+                </p>
+                {canToggle ? (
+                    <Button
+                        size="sm"
+                        variant={enabled ? 'outline' : 'default'}
+                        disabled={busy}
+                        onClick={toggle}
+                    >
+                        {busy && <Spinner />}
+                        {enabled ? 'Desligar' : 'Ligar'}
+                    </Button>
+                ) : (
+                    <p className="text-xs text-muted-foreground">
+                        Só o dono o pode mudar.
+                    </p>
+                )}
+            </div>
+        </Panel>
+    );
+}
+
+/**
+ * O interruptor do lembrete do carrinho a quem não recusou. Só o dono o muda
+ * (o servidor pede-lhe a password); os outros veem o estado.
+ */
+function CartReminderSwitch({
+    enabled,
+    canToggle,
+}: {
+    enabled: boolean;
+    canToggle: boolean;
+}) {
+    const [busy, setBusy] = useState(false);
+
+    const toggle = () => {
+        setBusy(true);
+        router.post(
+            cartReminderRoute().url,
+            { enabled: !enabled },
+            { preserveScroll: true, onFinish: () => setBusy(false) },
+        );
+    };
+
+    return (
+        <Panel
+            title="Lembrete a quem não recusou"
+            description="Ligar só com parecer jurídico. Trata o lembrete como mensagem de serviço."
+            aside={enabled ? 'Ligado' : 'Desligado'}
+        >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground">
+                    {enabled
+                        ? 'O lembrete vai a quem deu o email e não recusou. A caixa do finalizar passa a ser de recusa.'
+                        : 'O lembrete só vai a quem marcou a caixa, a clientes e a inscritos.'}
                 </p>
                 {canToggle ? (
                     <Button

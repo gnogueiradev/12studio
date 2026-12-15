@@ -131,7 +131,9 @@ geral@twelvestudio.pt.
 
 - **Quando compras:** nome, email, telemóvel, morada de entrega e, se pedires
   fatura com NIF, o teu NIF. O pagamento é feito no Stripe, a quem passamos o teu
-  email. Os dados do cartão ficam com o Stripe e nós não os vemos.
+  email. Os dados do cartão ficam com o Stripe e nós não os vemos. O email
+  pedimo-lo logo no primeiro passo da compra e guardamo-lo no teu carrinho; se
+  não chegares a comprar, esquecemo-lo ao fim de 30 dias.
 - **Quando nos escreves** (contacto, "Tenho interesse" ou pedido de peça
   personalizada): nome, email, telefone se o deres, a mensagem e os ficheiros que
   anexares. Guardamos também o endereço IP de onde enviaste, para travar abusos.
@@ -178,6 +180,14 @@ sabemos se abres os nossos emails, e não vendemos dados a ninguém.
   compraste. Podes recusar quando compras (a caixa "Não quero receber ofertas"),
   na tua conta, ou em qualquer altura pelo link que vem em cada email, com um só
   clique. Quem só criou conta, sem comprar, não recebe estas ofertas.
+- **Lembrar-te de uma compra que ficou por terminar.** No primeiro passo da
+  compra, uma caixa por marcar pergunta-te se queres que te enviemos este
+  carrinho por email caso não o termines. Só se a marcares te enviamos um único
+  email, só sobre essa compra. Não te inscreve em nenhuma lista nem em
+  newsletters. É o teu consentimento, que podes retirar quando quiseres pelo
+  link "Não quero mais lembretes" que vem no email, com um só clique. Guardamos
+  a prova do teu pedido (a data, a versão do texto da caixa e o idioma) durante 3
+  anos, para podermos mostrar que o pediste.
 
 ### Com quem os partilhamos
 
@@ -195,6 +205,11 @@ carregam conteúdo destes serviços quando carregas em reproduzir.
 
 - **Carrinho:** 60 dias depois da última alteração.
 - **Compras não pagas:** os dados são apagados até 30 dias depois.
+- **Email dado no finalizar:** 30 dias, se não houver compra.
+- **Prova do pedido de lembrete:** 3 anos.
+- **Pedido "Não quero mais lembretes":** guardamo-lo só como um código (um
+  "hash"), sem o teu email em claro, durante o tempo que for preciso para
+  continuarmos a respeitá-lo, mesmo depois de apagarmos os teus dados.
 - **Encomendas:** durante os 10 anos civis seguintes ao da compra, o prazo que a
   lei fiscal nos obriga a guardar. Depois, tiramos os teus dados da encomenda e
   fica só o registo da venda.
@@ -256,6 +271,16 @@ cookies de publicidade.
      passa a oferecer "Sugestões com base no que vês" e esta lista tem de ganhar:
      - **Sugestões com base no que vês:** com sessão iniciada, registamos na tua
        conta as peças que vês, para te lembrarmos delas por email. Fica 90 dias. -->
+
+<!-- Só se ligares o interruptor "Lembrete a quem não recusou" (Marketing), e só
+     com parecer jurídico, acrescenta em «Para que os usamos»:
+     - **Lembrar-te de uma compra que ficou por terminar.** Se deixares o teu
+       email no primeiro passo da compra e não a terminares, enviamos-te um único
+       email a lembrar essa compra, a menos que tenhas marcado a caixa "Não quero
+       um lembrete desta compra por email". Tratamos este email como uma mensagem
+       de serviço sobre a compra que começaste (interesse legítimo). Podes
+       recusar na caixa do primeiro passo ou a qualquer momento pelo link "Não
+       quero mais lembretes" que vem no email, com um só clique. -->
 
 Guardamos um registo de cada escolha (um código aleatório, a data e o que aceitaste,
 sem IP nem browser) durante 3 anos, para podermos provar o teu consentimento.

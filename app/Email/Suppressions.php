@@ -4,6 +4,7 @@ namespace App\Email;
 
 use App\Models\EmailSuppression;
 use App\Models\PromoCode;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -56,13 +57,19 @@ class Suppressions
                 ->where('reason', EmailSuppression::REASON_ERASURE)
                 ->exists();
 
-            EmailSuppression::query()->createOrFirst(
+            $row = EmailSuppression::query()->createOrFirst(
                 ['email_hash' => $hash, 'reason' => $reason],
                 [
                     'email' => $forgotten ? null : $normalized,
                     'source' => $source,
                 ],
             );
+
+            // Uma nova erasure sobre a antiga renova a hora: `erasedAt` le a
+            // ultima, e um consentimento anterior a ela ja nao conta.
+            if ($erasure && ! $row->wasRecentlyCreated) {
+                $row->touch();
+            }
 
             // Apagar e esquecer: nenhuma linha desta pessoa guarda o endereco.
             // Volta-se a ver depois do insert: uma erasure que entrou entre a
@@ -73,7 +80,8 @@ class Suppressions
                 ->exists();
 
             if ($erased) {
-                EmailSuppression::query()->where('email_hash', $hash)->update(['email' => null]);
+                // Sem tocar o `updated_at`: o da erasure e a hora do apagamento.
+                EmailSuppression::query()->where('email_hash', $hash)->toBase()->update(['email' => null]);
             }
         });
     }
@@ -135,6 +143,13 @@ class Suppressions
             $query->where('reason', EmailSuppression::REASON_HARD_BOUNCE);
         }
 
+        // Nos lembretes a erasure nao bloqueia aqui: depois de apagada, so um
+        // consentimento provado e posterior volta a deixar sair, e isso
+        // decide-o a ReminderPermission (com `erasedAt`).
+        if ($family === EmailFamily::REMINDER) {
+            $query->where('reason', '!=', EmailSuppression::REASON_ERASURE);
+        }
+
         return $query;
     }
 
@@ -172,6 +187,35 @@ class Suppressions
             ->where('email_hash', self::hash($email))
             ->where('reason', EmailSuppression::REASON_ERASURE)
             ->exists();
+    }
+
+    /**
+     * Quando o endereco foi apagado (RGPD) pela ultima vez, ou null se nunca
+     * o foi. Uma linha por motivo: um novo apagamento renova o `updated_at`
+     * da mesma linha (`suppress`), e e esse o momento que conta.
+     */
+    public function erasedAt(string $email): ?CarbonImmutable
+    {
+        if (PromoCode::normalizeEmail($email) === null) {
+            return null;
+        }
+
+        /** @var EmailSuppression|null $row */
+        $row = EmailSuppression::query()
+            ->where('email_hash', self::hash($email))
+            ->where('reason', EmailSuppression::REASON_ERASURE)
+            ->orderByDesc('id')
+            ->first();
+
+        if ($row === null) {
+            return null;
+        }
+
+        // As colunas aceitam null: nunca falhar aberto (um apagamento sem hora
+        // continua a ser um apagamento).
+        $moments = array_filter([$row->updated_at, $row->created_at]);
+
+        return $moments === [] ? CarbonImmutable::now() : max($moments);
     }
 
     /**

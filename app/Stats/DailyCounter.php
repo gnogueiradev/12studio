@@ -25,6 +25,8 @@ final class DailyCounter
 
     public const CART = 'cart';
 
+    public const EMAIL = 'email';
+
     public const CHECKOUT = 'checkout';
 
     public const ACCOUNT = 'account';

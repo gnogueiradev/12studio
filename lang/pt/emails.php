@@ -143,6 +143,7 @@ return [
         'marketing' => 'Se não quiseres receber mais emails destes, [sai aqui](:opt_out).',
         'customer' => 'Recebes este email porque compraste na loja. Se não quiseres receber mais emails destes, [sai aqui](:opt_out).',
         'offers' => 'Recebes este email porque compraste na loja. Se não quiseres receber mais ofertas, [deixa de as receber aqui](:opt_out).',
+        'reminder' => 'Recebes este email porque deixaste este endereço ao finalizar uma compra na loja e ela ficou por terminar. É o único lembrete desta compra. [Não quero mais lembretes](:opt_out).',
     ],
 
     'login_link' => [

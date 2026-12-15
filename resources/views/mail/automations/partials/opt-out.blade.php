@@ -11,6 +11,8 @@ lingua do email (com o prefixo `/en`, ...). --}}
 @else
 {!! __('emails.opt_out.marketing', ['opt_out' => e($optOutLink)]) !!}
 @endif
+@elseif ($optOutFamily === \App\Email\EmailFamily::REMINDER)
+{!! __('emails.opt_out.reminder', ['opt_out' => e($optOutLink)]) !!}
 @else
 {!! __('emails.opt_out.customer', ['opt_out' => e($optOutLink)]) !!}
 @endif

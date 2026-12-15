@@ -7,6 +7,7 @@ import { CustomerDialog } from '@/components/admin/customer-dialog';
 import { FilterChip } from '@/components/admin/filter-chip';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
+import { PrivacyRequestCard } from '@/components/admin/privacy-request-card';
 import { StatCard } from '@/components/admin/stat-card';
 import { StatusBadge } from '@/components/admin/status-badge';
 import { TagChips } from '@/components/admin/tag-chips';
@@ -69,6 +70,8 @@ type Props = {
     tagOptions: Option[];
     /** O cliente pedido por `?editar={id}`, ou null a criar. */
     editing: CustomerEditing | null;
+    /** O pedido RGPD por email é só do dono (as rotas também o exigem). */
+    canErase: boolean;
 };
 
 type FlagName = 'newsletter' | 'base' | 'suprimido';
@@ -129,6 +132,7 @@ export default function CustomersIndex({
     tagSuggestions,
     tagOptions,
     editing,
+    canErase,
 }: Props) {
     const [search, setSearch] = useState(filters.search);
     const [creating, setCreating] = useState(false);
@@ -476,6 +480,8 @@ export default function CustomersIndex({
                 />
 
                 <Pagination page={customers} noun="pessoas" />
+
+                {canErase && <PrivacyRequestCard />}
             </div>
 
             {/*

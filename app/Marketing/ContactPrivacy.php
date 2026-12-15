@@ -7,6 +7,8 @@ use App\Email\Suppressions;
 use App\Models\Address;
 use App\Models\AutomationRun;
 use App\Models\Cart;
+use App\Models\CartItem;
+use App\Models\CartReminderConsent;
 use App\Models\Checkout;
 use App\Models\ContactNote;
 use App\Models\Conversation;
@@ -22,9 +24,11 @@ use App\Models\OutboundEmail;
 use App\Models\ProductReview;
 use App\Models\ProductView;
 use App\Models\PromoCode;
+use App\Models\ReminderOptOut;
 use App\Models\RepeatOffer;
 use App\Models\StockAlert;
 use App\Models\User;
+use App\Shop\CartEmail;
 use App\Shop\CartQuoter;
 use App\Support\OrderPresenter;
 use Carbon\CarbonImmutable;
@@ -53,7 +57,10 @@ use Illuminate\Validation\ValidationException;
  */
 class ContactPrivacy
 {
-    public function __construct(private readonly Suppressions $suppressions) {}
+    public function __construct(
+        private readonly Suppressions $suppressions,
+        private readonly CartEmail $cartEmail,
+    ) {}
 
     /**
      * Tudo o que o CRM guarda sobre o email, para descarregar.
@@ -71,6 +78,9 @@ class ContactPrivacy
      *     emails: array<int, array<string, mixed>>,
      *     automation_runs: array<int, array<string, mixed>>,
      *     stock_alerts: array<int, array<string, mixed>>,
+     *     carts: array<int, array{email_at: string|null, reminder_mode: string|null, lines: array<int, array<string, mixed>>, consent: string}>,
+     *     reminder_consents: array<int, array{action: string, text_version: int, locale: string, verified: bool, created_at: string|null}>,
+     *     reminder_opt_out: bool,
      *     product_views: array<int, array<string, mixed>>,
      *     notes: array<int, array<string, mixed>>,
      *     suppression: string|null,
@@ -240,6 +250,39 @@ class ContactPrivacy
                     'created_at' => $this->date($alert->created_at),
                     'notified_at' => $this->date($alert->notified_at),
                 ])->values()->all(),
+            // Os carrinhos que guardam este email (o passo 1 do checkout) e as
+            // provas do consentimento para o lembrete. So os do proprio email:
+            // nada de outras pessoas.
+            'carts' => $this->byEmail(Cart::query(), $email)
+                ->with(['items.variant.product', 'items.variant.color', 'items.variant.material'])
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Cart $cart): array => [
+                    'email_at' => $this->date($cart->email_at),
+                    // A caixa que viu ao dar o email (opt_in, opt_out ou nenhuma).
+                    'reminder_mode' => $cart->reminder_mode,
+                    'lines' => $cart->items->map(fn (CartItem $item): array => [
+                        'product' => data_get($item, 'variant.product.name') ?? '#'.$item->variant_id,
+                        'variant' => CartQuoter::variantLabel($item->variant),
+                        'qty' => $item->qty,
+                    ])->values()->all(),
+                    'consent' => $this->cartEmail->consentFor($cart, $email) !== null
+                        ? 'granted'
+                        : ($this->cartEmail->refused($cart, $email) ? 'refused' : 'none'),
+                ])->values()->all(),
+            'reminder_consents' => $this->byEmail(CartReminderConsent::query(), $email)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (CartReminderConsent $consent): array => [
+                    'action' => $consent->action,
+                    'text_version' => $consent->text_version,
+                    'locale' => $consent->locale,
+                    // Dado por um cliente com sessao, com o email da conta.
+                    'verified' => $consent->verified,
+                    'created_at' => $this->date($consent->created_at),
+                ])->values()->all(),
+            // Pediu "nao quero mais lembretes" (guarda-se so o hash).
+            'reminder_opt_out' => ReminderOptOut::blocks($email),
             // So o produto, quantas vezes e quando (o registo das visitas, marketing.view_tracking).
             'product_views' => ProductView::query()
                 ->whereIn('user_id', $this->byEmail(User::query()->customers(), $email)->select('id'))
@@ -384,6 +427,24 @@ class ContactPrivacy
                     ->orWhereIn('cart_id', Cart::query()->whereIn('user_id', $accounts)->select('id')))
                 ->toBase()
                 ->update(['campaign_origin' => null, 'meta_signals' => null]);
+
+            // O email que um visitante deu no checkout e as provas do lembrete:
+            // saem todos, sem sobrar uma prova que, depois de uma nova
+            // inscricao a levantar a erasure, contasse como consentimento. O
+            // `updated_at` dos carrinhos nao muda (escrita direta).
+            // Nao se levanta o `reminder_opt_outs` (so o hash): "nao quero mais
+            // lembretes" e uma oposicao e continua a valer, como a erasure, mesmo
+            // que uma nova inscricao a levante (R14).
+            $this->byEmail(Cart::query(), $email)
+                ->toBase()
+                ->update(['email' => null, 'email_at' => null, 'reminder_consent_id' => null, 'reminder_mode' => null]);
+            // Anular o apontador de um carrinho que ja leva outro email e de proposito
+            // e inofensivo: `consentFor` ja recusa um email que nao bate.
+            Cart::query()
+                ->whereIn('reminder_consent_id', $this->byEmail(CartReminderConsent::query(), $email)->select('id'))
+                ->toBase()
+                ->update(['reminder_consent_id' => null]);
+            $this->byEmail(CartReminderConsent::query(), $email)->delete();
 
             // Os pessoais por usar deixam de servir; os usados ficam, presos a
             // uma encomenda.

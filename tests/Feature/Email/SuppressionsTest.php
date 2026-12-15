@@ -61,6 +61,8 @@ class SuppressionsTest extends TestCase
                 $expected = match ($family) {
                     EmailFamily::INTERNAL => false,
                     EmailFamily::TRANSACTIONAL => $reason === EmailSuppression::REASON_HARD_BOUNCE,
+                    // A erasure fica com a ReminderPermission (o consentimento provado depois dela).
+                    EmailFamily::REMINDER => $reason !== EmailSuppression::REASON_ERASURE,
                     default => true,
                 };
                 $email = "{$reason}@x.pt";

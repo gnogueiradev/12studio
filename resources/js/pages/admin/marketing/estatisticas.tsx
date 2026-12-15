@@ -259,6 +259,7 @@ const FUNNEL_STEPS: { key: keyof VisitFunnel; label: string }[] = [
     { key: 'entries', label: 'Entraram' },
     { key: 'productViews', label: 'Viram um produto' },
     { key: 'carts', label: 'Puseram no carrinho' },
+    { key: 'emails', label: 'Deram o email' },
     { key: 'accounts', label: 'Criaram conta' },
     { key: 'checkouts', label: 'Foram pagar' },
     { key: 'orders', label: 'Encomendaram' },

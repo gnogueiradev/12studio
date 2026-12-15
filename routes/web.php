@@ -211,6 +211,10 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
         Route::post('marketing/visitas', [Admin\Marketing\DashboardController::class, 'viewTracking'])
             ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
             ->name('marketing.view-tracking');
+        // O lembrete do carrinho a quem nao recusou: igual.
+        Route::post('marketing/lembretes', [Admin\Marketing\DashboardController::class, 'cartReminder'])
+            ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
+            ->name('marketing.cart-reminder');
         // As visitas da loja (App\Stats\VisitReport): qualquer admin ve a
         // pagina; so o dono liga ou desliga a contagem e o percurso.
         Route::get('marketing/estatisticas', [Admin\Marketing\VisitsController::class, 'index'])
@@ -261,6 +265,13 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
             // Apagar a conta a pedido do cliente, mesmo com encomendas.
             Route::delete('clientes/{customer}/rgpd', [Admin\CustomerController::class, 'erase'])
                 ->name('clientes.erase');
+            // O pedido RGPD por email, para quem nao e um Contacto (so um
+            // carrinho com email, a lista "em breve"): o email vai no corpo,
+            // nunca no URL.
+            Route::post('clientes/rgpd/exportar', [Admin\PrivacyRequestController::class, 'export'])
+                ->name('clientes.privacy.export');
+            Route::post('clientes/rgpd/apagar', [Admin\PrivacyRequestController::class, 'erase'])
+                ->name('clientes.privacy.erase');
         });
         Route::post('marketing/contactos/{key}/notas', [Admin\Marketing\ContactNoteController::class, 'store'])
             ->where('key', '[A-Za-z0-9_-]+')

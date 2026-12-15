@@ -471,6 +471,22 @@ return [
         'name' => 'Nombre',
         'email' => 'Email',
         'email_help' => 'Te enviamos aquí la confirmación de la compra.',
+        // O 1.o passo, com a caixa do lembrete: (a) pede-se, (b) recusa-se.
+        'email_help_opt_in' => 'Te enviamos aquí la confirmación de la compra y, si marcas la casilla, un recordatorio de esta compra.',
+        'email_help_opt_out' => 'Te enviamos aquí la confirmación de la compra y un recordatorio si no la terminas.',
+        'reminder' => [
+            'opt_in' => 'Si no termino, enviadme este carrito por email.',
+            'opt_in_note' => 'Un único email, solo sobre esta compra. No entras en ninguna lista.',
+            'opt_out' => 'No quiero un recordatorio de esta compra por email.',
+        ],
+        'steps' => [
+            'label' => 'Pasos de la compra',
+            'contact' => 'Contacto',
+            'delivery' => 'Entrega',
+            'payment' => 'Pago',
+        ],
+        'continue' => 'Continuar',
+        'change' => 'Cambiar',
         'phone' => 'Móvil',
         'phone_help' => 'Para la empresa de transporte, por si necesita contactarte.',
         'nif' => 'NIF portugués',
@@ -687,6 +703,12 @@ return [
         'unsubscribe_text' => 'Pulsa el botón para dejar de recibir ofertas y códigos de descuento por email. Los emails de tus pedidos seguirán llegando.',
         'unsubscribe_button' => 'No quiero recibir ofertas',
         'unsubscribed' => 'Listo: no recibirás más ofertas por email. Si cambias de idea, puedes volver a activarlas en tu cuenta.',
+    ],
+    'reminders' => [
+        'unsubscribe_title' => 'No quiero más recordatorios',
+        'unsubscribe_text' => 'Pulsa el botón para dejar de recibir recordatorios de compras sin terminar. Solo afecta a esos recordatorios: los emails de tus pedidos siguen llegando.',
+        'unsubscribe_button' => 'No quiero más recordatorios',
+        'unsubscribed' => 'Listo: no recibirás más recordatorios de compras sin terminar. Los emails de tus pedidos siguen llegando.',
     ],
     'newsletter' => [
         'confirm_title' => 'Confirmar la suscripción a la newsletter',

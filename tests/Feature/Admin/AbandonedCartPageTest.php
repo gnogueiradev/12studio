@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use App\Shop\CartEmail;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -227,5 +228,27 @@ class AbandonedCartPageTest extends TestCase
         $this->assertSame(20, Cart::query()->count());
         // Uma cotacao sao umas 7 consultas; quatro passagens davam ~28.
         $this->assertLessThanOrEqual(10 * 10, $withTwenty - $withTen, "10 carrinhos: {$withTen} consultas; 20: {$withTwenty}.");
+    }
+
+    public function test_a_guest_cart_with_an_email_shows_its_consent_state(): void
+    {
+        $cart = Cart::factory()->create();
+        CartItem::factory()->for($cart)->create();
+        app(CartEmail::class)->remember($cart, 'visitante@x.pt', true, 'pt');
+        $cart->forceFill(['updated_at' => $this->now->subHours(3)])->saveQuietly();
+
+        $anonymous = Cart::factory()->create();
+        CartItem::factory()->for($anonymous)->create();
+        $anonymous->forceFill(['updated_at' => $this->now->subHours(3)])->saveQuietly();
+
+        $this->actingAs($this->admin())
+            ->get(route('admin.carrinhos.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('rows.data', 2)
+                ->where('rows.data.1.email', 'visitante@x.pt')
+                ->where('rows.data.1.consent', 'granted')
+                ->where('rows.data.0.email', null)
+                ->where('rows.data.0.consent', null)
+                ->where('summary.anonymousCount', 1));
     }
 }

@@ -479,6 +479,22 @@ return [
         'name' => 'Nome',
         'email' => 'Email',
         'email_help' => 'Enviamos para aqui a confirmação da compra.',
+        // O 1.o passo, com a caixa do lembrete: (a) pede-se, (b) recusa-se.
+        'email_help_opt_in' => 'Enviamos para aqui a confirmação da compra e, se marcares a caixa, um lembrete desta compra.',
+        'email_help_opt_out' => 'Enviamos para aqui a confirmação da compra e um lembrete se não a terminares.',
+        'reminder' => [
+            'opt_in' => 'Se eu não terminar, enviem-me este carrinho por email.',
+            'opt_in_note' => 'Um único email, só sobre esta compra. Não entras em nenhuma lista.',
+            'opt_out' => 'Não quero um lembrete desta compra por email.',
+        ],
+        'steps' => [
+            'label' => 'Passos da compra',
+            'contact' => 'Contacto',
+            'delivery' => 'Entrega',
+            'payment' => 'Pagamento',
+        ],
+        'continue' => 'Continuar',
+        'change' => 'Alterar',
         'phone' => 'Telemóvel',
         'phone_help' => 'Para a transportadora, se precisar de te contactar.',
         'nif' => 'NIF',
@@ -696,6 +712,12 @@ return [
         'unsubscribe_text' => 'Carrega no botão para deixares de receber ofertas e códigos de desconto por email. Os emails das tuas encomendas continuam a chegar.',
         'unsubscribe_button' => 'Não quero receber ofertas',
         'unsubscribed' => 'Pronto: não vais receber mais ofertas por email. Se mudares de ideias, podes voltar a ligá-las na tua conta.',
+    ],
+    'reminders' => [
+        'unsubscribe_title' => 'Não quero mais lembretes',
+        'unsubscribe_text' => 'Carrega no botão para deixares de receber lembretes de compras por acabar. Só afeta esses lembretes: os emails das tuas encomendas continuam a chegar.',
+        'unsubscribe_button' => 'Não quero mais lembretes',
+        'unsubscribed' => 'Pronto: não vais receber mais lembretes de compras por acabar. Os emails das tuas encomendas continuam a chegar.',
     ],
     'newsletter' => [
         'confirm_title' => 'Confirmar a inscrição na newsletter',

@@ -149,9 +149,9 @@ class AutomationAdminTest extends TestCase
         $rows = $this->rowsByKey($this->admin());
 
         // O pagamento e o carrinho abandonados saem como cliente ou, a quem
-        // ainda nao e cliente, como marketing.
-        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING], $rows[AbandonedPaymentAutomation::KEY]['families']);
-        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING], $rows[AbandonedCartAutomation::KEY]['families']);
+        // ainda nao e cliente, como marketing, ou como lembrete unico do carrinho.
+        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING, EmailFamily::REMINDER], $rows[AbandonedPaymentAutomation::KEY]['families']);
+        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING, EmailFamily::REMINDER], $rows[AbandonedCartAutomation::KEY]['families']);
         // As outras, as dos templates, sem repetir.
         $this->assertSame([EmailFamily::CUSTOMER], $rows[RepeatOfferAutomation::KEY]['families']);
         $this->assertSame([EmailFamily::TRANSACTIONAL], $rows[MultibancoExpiringAutomation::KEY]['families']);

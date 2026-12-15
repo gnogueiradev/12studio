@@ -9,6 +9,7 @@ use App\Automations\Automations;
 use App\Automations\RepeatOfferAutomation;
 use App\Email\EmailFamily;
 use App\Email\Templates\EmailTemplates;
+use App\Marketing\CartReminderSwitch;
 use App\Mcp\McpAuditor;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\AutomationsListTool;
@@ -111,6 +112,23 @@ class AutomationToolsTest extends TestCase
         return $token;
     }
 
+    public function test_o_mcp_mostra_o_estado(): void
+    {
+        $this->reader()->tool(AutomationsListTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('cart_reminder_without_consent', false)
+                ->etc());
+
+        app(CartReminderSwitch::class)->enable();
+
+        $this->reader()->tool(AutomationsListTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('cart_reminder_without_consent', true)
+                ->etc());
+    }
+
     public function test_list_has_no_emails(): void
     {
         $this->automations()->enable(TestAutomation::KEY, $this->admin);
@@ -170,11 +188,14 @@ class AutomationToolsTest extends TestCase
             });
 
         // O pagamento e o carrinho abandonados saem como cliente ou, a quem
-        // ainda nao e cliente, como marketing.
-        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING], $rows[AbandonedPaymentAutomation::KEY]['families']);
-        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING], $rows[AbandonedCartAutomation::KEY]['families']);
+        // ainda nao e cliente, como marketing, ou como lembrete unico do carrinho.
+        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING, EmailFamily::REMINDER], $rows[AbandonedPaymentAutomation::KEY]['families']);
+        $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING, EmailFamily::REMINDER], $rows[AbandonedCartAutomation::KEY]['families']);
         $this->assertSame([EmailFamily::CUSTOMER], $rows[RepeatOfferAutomation::KEY]['families']);
         $this->assertArrayNotHasKey('family', $rows[RepeatOfferAutomation::KEY]);
+
+        // A descricao para o agente tambem fala do `reminder`.
+        $this->assertStringContainsString('"reminder"', app(AutomationsListTool::class)->description());
     }
 
     public function test_list_survives_a_failing_count(): void
