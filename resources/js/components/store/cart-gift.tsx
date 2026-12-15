@@ -2,9 +2,8 @@ import { router } from '@inertiajs/react';
 import { Check, Gift } from 'lucide-react';
 import { useState } from 'react';
 import InputError from '@/components/input-error';
+import { PersonalizationInputs } from '@/components/store/personalization-inputs';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -165,45 +164,13 @@ export function CartGift({ gift, email, onCart }: Props) {
                         <legend className="mb-2.5 text-sm">
                             {t('cart.personalization')}
                         </legend>
-                        {fields.map((field) => {
-                            const id = `cart-gift-${field.key}`;
-                            const error =
-                                errors[`personalization.${field.key}`];
-
-                            return (
-                                <div key={field.key} className="grid gap-1.5">
-                                    <Label htmlFor={id}>
-                                        {field.label}
-                                        {field.required && (
-                                            <span className="font-normal text-muted-foreground">
-                                                {' '}
-                                                ({t('cart.required')})
-                                            </span>
-                                        )}
-                                    </Label>
-                                    <Input
-                                        id={id}
-                                        type={
-                                            field.type === 'number'
-                                                ? 'number'
-                                                : 'text'
-                                        }
-                                        required={field.required}
-                                        maxLength={field.maxLength ?? undefined}
-                                        aria-invalid={error ? true : undefined}
-                                        className="h-11"
-                                        value={values[field.key] ?? ''}
-                                        onChange={(event) =>
-                                            setValues({
-                                                ...values,
-                                                [field.key]: event.target.value,
-                                            })
-                                        }
-                                    />
-                                    <InputError message={error} />
-                                </div>
-                            );
-                        })}
+                        <PersonalizationInputs
+                            fields={fields}
+                            values={values}
+                            onChange={setValues}
+                            errors={errors}
+                            idPrefix="cart-gift"
+                        />
                     </fieldset>
                     <Button
                         type="submit"

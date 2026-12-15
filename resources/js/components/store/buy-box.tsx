@@ -5,9 +5,8 @@ import type { ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import { CartDrawer } from '@/components/store/cart-drawer';
 import { QuantityStepper, useMaxQty } from '@/components/store/cart-lines';
+import { PersonalizationInputs } from '@/components/store/personalization-inputs';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { metaValue, trackMeta } from '@/lib/meta-pixel';
@@ -146,64 +145,13 @@ export function BuyBox({
                                 </span>
                             )}
                         </legend>
-                        {fields.map((field) => {
-                            const error =
-                                errors[`personalization.${field.key}`];
-
-                            return (
-                                <div key={field.key} className="grid gap-1.5">
-                                    <Label htmlFor={id(`p-${field.key}`)}>
-                                        {field.label}
-                                        {field.required && ' '}
-                                        {field.required && (
-                                            <span className="font-normal text-muted-foreground">
-                                                ({t('cart.required')})
-                                            </span>
-                                        )}
-                                    </Label>
-                                    <Input
-                                        id={id(`p-${field.key}`)}
-                                        type={
-                                            field.type === 'number'
-                                                ? 'number'
-                                                : 'text'
-                                        }
-                                        inputMode={
-                                            field.type === 'number'
-                                                ? 'numeric'
-                                                : undefined
-                                        }
-                                        required={field.required}
-                                        maxLength={field.maxLength ?? undefined}
-                                        aria-invalid={error ? true : undefined}
-                                        aria-describedby={
-                                            field.maxLength
-                                                ? id(`p-${field.key}-hint`)
-                                                : undefined
-                                        }
-                                        className="h-11"
-                                        value={values[field.key] ?? ''}
-                                        onChange={(event) =>
-                                            setValues({
-                                                ...values,
-                                                [field.key]: event.target.value,
-                                            })
-                                        }
-                                    />
-                                    {field.maxLength && (
-                                        <p
-                                            id={id(`p-${field.key}-hint`)}
-                                            className="text-xs text-muted-foreground"
-                                        >
-                                            {t('cart.max_length', {
-                                                max: field.maxLength,
-                                            })}
-                                        </p>
-                                    )}
-                                    <InputError message={error} />
-                                </div>
-                            );
-                        })}
+                        <PersonalizationInputs
+                            fields={fields}
+                            values={values}
+                            onChange={setValues}
+                            errors={errors}
+                            idPrefix={id('p')}
+                        />
                     </fieldset>
                 )}
 

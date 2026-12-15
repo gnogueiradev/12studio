@@ -23,9 +23,11 @@ export type CartLine = {
 export type PersonalizationField = {
     key: string;
     label: string;
-    type: 'text' | 'number';
+    type: 'text' | 'number' | 'choice' | 'note';
     required: boolean;
     maxLength: number | null;
+    /** Só na escolha: o `value` é o que se grava, o `label` o que se mostra. */
+    options?: { value: string; label: string }[];
 };
 
 /** O brinde da campanha em vigor (CartPresenter::gift). */
