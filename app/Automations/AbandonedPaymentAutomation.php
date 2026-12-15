@@ -3,6 +3,7 @@
 namespace App\Automations;
 
 use App\Automations\Concerns\FamilyByLegalBase;
+use App\Email\ReminderPermission;
 use App\Mail\AbandonedPaymentMail;
 use App\Models\AutomationRun;
 use App\Models\Cart;
@@ -170,6 +171,12 @@ class AbandonedPaymentAutomation extends Automation
     private function payerFamily(Checkout $checkout, string $email): ?string
     {
         $cart = $this->cartOf($checkout, $email);
+
+        // Um lembrete so por compra, de qualquer familia: se o do carrinho
+        // ja chegou (ou vai chegar) a esta pessoa, o do pagamento nao sai.
+        if ($cart !== null && app(ReminderPermission::class)->alreadyReminded($email, $cart, null)) {
+            return null;
+        }
 
         return $this->familyFor($email) ?? ($cart === null ? null : $this->familyFor($email, $cart));
     }

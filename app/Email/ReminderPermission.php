@@ -83,7 +83,7 @@ class ReminderPermission
      * Ja ha uma corrida `reminder` deste email sobre este carrinho (o proprio
      * ou um checkout dele), que nao ficou por saltar nem por falhar.
      */
-    private function alreadyReminded(string $email, Cart $cart, ?AutomationRun $except): bool
+    public function alreadyReminded(string $email, Cart $cart, ?AutomationRun $except): bool
     {
         $normalized = PromoCode::normalizeEmail($email);
 

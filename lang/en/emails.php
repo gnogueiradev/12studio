@@ -133,7 +133,7 @@ return [
         'marketing' => 'If you’d rather not receive emails like this, [unsubscribe here](:opt_out).',
         'customer' => 'You’re receiving this email because you bought from the shop. If you’d rather not receive emails like this, [unsubscribe here](:opt_out).',
         'offers' => 'You’re receiving this email because you bought from the shop. If you’d rather not receive any more offers, [stop receiving them here](:opt_out).',
-        'reminder' => 'You are receiving this email because you left this address while checking out at 12studio and the purchase was left unfinished. It is the only reminder about this purchase. [I do not want more reminders](:opt_out).',
+        'reminder' => 'You are receiving this email because you left this address while checking out at the shop and the purchase was left unfinished. It is the only reminder about this purchase. [I do not want more reminders](:opt_out).',
     ],
 
     'login_link' => [

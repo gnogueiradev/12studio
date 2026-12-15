@@ -466,7 +466,7 @@ class AbandonedPaymentTest extends TestCase
         Mail::assertSent(AbandonedPaymentMail::class, function (AbandonedPaymentMail $mail): bool {
             $html = $mail->render();
 
-            return str_contains($html, 'deixaste este endereço ao finalizar uma compra na 12studio')
+            return str_contains($html, 'deixaste este endereço ao finalizar uma compra na loja')
                 && str_contains($html, 'Não quero mais lembretes')
                 && str_contains($html, 'lembretes/sair/')
                 && ! str_contains($html, 'compraste');
@@ -499,6 +499,24 @@ class AbandonedPaymentTest extends TestCase
             'email' => 'ana@exemplo.pt', 'family' => EmailFamily::REMINDER,
         ]);
         $this->assertFalse(app(ReminderPermission::class)->allows('ana@exemplo.pt', $second));
+    }
+
+    public function test_um_lembrete_so_por_compra_tambem_para_cliente_da_base_com_a_caixa(): void
+    {
+        $this->customer('cliente@exemplo.pt');
+        $cart = Cart::factory()->create();
+        app(CartEmail::class)->remember($cart, 'cliente@exemplo.pt', true, 'pt');
+        // O lembrete do carrinho (reminder) ja saiu.
+        $run = AutomationRun::factory()->create([
+            'automation' => 'abandoned_cart', 'subject_type' => 'cart', 'subject_id' => $cart->id,
+            'email' => 'cliente@exemplo.pt', 'family' => EmailFamily::REMINDER,
+        ]);
+        OutboundEmail::factory()->create(['automation_run_id' => $run->id, 'email' => 'cliente@exemplo.pt', 'family' => EmailFamily::REMINDER, 'status' => OutboundEmail::STATUS_SENT]);
+
+        $checkout = $this->abandoned('cliente@exemplo.pt', 2, ['cart_id' => $cart->id]);
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedPaymentAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNull(AutomationRun::query()->where('subject_id', $checkout->id)->where('automation', AbandonedPaymentAutomation::KEY)->sole()->family);
     }
 
     public function test_um_lembrete_que_saltou_nao_tira_o_seguinte(): void
