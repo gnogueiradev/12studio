@@ -155,14 +155,53 @@ class FunnelCountsTest extends TestCase
         $this->assertSame(1, $this->counted(DailyCounter::ORDER));
     }
 
+    public function test_encomenda_por_pagar_conta(): void
+    {
+        app(VisitStats::class)->enableCounting();
+        $this->pay($this->cartWith())->assertSessionHasNoErrors();
+
+        $order = app(CheckoutCompletion::class)->orderFor(Checkout::query()->firstOrFail(), true, false);
+
+        $this->assertNotNull($order);
+        $this->assertSame(1, $this->counted(DailyCounter::ORDER));
+    }
+
+    public function test_encomenda_que_nasce_cancelada_nao_conta(): void
+    {
+        app(VisitStats::class)->enableCounting();
+        $this->pay($this->cartWith())->assertSessionHasNoErrors();
+        $checkout = Checkout::query()->firstOrFail();
+        $checkout->forceFill(['payment_failed_at' => now()])->save();
+
+        $order = app(CheckoutCompletion::class)->orderFor($checkout, true, false);
+
+        $this->assertSame('cancelled', $order?->status);
+        $this->assertSame(0, $this->counted(DailyCounter::ORDER));
+    }
+
+    public function test_google_a_ligar_um_cliente_sombra_conta_uma_vez(): void
+    {
+        app(VisitStats::class)->enableCounting();
+        User::factory()->unverified()->create(['email' => 'ana@exemplo.pt']);
+
+        app(GoogleSignIn::class)->resolve('g-4', 'ana@exemplo.pt', true, 'Ana');
+        app(GoogleSignIn::class)->resolve('g-4', 'ana@exemplo.pt', true, 'Ana');
+
+        $this->assertSame(1, $this->counted(DailyCounter::ACCOUNT));
+    }
+
     public function test_com_a_contagem_desligada_nada_disto_escreve(): void
     {
         $variant = Variant::factory()->create();
-        $cart = app(CartService::class)->add(null, $variant, 1, []);
+        app(CartService::class)->add(null, $variant, 1, []);
         app(GoogleSignIn::class)->resolve('g-3', 'outra@exemplo.pt', true, 'Outra');
 
-        $cart = $this->cartWith();
-        $this->pay($cart)->assertSessionHasNoErrors();
+        app(CustomerRegistrations::class)->register('Ana Silva', 'ana@exemplo.pt', 'a-minha-palavra-passe', false);
+        $mail = Mail::queued(CustomerRegistrationMail::class)->sole();
+        preg_match('#/criar-conta/([A-Za-z0-9]{64})$#', $mail->url, $found);
+        $this->assertNotNull(app(CustomerRegistrations::class)->confirm($found[1], 'a-minha-palavra-passe'));
+
+        $this->pay($this->cartWith())->assertSessionHasNoErrors();
         app(CheckoutCompletion::class)->orderFor(Checkout::query()->firstOrFail(), true);
 
         $this->assertSame(0, SiteDailyCount::query()->count());

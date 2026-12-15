@@ -86,6 +86,8 @@ class GoogleSignIn
             return [null, false];
         }
 
+        $shadow = $user !== null;
+
         if ($user === null) {
             $user = User::query()->create([
                 'name' => $this->name($name, $email),
@@ -100,7 +102,15 @@ class GoogleSignIn
         $this->directory->rememberLocale($user, $locale);
         $user->forceFill(['google_id' => $googleId])->save();
 
-        return [$user, $this->directory->proveEmail($user)];
+        $firstProof = $this->directory->proveEmail($user);
+
+        // O cliente-sombra de uma compra sem conta, ligado ao Google pela
+        // primeira vez: tambem e uma conta nova (como o confirm() do registo).
+        if ($shadow && $firstProof) {
+            DailyCounter::bump(DailyCounter::ACCOUNT);
+        }
+
+        return [$user, $firstProof];
     }
 
     private function name(?string $name, string $email): string

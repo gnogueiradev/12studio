@@ -150,10 +150,6 @@ class CheckoutCompletion
             $this->clearLeftovers($checkout);
         });
 
-        // So aqui, onde a encomenda nasce: o aviso e a pagina de retorno
-        // chamam `orderFor` ambos, e o segundo so le a que ja existe.
-        DailyCounter::bump(DailyCounter::ORDER);
-
         // Nao devia acontecer (so se limpam os dados de quem ja nao se paga),
         // mas o pagamento nao depende disso: o dinheiro chegou, por isso a
         // encomenda cria-se — falhar o aviso so fazia o Stripe repeti-lo —,
@@ -187,6 +183,11 @@ class CheckoutCompletion
 
             return $order->refresh();
         }
+
+        // So aqui, onde a encomenda nasce e fica: o aviso e a pagina de retorno
+        // chamam `orderFor` ambos, e o segundo so le a que ja existe. A que
+        // nasce cancelada (o pagamento falhou antes) nao conta no funil.
+        DailyCounter::bump(DailyCounter::ORDER);
 
         // Queued e afterCommit: sai so se a encomenda ficar, uma vez.
         if (filled($order->email) && ! $muted) {
