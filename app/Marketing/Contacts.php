@@ -48,8 +48,12 @@ class Contacts
      * Uma conta nascida num checkout de convidado leva por nome o que vem
      * antes do @ (`User::givenName()`), que nao e um nome: conta como nenhum.
      * A comparacao e a mesma, exata e sem trim, para as duas nao divergirem.
+     *
+     * Publica para a lista de pessoas (`App\Customers\People`) usar a mesma
+     * regra: pede os aliases `account_users` (a conta) e `latest` (a
+     * encomenda valida mais recente, com `customer_name`).
      */
-    private const NAME = "coalesce(nullif(account_users.name, substr(account_users.email, 1, instr(account_users.email, '@') - 1)), latest.customer_name)";
+    public const NAME = "coalesce(nullif(account_users.name, substr(account_users.email, 1, instr(account_users.email, '@') - 1)), latest.customer_name)";
 
     public function __construct(private readonly Suppressions $suppressions) {}
 
