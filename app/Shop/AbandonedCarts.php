@@ -175,6 +175,7 @@ final class AbandonedCarts
 
         $rows = [];
         $quoter = app(CartQuoter::class);
+        $cartEmail = app(CartEmail::class);
         foreach ($subjects as $i => $s) {
             $model = $s['model'];
             $recovery = $recoveries[$i];
@@ -215,7 +216,6 @@ final class AbandonedCarts
                 continue;
             }
 
-            $cartEmail = app(CartEmail::class);
             $lines = [];
             $value = null;
             // Um carrinho recuperado ja nao tem linhas que valha a pena cotar.

@@ -708,7 +708,9 @@ class ContactPrivacyTest extends TestCase
         $this->assertSame(0, CartReminderConsent::query()->where('email', 'visitante@exemplo.pt')->count());
         $this->assertSame(0, Cart::query()->where('email', 'visitante@exemplo.pt')->count());
         $this->assertSame(0, Cart::query()->where('id', $cart->id)->whereNotNull('reminder_consent_id')->count());
-        $this->assertFalse(ReminderOptOut::blocks('visitante@exemplo.pt'));
+        // R14: o pedido de "nao quero lembretes" e uma oposicao: o hash fica.
+        $this->assertTrue(ReminderOptOut::blocks('visitante@exemplo.pt'));
+        $this->assertSame(1, ReminderOptOut::query()->count());
 
         // A erasure ja bloqueia os lembretes.
         $this->assertNotNull(app(Suppressions::class)->erasedAt('visitante@exemplo.pt'));

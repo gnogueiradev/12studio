@@ -24,7 +24,6 @@ use App\Models\OutboundEmail;
 use App\Models\ProductReview;
 use App\Models\ProductView;
 use App\Models\PromoCode;
-use App\Models\ReminderOptOut;
 use App\Models\RepeatOffer;
 use App\Models\StockAlert;
 use App\Models\User;
@@ -424,18 +423,21 @@ class ContactPrivacy
             // O email que um visitante deu no checkout e as provas do lembrete:
             // saem todos, sem sobrar uma prova que, depois de uma nova
             // inscricao a levantar a erasure, contasse como consentimento. O
-            // `updated_at` dos carrinhos nao muda (escrita direta), e o pedido
-            // de "nao quero lembretes" (so o hash) tambem sai: a erasure ja
-            // bloqueia.
+            // `updated_at` dos carrinhos nao muda (escrita direta).
+            // Nao se levanta o `reminder_opt_outs` (so o hash): "nao quero mais
+            // lembretes" e uma oposicao e continua a valer, como a erasure, mesmo
+            // que uma nova inscricao a levante (R14).
             $this->byEmail(Cart::query(), $email)
                 ->toBase()
                 ->update(['email' => null, 'email_at' => null, 'reminder_consent_id' => null]);
+            // Anular o apontador de um carrinho que ja leva outro email e de proposito
+            // e inofensivo: `consentFor` ja recusa um email que nao bate.
             Cart::query()
                 ->whereIn('reminder_consent_id', $this->byEmail(CartReminderConsent::query(), $email)->select('id'))
                 ->toBase()
                 ->update(['reminder_consent_id' => null]);
             $this->byEmail(CartReminderConsent::query(), $email)->delete();
-            ReminderOptOut::lift($email);
+
             // Os pessoais por usar deixam de servir; os usados ficam, presos a
             // uma encomenda.
             $this->byEmail(PromoCode::query(), $email)
