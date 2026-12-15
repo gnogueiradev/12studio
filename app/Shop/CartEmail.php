@@ -155,6 +155,23 @@ class CartEmail
     }
 
     /**
+     * Desfaz a recusa do modo `opt_out` (a pessoa desmarcou "Nao quero um
+     * lembrete"): uma linha `unrefused`, so se a ultima deste carrinho e email
+     * e `withdrawn`. Nao e um consentimento: nao toca o consentimento em vigor
+     * nem levanta o pedido de nao receber lembretes.
+     */
+    public function unrefuse(Cart $cart, string $email, string $locale): void
+    {
+        $email = PromoCode::normalizeEmail($email);
+
+        if ($email === null || ! $this->refused($cart, $email)) {
+            return;
+        }
+
+        $this->record($cart, $email, CartReminderConsent::ACTION_UNREFUSED, $locale);
+    }
+
+    /**
      * A ultima linha deste carrinho e email e `withdrawn` (nao ha um `granted`
      * depois). Um retirar depois de um dar tambem conta como recusa.
      */

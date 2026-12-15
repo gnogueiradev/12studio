@@ -35,6 +35,9 @@ class CartReminderConsent extends Model
 
     public const ACTION_WITHDRAWN = 'withdrawn';
 
+    /** Desfazer a recusa do modo opt_out (nao e um consentimento). */
+    public const ACTION_UNREFUSED = 'unrefused';
+
     /** A versao do texto da caixa (rota a) que o cliente viu. */
     public const TEXT_VERSION = 1;
 

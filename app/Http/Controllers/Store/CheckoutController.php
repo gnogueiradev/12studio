@@ -168,13 +168,14 @@ class CheckoutController extends Controller
             return $this->emails->remember($cart, $email, $ticked, $locale, $account !== null);
         }
 
-        // opt_out: marcar e RECUSAR. Desmarcar uma recusa anterior volta a
-        // linha em vigor para `granted`, que fecha a recusa.
-        $wasRefused = $this->emails->refused($cart, $email);
-        $saved = $this->emails->remember($cart, $email, $wasRefused && ! $ticked, $locale, $account !== null);
+        // opt_out: marcar e RECUSAR; desmarcar desfaz a recusa. Nunca se
+        // pede consentimento aqui (remember com false guarda so o email).
+        $saved = $this->emails->remember($cart, $email, false, $locale, $account !== null);
 
         if ($saved && $ticked) {
             $this->emails->refuse($cart, $email, $locale);
+        } elseif ($saved) {
+            $this->emails->unrefuse($cart, $email, $locale);
         }
 
         return $saved;

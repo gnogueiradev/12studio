@@ -18,11 +18,13 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
+use App\Shop\CartEmail;
 use App\Shop\PromoEmailProbes;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Stripe\FakesStripe;
 use Tests\TestCase;
 
@@ -305,6 +307,72 @@ class CheckoutEmailStepTest extends TestCase
 
         $this->holding($cart)->get('/finalizar')
             ->assertInertia(fn (Assert $page) => $page->where('reminder.checked', false));
+        $this->assertSame(0, CartReminderConsent::query()->where('action', CartReminderConsent::ACTION_GRANTED)->count());
+        $this->assertFalse(app(CartEmail::class)->refused($cart->fresh(), 'ana@example.com'));
+    }
+
+    public function test_em_opt_out_marcar_e_desmarcar_nao_levanta_o_pedido_da_conta_nem_vira_consentimento(): void
+    {
+        $this->remindersOn();
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        ReminderOptOut::add('conta@example.com');
+        $cart = $this->cartWith();
+        $this->actingAs(User::factory()->create(['email' => 'conta@example.com']), 'customer');
+
+        $this->holding($cart)->post('/finalizar/email', ['reminder' => true, 'email' => 'x@example.com']);
+        $this->holding($cart)->post('/finalizar/email', ['reminder' => false, 'email' => 'x@example.com']);
+
+        $this->assertTrue(ReminderOptOut::blocks('conta@example.com'));
+        $this->assertSame(0, CartReminderConsent::query()->where('action', CartReminderConsent::ACTION_GRANTED)->count());
+
+        // O dono passa a opt_in: nada do que ficou conta como consentimento.
+        app(SettingService::class)->set(CartReminderSwitch::KEY, false);
+        $this->assertNull(app(CartEmail::class)->consentFor($cart->fresh(), 'conta@example.com'));
+        $this->holding($cart)->get('/finalizar')
+            ->assertInertia(fn (Assert $page) => $page->where('reminder.mode', 'opt_in')->where('reminder.checked', false));
+    }
+
+    /**
+     * @return array<string, array{bool}>
+     */
+    public static function modes(): array
+    {
+        return ['opt_in' => [false], 'opt_out' => [true]];
+    }
+
+    #[DataProvider('modes')]
+    public function test_resposta_igual_para_cliente_da_base_e_desconhecido_com_a_automacao_ligada(bool $optOut): void
+    {
+        $this->remindersOn();
+        app(SettingService::class)->set(CartReminderSwitch::KEY, $optOut);
+
+        $known = User::factory()->create(['email' => 'cliente@example.com']);
+        $order = Order::factory()->paid()->channel('website')->create([
+            'user_id' => $known->id, 'email' => $known->email, 'status' => 'shipped',
+        ]);
+        Checkout::factory()->create([
+            'user_id' => $known->id, 'order_id' => $order->id, 'status' => 'completed', 'marketing_opt_out' => false,
+        ]);
+        // Linhas de prova do mesmo email noutro carrinho.
+        $elsewhere = $this->cartWith();
+        app(CartEmail::class)->remember($elsewhere, 'cliente@example.com', true, 'pt');
+        app(CartEmail::class)->refuse($elsewhere, 'cliente@example.com', 'pt');
+
+        $responses = [];
+        foreach (['cliente@example.com', 'ninguem@example.com'] as $email) {
+            $cart = $this->cartWith();
+            $this->flushSession();
+            $responses[] = $this->holding($cart)->post('/finalizar/email', ['email' => $email, 'reminder' => true]);
+        }
+
+        $this->assertSame($responses[0]->getStatusCode(), $responses[1]->getStatusCode());
+        foreach ($responses as $response) {
+            $response->assertSessionHasNoErrors();
+        }
+        $this->assertSame(
+            array_keys((array) $responses[0]->getSession()->get('inertia.flash_data.cart', [])),
+            array_keys((array) $responses[1]->getSession()->get('inertia.flash_data.cart', [])),
+        );
     }
 
     public function test_so_a_conta_levanta_o_pedido_de_nao_receber_lembretes(): void
