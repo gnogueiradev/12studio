@@ -126,7 +126,7 @@ class ContactPrivacyTest extends TestCase
 
         $this->assertSame([
             'email', 'account', 'addresses', 'newsletter', 'waitlist', 'customer_base', 'orders',
-            'offers', 'promo_codes', 'emails', 'automation_runs', 'stock_alerts', 'carts', 'reminder_consents', 'product_views', 'notes',
+            'offers', 'promo_codes', 'emails', 'automation_runs', 'stock_alerts', 'carts', 'reminder_consents', 'reminder_opt_out', 'product_views', 'notes',
             'conversations', 'reviews', 'suppression',
         ], array_keys($export));
 
@@ -679,7 +679,13 @@ class ContactPrivacyTest extends TestCase
         $this->assertSame('granted', $export['reminder_consents'][0]['action']);
         $this->assertSame(1, $export['reminder_consents'][0]['text_version']);
         $this->assertSame('pt', $export['reminder_consents'][0]['locale']);
+        $this->assertFalse($export['reminder_consents'][0]['verified']);
         $this->assertArrayHasKey('created_at', $export['reminder_consents'][0]);
+        $this->assertFalse($export['reminder_opt_out']);
+
+        // "Nao quero mais lembretes": so o hash, mas o export diz que existe.
+        ReminderOptOut::add('visitante@exemplo.pt');
+        $this->assertTrue($this->privacy()->export('Visitante@Exemplo.pt')['reminder_opt_out']);
 
         // Nada de outras pessoas: nem o carrinho nem as provas delas.
         $this->assertStringNotContainsString('outra@exemplo.pt', (string) json_encode($export));

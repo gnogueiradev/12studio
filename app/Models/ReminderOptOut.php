@@ -9,8 +9,10 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * Quem disse "nao quero mais lembretes de carrinho". Guarda so o hash do
- * email (Suppressions::hash): nao e dado pessoal legivel. Marcar a caixa de
- * novo num carrinho levanta-o (CartEmail::remember).
+ * email (Suppressions::hash): nao e dado pessoal legivel. So uma caixa
+ * marcada com o email provado (o cliente com sessao, o email da conta) o
+ * levanta (CartEmail::remember, R2): qualquer pessoa escreve o email de
+ * outra no checkout. O apagamento RGPD nao o levanta (R14).
  *
  * @property int $id
  * @property string $email_hash

@@ -193,6 +193,9 @@ class AutomationToolsTest extends TestCase
         $this->assertSame([EmailFamily::CUSTOMER, EmailFamily::MARKETING, EmailFamily::REMINDER], $rows[AbandonedCartAutomation::KEY]['families']);
         $this->assertSame([EmailFamily::CUSTOMER], $rows[RepeatOfferAutomation::KEY]['families']);
         $this->assertArrayNotHasKey('family', $rows[RepeatOfferAutomation::KEY]);
+
+        // A descricao para o agente tambem fala do `reminder`.
+        $this->assertStringContainsString('"reminder"', app(AutomationsListTool::class)->description());
     }
 
     public function test_list_survives_a_failing_count(): void

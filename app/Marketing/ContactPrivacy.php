@@ -24,6 +24,7 @@ use App\Models\OutboundEmail;
 use App\Models\ProductReview;
 use App\Models\ProductView;
 use App\Models\PromoCode;
+use App\Models\ReminderOptOut;
 use App\Models\RepeatOffer;
 use App\Models\StockAlert;
 use App\Models\User;
@@ -78,7 +79,8 @@ class ContactPrivacy
      *     automation_runs: array<int, array<string, mixed>>,
      *     stock_alerts: array<int, array<string, mixed>>,
      *     carts: array<int, array{email_at: string|null, reminder_mode: string|null, lines: array<int, array<string, mixed>>, consent: string}>,
-     *     reminder_consents: array<int, array{action: string, text_version: int, locale: string, created_at: string|null}>,
+     *     reminder_consents: array<int, array{action: string, text_version: int, locale: string, verified: bool, created_at: string|null}>,
+     *     reminder_opt_out: bool,
      *     product_views: array<int, array<string, mixed>>,
      *     notes: array<int, array<string, mixed>>,
      *     suppression: string|null,
@@ -275,8 +277,12 @@ class ContactPrivacy
                     'action' => $consent->action,
                     'text_version' => $consent->text_version,
                     'locale' => $consent->locale,
+                    // Dado por um cliente com sessao, com o email da conta.
+                    'verified' => $consent->verified,
                     'created_at' => $this->date($consent->created_at),
                 ])->values()->all(),
+            // Pediu "nao quero mais lembretes" (guarda-se so o hash).
+            'reminder_opt_out' => ReminderOptOut::blocks($email),
             // So o produto, quantas vezes e quando (o registo das visitas, marketing.view_tracking).
             'product_views' => ProductView::query()
                 ->whereIn('user_id', $this->byEmail(User::query()->customers(), $email)->select('id'))

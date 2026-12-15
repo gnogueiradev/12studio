@@ -768,7 +768,10 @@ export default function CheckoutPage({
     // O "Continuar" do 1.º passo: grava o email (e a caixa) no carrinho. A
     // resposta é a mesma seja qual for o email. Um erro do email vai para o
     // campo; outro qualquer (a caixa) aparece no fim do passo. Com um código à espera do email, as contas novas vêm
-    // na resposta; se não vierem (o email não se gravou), pergunta-se.
+    // na resposta; se não vierem (o email não se gravou), pergunta-se. Um
+    // pedido que falha sem erro de validação (429, 5xx, sem rede) segue
+    // para o 2.º passo sem gravar: a venda nunca fica bloqueada, só se perde
+    // o lembrete (o "Pagar" valida tudo outra vez).
     const saveEmail = () => {
         if (savingEmailNow.current) {
             return;
@@ -783,6 +786,8 @@ export default function CheckoutPage({
 
         const asked = email;
         let saved = false;
+        // O pedido falhou sem resposta de validação: segue sem gravar.
+        let failed = false;
         let answer: CartData | undefined;
         savingEmailNow.current = true;
         clearErrors('email');
@@ -822,11 +827,23 @@ export default function CheckoutPage({
                     focusNext.current ??= CONTACT_ERROR_ID;
                 }
             },
+            // Devolver `false` tira o ecrã de erro do Inertia (e o erro da
+            // rede não sobe): o passo segue como se não tivesse gravado.
+            onHttpException: () => {
+                failed = true;
+
+                return false;
+            },
+            onNetworkError: () => {
+                failed = true;
+
+                return false;
+            },
             onFinish: () => {
                 savingEmailNow.current = false;
                 setSavingEmail(false);
 
-                if (!saved) {
+                if (!saved && !failed) {
                     return;
                 }
 

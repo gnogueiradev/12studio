@@ -900,6 +900,43 @@ class AbandonedCartTest extends TestCase
         }
     }
 
+    public function test_uma_recusa_de_ofertas_antiga_vale_mesmo_com_um_checkout_mais_recente_sem_ela(): void
+    {
+        // Recusou as ofertas num "Pagar" antigo; um checkout mais recente sem
+        // a caixa nao apaga essa recusa.
+        Checkout::factory()->create([
+            'customer' => ['name' => 'Ana', 'email' => 'Ana@Exemplo.pt', 'phone' => '912345678', 'nif' => null],
+            'status' => 'expired', 'marketing_opt_out' => true, 'created_at' => now()->subDays(20),
+        ]);
+        Checkout::factory()->create([
+            'customer' => ['name' => 'Ana', 'email' => 'ana@exemplo.pt', 'phone' => '912345678', 'nif' => null],
+            'status' => 'expired', 'marketing_opt_out' => false, 'created_at' => now()->subDays(10),
+        ]);
+        $cart = $this->guestCart('ana@exemplo.pt');
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($cart);
+    }
+
+    public function test_nao_quero_mais_lembretes_depois_de_agendar_salta_ao_sair_em_qualquer_familia(): void
+    {
+        // Um carrinho da conta de um cliente (familia `customer`), em fila.
+        $cart = $this->cart($this->customer('cliente@exemplo.pt'));
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::CUSTOMER, $this->runOf($cart)->family);
+
+        // Carrega em "Nao quero mais lembretes" (num lembrete de outra compra).
+        $this->travel(5)->minutes();
+        ReminderOptOut::add('Cliente@Exemplo.pt');
+        $this->assertFalse($this->automation()->stillApplies($this->runOf($cart)));
+        $this->deliver();
+
+        $row = OutboundEmail::query()->sole();
+        $this->assertSame(OutboundEmail::STATUS_SKIPPED, $row->status);
+        $this->assertSame(GateDecision::REASON_NO_LONGER_APPLIES, $row->skip_reason);
+        Mail::assertNothingOutgoing();
+    }
+
     public function test_preview_with_sample_data(): void
     {
         $definition = TemplateCatalog::get('abandoned_cart');

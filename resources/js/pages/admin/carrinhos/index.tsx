@@ -388,7 +388,7 @@ export default function AbandonedCarts({
                     <StatCard
                         label="Sem email"
                         value={String(summary.anonymousCount)}
-                        hint="Visitantes sem conta e sem email: estão na lista, mas não dá para os contactar."
+                        hint="Visitantes sem conta e sem email: estão na lista, mas não dá para os contactar. Um visitante que deu o email só recebe um lembrete (um só) se marcou a caixa, ou com o interruptor «Lembrete a quem não recusou» ligado."
                     />
                     <div className="flex items-start justify-end">
                         <Select

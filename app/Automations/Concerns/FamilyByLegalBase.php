@@ -96,7 +96,8 @@ trait FamilyByLegalBase
 
     /**
      * Recusou as ofertas: a conta com este email (`marketing_opt_out_at`), ou
-     * o checkout mais recente deste email (`marketing_opt_out`).
+     * qualquer checkout anterior deste email (`marketing_opt_out`). Um
+     * checkout mais recente sem a caixa nao apaga uma recusa de antes.
      */
     private function refusedOffers(string $email): bool
     {
@@ -106,23 +107,25 @@ trait FamilyByLegalBase
             return true;
         }
 
-        $latest = Checkout::query()
+        return Checkout::query()
             ->where(fn ($query) => $query
                 ->whereRaw("lower(trim(json_extract(customer, '$.email'))) = ?", [$email])
                 ->orWhereIn('user_id', $accounts->select('id')))
-            ->whereNotNull('marketing_opt_out')
-            ->orderByDesc('id')
-            ->value('marketing_opt_out');
-
-        return $latest !== null && (bool) $latest;
+            ->where('marketing_opt_out', true)
+            ->exists();
     }
 
     /**
      * Na hora de sair: a pessoa tirou os lembretes depois de a corrida ser
-     * agendada. O email ja vem normalizado.
+     * agendada, ou pediu "nao quero mais lembretes" (`ReminderOptOut`), seja
+     * qual for a familia. O email ja vem normalizado.
      */
     private function refusedReminders(string $email): bool
     {
+        if (ReminderOptOut::blocks($email)) {
+            return true;
+        }
+
         $subscription = $this->confirmedSubscription($email);
 
         return $subscription !== null && $this->untickedReminders($subscription);

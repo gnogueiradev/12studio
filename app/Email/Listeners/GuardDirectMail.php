@@ -15,6 +15,9 @@ use Illuminate\Support\Facades\Log;
  * destinatarios e cancelado inteiro se um deles estiver bloqueado (hoje todos
  * os Mailables tem um so).
  *
+ * Um `reminder` (o lembrete unico do carrinho) so sai pela caixa de saida,
+ * onde o gate confere o aval da corrida (ReminderPermission): direto, nunca.
+ *
  * Nunca devolve `true`: o `until` do dispatcher para no primeiro valor nao
  * nulo, e os outros listeners ficavam por correr.
  */
@@ -41,6 +44,20 @@ class GuardDirectMail
         // O interno nunca se bloqueia: nem se procura a equipa nem a supressao.
         if ($family === EmailFamily::INTERNAL) {
             return null;
+        }
+
+        // Sem corrida nao ha aval: um lembrete direto nunca sai.
+        if ($family === EmailFamily::REMINDER) {
+            $first = DirectRecipients::of($event->message)[0] ?? null;
+
+            // Nem o email: a classe, a familia e o hash.
+            Log::info('Emails: um lembrete fora da caixa de saida foi cancelado.', [
+                'mailable' => $event->data['__laravel_mailable'] ?? null,
+                'family' => $family,
+                'email_hash' => $first === null ? null : Suppressions::hash($first),
+            ]);
+
+            return false;
         }
 
         foreach (DirectRecipients::of($event->message) as $email) {
