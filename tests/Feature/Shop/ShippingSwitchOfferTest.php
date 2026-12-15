@@ -2,11 +2,14 @@
 
 namespace Tests\Feature\Shop;
 
+use App\Email\Locale\LocalizedEmails;
 use App\Mail\ShippingSwitchOfferMail;
 use App\Models\Order;
 use App\Models\ShippingSwitchOffer;
 use App\Models\User;
 use App\Services\OrderService;
+use App\Services\SettingService;
+use App\Services\StoreSettings;
 use App\Shop\ShippingSwitchOffers;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -190,9 +193,61 @@ class ShippingSwitchOfferTest extends TestCase
         $this->actingAs($this->admin)->get(route('admin.encomendas.show', $this->handOrder()))
             ->assertInertia(fn (Assert $page) => $page
                 ->where('order.canOfferShipping', true)
+                ->where('order.shippingOfferAmountCents', 450)
                 ->where('order.shippingOffer', null));
 
         $this->actingAs($this->admin)->get(route('admin.encomendas.show', $this->handOrder(['delivery_method' => 'post'])))
             ->assertInertia(fn (Assert $page) => $page->where('order.canOfferShipping', false));
+    }
+
+    /**
+     * @return array<string, array{string, string, string, string}>
+     */
+    public static function renderedLanguages(): array
+    {
+        return [
+            'pt' => ['pt', 'Encomenda 2026-0042: recebê-la pelos CTT', 'Pagar 4,50 € e receber pelos CTT', ''],
+            'fr' => ['fr', 'Commande 2026-0042 : la recevoir par CTT', 'Payer 4,50 € et la recevoir par CTT', '/fr'],
+        ];
+    }
+
+    #[DataProvider('renderedLanguages')]
+    public function test_the_mail_renders_in_the_orders_language(string $locale, string $subject, string $button, string $prefix): void
+    {
+        app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'es', 'en', 'fr']);
+        app(LocalizedEmails::class)->enable();
+        $order = $this->handOrder([
+            'order_number' => '2026-0042',
+            'sales_channel' => 'website',
+            'locale' => $locale,
+        ]);
+        $offer = ShippingSwitchOffer::factory()->create(['order_id' => $order->id]);
+        $url = app(ShippingSwitchOffers::class)->url($offer);
+
+        $mail = (new ShippingSwitchOfferMail($order, $offer, $url))->locale($locale);
+        $html = $mail->render();
+
+        $this->assertSame($subject, $mail->envelope()->subject);
+        $this->assertStringContainsString('4,50 €', $html);
+        $this->assertStringContainsString($button, $html);
+        $this->assertStringContainsString('/portes/'.$offer->token, $html);
+        $this->assertSame(rtrim((string) config('app.url'), '/').$prefix.'/portes/'.$offer->token, $url);
+        $this->assertStringContainsString($url, $html);
+    }
+
+    public function test_a_second_offer_is_refused_even_with_a_stale_order_instance(): void
+    {
+        Mail::fake();
+        $order = $this->handOrder();
+        $stale = Order::query()->findOrFail($order->id);
+        app(ShippingSwitchOffers::class)->offer($order, $this->admin);
+
+        try {
+            app(ShippingSwitchOffers::class)->offer($stale, $this->admin);
+            $this->fail('A segunda proposta devia ser recusada.');
+        } catch (RuntimeException) {
+            $this->assertSame(1, ShippingSwitchOffer::query()->count());
+            Mail::assertQueuedCount(1);
+        }
     }
 }

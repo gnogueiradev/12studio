@@ -292,6 +292,8 @@ export type OrderDetail = {
     } | null;
     /** O botão "Propor envio por CTT" só aparece quando o servidor a aceitaria. */
     canOfferShipping: boolean;
+    /** Os portes que a proposta cobraria ao cliente, em cêntimos. */
+    shippingOfferAmountCents: number;
     trackingNumber: string | null;
     trackingUrl: string | null;
     adminNote: string | null;

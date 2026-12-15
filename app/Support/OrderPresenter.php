@@ -75,6 +75,8 @@ class OrderPresenter
             // botao "Propor envio por CTT" se aplica: a regra e a do servico.
             'shippingOffer' => self::shippingOffer($order),
             'canOfferShipping' => app(ShippingSwitchOffers::class)->canOffer($order),
+            // O que a proposta cobraria, para o aviso do botao.
+            'shippingOfferAmountCents' => (int) config('shop.shipping.national_cents'),
             'trackingNumber' => $order->tracking_number,
             'trackingUrl' => $order->tracking_url,
             'adminNote' => $order->admin_note,

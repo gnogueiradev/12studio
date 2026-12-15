@@ -1671,7 +1671,7 @@ function ShippingOffer({ order }: { order: OrderDetail }) {
                 open={asking}
                 onOpenChange={setAsking}
                 title="Propor envio por CTT"
-                description="O cliente recebe um email com um link para pagar os portes (4,50 €) e receber a encomenda pelos CTT. Até pagar, a encomenda fica parada à espera dele."
+                description={`O cliente recebe um email com um link para pagar os portes (${formatCents(order.shippingOfferAmountCents)}) e receber a encomenda pelos CTT. Até pagar, a encomenda fica parada à espera dele.`}
                 confirmLabel="Propor envio"
                 processing={busy}
                 onConfirm={() => run('offer')}

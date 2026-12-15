@@ -39,12 +39,17 @@ class ShippingSwitchOffers
 
     public function offer(Order $order, User $by): ShippingSwitchOffer
     {
-        if (! $this->canOffer($order)) {
-            throw new RuntimeException('Só se propõe o envio por CTT numa entrega em mão paga, ainda em aberto e sem outra proposta.');
-        }
-
         $offer = DB::transaction(function () use ($order, $by): ShippingSwitchOffer {
-            $offer = $order->shippingSwitchOffers()->create([
+            // A regra volta a ver-se dentro da transacao, com a linha da
+            // encomenda trancada: dois pedidos ao mesmo tempo nao criam duas
+            // propostas abertas nem mandam dois emails.
+            $locked = Order::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+
+            if (! $this->canOffer($locked)) {
+                throw new RuntimeException('Só se propõe o envio por CTT numa entrega em mão paga, ainda em aberto e sem outra proposta.');
+            }
+
+            $offer = $locked->shippingSwitchOffers()->create([
                 'token' => Str::random(64),
                 // Sempre os portes nacionais, mesmo acima do portes gratis da loja.
                 'amount_cents' => (int) config('shop.shipping.national_cents'),
@@ -52,7 +57,7 @@ class ShippingSwitchOffers
                 'offered_at' => now(),
             ]);
 
-            $this->note($order, $by, 'Proposto envio por CTT ('.MailFormat::money($offer->amount_cents, 'pt').')');
+            $this->note($locked, $by, 'Proposto envio por CTT ('.MailFormat::money($offer->amount_cents, 'pt').')');
 
             return $offer;
         });
