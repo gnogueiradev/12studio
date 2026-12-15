@@ -318,7 +318,7 @@ class Automations
         $id = $candidate->subjectId;
 
         return match ($candidate->subjectType) {
-            'cart' => ($user = Cart::query()->find($id)?->user) === null ? null : MailLocale::forUser($user),
+            'cart' => $this->cartLocale($id),
             'checkout' => ($checkout = Checkout::query()->find($id)) === null ? null : MailLocale::forCheckout($checkout),
             'order' => ($order = Order::query()->find($id)) === null ? null : MailLocale::forOrder($order),
             'user' => ($user = User::query()->find($id)) === null ? null : MailLocale::forUser($user),
@@ -326,6 +326,25 @@ class Automations
             BackInStockAutomation::SUBJECT => MailLocale::storable(StockAlert::query()->whereKey($id)->value('locale')),
             default => null,
         };
+    }
+
+    /**
+     * A lingua de um carrinho: a da conta do cliente; num visitante, a do
+     * consentimento (sem ele, a de omissao, que e `null`).
+     */
+    private function cartLocale(int $id): ?string
+    {
+        $cart = Cart::query()->with(['user', 'reminderConsent'])->find($id);
+
+        if ($cart === null) {
+            return null;
+        }
+
+        if ($cart->user !== null) {
+            return MailLocale::forUser($cart->user);
+        }
+
+        return MailLocale::storable($cart->reminderConsent?->locale);
     }
 
     /**

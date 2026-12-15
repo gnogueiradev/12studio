@@ -5,6 +5,7 @@ namespace App\Automations;
 use App\Automations\Concerns\FamilyByLegalBase;
 use App\Mail\AbandonedPaymentMail;
 use App\Models\AutomationRun;
+use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\PromoCode;
@@ -13,7 +14,6 @@ use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\URL;
-use RuntimeException;
 
 /**
  * O pagamento abandonado: um checkout da loja cuja sessao do Stripe expirou
@@ -106,7 +106,7 @@ class AbandonedPaymentAutomation extends Automation
                 continue;
             }
 
-            $candidates[] = new AutomationCandidate('checkout', $checkout->id, self::STEP, $email, $this->familyFor($email), $now);
+            $candidates[] = new AutomationCandidate('checkout', $checkout->id, self::STEP, $email, $this->familyFor($email, $this->cartOf($checkout, $email)), $now);
         }
 
         return $candidates;
@@ -134,12 +134,10 @@ class AbandonedPaymentAutomation extends Automation
     {
         $checkout = Checkout::query()->findOrFail($run->subject_id);
         $family = (string) $run->family;
-        $optOut = OptOutLink::for($family, $run->email, $locale);
 
-        // O gate acabou de confirmar a base; sem saida, o email nao sai.
-        if ($optOut === null) {
-            throw new RuntimeException("A corrida #{$run->id} ja nao tem para onde sair.");
-        }
+        // O gate acabou de confirmar a base; sem saida, o email nao sai (o
+        // `reminder` leva o link proprio da corrida).
+        $optOut = OptOutLink::requiredFor($run, $locale);
 
         // O link de voltar ao carrinho fica sem lingua: a rota segue para o
         // carrinho na lingua do checkout.
@@ -163,6 +161,17 @@ class AbandonedPaymentAutomation extends Automation
                 ['checkout' => $checkout->id],
                 absolute: false,
             );
+    }
+
+    /**
+     * O carrinho do checkout, para o aval do lembrete: so se o email do
+     * checkout e o que o carrinho guarda (o `allowsForCart` volta a conferir).
+     */
+    private function cartOf(Checkout $checkout, string $email): ?Cart
+    {
+        $cart = $checkout->cart_id === null ? null : Cart::query()->find($checkout->cart_id);
+
+        return $cart !== null && PromoCode::normalizeEmail((string) $cart->email) === $email ? $cart : null;
     }
 
     private static function emailOf(Checkout $checkout): ?string

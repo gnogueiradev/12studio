@@ -19,15 +19,16 @@ use Illuminate\Mail\Mailables\Headers;
  * ficou no carrinho (nome, variante e quantidade, sem precos, que podem
  * mudar), o botao que o volta a encher e a saida da familia.
  *
- * A familia e a da corrida (`customer` ou `marketing`, regra D1(a)), e a
- * saida e a dela, no rodape e no `List-Unsubscribe`. O nome e o da conta.
+ * A familia e a da corrida (`customer`, `marketing` ou `reminder`), e a saida
+ * e a dela, no rodape e no `List-Unsubscribe`. O nome e o da conta; um
+ * visitante (sem conta) vai sem nome, com a saudacao sem nome do motor.
  */
 class AbandonedCartMail extends Mailable
 {
     use DeclaresEmailFamily, RendersTemplateLayout, UsesEmailTemplate;
 
     /**
-     * `customer` ou `marketing`, a da corrida. Com valor por omissao: ha quem
+     * `customer`, `marketing` ou `reminder`, a da corrida. Com valor por omissao: ha quem
      * leia a familia sem passar pelo construtor (o DirectMailTest).
      */
     public string $family = EmailFamily::CUSTOMER;
@@ -36,7 +37,7 @@ class AbandonedCartMail extends Mailable
      * @param  list<array{name: string, label: string|null, qty: int}>  $items  AbandonedCartAutomation::itemsOf
      */
     public function __construct(
-        public User $user,
+        public ?User $user,
         public array $items,
         string $family,
         public string $recoverUrl,
@@ -107,8 +108,8 @@ class AbandonedCartMail extends Mailable
     protected function templateValues(): array
     {
         return [
-            // O nome da conta (sem o que vem antes do @, que nao e um nome).
-            'nome' => $this->user->givenName(),
+            // O nome da conta (sem o que vem antes do @, que nao e um nome); sem conta, vazio.
+            'nome' => $this->user?->givenName() ?? '',
             'marca' => app(BrandSettings::class)->name(),
         ];
     }

@@ -20,21 +20,26 @@ use Illuminate\Support\Facades\URL;
 use RuntimeException;
 
 /**
- * O carrinho abandonado de quem tem sessao: um carrinho com linhas, de um
- * cliente (`carts.user_id`, que o CartService grava; nunca a equipa), em que
- * ninguem escreve ha entre 24 e 72 horas. A janela impede que ligar a
- * automacao avise carrinhos antigos.
+ * O carrinho abandonado: um carrinho com linhas, de um cliente
+ * (`carts.user_id`, que o CartService grava; nunca a equipa) ou de um
+ * visitante que deu o email no finalizar (`carts.email`, sem `user_id`), em
+ * que ninguem escreve ha entre 24 e 72 horas. A janela impede que ligar a
+ * automacao avise carrinhos antigos. Num visitante, a ultima escrita e a
+ * mais tardia entre `updated_at` e `email_at` (gravar o email nao mexe em
+ * `updated_at`).
  *
- * - so o carrinho mais recente de cada email, e nada se o cliente tem outro
- *   carrinho com linhas mexido depois deste (um carrinho ativo noutro
- *   sitio, por exemplo noutro dispositivo);
+ * - so o carrinho mais recente de cada email (entre clientes e visitantes),
+ *   e nada se o cliente tem outro carrinho com linhas mexido depois deste
+ *   (um carrinho ativo noutro sitio, por exemplo noutro dispositivo), ou se
+ *   o email do visitante esta noutro carrinho mais recente;
  * - nada se houve um checkout desse carrinho nas ultimas 72 horas (esse e o
  *   pagamento abandonado) ou se o cliente comprou (ou ficou a pagar no
  *   Multibanco) depois da ultima escrita;
  * - um por email a cada 14 dias, e uma vez por carrinho (a corrida e unica).
  *
- * A familia segue a regra D1(a) (`FamilyByLegalBase`). O email vai para o
- * endereco da conta, com o nome dela.
+ * A familia segue a regra D1(a) (`FamilyByLegalBase`); um visitante sem base
+ * so recebe como `reminder`, com o aval do carrinho. O email vai para o
+ * endereco da conta, com o nome dela; o do visitante, sem nome.
  */
 class AbandonedCartAutomation extends Automation
 {
@@ -86,39 +91,56 @@ class AbandonedCartAutomation extends Automation
     {
         $candidates = [];
         $seen = [];
+        $from = $now->subHours(self::UNTIL_HOURS);
+        $until = $now->subHours(self::FROM_HOURS);
 
         $carts = Cart::query()
-            ->whereNotNull('user_id')
-            ->whereBetween('updated_at', [$now->subHours(self::UNTIL_HOURS), $now->subHours(self::FROM_HOURS)])
+            ->where(fn (Builder $query) => $query
+                // Um cliente: a ultima escrita no carrinho.
+                ->where(fn (Builder $customer) => $customer
+                    ->whereNotNull('user_id')
+                    ->whereBetween('updated_at', [$from, $until])
+                    // O dono conta se for cliente (nunca a equipa), ativo e com email.
+                    ->whereHas('user', fn (Builder $owner) => $owner->scopes('customers')
+                        ->whereNull('disabled_at')
+                        ->whereNotNull('email')))
+                // Um visitante com email: a mais tardia entre a escrita e o
+                // email (sem MAX/GREATEST, que mudam de motor para motor).
+                ->orWhere(fn (Builder $guest) => $guest
+                    ->whereNull('user_id')
+                    ->whereNotNull('email')
+                    ->where('updated_at', '<=', $until)
+                    ->where('email_at', '<=', $until)
+                    ->where(fn (Builder $latest) => $latest
+                        ->where('updated_at', '>=', $from)
+                        ->orWhere('email_at', '>=', $from))))
             ->whereHas('items')
-            // O dono conta se for cliente (nunca a equipa), ativo e com email.
-            ->whereHas('user', fn (Builder $query) => $query->scopes('customers')
-                ->whereNull('disabled_at')
-                ->whereNotNull('email'))
-            ->with('user')
-            ->orderByDesc('updated_at')
-            ->orderByDesc('id')
-            ->get();
+            ->with(['user', 'reminderConsent'])
+            ->get()
+            // Do mais recente para o mais antigo, entre os dois tipos.
+            ->sortBy([fn (Cart $a, Cart $b): int => $this->lastWrite($b)->getTimestamp() <=> $this->lastWrite($a)->getTimestamp(), fn (Cart $a, Cart $b): int => $b->id <=> $a->id]);
 
         foreach ($carts as $cart) {
             $user = $cart->user;
-            $email = $user === null ? null : PromoCode::normalizeEmail($user->email);
+            $email = $cart->user_id === null
+                ? PromoCode::normalizeEmail((string) $cart->email)
+                : ($user === null ? null : PromoCode::normalizeEmail($user->email));
 
-            if ($user === null || $email === null || isset($seen[$email])) {
+            if (($cart->user_id !== null && $user === null) || $email === null || isset($seen[$email])) {
                 continue;
             }
 
             $seen[$email] = true;
-            $since = $cart->updated_at ?? $now;
+            $since = $this->lastWrite($cart);
 
-            if ($this->hasNewerCart($cart)
-                || $this->checkedOutSince($cart, $now->subHours(self::UNTIL_HOURS))
+            if ($this->hasNewerCartFor($cart, $email)
+                || $this->checkedOutSince($cart, $from)
                 || $this->boughtSince($user, $email, $since)
                 || $this->remindedRecently($email, $now)) {
                 continue;
             }
 
-            $candidates[] = new AutomationCandidate('cart', $cart->id, self::STEP, $email, $this->familyFor($email), $now);
+            $candidates[] = new AutomationCandidate('cart', $cart->id, self::STEP, $email, $this->familyFor($email, $cart), $now);
         }
 
         return $candidates;
@@ -134,18 +156,29 @@ class AbandonedCartAutomation extends Automation
     public function stillApplies(AutomationRun $run): bool
     {
         $cart = Cart::query()->with('user')->find($run->subject_id);
-        $user = $cart?->user;
         $since = $run->created_at ?? now();
 
-        return $cart !== null
-            && $user !== null
+        if ($cart === null || ! $this->untouchedSince($cart, $since) || ! $cart->items()->exists()) {
+            return false;
+        }
+
+        // Um visitante: o email do carrinho e ainda o da corrida (o de um
+        // carrinho que expirou ou foi corrigido ja nao e deste destinatario).
+        if ($cart->user_id === null) {
+            return PromoCode::normalizeEmail((string) $cart->email) === $run->email
+                && ! $this->hasNewerCartFor($cart, $run->email)
+                && ! $this->checkedOutSince($cart, $since)
+                && ! $this->boughtSince(null, $run->email, $since)
+                && ! $this->refusedReminders($run->email);
+        }
+
+        $user = $cart->user;
+
+        return $user !== null
             && ! $user->isStaff()
             && ! $user->isDisabled()
             && PromoCode::normalizeEmail($user->email) === $run->email
-            && $cart->updated_at !== null
-            && $cart->updated_at->lte($since)
-            && $cart->items()->exists()
-            && ! $this->hasNewerCart($cart)
+            && ! $this->hasNewerCartFor($cart, $run->email)
             && ! $this->checkedOutSince($cart, $since)
             && ! $this->boughtSince($user, $run->email, $since)
             && ! $this->refusedReminders($run->email);
@@ -155,10 +188,15 @@ class AbandonedCartAutomation extends Automation
     {
         $cart = Cart::query()->with('user')->findOrFail($run->subject_id);
 
+        // Um visitante vai sem nome; um carrinho de cliente sem dono ja nao sai.
+        if ($cart->user_id !== null && $cart->user === null) {
+            throw new RuntimeException("O carrinho da corrida #{$run->id} ja nao tem dono.");
+        }
+
         // O link de retomar fica sem lingua, como os de recuperacao: e a
         // rota que decide para que carrinho (e lingua) segue.
         return $this->inLocale(new AbandonedCartMail(
-            $cart->user ?? throw new RuntimeException("O carrinho da corrida #{$run->id} ja nao tem dono."),
+            $cart->user,
             self::itemsOf($cart, $locale),
             (string) $run->family,
             self::recoveryUrl($cart),
@@ -208,15 +246,62 @@ class AbandonedCartAutomation extends Automation
     }
 
     /**
-     * Outro carrinho do mesmo cliente, com linhas, mexido depois deste: o
-     * cliente continua a comprar noutro sitio, este nao esta abandonado.
+     * A ultima escrita: a `updated_at` do carrinho e, num visitante, a mais
+     * tardia entre ela e o momento em que deu o email.
      */
+    private function lastWrite(Cart $cart): CarbonImmutable
+    {
+        $last = CarbonImmutable::instance($cart->updated_at ?? now());
+
+        if ($cart->user_id === null && $cart->email_at !== null && $cart->email_at->greaterThan($last)) {
+            return CarbonImmutable::instance($cart->email_at);
+        }
+
+        return $last;
+    }
+
+    /** Ninguem escreveu no carrinho depois de `$since`. */
+    private function untouchedSince(Cart $cart, DateTimeInterface $since): bool
+    {
+        return $cart->updated_at !== null && $cart->updated_at->lte($since);
+    }
+
+    /**
+     * Outro carrinho com linhas, mexido depois deste: o cliente continua a
+     * comprar noutro sitio, ou o visitante deu o mesmo email noutro carrinho
+     * mais recente. Este nao esta abandonado.
+     */
+    private function hasNewerCartFor(Cart $cart, string $email): bool
+    {
+        if ($cart->user_id !== null) {
+            return $this->hasNewerCart($cart);
+        }
+
+        return $this->hasNewerCartForEmail($cart, $email);
+    }
+
     private function hasNewerCart(Cart $cart): bool
     {
         return Cart::query()
             ->where('user_id', $cart->user_id)
             ->whereKeyNot($cart->id)
             ->where('updated_at', '>', $cart->updated_at)
+            ->whereHas('items')
+            ->exists();
+    }
+
+    /** Outro carrinho (de visitante) com este email e linhas, mexido depois deste. */
+    private function hasNewerCartForEmail(Cart $cart, string $email): bool
+    {
+        $last = $this->lastWrite($cart);
+
+        return Cart::query()
+            ->whereNull('user_id')
+            ->whereKeyNot($cart->id)
+            ->whereRaw('lower(trim(email)) = ?', [$email])
+            ->where(fn (Builder $query) => $query
+                ->where('updated_at', '>', $last)
+                ->orWhere('email_at', '>', $last))
             ->whereHas('items')
             ->exists();
     }
@@ -232,14 +317,15 @@ class AbandonedCartAutomation extends Automation
 
     /**
      * Uma encomenda do cliente (pela conta ou pelo email) criada desde
-     * entao, paga ou ainda por pagar (no Multibanco): a compra fez-se.
+     * entao, paga ou ainda por pagar (no Multibanco): a compra fez-se. Um
+     * visitante so tem o email.
      */
-    private function boughtSince(User $user, string $email, DateTimeInterface $since): bool
+    private function boughtSince(?User $user, string $email, DateTimeInterface $since): bool
     {
         return Order::query()
-            ->where(fn (Builder $query) => $query
-                ->where('user_id', $user->id)
-                ->orWhereRaw('lower(trim(email)) = ?', [$email]))
+            ->where(fn (Builder $query) => $user === null
+                ? $query->whereRaw('lower(trim(email)) = ?', [$email])
+                : $query->where('user_id', $user->id)->orWhereRaw('lower(trim(email)) = ?', [$email]))
             ->where('created_at', '>=', $since)
             ->where(fn (Builder $query) => $query
                 ->where('payment_status', 'paid')

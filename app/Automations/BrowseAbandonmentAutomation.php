@@ -4,6 +4,7 @@ namespace App\Automations;
 
 use App\Automations\Concerns\FamilyByLegalBase;
 use App\Customers\CustomerBase;
+use App\Email\EmailFamily;
 use App\Email\Locale\MailFormat;
 use App\Email\Locale\ProductNames;
 use App\Mail\BrowseAbandonmentMail;
@@ -51,6 +52,17 @@ class BrowseAbandonmentAutomation extends Automation
     use FamilyByLegalBase;
 
     public const KEY = 'browse_abandonment';
+
+    /**
+     * So `customer` e `marketing`: sem carrinho, nunca sai como `reminder`
+     * (essa e a do carrinho e do pagamento abandonados).
+     *
+     * @return list<string>
+     */
+    public function families(): array
+    {
+        return [EmailFamily::CUSTOMER, EmailFamily::MARKETING];
+    }
 
     public const SUBJECT = 'user';
 
