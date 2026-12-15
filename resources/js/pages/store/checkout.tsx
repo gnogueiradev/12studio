@@ -115,6 +115,39 @@ function validNif(nif: string): boolean {
     return Number(nif[8]) === (rest < 2 ? 0 : 11 - rest);
 }
 
+type Confirmed = { email: string; cart: CartData };
+
+/**
+ * O que já se escreveu no /finalizar, fora do componente. O "Voltar" e o
+ * "Avançar" do browser entre passos fazem o Inertia montar a página de novo
+ * a partir do histórico, e o estado do React perdia-se. Vive só na memória
+ * desta aba (recarregar, ou sair para o Stripe, apaga-o) e só vale para o
+ * mesmo carrinho e a mesma conta. Não é o `useRemember` do Inertia: esse
+ * guarda uma cópia por entrada do histórico, e o que se escreveu depois de
+ * "Voltar" perdia-se no "Continuar" seguinte.
+ */
+type CheckoutDraft = {
+    key: string;
+    data: CheckoutFormData;
+    reached: CheckoutStep;
+    reminderTicked: boolean;
+    confirmed: Confirmed | null;
+};
+
+const draft: { current: CheckoutDraft | null } = { current: null };
+
+/**
+ * O carrinho e a conta do rascunho: as linhas e as quantidades (o código ou
+ * o brinde podem mudar sem tocar no que se escreveu; as props que o Inertia
+ * repõe do histórico são as desse momento).
+ */
+function draftKey(cart: CartData, account: { email: string } | null): string {
+    return [
+        account?.email ?? '',
+        ...cart.lines.map((line) => `${line.id}:${line.qty}`),
+    ].join('|');
+}
+
 /** Um passo: o título recebe o foco quando se muda de passo. */
 function StepSection({
     title,
@@ -421,42 +454,53 @@ export default function CheckoutPage({
     const url = useLocalizedUrl();
     const price = usePrice();
     const page = usePage();
+    const key = draftKey(cart, account);
+    // O que se escreveu antes de o Inertia montar a página de novo ("Voltar"
+    // e "Avançar" do browser), se é deste carrinho; senão, nada.
+    const [restored] = useState(() =>
+        draft.current?.key === key ? draft.current : null,
+    );
 
-    // O passo de entrada. Sem email dado nesta sessão, o 1.º, diga o URL o
-    // que disser; com ele, o 2.º (um `?passo=3` desce para o 2.º: o que se
-    // escreveu no 2.º não se guarda). Com sessão iniciada e a caixa por
-    // marcar, abre no 1.º, para a caixa se ver.
+    // O passo de entrada, pelo `?passo` do URL. Com rascunho, até onde já se
+    // tinha chegado. Sem ele: sem email dado nesta sessão, o 1.º, diga o URL
+    // o que disser; com ele, no máximo o 2.º (o que se escreveu no 2.º não
+    // se guarda no servidor); sem `?passo`, o 2.º, salvo com sessão iniciada
+    // e a caixa por marcar, para a caixa se ver.
     const [firstStep] = useState<CheckoutStep>(() => {
-        const asked = stepIn(page.url);
+        const asked = stepIn(
+            typeof window === 'undefined' ? page.url : window.location.href,
+        );
+        const limit: CheckoutStep =
+            restored?.reached ?? (email_given === null ? 1 : 2);
+        const fresh: CheckoutStep =
+            email_given === null && restored === null
+                ? 1
+                : account === null || !reminder.offered
+                  ? 2
+                  : 1;
 
-        if (email_given === null || asked === 1) {
-            return 1;
-        }
-
-        if (asked !== null) {
-            return 2;
-        }
-
-        return account === null || !reminder.offered ? 2 : 1;
+        return Math.min(asked ?? fresh, limit) as CheckoutStep;
     });
     const [step, setStep] = useState<CheckoutStep>(firstStep);
     // O passo mais adiantado a que se chegou pelo "Continuar": o "Avançar"
-    // do browser não salta para lá dele.
-    const reached = useRef<CheckoutStep>(firstStep);
+    // do browser não abre um passo para lá dele.
+    const reached = useRef<CheckoutStep>(restored?.reached ?? firstStep);
+    // O passo já mostrado: montar a página não leva o foco ao título.
     const shownStep = useRef<CheckoutStep>(firstStep);
     // A caixa do lembrete, como o servidor a diz: marcada só com uma escolha
     // já feita nesta sessão (o consentimento dado, ou a recusa).
-    const [reminderTicked, setReminderTicked] = useState(reminder.checked);
+    const [reminderTicked, setReminderTicked] = useState(
+        restored?.reminderTicked ?? reminder.checked,
+    );
     const [savingEmail, setSavingEmail] = useState(false);
     // Um erro do 1.º passo que não é do email (a caixa, por exemplo).
     const [contactError, setContactError] = useState<string | null>(null);
     const savingEmailNow = useRef(false);
 
     // O carrinho feito conta com o email, e o email com que se fez.
-    const [confirmed, setConfirmed] = useState<{
-        email: string;
-        cart: CartData;
-    } | null>(null);
+    const [confirmed, setConfirmed] = useState<Confirmed | null>(
+        restored?.confirmed ?? null,
+    );
     const [checking, setChecking] = useState(false);
     const [removing, setRemoving] = useState(false);
     // "Moras fora de Portugal?": o pedido de envio toma o lugar do formulário
@@ -511,35 +555,6 @@ export default function CheckoutPage({
         target?.focus({ preventScroll: true });
     });
 
-    // "Voltar" e "Avançar" do browser entre passos: a página não muda, só o
-    // passo. O Inertia montava a página de novo a partir do histórico e
-    // perdia-se o que estava escrito, por isso o evento não lhe chega (só
-    // quando é esta página; para outra, é ele que trata).
-    useEffect(() => {
-        const path = window.location.pathname;
-        const onPopState = (event: PopStateEvent) => {
-            if (window.location.pathname !== path) {
-                return;
-            }
-
-            event.stopImmediatePropagation();
-            setStep(
-                Math.min(
-                    stepIn(window.location.href) ?? firstStep,
-                    reached.current,
-                ) as CheckoutStep,
-            );
-        };
-
-        // Na fase de captura, para correr antes do Inertia.
-        window.addEventListener('popstate', onPopState, { capture: true });
-
-        return () =>
-            window.removeEventListener('popstate', onPopState, {
-                capture: true,
-            });
-    }, [firstStep]);
-
     // Avança ou recua um passo, com uma entrada nova no histórico.
     const go = (next: CheckoutStep) => {
         reached.current = Math.max(reached.current, next) as CheckoutStep;
@@ -573,32 +588,63 @@ export default function CheckoutPage({
         transform,
         setError,
         clearErrors,
-    } = useForm<CheckoutFormData>({
-        name: customer?.name ?? '',
-        // O email já dado nesta sessão (ou o da conta) vem preenchido.
-        email: email_given ?? customer?.email ?? '',
-        phone: customer?.phone ?? '',
-        nif: customer?.nif ?? '',
-        line1: customer?.line1 ?? '',
-        line2: customer?.line2 ?? '',
-        postal_code: customer?.postal_code ?? '',
-        city: customer?.city ?? '',
-        marketing_opt_out,
-        // Os termos aceitam-se de cada vez: nunca vêm marcados.
-        terms: false,
-        expected_total_cents: cart.totalCents,
-        expected_gift_variant_id: cart.gift?.line?.variantId ?? 0,
-        // Numa zona de entrega em mão, a mão vem marcada.
-        delivery:
-            handDelivery &&
-            coversPostalCode(
-                customer?.postal_code ?? '',
-                handDelivery.postalCodes,
-            )
-                ? 'hand'
-                : 'post',
-        contact_preference: '',
-    });
+    } = useForm<CheckoutFormData>(
+        restored !== null
+            ? {
+                  ...restored.data,
+                  // Os termos aceitam-se de cada vez: nunca vêm marcados.
+                  terms: false,
+                  expected_total_cents: cart.totalCents,
+                  expected_gift_variant_id: cart.gift?.line?.variantId ?? 0,
+              }
+            : {
+                  name: customer?.name ?? '',
+                  // O email já dado nesta sessão (ou o da conta) vem preenchido.
+                  email: email_given ?? customer?.email ?? '',
+                  phone: customer?.phone ?? '',
+                  nif: customer?.nif ?? '',
+                  line1: customer?.line1 ?? '',
+                  line2: customer?.line2 ?? '',
+                  postal_code: customer?.postal_code ?? '',
+                  city: customer?.city ?? '',
+                  marketing_opt_out,
+                  // Os termos aceitam-se de cada vez: nunca vêm marcados.
+                  terms: false,
+                  expected_total_cents: cart.totalCents,
+                  expected_gift_variant_id: cart.gift?.line?.variantId ?? 0,
+                  // Numa zona de entrega em mão, a mão vem marcada.
+                  delivery:
+                      handDelivery &&
+                      coversPostalCode(
+                          customer?.postal_code ?? '',
+                          handDelivery.postalCodes,
+                      )
+                          ? 'hand'
+                          : 'post',
+                  contact_preference: '',
+              },
+    );
+
+    // O rascunho acompanha cada mudança; outro carrinho (ou outra conta)
+    // escreve por cima do anterior.
+    useEffect(() => {
+        draft.current = {
+            key,
+            data,
+            reached: reached.current,
+            reminderTicked,
+            confirmed,
+        };
+    }, [key, data, step, reminderTicked, confirmed]);
+
+    // A caminho do Stripe, a página sai: o rascunho não fica para depois.
+    useEffect(
+        () =>
+            router.on('location', () => {
+                draft.current = null;
+            }),
+        [],
+    );
 
     // A escolha só existe com o código postal dentro da zona. Ao entrar na
     // zona a mão vem marcada; ao sair, volta ao correio e esquece o contacto.
