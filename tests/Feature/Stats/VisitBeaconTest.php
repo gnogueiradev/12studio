@@ -220,7 +220,8 @@ class VisitBeaconTest extends TestCase
         $stats->enableCounting();
         $stats->enableJourneys();
 
-        $this->acceptStatistics()->send($this->beacon(['path' => '/entrar/segredo123']))->assertNoContent();
+        // Um token com a forma real (64 caracteres): so assim casa com a rota.
+        $this->acceptStatistics()->send($this->beacon(['path' => '/entrar/'.str_pad('segredo123', 64, 'x')]))->assertNoContent();
 
         $this->assertSame('/entrar/*', SiteVisitHit::query()->firstOrFail()->path);
         $this->assertSame(0, SiteDailyCount::query()->where('value', 'like', '%segredo123%')->count());
@@ -371,6 +372,110 @@ class VisitBeaconTest extends TestCase
         $this->assertSame(0, $this->counted('page_view', 'path', '/c'));
         $this->assertSame(2, $this->counted('page_view', 'path', '/outras'));
         $this->assertSame(2, SiteVisitHit::query()->where('path', '/outras')->count());
+    }
+
+    public function test_passadas_30_entradas_do_mesmo_ip_no_dia_a_pagina_conta_e_a_entrada_nao(): void
+    {
+        app(VisitStats::class)->enableCounting();
+
+        for ($i = 0; $i < 31; $i++) {
+            $this->send($this->beacon(['path' => '/']))->assertNoContent();
+        }
+
+        $this->assertSame(31, $this->counted('page_view', 'path', '/'));
+        $this->assertSame(30, $this->counted('entry'));
+        $this->assertSame(30, $this->counted('entry', 'source', 'google'));
+        $this->assertSame(30, $this->counted('entry', 'device', 'desktop'));
+        $this->assertSame(30, $this->counted('entry', 'country', 'XX'));
+        $this->assertSame(30, $this->counted('entry', 'hour', '14'));
+    }
+
+    public function test_o_teto_de_entradas_e_por_ip(): void
+    {
+        app(VisitStats::class)->enableCounting();
+
+        for ($i = 0; $i < 31; $i++) {
+            $this->send($this->beacon(['path' => '/']))->assertNoContent();
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2'])->send($this->beacon(['path' => '/']))->assertNoContent();
+
+        $this->assertSame(31, $this->counted('entry'));
+    }
+
+    public function test_passadas_50_campanhas_distintas_no_dia_a_seguinte_conta_em_outras(): void
+    {
+        app(VisitStats::class)->enableCounting();
+
+        for ($i = 1; $i <= 51; $i++) {
+            // Um IP por campanha: o teto de entradas por IP nao entra aqui.
+            $this->withServerVariables(['REMOTE_ADDR' => "10.0.1.{$i}"])
+                ->send($this->beacon(['path' => '/', 'utm' => "campanha{$i}"]))
+                ->assertNoContent();
+        }
+
+        // Uma campanha que ja tem linha hoje continua a contar nela.
+        $this->withServerVariables(['REMOTE_ADDR' => '10.0.2.1'])
+            ->send($this->beacon(['path' => '/', 'utm' => 'campanha1']))
+            ->assertNoContent();
+
+        $this->assertSame(2, $this->counted('entry', 'source', 'utm:campanha1'));
+        $this->assertSame(1, $this->counted('entry', 'source', 'utm:campanha50'));
+        $this->assertSame(0, $this->counted('entry', 'source', 'utm:campanha51'));
+        $this->assertSame(1, $this->counted('entry', 'source', 'utm:outras'));
+        $this->assertSame(52, $this->counted('entry'));
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function pathsOutsideTheShop(): array
+    {
+        return [
+            'backoffice' => ['/admin/x'],
+            'backoffice raiz' => ['/admin'],
+            'login da equipa' => ['/login'],
+            'inexistente com dois segmentos' => ['/nada/disto/existe'],
+        ];
+    }
+
+    #[DataProvider('pathsOutsideTheShop')]
+    public function test_um_caminho_fora_da_montra_nao_conta_nada(string $path): void
+    {
+        $stats = app(VisitStats::class);
+        $stats->enableCounting();
+        $stats->enableJourneys();
+
+        $this->acceptStatistics()->send($this->beacon(['path' => $path]))->assertNoContent();
+        $this->acceptStatistics()->send($this->beacon(['path' => $path, 'k' => 'ping', 'entry' => false]))->assertNoContent();
+
+        $this->assertSame(0, SiteDailyCount::query()->count());
+        $this->assertSame(0, SiteVisitHit::query()->count());
+        $this->assertSame(0, OnlineNow::count()['total']);
+    }
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function pathsInTheShop(): array
+    {
+        return [
+            'inicio' => ['/', '/'],
+            'produto' => ['/produtos/vaso', '/produtos/vaso'],
+            'produto noutro idioma' => ['/en/produtos/vaso', '/produtos/vaso'],
+            'inicio noutro idioma' => ['/fr', '/'],
+            'pagina legal' => ['/privacidade', '/privacidade'],
+            'landing page' => ['/natal', '/natal'],
+            'link de entrada (colapsa)' => ['/entrar/'.str_repeat('a', 64), '/entrar/*'],
+            'regresso do stripe (colapsa)' => ['/compra/'.str_repeat('b', 64), '/compra/*'],
+            'com query' => ['/produtos?ordem=preco', '/produtos'],
+        ];
+    }
+
+    #[DataProvider('pathsInTheShop')]
+    public function test_um_caminho_da_montra_conta(string $path, string $counted): void
+    {
+        app(VisitStats::class)->enableCounting();
+
+        $this->send($this->beacon(['path' => $path, 'entry' => false]))->assertNoContent();
+
+        $this->assertSame(1, $this->counted('page_view', 'path', $counted));
     }
 
     public function test_uma_falha_na_decisao_responde_204_e_so_reporta_a_classe(): void

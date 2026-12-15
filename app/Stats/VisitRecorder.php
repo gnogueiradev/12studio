@@ -5,9 +5,13 @@ namespace App\Stats;
 use App\Models\SiteDailyCount;
 use App\Models\SiteVisitHit;
 use App\Store\CookieConsent;
+use App\Support\ClientIp;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
 
 /**
@@ -25,6 +29,21 @@ final class VisitRecorder
     public const MAX_PATHS_PER_DAY = 500;
 
     public const OTHER_PATH = '/outras';
+
+    /** Campanhas (`utm:`) distintas por dia nos contadores; as seguintes contam em `utm:outras`. */
+    public const MAX_UTM_PER_DAY = 50;
+
+    public const OTHER_UTM = 'utm:outras';
+
+    /**
+     * Entradas por IP por dia. Um script sem Origin nem Sec-Fetch-Site e com
+     * user-agent de browser passa pelo `throttle:visit-beacon` (3000/dia):
+     * acima disto a pagina conta, a entrada (e a origem, o aparelho, o pais e
+     * a hora) nao.
+     */
+    public const MAX_ENTRIES_PER_IP = 30;
+
+    private const ENTRY_DECAY = 86400;
 
     public function __construct(
         private readonly VisitStats $stats,
@@ -56,6 +75,11 @@ final class VisitRecorder
             return;
         }
 
+        // So paginas da montra: um beacon com /admin/... ou /login nao conta nada.
+        if (! $this->isStorePath($beacon['path'])) {
+            return;
+        }
+
         $at = now();
         $page = $this->classifier->page($beacon['path']);
         $visit = $beacon['visit'] ?? null;
@@ -66,7 +90,7 @@ final class VisitRecorder
             && $this->stats->journeysEnabled()
             && $this->consent->allows($request, CookieConsent::STATISTICS);
 
-        $entry = ($beacon['entry'] ?? false) && $beacon['k'] === 'view'
+        $entry = ($beacon['entry'] ?? false) && $beacon['k'] === 'view' && $this->entryAllowed($request)
             ? [
                 'source' => $this->classifier->source(
                     $beacon['ref'] ?? null,
@@ -103,7 +127,7 @@ final class VisitRecorder
 
                 if ($entry !== null) {
                     DailyCounter::bump(DailyCounter::ENTRY, '', '', $at);
-                    DailyCounter::bump(DailyCounter::ENTRY, 'source', $entry['source'], $at);
+                    DailyCounter::bump(DailyCounter::ENTRY, 'source', $this->boundedSource($entry['source'], $at), $at);
                     DailyCounter::bump(DailyCounter::ENTRY, 'device', $entry['device'], $at);
                     DailyCounter::bump(DailyCounter::ENTRY, 'country', $entry['country'], $at);
                     DailyCounter::bump(DailyCounter::ENTRY, 'hour', $at->format('H'), $at);
@@ -161,5 +185,66 @@ final class VisitRecorder
         $max = (int) config('stats.max_paths_per_day', self::MAX_PATHS_PER_DAY);
 
         return $base->count() >= $max ? self::OTHER_PATH : $path;
+    }
+
+    /**
+     * Como o `boundedPath`, para as campanhas: cada `utm_source` novo era uma
+     * linha para sempre. Passado o teto do dia, o resto soma em `utm:outras`.
+     */
+    private function boundedSource(string $source, CarbonInterface $at): string
+    {
+        if (! str_starts_with($source, 'utm:')) {
+            return $source;
+        }
+
+        $base = SiteDailyCount::query()
+            ->where('day', $at->toDateString())
+            ->where('metric', DailyCounter::ENTRY)
+            ->where('dimension', 'source')
+            ->where('value', 'like', 'utm:%');
+
+        if ((clone $base)->where('value', $source)->exists()) {
+            return $source;
+        }
+
+        $max = (int) config('stats.max_utm_per_day', self::MAX_UTM_PER_DAY);
+
+        return $base->count() >= $max ? self::OTHER_UTM : $source;
+    }
+
+    /**
+     * O teto de entradas por IP e por dia. A chave vai em md5, como as do
+     * `throttle` (ThrottleRequests): o IP nao fica escrito na cache.
+     */
+    private function entryAllowed(Request $request): bool
+    {
+        return RateLimiter::attempt(
+            md5('visit-entry:'.ClientIp::key($request)),
+            self::MAX_ENTRIES_PER_IP,
+            static fn (): bool => true,
+            self::ENTRY_DECAY,
+        ) !== false;
+    }
+
+    /**
+     * So conta um caminho que abre uma pagina da montra: uma rota GET com nome
+     * `home` ou `store.*` (e as dos idiomas com prefixo, `i18n.home` e
+     * `i18n.store.*`). Sem rota, ou com uma do backoffice ou do login da
+     * equipa, a visita e deitada fora.
+     */
+    private function isStorePath(string $path): bool
+    {
+        $path = substr($path, 0, strcspn($path, '?#'));
+
+        try {
+            $route = app('router')->getRoutes()->match(Request::create($path === '' ? '/' : $path, 'GET'));
+        } catch (HttpException) {
+            // NotFound ou MethodNotAllowed: nao e uma pagina da montra.
+            return false;
+        }
+
+        $name = Str::after((string) $route->getName(), 'i18n.');
+
+        return $name === 'home' || str_starts_with($name, 'store.');
     }
 }
