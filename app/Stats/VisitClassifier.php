@@ -87,7 +87,8 @@ final class VisitClassifier
 
     public function source(?string $referrer, ?string $utmSource, string $ownHost): string
     {
-        $utm = Str::limit(Str::slug((string) $utmSource), self::UTM_MAX, '');
+        // O corte aos 40 pode calhar num hifen: `utm:promo-` e `utm:promo` eram dois.
+        $utm = rtrim(Str::limit(Str::slug((string) $utmSource), self::UTM_MAX, ''), '-');
 
         if ($utm !== '') {
             return 'utm:'.$utm;
@@ -114,6 +115,12 @@ final class VisitClassifier
         $own = $this->bareHost($ownHost);
 
         if ($own !== '' && $this->isOrUnder($host, $own)) {
+            return 'direct';
+        }
+
+        // O regresso do login do Google e do pagamento no Stripe: o visitante
+        // ja estava na loja, nao chegou de um motor de busca nem de outro site.
+        if ($host === 'accounts.google.com' || $this->isOrUnder($host, 'stripe.com')) {
             return 'direct';
         }
 
