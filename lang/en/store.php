@@ -471,6 +471,22 @@ return [
         'name' => 'Full name',
         'email' => 'Email',
         'email_help' => 'We send the order confirmation here.',
+        // O 1.o passo, com a caixa do lembrete: (a) pede-se, (b) recusa-se.
+        'email_help_opt_in' => 'We send the order confirmation here and, if you tick the box, a reminder about this order.',
+        'email_help_opt_out' => 'We send the order confirmation here and a reminder if you don’t finish it.',
+        'reminder' => [
+            'opt_in' => 'If I don’t finish, email me this cart.',
+            'opt_in_note' => 'A single email, only about this order. You won’t be added to any list.',
+            'opt_out' => 'I don’t want an email reminder about this order.',
+        ],
+        'steps' => [
+            'label' => 'Checkout steps',
+            'contact' => 'Contact',
+            'delivery' => 'Delivery',
+            'payment' => 'Payment',
+        ],
+        'continue' => 'Continue',
+        'change' => 'Change',
         'phone' => 'Mobile phone',
         'phone_help' => 'For the carrier, in case they need to reach you.',
         'nif' => 'Portuguese tax number (NIF)',

@@ -142,6 +142,17 @@ export type CheckoutFormData = {
     contact_preference: ContactPreference | '';
 };
 
+/**
+ * A caixa do lembrete do carrinho, no 1.º passo do /finalizar. Em `opt_in`
+ * marcar pede o lembrete; em `opt_out` marcar recusa-o. Sem `offered`, a
+ * caixa não aparece e vai sempre `false`.
+ */
+export type CheckoutReminder = {
+    offered: boolean;
+    mode: 'opt_in' | 'opt_out';
+    checked: boolean;
+};
+
 /** O seguimento de uma encomenda; o link só vem se for http(s). */
 export type AccountTracking = {
     number: string | null;

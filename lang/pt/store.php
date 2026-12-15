@@ -479,6 +479,22 @@ return [
         'name' => 'Nome',
         'email' => 'Email',
         'email_help' => 'Enviamos para aqui a confirmação da compra.',
+        // O 1.o passo, com a caixa do lembrete: (a) pede-se, (b) recusa-se.
+        'email_help_opt_in' => 'Enviamos para aqui a confirmação da compra e, se marcares a caixa, um lembrete desta compra.',
+        'email_help_opt_out' => 'Enviamos para aqui a confirmação da compra e um lembrete se não a terminares.',
+        'reminder' => [
+            'opt_in' => 'Se eu não terminar, enviem-me este carrinho por email.',
+            'opt_in_note' => 'Um único email, só sobre esta compra. Não entras em nenhuma lista.',
+            'opt_out' => 'Não quero um lembrete desta compra por email.',
+        ],
+        'steps' => [
+            'label' => 'Passos da compra',
+            'contact' => 'Contacto',
+            'delivery' => 'Entrega',
+            'payment' => 'Pagamento',
+        ],
+        'continue' => 'Continuar',
+        'change' => 'Alterar',
         'phone' => 'Telemóvel',
         'phone_help' => 'Para a transportadora, se precisar de te contactar.',
         'nif' => 'NIF',

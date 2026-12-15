@@ -1,10 +1,12 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
-import { ArrowLeft, Lock, Tag, X } from 'lucide-react';
-import type { ComponentProps, FormEvent } from 'react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { ArrowLeft, ArrowRight, Lock, Tag, X } from 'lucide-react';
+import type { ComponentProps, FormEvent, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import InputError from '@/components/input-error';
 import { CartGift } from '@/components/store/cart-gift';
 import { CartTotals } from '@/components/store/cart-totals';
+import { CheckoutSteps } from '@/components/store/checkout-steps';
+import type { CheckoutStep } from '@/components/store/checkout-steps';
 import { ShippingAbroadForm } from '@/components/store/shipping-abroad-form';
 import type { Country } from '@/components/store/shipping-abroad-form';
 import { Button } from '@/components/ui/button';
@@ -20,6 +22,7 @@ import type {
     CartData,
     CartLine,
     CheckoutFormData,
+    CheckoutReminder,
     ContactPreference,
     HandDeliveryData,
 } from '@/types/shop';
@@ -37,10 +40,16 @@ const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const fieldId = (name: Field) => `checkout-${name}`;
 
+/** As mesmas regras do StartCheckoutRequest, para o "Continuar" do 2.º passo. */
+const PHONE = /^\+?[0-9\s()-]{6,}$/;
+const POSTAL_CODE = /^\d{4}-\d{3}$/;
+
 const PROMO_ERROR_ID = 'checkout-promo-error';
 const PAY_ERROR_ID = 'checkout-pay-error';
 const DELIVERY_ERROR_ID = 'checkout-delivery-error';
 const HAND_MINIMUM_ID = 'checkout-hand-minimum';
+const STEP_HEADING_ID = 'checkout-step-heading';
+const REMINDER_ID = 'checkout-reminder';
 
 const CONTACT_OPTIONS: ContactPreference[] = ['phone', 'whatsapp', 'email'];
 
@@ -67,6 +76,68 @@ const ERROR_TARGETS: [string, string][] = [
     ['payment', PAY_ERROR_ID],
     ['expected_total_cents', PAY_ERROR_ID],
 ];
+
+/** Os campos do 2.º passo: um erro do "Pagar" num deles leva de volta lá. */
+const DELIVERY_FIELDS = [
+    'name',
+    'phone',
+    'nif',
+    'line1',
+    'line2',
+    'postal_code',
+    'city',
+    'delivery',
+    'contact_preference',
+] as const;
+
+/** O `?passo=N` de um URL, ou null se não traz um passo válido. */
+function stepIn(href: string): CheckoutStep | null {
+    const asked = Number(
+        new URL(href, 'http://localhost').searchParams.get('passo'),
+    );
+
+    return asked === 1 || asked === 2 || asked === 3 ? asked : null;
+}
+
+/** O NIF como o StartCheckoutRequest::validNif: 9 dígitos, o último de controlo. */
+function validNif(nif: string): boolean {
+    if (!/^\d{9}$/.test(nif)) {
+        return false;
+    }
+
+    const sum = [...nif.slice(0, 8)].reduce(
+        (total, digit, index) => total + Number(digit) * (9 - index),
+        0,
+    );
+    const rest = sum % 11;
+
+    return Number(nif[8]) === (rest < 2 ? 0 : 11 - rest);
+}
+
+/** Um passo: o título recebe o foco quando se muda de passo. */
+function StepSection({
+    title,
+    children,
+}: {
+    title: string;
+    children: ReactNode;
+}) {
+    return (
+        <section
+            aria-labelledby={STEP_HEADING_ID}
+            className="flex flex-col gap-8"
+        >
+            <h2
+                id={STEP_HEADING_ID}
+                tabIndex={-1}
+                className="text-xl font-semibold outline-none"
+            >
+                {title}
+            </h2>
+            {children}
+        </section>
+    );
+}
 
 /** Um campo de texto com rótulo, ajuda e erro, ligados por aria-describedby. */
 function TextField({
@@ -293,23 +364,33 @@ function DeliveryChoice({
 }
 
 /**
- * O /finalizar: os dados de quem compra à esquerda e o resumo à direita (no
- * telemóvel, um a seguir ao outro, com o total e o "Pagar" sempre à mão numa
- * barra em baixo). O "Pagar" envia o total que o cliente está a ver; se as
- * contas do servidor derem outro, nada se cobra e a página volta com o novo.
+ * O /finalizar, em três passos na mesma página: 1. o contacto (o email e a
+ * caixa do lembrete), 2. a entrega (nome, telefone, NIF, morada ou a mão em
+ * Gaia), 3. o pagamento. O resumo fica à direita em todos (no telemóvel, por
+ * baixo, com o total e o botão do passo numa barra em baixo). O passo vai no
+ * URL (`?passo=N`) e no histórico do browser: "Voltar" recua um passo, sem
+ * perder o que já está escrito.
+ *
+ * O "Continuar" do 1.º passo grava o email no carrinho (POST
+ * /finalizar/email); o do 2.º só valida no browser, para dar o erro cedo. O
+ * "Pagar" envia o total que o cliente está a ver; se as contas do servidor
+ * derem outro, nada se cobra e a página volta com o novo. Um erro do servidor
+ * num campo de outro passo leva de volta a esse passo.
  *
  * Um código pessoal só se confirma com o email: quando o carrinho traz um à
- * espera e o email parece certo, a página pergunta ao servidor (sem gravar
- * nada) ao sair do campo, ou no "Pagar" se o campo nunca perdeu o foco
- * (preenchimento automático, Enter) — e só paga depois, com o total novo. O
- * resumo passa a ser o que o servidor devolve; quando o "Pagar" volta com as
- * contas mudadas, também.
+ * espera, a resposta do 1.º passo já vem com as contas feitas com o email; se
+ * não vier (o email não se gravou), a página pergunta ao servidor (sem gravar
+ * nada). No "Pagar", se ainda faltar, pergunta antes e só paga depois, com o
+ * total novo. O resumo passa a ser o que o servidor devolve; quando o "Pagar"
+ * volta com as contas mudadas, também.
  */
 export default function CheckoutPage({
     cart,
     customer,
     account,
     marketing_opt_out,
+    email_given,
+    reminder,
     multibanco_notice,
     countries,
     handDelivery,
@@ -324,6 +405,10 @@ export default function CheckoutPage({
     account: { email: string } | null;
     /** A recusa de ofertas da conta; sem conta, desmarcada. */
     marketing_opt_out: boolean;
+    /** O email da conta, ou o do carrinho se foi dado nesta sessão do browser, ou null. */
+    email_given: string | null;
+    /** A caixa do lembrete do 1.º passo. */
+    reminder: CheckoutReminder;
     /** Porque o Multibanco não vai aparecer no Stripe, ou null se aparece. */
     multibanco_notice: string | null;
     /** Os países do "Moras fora de Portugal?", já na língua da página. */
@@ -334,6 +419,34 @@ export default function CheckoutPage({
     const t = useT();
     const url = useLocalizedUrl();
     const price = usePrice();
+    const page = usePage();
+
+    // O passo de entrada. Sem email dado nesta sessão, o 1.º, diga o URL o
+    // que disser; com ele, o 2.º (um `?passo=3` desce para o 2.º: o que se
+    // escreveu no 2.º não se guarda). Com sessão iniciada e a caixa por
+    // marcar, abre no 1.º, para a caixa se ver.
+    const [firstStep] = useState<CheckoutStep>(() => {
+        const asked = stepIn(page.url);
+
+        if (email_given === null || asked === 1) {
+            return 1;
+        }
+
+        if (asked !== null) {
+            return 2;
+        }
+
+        return account === null || !reminder.offered ? 2 : 1;
+    });
+    const [step, setStep] = useState<CheckoutStep>(firstStep);
+    // O passo mais adiantado a que se chegou pelo "Continuar": o "Avançar"
+    // do browser não salta para lá dele.
+    const reached = useRef<CheckoutStep>(firstStep);
+    const shownStep = useRef<CheckoutStep>(firstStep);
+    // A caixa do lembrete; o servidor diz como vem (nunca marcada para pedir).
+    const [reminderTicked, setReminderTicked] = useState(reminder.checked);
+    const [savingEmail, setSavingEmail] = useState(false);
+    const savingEmailNow = useRef(false);
 
     // O carrinho feito conta com o email, e o email com que se fez.
     const [confirmed, setConfirmed] = useState<{
@@ -358,8 +471,18 @@ export default function CheckoutPage({
     const afterConfirm = useRef<((answer: CartData | null) => void) | null>(
         null,
     );
-    // O erro a trazer à vista depois de a página o mostrar.
+    // O erro (ou o título do passo) a trazer à vista depois de a página o mostrar.
     const focusNext = useRef<string | null>(null);
+
+    // Mudou o passo: o foco vai para o título dele, salvo se há um erro à espera.
+    useEffect(() => {
+        if (shownStep.current === step) {
+            return;
+        }
+
+        shownStep.current = step;
+        focusNext.current ??= STEP_HEADING_ID;
+    }, [step]);
 
     useEffect(() => {
         if (focusNext.current === null) {
@@ -372,37 +495,96 @@ export default function CheckoutPage({
             (focusNext.current === DELIVERY_ERROR_ID
                 ? document.getElementById(PAY_ERROR_ID)
                 : null);
+        const heading = focusNext.current === STEP_HEADING_ID;
         focusNext.current = null;
-        target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+
+        if (heading) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+            target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+
         target?.focus({ preventScroll: true });
     });
 
-    const { data, setData, post, processing, errors, transform, setError } =
-        useForm<CheckoutFormData>({
-            name: customer?.name ?? '',
-            email: customer?.email ?? '',
-            phone: customer?.phone ?? '',
-            nif: customer?.nif ?? '',
-            line1: customer?.line1 ?? '',
-            line2: customer?.line2 ?? '',
-            postal_code: customer?.postal_code ?? '',
-            city: customer?.city ?? '',
-            marketing_opt_out,
-            // Os termos aceitam-se de cada vez: nunca vêm marcados.
-            terms: false,
-            expected_total_cents: cart.totalCents,
-            expected_gift_variant_id: cart.gift?.line?.variantId ?? 0,
-            // Numa zona de entrega em mão, a mão vem marcada.
-            delivery:
-                handDelivery &&
-                coversPostalCode(
-                    customer?.postal_code ?? '',
-                    handDelivery.postalCodes,
-                )
-                    ? 'hand'
-                    : 'post',
-            contact_preference: '',
-        });
+    // "Voltar" e "Avançar" do browser entre passos: a página não muda, só o
+    // passo. O Inertia montava a página de novo a partir do histórico e
+    // perdia-se o que estava escrito, por isso o evento não lhe chega (só
+    // quando é esta página; para outra, é ele que trata).
+    useEffect(() => {
+        const path = window.location.pathname;
+        const onPopState = (event: PopStateEvent) => {
+            if (window.location.pathname !== path) {
+                return;
+            }
+
+            event.stopImmediatePropagation();
+            setStep(
+                Math.min(
+                    stepIn(window.location.href) ?? firstStep,
+                    reached.current,
+                ) as CheckoutStep,
+            );
+        };
+
+        // Na fase de captura, para correr antes do Inertia.
+        window.addEventListener('popstate', onPopState, { capture: true });
+
+        return () =>
+            window.removeEventListener('popstate', onPopState, {
+                capture: true,
+            });
+    }, [firstStep]);
+
+    // Avança ou recua um passo, com uma entrada nova no histórico.
+    const go = (next: CheckoutStep) => {
+        reached.current = Math.max(reached.current, next) as CheckoutStep;
+
+        const target = new URL(window.location.href);
+        target.searchParams.set('passo', String(next));
+
+        if (target.href !== window.location.href) {
+            window.history.pushState(window.history.state, '', target);
+        }
+
+        setStep(next);
+    };
+
+    const {
+        data,
+        setData,
+        post,
+        processing,
+        errors,
+        transform,
+        setError,
+        clearErrors,
+    } = useForm<CheckoutFormData>({
+        name: customer?.name ?? '',
+        // O email já dado nesta sessão (ou o da conta) vem preenchido.
+        email: email_given ?? customer?.email ?? '',
+        phone: customer?.phone ?? '',
+        nif: customer?.nif ?? '',
+        line1: customer?.line1 ?? '',
+        line2: customer?.line2 ?? '',
+        postal_code: customer?.postal_code ?? '',
+        city: customer?.city ?? '',
+        marketing_opt_out,
+        // Os termos aceitam-se de cada vez: nunca vêm marcados.
+        terms: false,
+        expected_total_cents: cart.totalCents,
+        expected_gift_variant_id: cart.gift?.line?.variantId ?? 0,
+        // Numa zona de entrega em mão, a mão vem marcada.
+        delivery:
+            handDelivery &&
+            coversPostalCode(
+                customer?.postal_code ?? '',
+                handDelivery.postalCodes,
+            )
+                ? 'hand'
+                : 'post',
+        contact_preference: '',
+    });
 
     // A escolha só existe com o código postal dentro da zona. Ao entrar na
     // zona a mão vem marcada; ao sair, volta ao correio e esquece o contacto.
@@ -450,7 +632,7 @@ export default function CheckoutPage({
               }
             : shown;
 
-    const busy = processing || checking || leaving;
+    const busy = processing || checking || leaving || savingEmail;
     const needsConfirmation =
         waitsForEmail &&
         LOOKS_LIKE_EMAIL.test(email) &&
@@ -492,9 +674,147 @@ export default function CheckoutPage({
         );
     };
 
+    // O primeiro erro recebe o foco; se é de um campo de outro passo, a
+    // página volta a esse passo. O erro da entrega sem a escolha na página
+    // fica no "Pagar", no 3.º.
     const showFirstError = (errors: Record<string, string>) => {
-        focusNext.current =
-            ERROR_TARGETS.find(([key]) => errors[key])?.[1] ?? null;
+        const first = ERROR_TARGETS.find(([key]) => errors[key]);
+        focusNext.current = first?.[1] ?? null;
+
+        if (first === undefined) {
+            return;
+        }
+
+        const [key] = first;
+
+        if (key === 'email') {
+            go(1);
+        } else if (
+            (DELIVERY_FIELDS as readonly string[]).includes(key) &&
+            (covered || (key !== 'delivery' && key !== 'contact_preference'))
+        ) {
+            go(2);
+        }
+    };
+
+    // O "Continuar" do 1.º passo: grava o email (e a caixa) no carrinho. A
+    // resposta é a mesma seja qual for o email; um erro só pode ser do
+    // próprio email. Com um código à espera do email, as contas novas vêm
+    // na resposta; se não vierem (o email não se gravou), pergunta-se.
+    const saveEmail = () => {
+        if (savingEmailNow.current) {
+            return;
+        }
+
+        if (email === '') {
+            setError('email', t('form.required'));
+            focusNext.current = fieldId('email');
+
+            return;
+        }
+
+        const asked = email;
+        let saved = false;
+        let answer: CartData | undefined;
+        savingEmailNow.current = true;
+        clearErrors('email');
+
+        router.post(
+            url('/finalizar/email'),
+            { email: asked, reminder: reminder.offered && reminderTicked },
+            {
+                preserveScroll: true,
+                // O que já se escreveu para o 2.º passo fica.
+                preserveState: true,
+                onStart: () => setSavingEmail(true),
+                onSuccess: (response) => {
+                    saved = true;
+                    answer = (response.flash as { cart?: CartData }).cart;
+                },
+                onError: (errors) => {
+                    if (errors.email) {
+                        setError('email', errors.email);
+                        focusNext.current = fieldId('email');
+                    }
+                },
+                onFinish: () => {
+                    savingEmailNow.current = false;
+                    setSavingEmail(false);
+
+                    if (!saved) {
+                        return;
+                    }
+
+                    if (needsConfirmation) {
+                        if (
+                            answer &&
+                            answer.promo?.status !== 'pending_email'
+                        ) {
+                            setConfirmed({ email: asked, cart: answer });
+                        } else {
+                            confirmCode();
+                        }
+                    }
+
+                    go(2);
+                },
+            },
+        );
+    };
+
+    // O "Continuar" do 2.º passo: só no browser, com as regras do servidor,
+    // para dar o erro cedo. O "Pagar" volta a validar tudo.
+    const checkDelivery = () => {
+        const required = t('form.required');
+        const found: Partial<Record<Field | 'contact_preference', string>> = {};
+        const nif = data.nif.replace(/\s+/g, '');
+        const phone = data.phone.trim();
+        const postalCode = data.postal_code.trim();
+
+        if (data.name.trim() === '') {
+            found.name = required;
+        }
+
+        if (phone === '') {
+            found.phone = required;
+        } else if (!PHONE.test(phone)) {
+            found.phone = t('checkout.errors.phone');
+        }
+
+        if (nif !== '' && !validNif(nif)) {
+            found.nif = t('checkout.errors.nif');
+        }
+
+        if (data.line1.trim() === '') {
+            found.line1 = required;
+        }
+
+        if (postalCode === '') {
+            found.postal_code = required;
+        } else if (!POSTAL_CODE.test(postalCode)) {
+            found.postal_code = `${t('checkout.errors.postal_code')} ${t('checkout.portugal_only')}`;
+        }
+
+        if (data.city.trim() === '') {
+            found.city = required;
+        }
+
+        // Com a mão, o contacto é obrigatório; o servidor recusa o mesmo.
+        if (hand && data.contact_preference === '') {
+            found.contact_preference = t('checkout.delivery.contact_required');
+        }
+
+        clearErrors(...DELIVERY_FIELDS);
+
+        if (Object.keys(found).length > 0) {
+            setError(found);
+            focusNext.current =
+                ERROR_TARGETS.find(([key]) => key in found)?.[1] ?? null;
+
+            return;
+        }
+
+        go(3);
     };
 
     const stopPaying = () => {
@@ -557,20 +877,35 @@ export default function CheckoutPage({
         });
     };
 
+    // O Enter num campo e o botão do passo: cada passo tem o seu.
     const submit = (event: FormEvent) => {
         event.preventDefault();
+
+        if (step === 1) {
+            saveEmail();
+
+            return;
+        }
+
+        if (step === 2) {
+            checkDelivery();
+
+            return;
+        }
 
         if (paying.current) {
             return;
         }
 
-        // Com a mão, o contacto é obrigatório; o servidor recusa o mesmo.
+        // Com a mão, o contacto é obrigatório; o servidor recusa o mesmo. A
+        // escolha está no 2.º passo (chega-se aqui sem ela pelo "Avançar").
         if (hand && data.contact_preference === '') {
             setError(
                 'contact_preference',
                 t('checkout.delivery.contact_required'),
             );
             focusNext.current = DELIVERY_ERROR_ID;
+            go(2);
 
             return;
         }
@@ -586,6 +921,13 @@ export default function CheckoutPage({
 
         pay(summary);
     };
+
+    // A ajuda do email diz para que serve, conforme a caixa do lembrete.
+    const emailHelp = !reminder.offered
+        ? t('checkout.email_help')
+        : reminder.mode === 'opt_in'
+          ? t('checkout.email_help_opt_in')
+          : t('checkout.email_help_opt_out');
 
     // Os erros que não são de um campo: o carrinho, o código, o Stripe.
     const otherErrors = errors as Record<string, string | undefined>;
@@ -622,6 +964,27 @@ export default function CheckoutPage({
             )}
         </Button>
     );
+
+    // O botão do 1.º e do 2.º passo (no passo e na barra do telemóvel).
+    const continueButton = (className?: string) => (
+        <Button
+            type="submit"
+            size="lg"
+            disabled={savingEmail}
+            className={cn('h-12 text-base', className)}
+        >
+            {t('checkout.continue')}
+            {savingEmail ? (
+                <Spinner aria-hidden="true" />
+            ) : (
+                <ArrowRight aria-hidden="true" />
+            )}
+        </Button>
+    );
+
+    // O botão do passo em que se está.
+    const stepButton = (className?: string) =>
+        step === 3 ? payButton(className) : continueButton(className);
 
     if (abroad) {
         return (
@@ -666,203 +1029,354 @@ export default function CheckoutPage({
                         <ArrowLeft aria-hidden="true" className="size-4" />
                         {t('checkout.back')}
                     </Link>
-                    {/* Só sem sessão: volta-se aqui depois de entrar. */}
-                    {account === null && (
-                        <p className="basis-full text-sm text-muted-foreground">
-                            {t('checkout.have_account')}{' '}
-                            <Link
-                                href={`${url('/entrar')}?voltar=${encodeURIComponent(url('/finalizar'))}`}
-                                className="font-medium text-foreground underline underline-offset-4"
-                            >
-                                {t('account.enter')}
-                            </Link>
-                        </p>
-                    )}
+                    <div className="mt-2 basis-full">
+                        <CheckoutSteps step={step} onStep={go} />
+                    </div>
                 </div>
 
                 <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-12">
                     <div className="flex min-w-0 flex-col gap-8">
                         {/* Em todas as línguas: quem compra em português também pode morar fora. */}
-                        <div className="flex flex-col items-start gap-1 rounded-lg border border-border/60 bg-muted/50 px-4 py-3 text-sm">
-                            <p>{t('checkout.portugal_only')}</p>
-                            <button
-                                type="button"
-                                className="text-left font-medium underline underline-offset-4"
-                                onClick={() => {
-                                    setAbroad(true);
-                                    window.scrollTo({ top: 0 });
-                                }}
-                            >
-                                {t('checkout.abroad.open')}
-                            </button>
-                        </div>
+                        {step < 3 && (
+                            <div className="flex flex-col items-start gap-1 rounded-lg border border-border/60 bg-muted/50 px-4 py-3 text-sm">
+                                <p>{t('checkout.portugal_only')}</p>
+                                <button
+                                    type="button"
+                                    className="text-left font-medium underline underline-offset-4"
+                                    onClick={() => {
+                                        setAbroad(true);
+                                        window.scrollTo({ top: 0 });
+                                    }}
+                                >
+                                    {t('checkout.abroad.open')}
+                                </button>
+                            </div>
+                        )}
 
-                        <fieldset className="flex flex-col gap-4">
-                            <legend className="mb-4 text-lg font-semibold">
-                                {t('checkout.details')}
-                            </legend>
-                            <TextField
-                                name="name"
-                                label={t('checkout.name')}
-                                autoComplete="name"
-                                maxLength={120}
-                                value={data.name}
-                                error={errors.name}
-                                onChange={(event) =>
-                                    setData('name', event.target.value)
-                                }
-                            />
-                            <TextField
-                                name="email"
-                                label={t('checkout.email')}
-                                help={t('checkout.email_help')}
-                                type="email"
-                                inputMode="email"
-                                autoComplete="email"
-                                autoCapitalize="none"
-                                spellCheck={false}
-                                maxLength={255}
-                                value={data.email}
-                                readOnly={account !== null}
-                                error={errors.email}
-                                onChange={(event) =>
-                                    setData('email', event.target.value)
-                                }
-                                onBlur={confirmCode}
-                            />
-                            {account && (
-                                <p className="-mt-2 text-sm text-muted-foreground">
-                                    {t('checkout.not_you')}{' '}
-                                    <button
-                                        type="button"
-                                        className="font-medium text-foreground underline underline-offset-4"
-                                        onClick={() =>
-                                            router.post(url('/conta/sair'))
+                        {step === 1 && (
+                            <StepSection title={t('checkout.steps.contact')}>
+                                <div className="flex flex-col gap-4">
+                                    <TextField
+                                        name="email"
+                                        label={t('checkout.email')}
+                                        help={emailHelp}
+                                        type="email"
+                                        inputMode="email"
+                                        autoComplete="email"
+                                        autoCapitalize="none"
+                                        spellCheck={false}
+                                        maxLength={255}
+                                        value={data.email}
+                                        readOnly={account !== null}
+                                        error={errors.email}
+                                        onChange={(event) =>
+                                            setData('email', event.target.value)
                                         }
-                                    >
-                                        {t('checkout.sign_out')}
-                                    </button>
-                                </p>
-                            )}
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <TextField
-                                    name="phone"
-                                    label={t('checkout.phone')}
-                                    help={t('checkout.phone_help')}
-                                    type="tel"
-                                    inputMode="tel"
-                                    autoComplete="tel"
-                                    maxLength={30}
-                                    value={data.phone}
-                                    error={errors.phone}
-                                    onChange={(event) =>
-                                        setData('phone', event.target.value)
-                                    }
-                                />
-                                <TextField
-                                    name="nif"
-                                    label={t('checkout.nif')}
-                                    help={t('checkout.nif_help')}
-                                    optional
-                                    inputMode="numeric"
-                                    autoComplete="off"
-                                    maxLength={11}
-                                    value={data.nif}
-                                    error={errors.nif}
-                                    onChange={(event) =>
-                                        setData('nif', event.target.value)
-                                    }
-                                />
-                            </div>
-                        </fieldset>
+                                    />
+                                    {account && (
+                                        <p className="-mt-2 text-sm text-muted-foreground">
+                                            {t('checkout.not_you')}{' '}
+                                            <button
+                                                type="button"
+                                                className="font-medium text-foreground underline underline-offset-4"
+                                                onClick={() =>
+                                                    router.post(
+                                                        url('/conta/sair'),
+                                                    )
+                                                }
+                                            >
+                                                {t('checkout.sign_out')}
+                                            </button>
+                                        </p>
+                                    )}
+                                    {/* Nunca vem marcada para pedir: só o servidor a marca, e só para recusar. */}
+                                    {reminder.offered && (
+                                        <div className="flex items-start gap-3">
+                                            <Checkbox
+                                                id={REMINDER_ID}
+                                                checked={reminderTicked}
+                                                onCheckedChange={(checked) =>
+                                                    setReminderTicked(
+                                                        checked === true,
+                                                    )
+                                                }
+                                                aria-describedby={
+                                                    reminder.mode === 'opt_in'
+                                                        ? `${REMINDER_ID}-note`
+                                                        : undefined
+                                                }
+                                                className="mt-0.5"
+                                            />
+                                            <div className="grid gap-1">
+                                                <Label
+                                                    htmlFor={REMINDER_ID}
+                                                    className="text-sm leading-relaxed font-normal"
+                                                >
+                                                    {reminder.mode === 'opt_in'
+                                                        ? t(
+                                                              'checkout.reminder.opt_in',
+                                                          )
+                                                        : t(
+                                                              'checkout.reminder.opt_out',
+                                                          )}
+                                                </Label>
+                                                {reminder.mode === 'opt_in' && (
+                                                    <p
+                                                        id={`${REMINDER_ID}-note`}
+                                                        className="text-xs text-muted-foreground"
+                                                    >
+                                                        {t(
+                                                            'checkout.reminder.opt_in_note',
+                                                        )}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {/* Só sem sessão: volta-se aqui depois de entrar. */}
+                                    {account === null && (
+                                        <p className="text-sm text-muted-foreground">
+                                            {t('checkout.have_account')}{' '}
+                                            <Link
+                                                href={`${url('/entrar')}?voltar=${encodeURIComponent(url('/finalizar'))}`}
+                                                className="font-medium text-foreground underline underline-offset-4"
+                                            >
+                                                {t('account.enter')}
+                                            </Link>
+                                        </p>
+                                    )}
+                                </div>
+                                {continueButton(
+                                    'w-full sm:w-auto sm:self-start',
+                                )}
+                            </StepSection>
+                        )}
 
-                        <fieldset className="flex flex-col gap-4">
-                            <legend className="mb-4 text-lg font-semibold">
-                                {t('checkout.address')}
-                            </legend>
-                            <TextField
-                                name="line1"
-                                label={t('checkout.line1')}
-                                autoComplete="address-line1"
-                                maxLength={120}
-                                value={data.line1}
-                                error={errors.line1}
-                                onChange={(event) =>
-                                    setData('line1', event.target.value)
-                                }
-                            />
-                            <TextField
-                                name="line2"
-                                label={t('checkout.line2')}
-                                optional
-                                autoComplete="address-line2"
-                                maxLength={120}
-                                value={data.line2}
-                                error={errors.line2}
-                                onChange={(event) =>
-                                    setData('line2', event.target.value)
-                                }
-                            />
-                            <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
-                                <TextField
-                                    name="postal_code"
-                                    label={t('checkout.postal_code')}
-                                    help={t('checkout.postal_code_help')}
-                                    inputMode="numeric"
-                                    autoComplete="postal-code"
-                                    maxLength={8}
-                                    value={data.postal_code}
-                                    error={errors.postal_code}
-                                    onChange={(event) =>
-                                        setData(
-                                            'postal_code',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <TextField
-                                    name="city"
-                                    label={t('checkout.city')}
-                                    autoComplete="address-level2"
-                                    maxLength={80}
-                                    value={data.city}
-                                    error={errors.city}
-                                    onChange={(event) =>
-                                        setData('city', event.target.value)
-                                    }
-                                />
-                            </div>
-                            <div className="grid gap-1.5">
-                                <p className="text-sm font-medium">
-                                    {t('checkout.country')}
-                                </p>
-                                <p className="flex h-11 items-center rounded-md border border-border/60 bg-muted/50 px-3 text-sm">
-                                    {t('checkout.portugal')}
-                                </p>
-                            </div>
-                        </fieldset>
+                        {step === 2 && (
+                            <StepSection title={t('checkout.steps.delivery')}>
+                                <fieldset className="flex flex-col gap-4">
+                                    <legend className="mb-4 text-lg font-semibold">
+                                        {t('checkout.details')}
+                                    </legend>
+                                    <TextField
+                                        name="name"
+                                        label={t('checkout.name')}
+                                        autoComplete="name"
+                                        maxLength={120}
+                                        value={data.name}
+                                        error={errors.name}
+                                        onChange={(event) =>
+                                            setData('name', event.target.value)
+                                        }
+                                    />
+                                    <div className="grid gap-4 sm:grid-cols-2">
+                                        <TextField
+                                            name="phone"
+                                            label={t('checkout.phone')}
+                                            help={t('checkout.phone_help')}
+                                            type="tel"
+                                            inputMode="tel"
+                                            autoComplete="tel"
+                                            maxLength={30}
+                                            value={data.phone}
+                                            error={errors.phone}
+                                            onChange={(event) =>
+                                                setData(
+                                                    'phone',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                        <TextField
+                                            name="nif"
+                                            label={t('checkout.nif')}
+                                            help={t('checkout.nif_help')}
+                                            optional
+                                            inputMode="numeric"
+                                            autoComplete="off"
+                                            maxLength={11}
+                                            value={data.nif}
+                                            error={errors.nif}
+                                            onChange={(event) =>
+                                                setData(
+                                                    'nif',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                </fieldset>
 
-                        {handDelivery !== null && covered && (
-                            <DeliveryChoice
-                                handDelivery={handDelivery}
-                                delivery={hand ? 'hand' : 'post'}
-                                contact={data.contact_preference}
-                                error={
-                                    otherErrors.delivery ??
-                                    otherErrors.contact_preference
-                                }
-                                handTooLow={handBlocked}
-                                onDelivery={(value) =>
-                                    setData((form) => ({
-                                        ...form,
-                                        delivery: value,
-                                        contact_preference: '',
-                                    }))
-                                }
-                                onContact={(value) =>
-                                    setData('contact_preference', value)
-                                }
-                            />
+                                <fieldset className="flex flex-col gap-4">
+                                    <legend className="mb-4 text-lg font-semibold">
+                                        {t('checkout.address')}
+                                    </legend>
+                                    <TextField
+                                        name="line1"
+                                        label={t('checkout.line1')}
+                                        autoComplete="address-line1"
+                                        maxLength={120}
+                                        value={data.line1}
+                                        error={errors.line1}
+                                        onChange={(event) =>
+                                            setData('line1', event.target.value)
+                                        }
+                                    />
+                                    <TextField
+                                        name="line2"
+                                        label={t('checkout.line2')}
+                                        optional
+                                        autoComplete="address-line2"
+                                        maxLength={120}
+                                        value={data.line2}
+                                        error={errors.line2}
+                                        onChange={(event) =>
+                                            setData('line2', event.target.value)
+                                        }
+                                    />
+                                    <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+                                        <TextField
+                                            name="postal_code"
+                                            label={t('checkout.postal_code')}
+                                            help={t(
+                                                'checkout.postal_code_help',
+                                            )}
+                                            inputMode="numeric"
+                                            autoComplete="postal-code"
+                                            maxLength={8}
+                                            value={data.postal_code}
+                                            error={errors.postal_code}
+                                            onChange={(event) =>
+                                                setData(
+                                                    'postal_code',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                        <TextField
+                                            name="city"
+                                            label={t('checkout.city')}
+                                            autoComplete="address-level2"
+                                            maxLength={80}
+                                            value={data.city}
+                                            error={errors.city}
+                                            onChange={(event) =>
+                                                setData(
+                                                    'city',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                    <div className="grid gap-1.5">
+                                        <p className="text-sm font-medium">
+                                            {t('checkout.country')}
+                                        </p>
+                                        <p className="flex h-11 items-center rounded-md border border-border/60 bg-muted/50 px-3 text-sm">
+                                            {t('checkout.portugal')}
+                                        </p>
+                                    </div>
+                                </fieldset>
+
+                                {handDelivery !== null && covered && (
+                                    <DeliveryChoice
+                                        handDelivery={handDelivery}
+                                        delivery={hand ? 'hand' : 'post'}
+                                        contact={data.contact_preference}
+                                        error={
+                                            otherErrors.delivery ??
+                                            otherErrors.contact_preference
+                                        }
+                                        handTooLow={handBlocked}
+                                        onDelivery={(value) =>
+                                            setData((form) => ({
+                                                ...form,
+                                                delivery: value,
+                                                contact_preference: '',
+                                            }))
+                                        }
+                                        onContact={(value) =>
+                                            setData('contact_preference', value)
+                                        }
+                                    />
+                                )}
+
+                                {continueButton(
+                                    'w-full sm:w-auto sm:self-start',
+                                )}
+                            </StepSection>
+                        )}
+
+                        {/* O pagamento faz-se no resumo; aqui, o que se deu nos outros passos. */}
+                        {step === 3 && (
+                            <StepSection title={t('checkout.steps.payment')}>
+                                <dl className="divide-y divide-border rounded-lg border border-border/60 text-sm">
+                                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3">
+                                        <dt className="text-muted-foreground">
+                                            {t('checkout.steps.contact')}
+                                        </dt>
+                                        <dd className="break-words">
+                                            {data.email}
+                                        </dd>
+                                        <dd className="col-start-2 row-span-2 row-start-1 self-center">
+                                            <button
+                                                type="button"
+                                                className="font-medium underline underline-offset-4"
+                                                onClick={() => go(1)}
+                                            >
+                                                {t('checkout.change')}
+                                                <span className="sr-only">
+                                                    {' '}
+                                                    {t(
+                                                        'checkout.steps.contact',
+                                                    )}
+                                                </span>
+                                            </button>
+                                        </dd>
+                                    </div>
+                                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3">
+                                        <dt className="text-muted-foreground">
+                                            {t('checkout.steps.delivery')}
+                                        </dt>
+                                        <dd className="break-words">
+                                            <span className="block">
+                                                {data.name}
+                                            </span>
+                                            <span className="block">
+                                                {[data.line1, data.line2]
+                                                    .map((line) => line.trim())
+                                                    .filter(Boolean)
+                                                    .join(', ')}
+                                            </span>
+                                            <span className="block">
+                                                {data.postal_code} {data.city}
+                                            </span>
+                                            {hand && (
+                                                <span className="block text-muted-foreground">
+                                                    {t(
+                                                        'checkout.delivery.summary_hand',
+                                                    )}
+                                                </span>
+                                            )}
+                                        </dd>
+                                        <dd className="col-start-2 row-span-2 row-start-1 self-center">
+                                            <button
+                                                type="button"
+                                                className="font-medium underline underline-offset-4"
+                                                onClick={() => go(2)}
+                                            >
+                                                {t('checkout.change')}
+                                                <span className="sr-only">
+                                                    {' '}
+                                                    {t(
+                                                        'checkout.steps.delivery',
+                                                    )}
+                                                </span>
+                                            </button>
+                                        </dd>
+                                    </div>
+                                </dl>
+                            </StepSection>
                         )}
                     </div>
 
@@ -964,120 +1478,130 @@ export default function CheckoutPage({
 
                         <CartTotals cart={quote(summary)} handDelivery={hand} />
 
-                        <div className="flex items-start gap-3">
-                            <Checkbox
-                                id="checkout-marketing-opt-out"
-                                checked={data.marketing_opt_out}
-                                onCheckedChange={(checked) =>
-                                    setData(
-                                        'marketing_opt_out',
-                                        checked === true,
-                                    )
-                                }
-                                className="mt-0.5"
-                            />
-                            <Label
-                                htmlFor="checkout-marketing-opt-out"
-                                className="text-sm leading-relaxed font-normal"
-                            >
-                                {t('checkout.marketing_opt_out')}
-                            </Label>
-                        </div>
+                        {/* As ofertas, os termos e o "Pagar": só no 3.º passo. */}
+                        {step === 3 && (
+                            <>
+                                <div className="flex items-start gap-3">
+                                    <Checkbox
+                                        id="checkout-marketing-opt-out"
+                                        checked={data.marketing_opt_out}
+                                        onCheckedChange={(checked) =>
+                                            setData(
+                                                'marketing_opt_out',
+                                                checked === true,
+                                            )
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <Label
+                                        htmlFor="checkout-marketing-opt-out"
+                                        className="text-sm leading-relaxed font-normal"
+                                    >
+                                        {t('checkout.marketing_opt_out')}
+                                    </Label>
+                                </div>
 
-                        <div className="flex flex-col gap-1.5">
-                            <div className="flex items-start gap-3">
-                                <Checkbox
-                                    id={fieldId('terms')}
-                                    checked={data.terms}
-                                    onCheckedChange={(checked) =>
-                                        setData('terms', checked === true)
-                                    }
-                                    aria-invalid={
-                                        errors.terms ? true : undefined
-                                    }
-                                    aria-describedby={
-                                        errors.terms
-                                            ? `${fieldId('terms')}-error`
-                                            : undefined
-                                    }
-                                    className="mt-0.5"
-                                />
-                                <Label
-                                    htmlFor={fieldId('terms')}
-                                    className="block text-sm leading-snug font-normal"
-                                >
-                                    {t('checkout.terms_before')}
-                                    <a
-                                        href={url('/termos')}
-                                        target="_blank"
-                                        rel="noopener"
-                                        className="font-medium underline underline-offset-4"
-                                    >
-                                        {t('checkout.terms_link')}
-                                        <span className="sr-only">
-                                            {' '}
-                                            {t('checkout.new_tab')}
-                                        </span>
-                                    </a>
-                                    {t('checkout.terms_middle')}
-                                    <a
-                                        href={url('/envios-e-devolucoes')}
-                                        target="_blank"
-                                        rel="noopener"
-                                        className="font-medium underline underline-offset-4"
-                                    >
-                                        {t('checkout.shipping_link')}
-                                        <span className="sr-only">
-                                            {' '}
-                                            {t('checkout.new_tab')}
-                                        </span>
-                                    </a>
-                                    {t('checkout.privacy_middle')}
-                                    <a
-                                        href={url('/privacidade')}
-                                        target="_blank"
-                                        rel="noopener"
-                                        className="font-medium underline underline-offset-4"
-                                    >
-                                        {t('checkout.privacy_link')}
-                                        <span className="sr-only">
-                                            {' '}
-                                            {t('checkout.new_tab')}
-                                        </span>
-                                    </a>
-                                    {t('checkout.terms_after')}
-                                </Label>
-                            </div>
-                            <InputError
-                                id={`${fieldId('terms')}-error`}
-                                message={errors.terms}
-                            />
-                        </div>
+                                <div className="flex flex-col gap-1.5">
+                                    <div className="flex items-start gap-3">
+                                        <Checkbox
+                                            id={fieldId('terms')}
+                                            checked={data.terms}
+                                            onCheckedChange={(checked) =>
+                                                setData(
+                                                    'terms',
+                                                    checked === true,
+                                                )
+                                            }
+                                            aria-invalid={
+                                                errors.terms ? true : undefined
+                                            }
+                                            aria-describedby={
+                                                errors.terms
+                                                    ? `${fieldId('terms')}-error`
+                                                    : undefined
+                                            }
+                                            className="mt-0.5"
+                                        />
+                                        <Label
+                                            htmlFor={fieldId('terms')}
+                                            className="block text-sm leading-snug font-normal"
+                                        >
+                                            {t('checkout.terms_before')}
+                                            <a
+                                                href={url('/termos')}
+                                                target="_blank"
+                                                rel="noopener"
+                                                className="font-medium underline underline-offset-4"
+                                            >
+                                                {t('checkout.terms_link')}
+                                                <span className="sr-only">
+                                                    {' '}
+                                                    {t('checkout.new_tab')}
+                                                </span>
+                                            </a>
+                                            {t('checkout.terms_middle')}
+                                            <a
+                                                href={url(
+                                                    '/envios-e-devolucoes',
+                                                )}
+                                                target="_blank"
+                                                rel="noopener"
+                                                className="font-medium underline underline-offset-4"
+                                            >
+                                                {t('checkout.shipping_link')}
+                                                <span className="sr-only">
+                                                    {' '}
+                                                    {t('checkout.new_tab')}
+                                                </span>
+                                            </a>
+                                            {t('checkout.privacy_middle')}
+                                            <a
+                                                href={url('/privacidade')}
+                                                target="_blank"
+                                                rel="noopener"
+                                                className="font-medium underline underline-offset-4"
+                                            >
+                                                {t('checkout.privacy_link')}
+                                                <span className="sr-only">
+                                                    {' '}
+                                                    {t('checkout.new_tab')}
+                                                </span>
+                                            </a>
+                                            {t('checkout.terms_after')}
+                                        </Label>
+                                    </div>
+                                    <InputError
+                                        id={`${fieldId('terms')}-error`}
+                                        message={errors.terms}
+                                    />
+                                </div>
 
-                        <div className="flex flex-col gap-3">
-                            <InputError
-                                id={PAY_ERROR_ID}
-                                role="alert"
-                                tabIndex={-1}
-                                message={payError}
-                            />
-                            {payButton('w-full')}
-                            <p
-                                id="checkout-secure"
-                                className="text-center text-xs text-muted-foreground"
-                            >
-                                {t('checkout.secure')}
-                                {multibanco_notice !== null && (
-                                    <span className="mt-1 block">
-                                        {multibanco_notice}
-                                    </span>
-                                )}
-                            </p>
-                        </div>
+                                <div className="flex flex-col gap-3">
+                                    <InputError
+                                        id={PAY_ERROR_ID}
+                                        role="alert"
+                                        tabIndex={-1}
+                                        message={payError}
+                                    />
+                                    {payButton('w-full')}
+                                    <p
+                                        id="checkout-secure"
+                                        className="text-center text-xs text-muted-foreground"
+                                    >
+                                        {t('checkout.secure')}
+                                        {multibanco_notice !== null && (
+                                            <span className="mt-1 block">
+                                                {multibanco_notice}
+                                            </span>
+                                        )}
+                                    </p>
+                                </div>
+                            </>
+                        )}
                     </aside>
                 </div>
 
-                {/* Telemóvel: o total e o "Pagar" sempre à mão. */}
+                {/* Telemóvel: o total e o botão do passo ("Continuar" ou "Pagar") sempre à mão. */}
                 <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t border-border/60 bg-background/95 px-4 py-3 backdrop-blur md:hidden">
                     <div className="min-w-0 flex-1">
                         <p className="text-xs text-muted-foreground">
@@ -1087,7 +1611,7 @@ export default function CheckoutPage({
                             {price(quote(summary).totalCents)}
                         </p>
                     </div>
-                    {payButton('shrink-0')}
+                    {stepButton('shrink-0')}
                 </div>
             </form>
         </>

@@ -471,6 +471,22 @@ return [
         'name' => 'Nom',
         'email' => 'E-mail',
         'email_help' => 'Nous t’envoyons ici la confirmation de la commande.',
+        // O 1.o passo, com a caixa do lembrete: (a) pede-se, (b) recusa-se.
+        'email_help_opt_in' => 'Nous t’envoyons ici la confirmation de la commande et, si tu coches la case, un rappel de cette commande.',
+        'email_help_opt_out' => 'Nous t’envoyons ici la confirmation de la commande et un rappel si tu ne la termines pas.',
+        'reminder' => [
+            'opt_in' => 'Si je ne termine pas, envoyez-moi ce panier par email.',
+            'opt_in_note' => 'Un seul email, uniquement sur cette commande. Aucune inscription à une liste.',
+            'opt_out' => 'Je ne veux pas de rappel de cette commande par email.',
+        ],
+        'steps' => [
+            'label' => 'Étapes de la commande',
+            'contact' => 'Contact',
+            'delivery' => 'Livraison',
+            'payment' => 'Paiement',
+        ],
+        'continue' => 'Continuer',
+        'change' => 'Modifier',
         'phone' => 'Téléphone portable',
         'phone_help' => 'Pour le transporteur, s’il doit te joindre.',
         'nif' => 'NIF portugais',
