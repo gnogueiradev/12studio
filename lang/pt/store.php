@@ -623,6 +623,8 @@ return [
         'password_change' => 'Mudar a palavra-passe',
         'password_current_wrong' => 'A palavra-passe atual não está certa.',
         'logout' => 'Sair',
+        'hello' => 'Olá, :name',
+        'signed_in' => 'Sessão iniciada',
         'title' => 'A tua conta',
         'orders' => 'As tuas encomendas',
         'no_orders' => 'Ainda não tens encomendas ligadas a esta conta.',

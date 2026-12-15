@@ -614,6 +614,8 @@ return [
         'password_change' => 'Changer le mot de passe',
         'password_current_wrong' => 'Le mot de passe actuel n’est pas correct.',
         'logout' => 'Se déconnecter',
+        'hello' => 'Bonjour, :name',
+        'signed_in' => 'Session ouverte',
         'title' => 'Votre compte',
         'orders' => 'Vos commandes',
         'no_orders' => 'Vous n’avez pas encore de commande liée à ce compte.',

@@ -516,6 +516,22 @@ class CustomerLoginTest extends TestCase
         $this->get('/entrar')->assertInertia(fn (Assert $page) => $page->where('storefront.customer', ['name' => 'Ana Silva']));
     }
 
+    /**
+     * O menu da conta no cabecalho mostra o nome que vem daqui: com a sessao
+     * da equipa no mesmo browser, o nome e sempre o do cliente, e sem cliente
+     * a montra nao se poe a mostrar o do admin.
+     */
+    public function test_the_storefront_never_shows_the_staff_as_the_customer(): void
+    {
+        Auth::guard('web')->login(User::factory()->admin()->create(['name' => 'Chefe Admin']));
+
+        $this->get('/entrar')->assertInertia(fn (Assert $page) => $page->where('storefront.customer', null));
+
+        Auth::guard('customer')->login(User::factory()->create(['name' => 'Ana Silva']));
+
+        $this->get('/entrar')->assertInertia(fn (Assert $page) => $page->where('storefront.customer', ['name' => 'Ana Silva']));
+    }
+
     public function test_the_language_prefix_keeps_the_link_in_that_language(): void
     {
         User::factory()->create(['email' => 'ana@exemplo.pt']);

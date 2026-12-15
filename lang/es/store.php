@@ -614,6 +614,8 @@ return [
         'password_change' => 'Cambiar la contraseña',
         'password_current_wrong' => 'La contraseña actual no es correcta.',
         'logout' => 'Salir',
+        'hello' => 'Hola, :name',
+        'signed_in' => 'Sesión iniciada',
         'title' => 'Tu cuenta',
         'orders' => 'Tus pedidos',
         'no_orders' => 'Todavía no tienes pedidos vinculados a esta cuenta.',

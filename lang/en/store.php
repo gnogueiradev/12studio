@@ -614,6 +614,8 @@ return [
         'password_change' => 'Change password',
         'password_current_wrong' => 'The current password is not right.',
         'logout' => 'Sign out',
+        'hello' => 'Hi, :name',
+        'signed_in' => 'Signed in',
         'title' => 'Your account',
         'orders' => 'Your orders',
         'no_orders' => 'You have no orders linked to this account yet.',

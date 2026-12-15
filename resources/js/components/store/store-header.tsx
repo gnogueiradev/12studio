@@ -129,9 +129,7 @@ export function StoreHeader({
 
                     {storefront?.shop && (
                         <>
-                            <AccountButton
-                                signedIn={storefront.customer !== null}
-                            />
+                            <AccountButton customer={storefront.customer} />
                             <CartButton count={storefront.cartCount} />
                         </>
                     )}

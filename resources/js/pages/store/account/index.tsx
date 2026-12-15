@@ -103,7 +103,7 @@ export default function AccountIndex({
                 <section aria-labelledby="account-orders">
                     <h2
                         id="account-orders"
-                        className="mb-4 text-lg font-semibold"
+                        className="mb-4 scroll-mt-24 text-lg font-semibold"
                     >
                         {t('account.orders')}
                     </h2>
@@ -160,7 +160,7 @@ export default function AccountIndex({
                 <section aria-labelledby="account-details">
                     <h2
                         id="account-details"
-                        className="mb-2 text-lg font-semibold"
+                        className="mb-2 scroll-mt-24 text-lg font-semibold"
                     >
                         {t('account.details_title')}
                     </h2>
