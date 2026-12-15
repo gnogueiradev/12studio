@@ -105,6 +105,10 @@ $storefront = function (): void {
         Route::post('finalizar/codigo', [CheckoutController::class, 'promo'])
             ->middleware(['throttle:cart', 'throttle:promo'])
             ->name('store.checkout.promo');
+        // O 1.o passo: grava o email no carrinho (e a caixa do lembrete).
+        Route::post('finalizar/email', [CheckoutController::class, 'email'])
+            ->middleware(['throttle:checkout-email', 'throttle:cart'])
+            ->name('store.checkout.email');
         Route::post('finalizar/pagar', [CheckoutController::class, 'pay'])
             ->middleware('throttle:checkout')
             ->name('store.checkout.pay');

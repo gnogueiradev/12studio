@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Store;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Shop\SaveCheckoutEmailRequest;
 use App\Http\Requests\Shop\StartCheckoutRequest;
 use App\Marketing\CampaignOrigin;
 use App\Marketing\MetaPixel;
 use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\User;
+use App\Shop\CartEmail;
 use App\Shop\CartPresenter;
 use App\Shop\CartService;
 use App\Shop\CheckoutService;
@@ -17,6 +19,7 @@ use App\Shop\HandDelivery;
 use App\Shop\MultibancoPolicy;
 use App\Shop\PromoEmailProbes;
 use App\Shop\Quote;
+use App\Shop\ReminderOffer;
 use App\Store\Seo;
 use App\Stripe\StripeException;
 use App\Support\ClientIp;
@@ -41,6 +44,8 @@ class CheckoutController extends Controller
         private PromoEmailProbes $probes,
         private MultibancoPolicy $multibanco,
         private HandDelivery $handDelivery,
+        private CartEmail $emails,
+        private ReminderOffer $reminders,
     ) {}
 
     public function show(Request $request): SymfonyResponse
@@ -54,6 +59,7 @@ class CheckoutController extends Controller
         }
 
         $account = Auth::guard('customer')->user();
+        $emailGiven = $this->emailGiven($request, $current, $account);
 
         $response = Inertia::render('store/checkout', [
             'cart' => $cart,
@@ -64,6 +70,9 @@ class CheckoutController extends Controller
                 : ($current === null ? null : $this->lastCustomer($current)),
             'account' => $account === null ? null : ['email' => $account->email],
             'marketing_opt_out' => $account?->marketing_opt_out_at !== null,
+            // O 1.o passo: o email ja dado nesta sessao e a caixa do lembrete.
+            'email_given' => $emailGiven,
+            'reminder' => $this->reminders->for($current, $account, $emailGiven),
             // O "Moras fora de Portugal?" (ShippingAbroadController).
             'countries' => Countries::options(app()->getLocale()),
             // A entrega em mao em Gaia, ou null se esta desligada. O correio
@@ -95,6 +104,80 @@ class CheckoutController extends Controller
         $response->headers->set('Cache-Control', 'no-store, private');
 
         return $response;
+    }
+
+    /**
+     * O email do 1.o passo: o da conta; senao o do carrinho, so se foi esta
+     * sessao que o deu (o cookie do carrinho dura 60 dias e o email de uma
+     * pessoa nao se mostra a quem abrir o /finalizar noutro browser).
+     */
+    private function emailGiven(Request $request, ?Cart $cart, ?User $account): ?string
+    {
+        if ($account !== null) {
+            return $account->email;
+        }
+
+        if ($cart === null || $cart->email === null || $request->session()->get('checkout.email_cart') !== $cart->id) {
+            return null;
+        }
+
+        return $cart->email;
+    }
+
+    /**
+     * O 1.o passo: grava o email no carrinho (e o consentimento do lembrete).
+     * A resposta e a mesma seja quem for o email, e passado qualquer teto o
+     * passo continua sem gravar e sem erro: nao diz se o email e conhecido.
+     */
+    public function email(SaveCheckoutEmailRequest $request): RedirectResponse
+    {
+        $cart = $this->carts->fromRequest($request) ?? abort(404);
+
+        $account = Auth::guard('customer')->user();
+        // Com sessao, o email e sempre o da conta (e e provado).
+        $email = $account !== null ? $account->email : (string) $request->validated('email');
+        $saved = false;
+
+        if (Auth::guard('web')->user()?->isStaff() !== true) {
+            // Com codigo, o email tambem diz se ja o usou: o mesmo teto do /finalizar/codigo.
+            if ($cart->promo_code === null || $this->probes->allow($request, $cart->id, $email)) {
+                $saved = $this->save($cart, $email, $request->boolean('reminder'), $account);
+            }
+        }
+
+        if ($saved) {
+            $request->session()->put('checkout.email_cart', $cart->id);
+        }
+
+        Inertia::flash('cart', CartPresenter::make($cart, $saved ? $email : null));
+
+        return back();
+    }
+
+    private function save(Cart $cart, string $email, bool $ticked, ?User $account): bool
+    {
+        $locale = app()->getLocale();
+        $offer = $this->reminders->for($cart, $account);
+
+        // Sem a caixa a mostra, nada se pede nem se recusa.
+        if (! $offer['offered']) {
+            return $this->emails->remember($cart, $email, false, $locale, $account !== null);
+        }
+
+        if ($offer['mode'] === 'opt_in') {
+            return $this->emails->remember($cart, $email, $ticked, $locale, $account !== null);
+        }
+
+        // opt_out: marcar e RECUSAR. Desmarcar uma recusa anterior volta a
+        // linha em vigor para `granted`, que fecha a recusa.
+        $wasRefused = $this->emails->refused($cart, $email);
+        $saved = $this->emails->remember($cart, $email, $wasRefused && ! $ticked, $locale, $account !== null);
+
+        if ($saved && $ticked) {
+            $this->emails->refuse($cart, $email, $locale);
+        }
+
+        return $saved;
     }
 
     /**

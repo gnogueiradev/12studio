@@ -337,6 +337,14 @@ class AppServiceProvider extends ServiceProvider
         // O cadeado do login (/acesso/<segredo>): adivinhar o segredo.
         RateLimiter::for('login-gate', fn (Request $request): Limit => Limit::perMinute(10)->by('login-gate:'.ClientIp::key($request)));
 
+        // O 1.o passo do /finalizar grava um email no carrinho. Barato, mas e
+        // por onde se experimentam emails: 20 por minuto e 100 por dia por IP.
+        RateLimiter::for('checkout-email', fn (Request $request): array => [
+            Limit::perMinute(20)->by('checkout-email:'.ClientIp::key($request)),
+            Limit::perDay(100)->by('checkout-email:day:'.ClientIp::key($request)),
+            ...$this->wide($request, 'checkout-email', perMinute: 80, perDay: 400),
+        ]);
+
         // O "Pagar": cada um abre uma sessao no Stripe. Dez por minuto por IP
         // chegam para quem se engana nos dados, nao para um robo; 60 por dia
         // chegam para uma casa inteira atras do mesmo IP.
