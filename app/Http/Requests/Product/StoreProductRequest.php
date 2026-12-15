@@ -4,6 +4,7 @@ namespace App\Http\Requests\Product;
 
 use App\Models\Product;
 use App\Rules\MaxMegapixels;
+use App\Shop\Personalization\PersonalizationSchema;
 use App\Support\ColorMaterialMatrix;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -64,6 +65,52 @@ class StoreProductRequest extends FormRequest
                 $this->merge([$field => $value === '' ? null : ($field === 'market_price' ? str_replace(',', '.', $value) : $value)]);
             }
         }
+
+        $this->prepareForPersonalization();
+    }
+
+    /**
+     * A sobretaxa de personalizacao tem a mesma virgula colada e o mesmo "vazio
+     * e null" do preco de mercado. Os rotulos e os valores das opcoes aparam-se
+     * aqui: o MCP nao passa pelo TrimStrings, e "A" e "A " passariam a
+     * validacao para depois colapsarem no normalize().
+     */
+    private function prepareForPersonalization(): void
+    {
+        $surcharge = $this->input('personalization_surcharge');
+
+        if (is_string($surcharge)) {
+            $surcharge = trim($surcharge);
+            $this->merge(['personalization_surcharge' => $surcharge === '' ? null : str_replace(',', '.', $surcharge)]);
+        }
+
+        $fields = $this->input('personalization_fields');
+
+        if (! is_array($fields)) {
+            return;
+        }
+
+        foreach ($fields as $i => $field) {
+            if (! is_array($field)) {
+                continue;
+            }
+
+            if (is_string($field['label'] ?? null)) {
+                $fields[$i]['label'] = trim($field['label']);
+            }
+
+            if (! is_array($field['options'] ?? null)) {
+                continue;
+            }
+
+            foreach ($field['options'] as $j => $option) {
+                if (is_array($option) && is_string($option['value'] ?? null)) {
+                    $fields[$i]['options'][$j]['value'] = trim($option['value']);
+                }
+            }
+        }
+
+        $this->merge(['personalization_fields' => $fields]);
     }
 
     /**
@@ -98,6 +145,9 @@ class StoreProductRequest extends FormRequest
             // referencia, e a calculadora fica so com as regras de custo.
             'market_price' => ['nullable', 'numeric', 'min:0', 'max:99999.99'],
             'market_price_source' => ['nullable', 'string', 'max:255'],
+            // Os campos que o cliente preenche e a sobretaxa (em euros, como
+            // os precos). As regras vivem no PersonalizationSchema.
+            ...PersonalizationSchema::rules(),
             ...$this->variantRules(),
             ...$this->imageRules(),
         ];
@@ -196,6 +246,7 @@ class StoreProductRequest extends FormRequest
                 }
             },
             $this->matrixHasSomethingToPrint(...),
+            fn (Validator $validator) => PersonalizationSchema::after($validator, $this->all()),
         ];
     }
 
@@ -272,6 +323,13 @@ class StoreProductRequest extends FormRequest
             'vat_rate' => 'IVA',
             'market_price' => 'preço de mercado',
             'market_price_source' => 'fonte do preço de mercado',
+            'personalization_fields' => 'campos de personalização',
+            'personalization_fields.*.label' => 'rótulo',
+            'personalization_fields.*.type' => 'tipo',
+            'personalization_fields.*.maxLength' => 'limite de caracteres',
+            'personalization_fields.*.options' => 'opções',
+            'personalization_fields.*.options.*.value' => 'opção',
+            'personalization_surcharge' => 'sobretaxa',
             'tags' => 'etiquetas',
             'images' => 'fotografias',
             'images.*' => 'fotografia',

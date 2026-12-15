@@ -818,6 +818,150 @@ class ProductCrudTest extends TestCase
     }
 
     /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function personalizationPayload(): array
+    {
+        return [
+            ['label' => 'Nome', 'type' => 'text', 'required' => true, 'maxLength' => 12],
+            ['label' => 'Letra', 'type' => 'choice', 'options' => [['value' => 'A'], ['value' => 'B']]],
+        ];
+    }
+
+    public function test_it_saves_personalization_fields_and_surcharge(): void
+    {
+        $product = Product::factory()->create();
+
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => $this->personalizationPayload(),
+            'personalization_surcharge' => '3,00',
+        ])->assertSessionHasNoErrors();
+
+        $product->refresh();
+        $this->assertSame(300, $product->personalization_surcharge_cents);
+        $this->assertSame(['nome', 'letra'], array_column($product->personalization_fields, 'key'));
+
+        // O formulario volta a mostra-los, com a sobretaxa em euros.
+        $this->actingAs($this->admin)
+            ->get(route('admin.produtos.edit', $product))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('editing.product.personalizationSurcharge', '3.00')
+                ->where('editing.product.personalizationFields.0.key', 'nome')
+                ->where('editing.product.personalizationFields.1.options.1.value', 'B'));
+    }
+
+    public function test_it_keeps_personalization_when_the_request_omits_it(): void
+    {
+        $product = Product::factory()->create();
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => $this->personalizationPayload(),
+            'personalization_surcharge' => '3',
+        ])->assertSessionHasNoErrors();
+        $before = $product->refresh()->personalization_fields;
+
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'name' => 'Outro nome',
+        ])->assertSessionHasNoErrors();
+
+        $product->refresh();
+        $this->assertSame($before, $product->personalization_fields);
+        $this->assertSame(300, $product->personalization_surcharge_cents);
+    }
+
+    public function test_it_clears_personalization_with_an_empty_list(): void
+    {
+        $product = Product::factory()->create();
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => $this->personalizationPayload(),
+            'personalization_surcharge' => '3',
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => [],
+            'personalization_surcharge' => '',
+        ])->assertSessionHasNoErrors();
+
+        $product->refresh();
+        $this->assertSame([], $product->personalization_fields);
+        $this->assertNull($product->personalization_surcharge_cents);
+    }
+
+    public function test_it_drops_the_surcharge_when_only_notes_remain(): void
+    {
+        $product = Product::factory()->create();
+
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => [['label' => 'Aviso', 'type' => 'note']],
+            'personalization_surcharge' => '0',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertNull($product->refresh()->personalization_surcharge_cents);
+    }
+
+    public function test_it_rejects_a_personalization_choice_field_without_options(): void
+    {
+        $product = Product::factory()->create();
+
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => [['label' => 'Cor', 'type' => 'choice']],
+        ])->assertSessionHasErrors('personalization_fields.0.options');
+
+        $this->assertNull($product->refresh()->personalization_fields);
+    }
+
+    public function test_it_rejects_personalization_options_that_only_differ_by_spaces(): void
+    {
+        $product = Product::factory()->create();
+
+        // O MCP nao passa pelo TrimStrings: "A" e "A " colapsariam no normalize.
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => [
+                ['label' => '  Letra ', 'type' => 'choice', 'options' => [['value' => 'A'], ['value' => 'A ']]],
+            ],
+        ])->assertSessionHasErrors('personalization_fields.0.options.1.value');
+
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => [
+                ['label' => 'Letra', 'type' => 'choice', 'options' => [['value' => 'A'], ['value' => '   ']]],
+            ],
+        ])->assertSessionHasErrors('personalization_fields.0.options.1.value');
+    }
+
+    public function test_personalization_errors_read_in_portuguese(): void
+    {
+        $product = Product::factory()->create();
+
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => [['label' => 'Cor', 'type' => 'choice']],
+            'personalization_surcharge' => '99',
+        ]);
+
+        $errors = data_get(session('errors'), 'default.messages', []);
+        $this->assertStringContainsString('opções', $errors['personalization_fields.0.options'][0]);
+        $this->assertStringContainsString('sobretaxa', $errors['personalization_surcharge'][0]);
+
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => [['label' => 'Aviso', 'type' => 'note']],
+            'personalization_surcharge' => '2',
+        ]);
+
+        $message = data_get(session('errors'), 'default.messages', [])['personalization_surcharge'][0];
+        $this->assertStringContainsString('sobretaxa', $message);
+        $this->assertStringNotContainsString('personalization_surcharge', $message);
+    }
+
+    /**
      * Aditiva e reversivel: o down() tira as duas colunas e nada mais. E o
      * plano de rollback do PR.
      */

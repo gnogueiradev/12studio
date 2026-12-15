@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Etsy\EtsyHooks;
 use App\Models\Product;
 use App\Models\Tag;
+use App\Shop\Personalization\PersonalizationSchema;
 use App\Support\ColorMaterialMatrix;
 use App\Support\Money;
 use App\Support\Slug;
@@ -40,6 +41,7 @@ class ProductService
             $variants = $this->pullVariantSeed($data);
             $data = $this->sanitizeDescription($data);
             $data = $this->marketPriceToCents($data);
+            $data = $this->personalizationToColumns($data, null);
 
             $data['slug'] = Slug::unique(
                 Product::class,
@@ -65,6 +67,7 @@ class ProductService
             $tags = $this->pullTags($data);
             $data = $this->sanitizeDescription($data);
             $data = $this->marketPriceToCents($data);
+            $data = $this->personalizationToColumns($data, $product);
 
             // O slug e um URL que ja pode estar partilhado: so mexe quando o
             // pedido o traz. O formulario manda sempre o atual (ou vazio, para
@@ -113,6 +116,37 @@ class ProductService
         // Zero e "sem referencia", como na calculadora: gravado como 0 aparecia
         // no formulario e no MCP como 0,00 EUR sem contar para nada.
         $data['market_price_cents'] = $cents > 0 ? $cents : null;
+
+        return $data;
+    }
+
+    /**
+     * Os campos de personalizacao chegam como lista e a sobretaxa em euros;
+     * gravam-se normalizados e em centimos. So mexe nas colunas quando o pedido
+     * traz `personalization_fields` (o MCP manda apenas o que muda). A sobretaxa
+     * so existe com pelo menos um campo que nao seja uma nota: sem ele, null.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function personalizationToColumns(array $data, ?Product $product): array
+    {
+        $surcharge = $data['personalization_surcharge'] ?? null;
+        unset($data['personalization_surcharge']);
+
+        if (! array_key_exists('personalization_fields', $data)) {
+            return $data;
+        }
+
+        $fields = PersonalizationSchema::normalize(
+            (array) $data['personalization_fields'],
+            $product?->personalization_fields ?? [],
+        );
+        $data['personalization_fields'] = $fields;
+
+        $charged = array_filter($fields, fn (array $field): bool => $field['type'] !== 'note') !== [];
+        $cents = $charged && $surcharge !== null && $surcharge !== '' ? Money::fromDecimal((string) $surcharge) : 0;
+        $data['personalization_surcharge_cents'] = $cents > 0 ? $cents : null;
 
         return $data;
     }

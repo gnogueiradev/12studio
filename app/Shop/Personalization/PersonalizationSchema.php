@@ -66,7 +66,7 @@ final class PersonalizationSchema
             $key = $field['key'] ?? null;
             if (is_string($key) && $key !== '') {
                 if (isset($seen[$key])) {
-                    $v->errors()->add("personalization_fields.{$i}.key", trans('validation.distinct', ['attribute' => 'key']));
+                    $v->errors()->add("personalization_fields.{$i}.key", trans('validation.distinct', ['attribute' => 'chave']));
                 }
                 $seen[$key] = true;
             }
@@ -79,7 +79,7 @@ final class PersonalizationSchema
                         continue;
                     }
                     if (isset($values[$value])) {
-                        $v->errors()->add("personalization_fields.{$i}.options.{$j}.value", trans('validation.distinct', ['attribute' => 'value']));
+                        $v->errors()->add("personalization_fields.{$i}.options.{$j}.value", trans('validation.distinct', ['attribute' => 'opção']));
                     }
                     $values[$value] = true;
                 }
@@ -88,7 +88,7 @@ final class PersonalizationSchema
 
         $surcharge = $input['personalization_surcharge'] ?? null;
         if (is_numeric($surcharge) && (float) $surcharge > 0 && $types !== [] && array_unique($types) === ['note']) {
-            $v->errors()->add('personalization_surcharge', trans('validation.prohibited', ['attribute' => 'personalization_surcharge']));
+            $v->errors()->add('personalization_surcharge', trans('validation.prohibited', ['attribute' => 'sobretaxa']));
         }
     }
 

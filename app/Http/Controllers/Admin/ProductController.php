@@ -17,6 +17,7 @@ use App\Services\PricingSettings;
 use App\Services\ProductService;
 use App\Services\TagService;
 use App\Services\TranslationService;
+use App\Shop\Personalization\PersonalizationSchema;
 use App\Support\ColorOptions;
 use App\Support\MaterialOptions;
 use App\Support\Micros;
@@ -269,6 +270,12 @@ class ProductController extends Controller
                     ? null
                     : Money::toDecimal($product->market_price_cents),
                 'marketPriceSource' => $product->market_price_source,
+                // Os campos completos (com traducoes) e a sobretaxa em euros;
+                // '' quando nao ha, para o input controlado.
+                'personalizationFields' => PersonalizationSchema::fields($product),
+                'personalizationSurcharge' => $product->personalization_surcharge_cents === null
+                    ? ''
+                    : Money::toDecimal($product->personalization_surcharge_cents),
             ],
             'images' => $this->imageRows($product),
             'variants' => $this->variantRows($product),
