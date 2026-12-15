@@ -46,7 +46,7 @@ type CartRow = {
     multibanco: boolean;
     paymentFailed: boolean;
     reminder: {
-        status: 'sent' | 'queued' | 'skipped' | 'none' | 'off';
+        status: 'sent' | 'queued' | 'skipped' | 'none' | 'off' | 'unreachable';
         at: string | null;
         reason: string | null;
     };
@@ -106,6 +106,8 @@ function reminderText(reminder: CartRow['reminder']): string {
                 : `Não saiu: ${label(SKIP_REASONS, reminder.reason)}`;
         case 'off':
             return 'automação desligada';
+        case 'unreachable':
+            return 'sem email para avisar';
         default:
             return 'ainda não';
     }
@@ -150,7 +152,10 @@ export default function AbandonedCarts({
             key: 'who',
             header: 'Quem',
             cell: (row) => {
-                const shown = row.name ?? row.email ?? 'Sem nome';
+                const shown =
+                    row.name ??
+                    row.email ??
+                    (row.userId === null ? 'Visitante sem conta' : 'Sem nome');
 
                 return (
                     <div>
@@ -335,7 +340,7 @@ export default function AbandonedCarts({
                     <StatCard
                         label="Sem email"
                         value={String(summary.anonymousCount)}
-                        hint="Visitantes sem conta: não dá para os contactar."
+                        hint="Visitantes sem conta: estão na lista, mas não dá para os contactar."
                     />
                     <div className="flex items-start justify-end">
                         <Select

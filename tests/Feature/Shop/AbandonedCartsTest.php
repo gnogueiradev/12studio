@@ -431,13 +431,45 @@ class AbandonedCartsTest extends TestCase
         $old->forceFill(['updated_at' => $this->now->subDays(40)])->saveQuietly();
 
         $summary = AbandonedCarts::summary(30, $this->now);
+        $anonymousCents = app(CartQuoter::class)->quote($anonymous->fresh(), null)->totalCents;
 
+        // O visitante sem conta conta como linha (e o valor dele com ela).
         $this->assertSame([
-            'abandonedCount' => 2,
-            'abandonedCents' => 5000,
+            'abandonedCount' => 3,
+            'abandonedCents' => 5000 + $anonymousCents,
             'recoveredCount' => 1,
             'recoveredCents' => 4200,
             'anonymousCount' => 1,
         ], $summary);
+    }
+
+    public function test_carts_of_visitors_without_an_account_show_as_rows_that_cannot_be_reminded(): void
+    {
+        $visitor = Cart::factory()->create();
+        CartItem::factory()->for($visitor)->create();
+        $visitor->forceFill(['updated_at' => $this->now->subMinutes(150)])->saveQuietly();
+
+        // Ainda a mexer (menos de uma hora) e vazio: nao entram.
+        $fresh = Cart::factory()->create();
+        CartItem::factory()->for($fresh)->create();
+        $fresh->forceFill(['updated_at' => $this->now->subMinutes(20)])->saveQuietly();
+        Cart::factory()->create()->forceFill(['updated_at' => $this->now->subHours(2)])->saveQuietly();
+
+        // Passou a checkout depois da ultima mudanca: conta o checkout, nao o carrinho.
+        $paying = Cart::factory()->create();
+        CartItem::factory()->for($paying)->create();
+        $paying->forceFill(['updated_at' => $this->now->subHours(3)])->saveQuietly();
+        $this->checkout('ana@x.pt', ['cart_id' => $paying->id, 'created_at' => $this->now->subHours(2)]);
+
+        $rows = AbandonedCarts::rows('abandoned', 30, $this->now);
+
+        $this->assertSame([['checkout', 'ana@x.pt'], ['cart', null]], $rows->map(fn ($row) => [$row->source, $row->email])->all());
+        $row = $rows->firstWhere('source', 'cart');
+        $this->assertSame($visitor->id, $row->id);
+        $this->assertNull($row->userId);
+        $this->assertNull($row->name);
+        $this->assertSame('unreachable', $row->reminder['status']);
+        $this->assertCount(1, $row->lines);
+        $this->assertNotNull($row->valueCents);
     }
 }
