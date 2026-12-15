@@ -86,9 +86,9 @@ class MetaPixelTest extends TestCase
         return $cart;
     }
 
-    private function pay(Cart $cart): Checkout
+    private function pay(Cart $cart, string $fbp = self::FBP): Checkout
     {
-        $this->withUnencryptedCookie('_fbp', self::FBP)
+        $this->withUnencryptedCookie('_fbp', $fbp)
             ->withCookie((string) config('shop.cart.cookie'), $cart->token)
             ->withHeader('User-Agent', 'Mozilla/5.0 (Teste)')
             ->from('/finalizar')
@@ -216,8 +216,7 @@ class MetaPixelTest extends TestCase
         $this->enablePixel();
 
         $checkout = $this->withConsent([CookieConsent::MARKETING])
-            ->withUnencryptedCookie('_fbp', 'fb.1.<script>')
-            ->pay($this->cartWith());
+            ->pay($this->cartWith(), fbp: 'fb.1.<script>');
 
         $this->assertIsArray($checkout->meta_signals);
         $this->assertArrayHasKey('fbp', $checkout->meta_signals);
@@ -243,6 +242,9 @@ class MetaPixelTest extends TestCase
         $checkout = $this->withConsent([CookieConsent::MARKETING])->pay($this->cartWith());
         $this->paid($checkout)->assertNoContent();
 
-        Http::assertSentCount(1);
+        // So os pedidos a Meta: o fakeStripe() tambem passa pelo Http::fake.
+        $this->assertCount(1, Http::recorded(
+            fn (HttpRequest $request): bool => str_starts_with($request->url(), 'https://graph.facebook.com/'),
+        ));
     }
 }
