@@ -72,7 +72,8 @@ export type Storefront = {
 };
 
 /** Uma categoria opcional do aviso de cookies; as necessárias não se escolhem. */
-export type CookieCategory = 'media' | 'personalization' | 'marketing';
+export type CookieCategory =
+    'media' | 'personalization' | 'marketing' | 'statistics';
 
 export type CookieConsentState = {
     /** O visitante já escolheu (e viu todas as categorias de hoje). */
