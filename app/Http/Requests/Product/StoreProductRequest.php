@@ -246,7 +246,7 @@ class StoreProductRequest extends FormRequest
                 }
             },
             $this->matrixHasSomethingToPrint(...),
-            fn (Validator $validator) => PersonalizationSchema::after($validator, $this->all()),
+            fn (Validator $validator) => PersonalizationSchema::after($validator, $this->all(), $this->route('product') instanceof Product ? $this->route('product') : null),
         ];
     }
 

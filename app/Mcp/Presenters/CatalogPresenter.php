@@ -6,6 +6,7 @@ use App\Mcp\McpFormat;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\Variant;
+use App\Shop\Personalization\PersonalizationSchema;
 
 /**
  * Produtos e variantes no formato do MCP. Um sitio so, para que a listagem,
@@ -63,7 +64,7 @@ final class CatalogPresenter
             'production_time_days' => $product->production_time_days,
             'allow_backorder' => $product->allow_backorder,
             'max_open_production_qty' => $product->max_open_production_qty,
-            'personalization_fields' => $product->personalization_fields ?? [],
+            'personalization_fields' => PersonalizationSchema::fields($product),
             'personalization_surcharge' => McpFormat::moneyOrNull($product->personalization_surcharge_cents),
             // A referencia de mercado, com IVA, e de onde veio. Sobe o
             // Recomendado e o Premium sugeridos; o Minimo nunca.

@@ -131,10 +131,19 @@ class ProductService
      */
     private function personalizationToColumns(array $data, ?Product $product): array
     {
+        $hasSurcharge = array_key_exists('personalization_surcharge', $data);
         $surcharge = $data['personalization_surcharge'] ?? null;
         unset($data['personalization_surcharge']);
 
         if (! array_key_exists('personalization_fields', $data)) {
+            // Sobretaxa sozinha (o MCP manda so o que muda): aplica-se aos
+            // campos gravados; sem nenhum que nao seja nota, fica null.
+            if ($hasSurcharge) {
+                $charged = $product !== null
+                    && array_filter(PersonalizationSchema::fields($product), fn (array $field): bool => $field['type'] !== 'note') !== [];
+                $data['personalization_surcharge_cents'] = $this->surchargeCents($charged, $surcharge);
+            }
+
             return $data;
         }
 
@@ -145,10 +154,16 @@ class ProductService
         $data['personalization_fields'] = $fields;
 
         $charged = array_filter($fields, fn (array $field): bool => $field['type'] !== 'note') !== [];
-        $cents = $charged && $surcharge !== null && $surcharge !== '' ? Money::fromDecimal((string) $surcharge) : 0;
-        $data['personalization_surcharge_cents'] = $cents > 0 ? $cents : null;
+        $data['personalization_surcharge_cents'] = $this->surchargeCents($charged, $surcharge);
 
         return $data;
+    }
+
+    private function surchargeCents(bool $charged, mixed $surcharge): ?int
+    {
+        $cents = $charged && $surcharge !== null && $surcharge !== '' ? Money::fromDecimal((string) $surcharge) : 0;
+
+        return $cents > 0 ? $cents : null;
     }
 
     /**

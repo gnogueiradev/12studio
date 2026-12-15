@@ -9,6 +9,7 @@ use App\Mcp\Tools\WriteTool;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\ProductService;
+use App\Shop\Personalization\PersonalizationSchema;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -20,7 +21,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
 #[Name('product_create')]
 #[Title('Criar produto')]
-#[Description('Cria um produto novo, por omissão como rascunho (draft) — só fica à venda se pedires status "active". Opcionalmente gera logo as variantes a partir de cores × materiais × tamanhos, todas com os mesmos preços; as combinações cor/material que não existem no catálogo ficam de fora. As variantes nascem com stock 0 (usa stock_adjust depois). Preços em euros, IVA incluído. Sem fotografias: essas adicionam-se no backoffice.')]
+#[Description('Cria um produto novo, por omissão como rascunho (draft) — só fica à venda se pedires status "active". Opcionalmente gera logo as variantes a partir de cores × materiais × tamanhos, todas com os mesmos preços; as combinações cor/material que não existem no catálogo ficam de fora. As variantes nascem com stock 0 (usa stock_adjust depois). Preços em euros, IVA incluído. Pode já trazer os campos de personalização (nome na peça, escolha de cor…) e a sobretaxa. Sem fotografias: essas adicionam-se no backoffice.')]
 #[IsDestructive(false)]
 class ProductCreateTool extends WriteTool
 {
@@ -43,6 +44,18 @@ class ProductCreateTool extends WriteTool
             'fulfillment_mode' => $schema->string()->enum(Product::FULFILLMENT_MODES)->description('in_stock (por omissão), made_to_order ou custom.'),
             'production_time_days' => $schema->integer()->min(0)->max(60)->description('Dias de produção (feito por encomenda).'),
             'allow_backorder' => $schema->boolean()->description('Aceitar encomendas sem stock.'),
+            'personalization_fields' => $schema->array()->items($schema->object([
+                'key' => $schema->string()->max(60)->description('Identificador do campo. Não mandes: nasce do rótulo e nunca muda.'),
+                'label' => $schema->string()->min(1)->max(60)->required()->description('O que o cliente vê, ex. "Nome na peça".'),
+                'type' => $schema->string()->enum(PersonalizationSchema::TYPES)->required()->description('text, number, choice (lista de opções) ou note (aviso sem resposta).'),
+                'required' => $schema->boolean()->description('O cliente tem de preencher.'),
+                'maxLength' => $schema->integer()->min(1)->max(200)->description('Máximo de caracteres (text: 40 por omissão; note: 200).'),
+                'options' => $schema->array()->items($schema->object([
+                    'value' => $schema->string()->min(1)->max(60)->required(),
+                ]))->min(2)->max(20)->description('Só para choice: 2 a 20 opções.'),
+            ]))->max(5)->description('Campos que o cliente preenche antes de comprar (até 5).'),
+            'personalization_surcharge' => $schema->string()
+                ->description('Sobretaxa em euros COM IVA (0 a 50), ex. "3,50", somada ao preço quando o cliente preenche algum campo (as notas não contam). Só com pelo menos um campo que não seja note. "" tira-a.'),
             'variants' => $schema->object([
                 'color_ids' => $schema->array()->items($schema->integer())->description('Cores (ver colors_list).'),
                 'material_ids' => $schema->array()->items($schema->integer())->description('Materiais (ver materials_list).'),

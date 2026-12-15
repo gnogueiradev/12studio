@@ -48,9 +48,12 @@ final class PersonalizationSchema
      * justifiquem, chaves enviadas repetidas e opcoes repetidas dentro de
      * cada campo (o `distinct` do Laravel compararia entre campos).
      *
+     * Sem `personalization_fields` no pedido, a sobretaxa valida-se contra os
+     * campos gravados do produto que se esta a editar.
+     *
      * @param  array<string, mixed>  $input
      */
-    public static function after(Validator $v, array $input): void
+    public static function after(Validator $v, array $input, ?Product $stored = null): void
     {
         $fields = is_array($input['personalization_fields'] ?? null) ? $input['personalization_fields'] : [];
         $types = [];
@@ -87,7 +90,19 @@ final class PersonalizationSchema
         }
 
         $surcharge = $input['personalization_surcharge'] ?? null;
-        if (is_numeric($surcharge) && (float) $surcharge > 0 && $types !== [] && array_unique($types) === ['note']) {
+        if (! is_numeric($surcharge) || (float) $surcharge <= 0) {
+            return;
+        }
+
+        if (! array_key_exists('personalization_fields', $input)) {
+            if ($stored !== null && array_filter(self::fields($stored), fn (array $f): bool => $f['type'] !== 'note') === []) {
+                $v->errors()->add('personalization_surcharge', 'A sobretaxa só se aplica a produtos com pelo menos um campo de personalização que não seja uma nota. Define primeiro os campos.');
+            }
+
+            return;
+        }
+
+        if ($types !== [] && array_unique($types) === ['note']) {
             $v->errors()->add('personalization_surcharge', trans('validation.prohibited', ['attribute' => 'sobretaxa']));
         }
     }
