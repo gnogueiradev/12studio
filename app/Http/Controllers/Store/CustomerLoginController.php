@@ -11,6 +11,7 @@ use App\Customers\LoginLinkBrowser;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Store\Concerns\PrivateAccountPages;
 use App\Models\User;
+use App\Shop\CartCookie;
 use App\Store\Seo;
 use App\Support\LocalizedUrl;
 use App\Support\SafeReturnPath;
@@ -189,6 +190,7 @@ class CustomerLoginController extends Controller
     {
         Auth::guard('customer')->logout();
         $request->session()->regenerateToken();
+        CartCookie::forget($request);
         // As paginas da conta (moradas, encomendas) ficavam no historico do
         // browser: o "voltar" num computador partilhado mostrava-as depois
         // de sair (revisao de seguranca de 2026-12-10).
