@@ -16,7 +16,11 @@ export function OrderStatus({
 
     return (
         <span className="inline-flex rounded-full border border-border px-2.5 py-0.5 text-xs font-medium">
-            {t(hand ? `account.status_hand.${status}` : `account.status.${status}`)}
+            {t(
+                hand
+                    ? `account.status_hand.${status}`
+                    : `account.status.${status}`,
+            )}
         </span>
     );
 }
