@@ -59,6 +59,17 @@ class CartTest extends TestCase
         return (array) session('inertia.flash_data.cart');
     }
 
+    public function test_the_cart_mentions_hand_delivery_when_on(): void
+    {
+        app(SettingService::class)->set(StoreSettings::KEY_HAND_DELIVERY, ['enabled' => false, 'postal_codes' => ['4400']]);
+        $this->get('/carrinho')
+            ->assertInertia(fn (Assert $page) => $page->where('handDeliveryOn', false));
+
+        app(SettingService::class)->set(StoreSettings::KEY_HAND_DELIVERY, ['enabled' => true, 'postal_codes' => ['4400']]);
+        $this->get('/carrinho')
+            ->assertInertia(fn (Assert $page) => $page->where('handDeliveryOn', true));
+    }
+
     public function test_with_the_shop_off_the_cart_does_not_exist(): void
     {
         $this->mode('off');

@@ -12,14 +12,24 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { coversPostalCode } from '@/lib/hand-delivery';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import type { CartData, CartLine, CheckoutFormData } from '@/types/shop';
+import type {
+    CartData,
+    CartLine,
+    CheckoutFormData,
+    ContactPreference,
+    HandDeliveryData,
+} from '@/types/shop';
 
 type Field = Exclude<
     keyof CheckoutFormData,
-    'expected_total_cents' | 'expected_gift_variant_id'
+    | 'expected_total_cents'
+    | 'expected_gift_variant_id'
+    | 'delivery'
+    | 'contact_preference'
 >;
 
 /** Só para decidir quando vale a pena confirmar o código; quem valida é o servidor. */
@@ -29,6 +39,9 @@ const fieldId = (name: Field) => `checkout-${name}`;
 
 const PROMO_ERROR_ID = 'checkout-promo-error';
 const PAY_ERROR_ID = 'checkout-pay-error';
+const DELIVERY_ERROR_ID = 'checkout-delivery-error';
+
+const CONTACT_OPTIONS: ContactPreference[] = ['phone', 'whatsapp', 'email'];
 
 /**
  * Onde aparece cada erro, pela ordem da página: o primeiro que vier recebe o
@@ -43,6 +56,8 @@ const ERROR_TARGETS: [string, string][] = [
     ['line2', fieldId('line2')],
     ['postal_code', fieldId('postal_code')],
     ['city', fieldId('city')],
+    ['delivery', DELIVERY_ERROR_ID],
+    ['contact_preference', DELIVERY_ERROR_ID],
     ['promo_code', PROMO_ERROR_ID],
     ['terms', fieldId('terms')],
     ['cart', PAY_ERROR_ID],
@@ -152,6 +167,112 @@ function SummaryLine({ line }: { line: CartLine }) {
 }
 
 /**
+ * A forma de entrega, só para quem mora numa zona de entrega em mão: a mão
+ * vem marcada, o contacto é obrigatório e não vem marcado. O servidor
+ * volta a decidir tudo no "Pagar".
+ */
+function DeliveryChoice({
+    handDelivery,
+    delivery,
+    contact,
+    error,
+    onDelivery,
+    onContact,
+}: {
+    handDelivery: NonNullable<HandDeliveryData>;
+    delivery: 'post' | 'hand';
+    contact: ContactPreference | '';
+    error?: string;
+    onDelivery: (value: 'post' | 'hand') => void;
+    onContact: (value: ContactPreference) => void;
+}) {
+    const t = useT();
+    const price = usePrice();
+    const hand = delivery === 'hand';
+
+    return (
+        <fieldset
+            className="flex flex-col gap-4"
+            aria-describedby={error ? DELIVERY_ERROR_ID : undefined}
+        >
+            <legend className="mb-4 text-lg font-semibold">
+                {t('checkout.delivery.title')}
+            </legend>
+            <label className="flex items-start gap-3 text-sm">
+                <input
+                    type="radio"
+                    name="delivery"
+                    value="hand"
+                    checked={hand}
+                    onChange={() => onDelivery('hand')}
+                    className="mt-0.5 size-4 accent-primary"
+                />
+                <span className="grid gap-1">
+                    <span className="font-medium">
+                        {t('checkout.delivery.hand')}
+                    </span>
+                    {hand && (
+                        <>
+                            <span className="text-muted-foreground">
+                                {t('checkout.delivery.hand_when')}
+                            </span>
+                            <span className="text-muted-foreground">
+                                {t('checkout.delivery.hand_fallback', {
+                                    amount: price(handDelivery.shippingCents),
+                                })}
+                            </span>
+                        </>
+                    )}
+                </span>
+            </label>
+            {hand && (
+                <fieldset className="ml-7 flex flex-col gap-2">
+                    <legend className="mb-1 text-sm font-medium">
+                        {t('checkout.delivery.contact_question')}
+                    </legend>
+                    {CONTACT_OPTIONS.map((option) => (
+                        <label
+                            key={option}
+                            className="flex items-center gap-2 text-sm"
+                        >
+                            <input
+                                type="radio"
+                                name="contact_preference"
+                                value={option}
+                                required
+                                checked={contact === option}
+                                onChange={() => onContact(option)}
+                                className="size-4 accent-primary"
+                            />
+                            {t(`checkout.delivery.contact.${option}`)}
+                        </label>
+                    ))}
+                </fieldset>
+            )}
+            <label className="flex items-start gap-3 text-sm">
+                <input
+                    type="radio"
+                    name="delivery"
+                    value="post"
+                    checked={!hand}
+                    onChange={() => onDelivery('post')}
+                    className="mt-0.5 size-4 accent-primary"
+                />
+                <span className="font-medium">
+                    {t('checkout.delivery.post')}
+                </span>
+            </label>
+            <InputError
+                id={DELIVERY_ERROR_ID}
+                role="alert"
+                tabIndex={-1}
+                message={error}
+            />
+        </fieldset>
+    );
+}
+
+/**
  * O /finalizar: os dados de quem compra à esquerda e o resumo à direita (no
  * telemóvel, um a seguir ao outro, com o total e o "Pagar" sempre à mão numa
  * barra em baixo). O "Pagar" envia o total que o cliente está a ver; se as
@@ -171,6 +292,7 @@ export default function CheckoutPage({
     marketing_opt_out,
     multibanco_notice,
     countries,
+    handDelivery,
 }: {
     cart: CartData;
     /** Os dados da conta, ou do último "Pagar" ainda em aberto (voltou do Stripe), ou null. */
@@ -186,6 +308,8 @@ export default function CheckoutPage({
     multibanco_notice: string | null;
     /** Os países do "Moras fora de Portugal?", já na língua da página. */
     countries: Country[];
+    /** Entrega em mão em Gaia, ou null se está desligada. */
+    handDelivery: HandDeliveryData;
 }) {
     const t = useT();
     const url = useLocalizedUrl();
@@ -243,7 +367,51 @@ export default function CheckoutPage({
             terms: false,
             expected_total_cents: cart.totalCents,
             expected_gift_variant_id: cart.gift?.line?.variantId ?? 0,
+            // Numa zona de entrega em mão, a mão vem marcada.
+            delivery:
+                handDelivery &&
+                coversPostalCode(
+                    customer?.postal_code ?? '',
+                    handDelivery.postalCodes,
+                )
+                    ? 'hand'
+                    : 'post',
+            contact_preference: '',
         });
+
+    // A escolha só existe com o código postal dentro da zona. Ao entrar na
+    // zona a mão vem marcada; ao sair, volta ao correio e esquece o contacto.
+    const covered =
+        handDelivery !== null &&
+        coversPostalCode(data.postal_code, handDelivery.postalCodes);
+    const wasCovered = useRef(covered);
+
+    useEffect(() => {
+        if (covered === wasCovered.current) {
+            return;
+        }
+
+        wasCovered.current = covered;
+        setData((form) => ({
+            ...form,
+            delivery: covered ? 'hand' : 'post',
+            contact_preference: '',
+        }));
+    }, [covered, setData]);
+
+    const hand = covered && data.delivery === 'hand';
+
+    // Com a mão, o servidor recebe o total sem portes: os dois valores
+    // diferem exatamente nos portes.
+    const quote = (shown: CartData): CartData =>
+        hand
+            ? {
+                  ...shown,
+                  shippingCents: 0,
+                  freeShippingLeftCents: 0,
+                  totalCents: shown.totalCents - shown.shippingCents,
+              }
+            : shown;
 
     const email = data.email.trim();
     const waitsForEmail = cart.promo?.status === 'pending_email';
@@ -308,7 +476,9 @@ export default function CheckoutPage({
         paying.current = true;
         transform((form) => ({
             ...form,
-            expected_total_cents: shown.totalCents,
+            // O contacto só vai com a mão; o servidor não o quer no correio.
+            contact_preference: hand ? form.contact_preference : '',
+            expected_total_cents: quote(shown).totalCents,
             expected_gift_variant_id: shown.gift?.line?.variantId ?? 0,
         }));
         post(url('/finalizar/pagar'), {
@@ -376,7 +546,9 @@ export default function CheckoutPage({
 
     // Os erros que não são de um campo: o carrinho, o código, o Stripe.
     const otherErrors = errors as Record<string, string | undefined>;
-    const payLabel = t('checkout.pay', { amount: price(summary.totalCents) });
+    const payLabel = t('checkout.pay', {
+        amount: price(quote(summary).totalCents),
+    });
     const payError =
         otherErrors.cart ??
         otherErrors.payment ??
@@ -622,6 +794,28 @@ export default function CheckoutPage({
                                 </p>
                             </div>
                         </fieldset>
+
+                        {handDelivery !== null && covered && (
+                            <DeliveryChoice
+                                handDelivery={handDelivery}
+                                delivery={data.delivery}
+                                contact={data.contact_preference}
+                                error={
+                                    otherErrors.delivery ??
+                                    otherErrors.contact_preference
+                                }
+                                onDelivery={(value) =>
+                                    setData((form) => ({
+                                        ...form,
+                                        delivery: value,
+                                        contact_preference: '',
+                                    }))
+                                }
+                                onContact={(value) =>
+                                    setData('contact_preference', value)
+                                }
+                            />
+                        )}
                     </div>
 
                     <aside
@@ -720,7 +914,7 @@ export default function CheckoutPage({
                             </div>
                         )}
 
-                        <CartTotals cart={summary} />
+                        <CartTotals cart={quote(summary)} handDelivery={hand} />
 
                         <div className="flex items-start gap-3">
                             <Checkbox
@@ -842,7 +1036,7 @@ export default function CheckoutPage({
                             {t('cart.total')}
                         </p>
                         <p className="font-semibold">
-                            {price(summary.totalCents)}
+                            {price(quote(summary).totalCents)}
                         </p>
                     </div>
                     {payButton('shrink-0')}

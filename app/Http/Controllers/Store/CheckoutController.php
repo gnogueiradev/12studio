@@ -13,6 +13,7 @@ use App\Shop\CartPresenter;
 use App\Shop\CartService;
 use App\Shop\CheckoutService;
 use App\Shop\Countries;
+use App\Shop\HandDelivery;
 use App\Shop\MultibancoPolicy;
 use App\Shop\PromoEmailProbes;
 use App\Store\Seo;
@@ -38,6 +39,7 @@ class CheckoutController extends Controller
         private CartService $carts,
         private PromoEmailProbes $probes,
         private MultibancoPolicy $multibanco,
+        private HandDelivery $handDelivery,
     ) {}
 
     public function show(Request $request): SymfonyResponse
@@ -63,6 +65,12 @@ class CheckoutController extends Controller
             'marketing_opt_out' => $account?->marketing_opt_out_at !== null,
             // O "Moras fora de Portugal?" (ShippingAbroadController).
             'countries' => Countries::options(app()->getLocale()),
+            // A entrega em mao em Gaia, ou null se esta desligada. O correio
+            // entra no texto "se nao conseguirmos combinar".
+            'handDelivery' => $this->handDelivery->available() ? [
+                'postalCodes' => $this->handDelivery->postalCodes(),
+                'shippingCents' => (int) config('shop.shipping.national_cents'),
+            ] : null,
             // Porque o Multibanco nao vai aparecer na pagina do Stripe, ou
             // null (MultibancoPolicy). O "Pagar" decide outra vez, com as
             // contas desse momento.

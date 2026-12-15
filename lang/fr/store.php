@@ -410,6 +410,7 @@ return [
         'total' => 'Total',
         'shipping_left' => 'Plus que :amount pour la livraison gratuite',
         'free_shipping' => 'Livraison gratuite',
+        'hand_delivery_hint' => 'À Gaia ? La remise en main propre est gratuite — tu la choisis à l’étape suivante.',
         'gift' => [
             'title' => 'Votre cadeau',
             'missing' => 'Plus que :amount pour votre cadeau',
@@ -476,6 +477,20 @@ return [
         'country' => 'Pays',
         'portugal' => 'Portugal',
         'portugal_only' => 'Pour l’instant, nous livrons uniquement au Portugal (continent, Açores et Madère).',
+        'delivery' => [
+            'title' => 'Livraison',
+            'hand' => 'Remise en main propre à Gaia — gratuite',
+            'hand_when' => 'Nous convenons du jour et de l’heure avec toi après l’achat.',
+            'hand_fallback' => 'Si nous n’arrivons pas à nous mettre d’accord, tu peux la recevoir par CTT en payant :amount de frais de port.',
+            'contact_question' => 'Comment préfères-tu que nous te contactions ?',
+            'contact' => [
+                'phone' => 'Téléphone',
+                'whatsapp' => 'WhatsApp',
+                'email' => 'Email',
+            ],
+            'post' => 'Envoi par la poste',
+            'summary_hand' => 'Remise en main propre — gratuite',
+        ],
         'abroad' => [
             'open' => 'Tu habites hors du Portugal ? Demande-nous la livraison dans ton pays.',
             'title' => 'Livraison hors du Portugal',

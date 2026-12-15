@@ -410,6 +410,7 @@ return [
         'total' => 'Total',
         'shipping_left' => ':amount away from free shipping',
         'free_shipping' => 'Free shipping',
+        'hand_delivery_hint' => 'In Gaia? Hand delivery is free — you choose it in the next step.',
         'gift' => [
             'title' => 'Your free gift',
             'missing' => ':amount more for your free gift',
@@ -476,6 +477,20 @@ return [
         'country' => 'Country',
         'portugal' => 'Portugal',
         'portugal_only' => 'For now we only ship to Portugal (mainland, Azores and Madeira).',
+        'delivery' => [
+            'title' => 'Delivery',
+            'hand' => 'Hand delivery in Gaia — free',
+            'hand_when' => 'We’ll agree the day and time with you after the purchase.',
+            'hand_fallback' => 'If we can’t agree on a time, you can receive it by post (CTT) for :amount shipping.',
+            'contact_question' => 'How would you like us to contact you?',
+            'contact' => [
+                'phone' => 'Phone',
+                'whatsapp' => 'WhatsApp',
+                'email' => 'Email',
+            ],
+            'post' => 'Delivery by post',
+            'summary_hand' => 'Hand delivery — free',
+        ],
         'abroad' => [
             'open' => 'Live outside Portugal? Ask us for shipping to your country.',
             'title' => 'Shipping outside Portugal',

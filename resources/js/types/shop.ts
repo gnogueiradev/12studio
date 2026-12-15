@@ -107,6 +107,17 @@ export type PurchaseData = {
  * é sempre Portugal. O total é só o que o cliente viu — o servidor recusa
  * cobrar outro.
  */
+export type DeliveryChoice = 'post' | 'hand';
+
+export type ContactPreference = 'phone' | 'whatsapp' | 'email';
+
+/** A entrega em mão que o /finalizar oferece (null = desligada). */
+export type HandDeliveryData = {
+    postalCodes: string[];
+    /** O que custa o correio, para o texto de recurso. */
+    shippingCents: number;
+} | null;
+
 export type CheckoutFormData = {
     name: string;
     email: string;
@@ -121,6 +132,9 @@ export type CheckoutFormData = {
     expected_total_cents: number;
     /** O brinde que o resumo mostrava (0 = nenhum). */
     expected_gift_variant_id: number;
+    /** Entrega em mão em Gaia ou correio; o contacto só conta na mão. */
+    delivery: DeliveryChoice;
+    contact_preference: ContactPreference | '';
 };
 
 /** O seguimento de uma encomenda; o link só vem se for http(s). */

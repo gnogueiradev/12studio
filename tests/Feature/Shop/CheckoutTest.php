@@ -1121,6 +1121,21 @@ class CheckoutTest extends TestCase
         ]);
     }
 
+    public function test_the_page_offers_hand_delivery_only_when_on(): void
+    {
+        $cart = $this->cartWith();
+
+        $this->handDeliveryOn(false);
+        $this->holding($cart)->get('/finalizar')
+            ->assertInertia(fn (Assert $page) => $page->where('handDelivery', null));
+
+        $this->handDeliveryOn();
+        $this->holding($cart)->get('/finalizar')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('handDelivery.postalCodes', ['4400'])
+                ->where('handDelivery.shippingCents', 450));
+    }
+
     public function test_hand_delivery_in_gaia_pays_without_shipping(): void
     {
         $this->handDeliveryOn();

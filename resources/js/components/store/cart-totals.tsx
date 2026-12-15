@@ -96,9 +96,12 @@ export function CheckoutReason({
 export function CartTotals({
     cart,
     className,
+    handDelivery = false,
 }: {
     cart: CartData;
     className?: string;
+    /** Entrega em mão: o carrinho já vem sem portes, e a linha diz porquê. */
+    handDelivery?: boolean;
 }) {
     const t = useT();
     const price = usePrice();
@@ -114,7 +117,7 @@ export function CartTotals({
             aria-live="polite"
             className={cn('flex flex-col gap-4 text-sm', className)}
         >
-            {cart.freeShippingLeftCents > 0 ? (
+            {handDelivery ? null : cart.freeShippingLeftCents > 0 ? (
                 <div className="flex flex-col gap-2">
                     <p>
                         {t('cart.shipping_left', {
@@ -170,9 +173,11 @@ export function CartTotals({
 
                 <dt className="text-muted-foreground">{t('cart.shipping')}</dt>
                 <dd className="text-right">
-                    {cart.shippingCents > 0
-                        ? price(cart.shippingCents)
-                        : t('cart.free')}
+                    {handDelivery
+                        ? t('checkout.delivery.summary_hand')
+                        : cart.shippingCents > 0
+                          ? price(cart.shippingCents)
+                          : t('cart.free')}
                 </dd>
 
                 <dt className="border-t border-border pt-3 text-base font-semibold">

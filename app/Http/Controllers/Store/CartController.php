@@ -12,6 +12,7 @@ use App\Models\Variant;
 use App\Shop\CartCookie;
 use App\Shop\CartPresenter;
 use App\Shop\CartService;
+use App\Shop\HandDelivery;
 use App\Shop\PromoEmailProbes;
 use App\Store\Seo;
 use Illuminate\Http\RedirectResponse;
@@ -32,6 +33,7 @@ class CartController extends Controller
     public function __construct(
         private CartService $carts,
         private PromoEmailProbes $probes,
+        private HandDelivery $handDelivery,
     ) {}
 
     public function show(Request $request): Response
@@ -40,6 +42,8 @@ class CartController extends Controller
         return Inertia::render('store/cart', [
             // Com sessao, as contas sao as do email da conta (codigo pessoal, escalao do brinde).
             'cart' => CartPresenter::make($this->current($request), Auth::guard('customer')->user()?->email),
+            // Para a linha "Em Gaia? A entrega em mao e gratis".
+            'handDeliveryOn' => $this->handDelivery->available(),
         ])->withViewData(['seo' => Seo::make(
             path: '/carrinho',
             title: trans('store.cart.title'),

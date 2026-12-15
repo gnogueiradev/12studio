@@ -137,7 +137,14 @@ function PromoCode({ cart }: { cart: CartData }) {
  * barra fixa em baixo. Cada mudança volta aqui e o `cart` das props já vem
  * refeito.
  */
-export default function CartPage({ cart }: { cart: CartData }) {
+export default function CartPage({
+    cart,
+    handDeliveryOn,
+}: {
+    cart: CartData;
+    /** A entrega em mão em Gaia está ligada. */
+    handDeliveryOn: boolean;
+}) {
     const t = useT();
     const url = useLocalizedUrl();
     const price = usePrice();
@@ -210,6 +217,11 @@ export default function CartPage({ cart }: { cart: CartData }) {
                         </h2>
                         <PromoCode cart={cart} />
                         <CartTotals cart={cart} />
+                        {handDeliveryOn && cart.shippingCents > 0 && (
+                            <p className="text-sm text-muted-foreground">
+                                {t('cart.hand_delivery_hint')}
+                            </p>
+                        )}
                         <div className="flex flex-col gap-3">
                             <CheckoutButton
                                 cart={cart}

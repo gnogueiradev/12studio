@@ -417,6 +417,7 @@ return [
         'total' => 'Total',
         'shipping_left' => 'Faltam :amount para portes grátis',
         'free_shipping' => 'Portes grátis',
+        'hand_delivery_hint' => 'Em Gaia? A entrega em mão é grátis — escolhes no passo seguinte.',
         // O brinde de uma campanha (App\Gifts). Genérico: o nome da campanha é interno.
         'gift' => [
             'title' => 'O teu brinde',
@@ -484,6 +485,20 @@ return [
         'country' => 'País',
         'portugal' => 'Portugal',
         'portugal_only' => 'Por agora só enviamos para Portugal (continente, Açores e Madeira).',
+        'delivery' => [
+            'title' => 'Entrega',
+            'hand' => 'Entrega em mão em Gaia — grátis',
+            'hand_when' => 'O dia e a hora combinamos contigo depois da compra.',
+            'hand_fallback' => 'Se não conseguirmos combinar, podes recebê-la pelos CTT pagando :amount de portes.',
+            'contact_question' => 'Como preferes que te contactemos?',
+            'contact' => [
+                'phone' => 'Telefone',
+                'whatsapp' => 'WhatsApp',
+                'email' => 'Email',
+            ],
+            'post' => 'Envio por correio',
+            'summary_hand' => 'Entrega em mão — grátis',
+        ],
         'abroad' => [
             'open' => 'Moras fora de Portugal? Pede-nos os portes para o teu país.',
             'title' => 'Envio para fora de Portugal',
