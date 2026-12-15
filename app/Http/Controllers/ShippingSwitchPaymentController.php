@@ -91,10 +91,12 @@ class ShippingSwitchPaymentController extends Controller
      * retirada, ou a encomenda ja nao esta em entrega em mao por fechar;
      * refund quando o cliente chegou a pagar essa proposta morta (o aviso do
      * Stripe guardou o pagamento nela sem a dar por paga). payable: o botao.
+     * refunded ganha a todos: os portes ja voltaram ao cliente por inteiro.
      */
     private function state(ShippingSwitchOffer $offer): string
     {
         return match (true) {
+            $offer->refunded_at !== null => 'refunded',
             $offer->status === ShippingSwitchOffer::PAID => in_array($offer->order->status, self::PAST_SENDING, true) ? 'paid_closed' : 'paid',
             ShippingSwitchOffers::payable($offer, $offer->order) => 'payable',
             $offer->stripe_payment_intent_id !== null => 'refund',

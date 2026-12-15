@@ -739,6 +739,7 @@ return [
         'paid_closed' => 'The postage has already been paid.',
         'unavailable' => 'This offer is no longer available. If you have any questions, reply to our email.',
         'refund' => 'This offer was no longer available when you paid, so we will refund the :amount. If you have any questions, reply to our email.',
+        'refunded' => 'We have refunded the :amount for shipping. It may take a few days to show up in your account. If you have any questions, reply to our email.',
         'error' => 'We could not open the payment. Please try again in a moment.',
         'awaiting' => 'Waiting for your choice',
         'account_text' => 'We could not arrange the hand delivery. You can receive the order by CTT by paying :amount postage.',

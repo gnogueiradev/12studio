@@ -8,7 +8,13 @@ import { useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
 
 type Props = {
-    state: 'payable' | 'paid' | 'paid_closed' | 'unavailable' | 'refund';
+    state:
+        | 'payable'
+        | 'paid'
+        | 'paid_closed'
+        | 'unavailable'
+        | 'refund'
+        | 'refunded';
     orderNumber: string;
     amountCents: number;
     returning: boolean;
@@ -125,6 +131,15 @@ export default function ShippingSwitchPage({
                 {state === 'refund' && (
                     <Message icon={<Ban className="text-muted-foreground" />}>
                         {t('shipping_switch.refund', {
+                            amount: price(amountCents),
+                        })}
+                    </Message>
+                )}
+
+                {/* Os portes já voltaram ao cliente por inteiro. */}
+                {state === 'refunded' && (
+                    <Message icon={<CircleCheck className="text-success" />}>
+                        {t('shipping_switch.refunded', {
                             amount: price(amountCents),
                         })}
                     </Message>

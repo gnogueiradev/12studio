@@ -739,6 +739,7 @@ return [
         'paid_closed' => 'Les frais de port sont déjà payés.',
         'unavailable' => 'Cette proposition n\'est plus disponible. Si vous avez des questions, répondez à notre email.',
         'refund' => 'Cette proposition n\'était plus disponible lorsque vous avez payé : nous allons vous rembourser les :amount. Si vous avez des questions, répondez à notre email.',
+        'refunded' => 'Nous vous avons remboursé les :amount de frais de port. Le remboursement peut prendre quelques jours pour apparaître sur votre compte. Si vous avez des questions, répondez à notre email.',
         'error' => 'Impossible d\'ouvrir le paiement. Réessayez dans un instant.',
         'awaiting' => 'En attente de votre choix',
         'account_text' => 'Nous n\'avons pas réussi à convenir de la remise en main propre. Vous pouvez recevoir la commande par CTT en payant :amount de frais de port.',

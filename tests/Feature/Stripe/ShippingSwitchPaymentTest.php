@@ -276,6 +276,43 @@ class ShippingSwitchPaymentTest extends TestCase
         $this->assertSame([], $this->stripeCallsTo('POST', 'checkout/sessions'));
     }
 
+    public function test_once_the_late_payment_is_refunded_the_page_says_it_was_returned(): void
+    {
+        $offer = $this->offer();
+        $offer->update(['status' => ShippingSwitchOffer::WITHDRAWN, 'withdrawn_at' => now()]);
+        $this->send($this->event('checkout.session.completed', $this->paidSession($offer)))->assertNoContent();
+
+        $this->send($this->event('charge.refunded', ['payment_intent' => 'pi_portes', 'amount' => 450, 'amount_refunded' => 450, 'refunded' => true]))->assertNoContent();
+
+        $this->assertNotNull($offer->refresh()->refunded_at);
+        $this->get($this->link($offer))->assertInertia(fn (Assert $page) => $page
+            ->where('state', 'refunded')
+            ->where('amountCents', 450));
+    }
+
+    public function test_paid_postage_refunded_after_the_order_closed_says_it_was_returned(): void
+    {
+        $offer = $this->offer(order: ['stripe_payment_intent_id' => 'pi_original']);
+        $this->send($this->event('checkout.session.completed', $this->paidSession($offer)))->assertNoContent();
+        $offer->order->update(['status' => 'cancelled']);
+
+        $this->send($this->event('charge.refunded', ['payment_intent' => 'pi_portes', 'amount' => 450, 'amount_refunded' => 450, 'refunded' => true]))->assertNoContent();
+
+        $this->get($this->link($offer))->assertInertia(fn (Assert $page) => $page->where('state', 'refunded'));
+    }
+
+    public function test_a_partial_postage_refund_does_not_say_it_was_returned(): void
+    {
+        $offer = $this->offer();
+        $offer->update(['status' => ShippingSwitchOffer::WITHDRAWN, 'withdrawn_at' => now()]);
+        $this->send($this->event('checkout.session.completed', $this->paidSession($offer)))->assertNoContent();
+
+        $this->send($this->event('charge.refunded', ['payment_intent' => 'pi_portes', 'amount' => 450, 'amount_refunded' => 200, 'refunded' => false]))->assertNoContent();
+
+        $this->assertNull($offer->refresh()->refunded_at);
+        $this->get($this->link($offer))->assertInertia(fn (Assert $page) => $page->where('state', 'refund'));
+    }
+
     public function test_a_paid_offer_switches_the_order_to_ctt(): void
     {
         $offer = $this->offer();

@@ -471,6 +471,14 @@ class StripeEvents
             'Portes reembolsados no Stripe: %s.',
             $this->euros((int) ($charge['amount_refunded'] ?? 0)),
         ));
+
+        // So o reembolso total muda o que a pagina /portes diz ao cliente.
+        $full = ($charge['refunded'] ?? false) === true
+            || (int) ($charge['amount_refunded'] ?? 0) >= (int) ($charge['amount'] ?? PHP_INT_MAX);
+
+        if ($full && $offer->refunded_at === null) {
+            $offer->update(['refunded_at' => now()]);
+        }
     }
 
     /**

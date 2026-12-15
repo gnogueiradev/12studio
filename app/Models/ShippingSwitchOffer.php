@@ -24,10 +24,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable $offered_at
  * @property CarbonImmutable|null $paid_at
  * @property CarbonImmutable|null $withdrawn_at
+ * @property CarbonImmutable|null $refunded_at os portes devolvidos por inteiro no Stripe
  */
 #[Fillable([
     'order_id', 'token', 'amount_cents', 'status', 'stripe_session_id',
-    'stripe_payment_intent_id', 'offered_at', 'paid_at', 'withdrawn_at',
+    'stripe_payment_intent_id', 'offered_at', 'paid_at', 'withdrawn_at', 'refunded_at',
 ])]
 class ShippingSwitchOffer extends Model
 {
@@ -50,6 +51,7 @@ class ShippingSwitchOffer extends Model
             'offered_at' => 'immutable_datetime',
             'paid_at' => 'immutable_datetime',
             'withdrawn_at' => 'immutable_datetime',
+            'refunded_at' => 'immutable_datetime',
         ];
     }
 

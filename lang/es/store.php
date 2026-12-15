@@ -739,6 +739,7 @@ return [
         'paid_closed' => 'Los gastos de envío ya están pagados.',
         'unavailable' => 'Esta propuesta ya no está disponible. Si tienes dudas, responde a nuestro email.',
         'refund' => 'Esta propuesta ya no estaba disponible cuando pagaste, así que te devolveremos los :amount. Si tienes dudas, responde a nuestro email.',
+        'refunded' => 'Ya te hemos devuelto los :amount del envío. El reembolso puede tardar unos días en aparecer en tu cuenta. Si tienes dudas, responde a nuestro email.',
         'error' => 'No se ha podido abrir el pago. Inténtalo de nuevo dentro de un momento.',
         'awaiting' => 'A la espera de tu elección',
         'account_text' => 'No hemos conseguido acordar la entrega en mano. Puedes recibir el pedido por CTT pagando :amount de gastos de envío.',

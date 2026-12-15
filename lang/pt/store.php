@@ -748,6 +748,7 @@ return [
         'paid_closed' => 'Os portes já foram pagos.',
         'unavailable' => 'Esta proposta já não está disponível. Se tiveres dúvidas, responde ao nosso email.',
         'refund' => 'Esta proposta já não estava disponível quando pagaste, por isso vamos devolver-te os :amount. Se tiveres dúvidas, responde ao nosso email.',
+        'refunded' => 'Já te devolvemos os :amount dos portes. O reembolso pode demorar alguns dias a aparecer na tua conta. Se tiveres dúvidas, responde ao nosso email.',
         'error' => 'Não foi possível abrir o pagamento. Tenta outra vez daqui a pouco.',
         'awaiting' => 'À espera da tua escolha',
         'account_text' => 'Não conseguimos combinar a entrega em mão. Podes receber a encomenda pelos CTT pagando :amount de portes.',
