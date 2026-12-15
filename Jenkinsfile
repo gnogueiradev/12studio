@@ -280,10 +280,12 @@ pipeline {
                     #    ficava root:root 600 e o php-fpm nao a lia (outro 500).
                     #
                     #    images:variants poe na fila as versoes reduzidas das
-                    #    fotografias que ainda nao as tem. Normalmente sao zero
-                    #    (cada upload faz as suas); apanha as anteriores a elas e
-                    #    as que falharam. Antes do queue:restart, para o worker
-                    #    novo as pegar.
+                    #    fotografias (produtos e biblioteca da montra) que ainda
+                    #    nao as tem ou a quem falta uma largura nova das
+                    #    ImageVariants::WIDTHS. Normalmente sao zero (cada upload
+                    #    faz as suas); apanha as anteriores a elas e as que
+                    #    falharam. Antes do queue:restart, para o worker novo as
+                    #    pegar.
                     #
                     #    Se um destes passos falhar, o stage falha e o Health
                     #    Check nem corre: ficava no ar o container novo, a
