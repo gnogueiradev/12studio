@@ -69,10 +69,13 @@ export type Storefront = {
     cookies: CookieConsentState;
     /** O Pixel da Meta (App\\Marketing\\MetaPixel); null = desligado. */
     metaPixelId: string | null;
+    /** Esta página conta como visita (sem equipa nem pré-visualização). */
+    visitStats: { track: boolean };
 };
 
 /** Uma categoria opcional do aviso de cookies; as necessárias não se escolhem. */
-export type CookieCategory = 'media' | 'personalization' | 'marketing';
+export type CookieCategory =
+    'media' | 'personalization' | 'marketing' | 'statistics';
 
 export type CookieConsentState = {
     /** O visitante já escolheu (e viu todas as categorias de hoje). */

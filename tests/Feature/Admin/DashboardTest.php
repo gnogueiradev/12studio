@@ -8,6 +8,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -36,11 +37,39 @@ class DashboardTest extends TestCase
                 ->has('storeOpen')
                 ->has('todo')
                 ->has('kpis')
+                ->has('customers')
                 ->has('statusCounts', 5)
                 ->has('weeklySales', 12)
                 ->has('recentOrders')
                 ->has('production')
                 ->has('alerts'));
+    }
+
+    /**
+     * Hoje e este mes contam-se em Lisboa: no verao, 23:30 UTC ja e o dia
+     * seguinte. A equipa nunca conta.
+     */
+    public function test_the_customers_card_counts_new_records_in_lisbon_time(): void
+    {
+        // 15 de julho, 12:00 UTC (13:00 em Lisboa).
+        $this->travelTo(CarbonImmutable::parse('2026-07-15 12:00:00', 'UTC'));
+
+        // 00:30 de 15 em Lisboa: hoje.
+        User::factory()->create(['created_at' => '2026-07-14 23:30:00']);
+        // 23:30 de 14 em Lisboa: este mes, nao hoje.
+        User::factory()->unverified()->create(['created_at' => '2026-07-14 22:30:00']);
+        // 00:30 de 1 de julho em Lisboa: este mes.
+        User::factory()->create(['created_at' => '2026-06-30 23:30:00']);
+        // 23:30 de 30 de junho em Lisboa: so no total.
+        User::factory()->create(['created_at' => '2026-06-30 22:30:00']);
+        // A equipa (o admin do setUp incluido) fica de fora.
+        User::factory()->production()->create(['created_at' => '2026-07-15 10:00:00']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('customers', ['today' => 1, 'month' => 3, 'total' => 4]));
     }
 
     /**

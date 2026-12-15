@@ -5,6 +5,7 @@ namespace Tests\Feature\Admin;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -163,7 +164,7 @@ class CustomerIndexTest extends TestCase
                 ->where('customers.data.0.name', 'Marta Lopes')
                 ->where('customers.data.0.ordersCount', 1)
                 ->where('customers.data.0.totalCents', 2490)
-                ->where('customers.data.1.origin', 'record')
+                ->where('customers.data.1.origin', 'account')
                 ->where('customers.data.1.userId', fn ($id) => is_int($id))
                 ->where('customers.data.2.email', 'rui@exemplo.pt')
                 ->where('customers.data.2.origin', 'newsletter')
@@ -184,10 +185,10 @@ class CustomerIndexTest extends TestCase
                 ->has('customers.data', 3)
                 ->where('filters.origem', 'newsletter')
                 // As chips contam sem o filtro da propria origem.
-                ->where('originCounts', ['record' => 2, 'bought' => 1, 'newsletter' => 3]));
+                ->where('originCounts', ['account' => 2, 'record' => 0, 'bought' => 1, 'newsletter' => 3]));
 
         $this->actingAs($this->admin)
-            ->get(route('admin.clientes.index', ['origem' => 'com-ficha']))
+            ->get(route('admin.clientes.index', ['origem' => 'com-conta']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->has('customers.data', 2));
 
@@ -204,7 +205,7 @@ class CustomerIndexTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->has('customers.data', 3)
-                ->where('originCounts', ['record' => 0, 'bought' => 0, 'newsletter' => 3]));
+                ->where('originCounts', ['account' => 0, 'record' => 0, 'bought' => 0, 'newsletter' => 3]));
     }
 
     public function test_the_order_can_be_by_name(): void
@@ -222,6 +223,57 @@ class CustomerIndexTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('filters.ordem', 'nome')
                 ->where('customers.data.0.name', 'Ana Marques'));
+    }
+
+    public function test_rows_carry_the_day_the_record_was_created(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-15 12:00:00', 'UTC'));
+
+        // 00:30 de 1 de dezembro em Lisboa (inverno: UTC+0).
+        User::factory()->create(['email' => 'nova@exemplo.pt', 'created_at' => '2026-12-01 00:30:00']);
+        User::factory()->create(['email' => 'antiga@exemplo.pt', 'created_at' => '2025-03-09 10:00:00']);
+        NewsletterSubscription::factory()->create(['email' => 'news@exemplo.pt']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['ordem' => 'criacao']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.ordem', 'criacao')
+                // A ficha mais nova primeiro; sem ficha no fim.
+                ->where('customers.data.0.email', 'nova@exemplo.pt')
+                ->where('customers.data.0.createdAt', '2026-12-01 00:30')
+                ->where('customers.data.0.createdAtShort', '01 dez')
+                ->where('customers.data.1.email', 'antiga@exemplo.pt')
+                // Noutro ano, com o ano.
+                ->where('customers.data.1.createdAtShort', '09 mar 2025')
+                ->where('customers.data.2.email', 'news@exemplo.pt')
+                ->where('customers.data.2.createdAt', null)
+                ->where('customers.data.2.createdAtShort', null));
+    }
+
+    public function test_records_split_into_store_accounts_and_records_only(): void
+    {
+        User::factory()->create(['email' => 'conta@exemplo.pt']);
+        User::factory()->unverified()->create(['email' => 'ficha@exemplo.pt']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['origem' => 'so-ficha']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.origem', 'so-ficha')
+                ->has('customers.data', 1)
+                ->where('customers.data.0.email', 'ficha@exemplo.pt')
+                ->where('customers.data.0.origin', 'record')
+                ->where('originCounts.account', 1)
+                ->where('originCounts.record', 1));
+
+        // O `com-ficha` de antes ja nao filtra: ignora-se, como um valor invalido.
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['origem' => 'com-ficha']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.origem', '')
+                ->has('customers.data', 2));
     }
 
     public function test_bad_query_strings_are_ignored(): void

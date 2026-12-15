@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\CloudflareClientIp;
 use App\Http\Middleware\EnsureLoginGate;
 use Illuminate\Http\Middleware\TrustHosts;
 use Illuminate\Http\Request;
@@ -181,6 +182,38 @@ class TrustedProxiesTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
             ->get('_test/proxy', ['X-Forwarded-For' => '198.51.100.7, 162.158.90.12', 'CF-Connecting-IP' => 'nao-e-um-ip'])
             ->assertJsonPath('ip', '162.158.90.12');
+    }
+
+    public function test_o_pedido_so_fica_marcado_como_cloudflare_quando_as_duas_pontas_se_confirmam(): void
+    {
+        // O pais (CF-IPCountry) so e de confianca vindo da Cloudflare: quem
+        // fala com o servidor sem passar por ela escreve o que quiser.
+        Route::get('_test/trusted', fn (Request $request) => [
+            'trusted' => $request->attributes->get(CloudflareClientIp::TRUSTED, false),
+        ]);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/trusted', ['X-Forwarded-For' => '198.51.100.7, 162.158.90.12', 'CF-Connecting-IP' => '198.51.100.7'])
+            ->assertJsonPath('trusted', true);
+
+        // Ultimo salto que nao e da Cloudflare.
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/trusted', ['X-Forwarded-For' => '203.0.113.50', 'CF-Connecting-IP' => '1.2.3.4'])
+            ->assertJsonPath('trusted', false);
+
+        // Pedido que nao vem de um dos nossos proxies.
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.60'])
+            ->get('_test/trusted', ['X-Forwarded-For' => '162.158.90.12', 'CF-Connecting-IP' => '1.2.3.4'])
+            ->assertJsonPath('trusted', false);
+
+        // Sem cabecalhos nenhuns.
+        $this->get('_test/trusted')->assertJsonPath('trusted', false);
+
+        // Interruptor da Cloudflare desligado.
+        config(['trustedproxy.cloudflare' => false]);
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.3'])
+            ->get('_test/trusted', ['X-Forwarded-For' => '198.51.100.7, 162.158.90.12', 'CF-Connecting-IP' => '198.51.100.7'])
+            ->assertJsonPath('trusted', false);
     }
 
     public function test_the_cloudflare_ranges_are_never_trusted_proxies(): void

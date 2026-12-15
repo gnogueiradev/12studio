@@ -23,6 +23,7 @@ use App\Http\Controllers\Store\PurchaseController;
 use App\Http\Controllers\Store\ShippingAbroadController;
 use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
+use App\Http\Controllers\Store\VisitBeaconController;
 use App\Http\Middleware\EnsureAccountUsable;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SetStoreLocale;
@@ -355,6 +356,21 @@ Route::middleware($middleware)->group($storefront);
 Route::post('cookies', CookieConsentController::class)
     ->middleware('throttle:cookie-consent')
     ->name('store.cookies');
+
+// O beacon das visitas (`VisitBeaconController`): sem idioma, fora do
+// `store.open`, sem sessao nem CSRF (como `e/{token}`); o EncryptCookies
+// fica para ler o cookie do consentimento. Responde sempre 204.
+Route::post('v', VisitBeaconController::class)
+    ->middleware('throttle:visit-beacon')
+    ->withoutMiddleware([
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        PreventRequestForgery::class,
+        AuthenticateSession::class,
+        EnsureAccountUsable::class,
+        HandleInertiaRequests::class,
+    ])
+    ->name('store.visit');
 
 // O link do email do pagamento abandonado: volta a encher o carrinho com o
 // que um checkout levava. Sem prefixo de idioma (o do aviso e o do checkout)

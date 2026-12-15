@@ -42,10 +42,16 @@ use stdClass;
  */
 class People
 {
-    /** A origem de uma pessoa, uma so, por esta ordem. */
-    public const ORIGINS = ['record', 'bought', 'newsletter'];
+    /**
+     * A origem de uma pessoa, uma so, por esta ordem: tem conta na loja
+     * (`account`, a ficha com o email confirmado: registo, Google ou link);
+     * so ficha (`record`, nascida numa compra ou no backoffice); comprou sem
+     * ficha; so a newsletter.
+     */
+    public const ORIGINS = ['account', 'record', 'bought', 'newsletter'];
 
-    public const SORTS = ['recent', 'name'];
+    /** `created`: a ficha mais nova primeiro (as pessoas sem ficha no fim). */
+    public const SORTS = ['recent', 'name', 'created'];
 
     public const CUSTOMER_TYPES = ['particular', 'empresa'];
 
@@ -72,7 +78,7 @@ class People
     /** O email da pessoa: a chave, menos a `#<id>` de um cliente sem email. */
     private const EMAIL = 'case when account_users.id is not null and account_users.email is null then null else people.person_key end';
 
-    private const ORIGIN = "case when accounts.id is not null then 'record' when totals.person_key is not null then 'bought' else 'newsletter' end";
+    private const ORIGIN = "case when accounts.id is not null and account_users.email_verified_at is not null then 'account' when accounts.id is not null then 'record' when totals.person_key is not null then 'bought' else 'newsletter' end";
 
     /** O que se le numa linha: o nome ou, sem nome, o email. */
     private const LABEL = 'lower(coalesce('.Contacts::NAME.', '.self::EMAIL.'))';
@@ -81,7 +87,8 @@ class People
 
     /**
      * A lista, por omissao pela ultima encomenda (as sem encomenda no fim) e
-     * depois pelo nome ou email; `sort: name` so pelo nome ou email. As flags
+     * depois pelo nome ou email; `sort: name` so pelo nome ou email;
+     * `sort: created` pela data da ficha, a mais nova primeiro. As flags
      * `inCustomerBase` e `suppression`, as etiquetas e o tipo calculam-se so
      * para a pagina devolvida.
      *
@@ -122,7 +129,7 @@ class People
      * propria origem (senao todas as chips menos a ativa davam zero).
      *
      * @param  array<array-key, mixed>  $filters
-     * @return array{record: int, bought: int, newsletter: int}
+     * @return array{account: int, record: int, bought: int, newsletter: int}
      */
     public function originCounts(array $filters): array
     {
@@ -138,6 +145,7 @@ class People
             ->pluck('aggregate', 'origin');
 
         return [
+            'account' => (int) ($counts['account'] ?? 0),
             'record' => (int) ($counts['record'] ?? 0),
             'bought' => (int) ($counts['bought'] ?? 0),
             'newsletter' => (int) ($counts['newsletter'] ?? 0),
@@ -256,6 +264,7 @@ class People
                 DB::raw('coalesce(totals.orders_count, 0) as orders_count'),
                 DB::raw('coalesce(totals.total_cents, 0) as total_cents'),
                 'totals.last_order_at',
+                'account_users.created_at as created_at',
             ]);
     }
 
@@ -449,6 +458,12 @@ class People
                 ->orderByDesc('totals.last_order_at');
         }
 
+        if ($sort === 'created') {
+            $query
+                ->orderByRaw('account_users.created_at is null')
+                ->orderByDesc('account_users.created_at');
+        }
+
         return $query
             ->orderByRaw(self::LABEL)
             ->orderBy('people.person_key');
@@ -489,6 +504,7 @@ class People
             $name = data_get($record, 'name');
             $customerType = data_get($record, 'customer_type');
             $lastOrderAt = data_get($record, 'last_order_at');
+            $createdAt = data_get($record, 'created_at');
 
             return new PersonRow(
                 key: $key,
@@ -497,6 +513,7 @@ class People
                 name: is_string($name) ? $name : null,
                 // O ORIGIN so da estes tres valores.
                 origin: match (data_get($record, 'origin')) {
+                    'account' => 'account',
                     'record' => 'record',
                     'bought' => 'bought',
                     default => 'newsletter',
@@ -509,6 +526,7 @@ class People
                 ordersCount: (int) data_get($record, 'orders_count'),
                 totalCents: (int) data_get($record, 'total_cents'),
                 lastOrderAt: is_string($lastOrderAt) ? CarbonImmutable::parse($lastOrderAt) : null,
+                createdAt: is_string($createdAt) ? CarbonImmutable::parse($createdAt) : null,
             );
         })->values();
     }
