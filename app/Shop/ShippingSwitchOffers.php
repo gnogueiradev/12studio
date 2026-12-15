@@ -23,7 +23,22 @@ use RuntimeException;
 class ShippingSwitchOffers
 {
     /** Estados em que ja nao ha nada a propor. */
-    private const CLOSED = ['delivered', 'cancelled', 'refunded'];
+    public const CLOSED = ['delivered', 'cancelled', 'refunded'];
+
+    /**
+     * A unica regra de "esta proposta ainda se pode pagar": a pagina, o
+     * pedido do Stripe, o aviso do pagamento e o botao da conta usam-na, para
+     * nunca haver uma que oferece o que a outra recusa (o cliente pagava e so
+     * ficava uma nota de reembolso). Proposta em aberto, encomenda ainda em
+     * entrega em mao e por fechar. Recebe a encomenda a parte para o aviso do
+     * Stripe a ver nas linhas trancadas.
+     */
+    public static function payable(ShippingSwitchOffer $offer, Order $order): bool
+    {
+        return $offer->isOpen()
+            && $order->isHandDelivery()
+            && ! in_array($order->status, self::CLOSED, true);
+    }
 
     /**
      * So se propoe numa entrega em mao ja paga, ainda em aberto e sem outra

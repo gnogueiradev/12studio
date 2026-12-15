@@ -11,9 +11,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Alerts\FakesDiscord;
 use Tests\TestCase;
 
@@ -172,7 +174,7 @@ class ShippingSwitchPaymentTest extends TestCase
         $this->assertArrayNotHasKey('shipping_options', $request);
         $this->assertArrayNotHasKey('discounts', $request);
         $this->assertSame(450, $session['amount_total']);
-        $this->assertSame($this->stripeCallsTo('POST', 'checkout/sessions')[0]['idempotency'], 'portes-'.$offer->id.'-session-1');
+        $this->assertSame('portes-'.$offer->id.'-'.substr(sha1($offer->token), 0, 12).'-session-1', $this->stripeCallsTo('POST', 'checkout/sessions')[0]['idempotency']);
     }
 
     public function test_the_amount_is_the_frozen_one_even_if_the_config_changes(): void
@@ -450,5 +452,57 @@ class ShippingSwitchPaymentTest extends TestCase
 
         $this->get('/conta/encomendas/'.$offer->order->order_number)
             ->assertInertia(fn (Assert $page) => $page->where('order.shippingOffer', null));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function orderStatuses(): array
+    {
+        return [
+            'paid' => ['paid', 'hand', 'payable'],
+            'in production' => ['in_production', 'hand', 'payable'],
+            'ready to ship' => ['ready_to_ship', 'hand', 'payable'],
+            'delivered' => ['delivered', 'hand', 'unavailable'],
+            'cancelled' => ['cancelled', 'hand', 'unavailable'],
+            'refunded' => ['refunded', 'hand', 'unavailable'],
+            'already post' => ['paid', 'post', 'unavailable'],
+        ];
+    }
+
+    #[DataProvider('orderStatuses')]
+    public function test_the_page_the_session_the_webhook_and_the_account_agree(string $status, string $delivery, string $state): void
+    {
+        $offer = $this->offer(order: ['status' => $status, 'delivery_method' => $delivery]);
+        $user = User::factory()->create();
+        $offer->order->forceFill(['user_id' => $user->id])->save();
+
+        $this->get($this->link($offer))->assertInertia(fn (Assert $page) => $page->where('state', $state));
+
+        $this->post($this->link($offer));
+        $this->assertCount($state === 'payable' ? 1 : 0, $this->stripeCallsTo('POST', 'checkout/sessions'));
+
+        $this->actingAs($user, 'customer');
+        Auth::shouldUse('web');
+        $this->get('/conta/encomendas/'.$offer->order->order_number)
+            ->assertInertia(fn (Assert $page) => $state === 'payable'
+                ? $page->where('order.shippingOffer.url', fn (string $url): bool => str_contains($url, $offer->token))
+                : $page->where('order.shippingOffer', null));
+
+        $this->send($this->event('checkout.session.completed', $this->paidSession($offer)))->assertNoContent();
+        $this->assertSame($state === 'payable' ? 'paid' : 'offered', $offer->refresh()->status);
+        $this->assertSame($state === 'payable' ? 3450 : 3000, $offer->order->refresh()->total_cents);
+    }
+
+    public function test_a_missing_order_is_reported_not_a_500(): void
+    {
+        $offer = $this->offer();
+        Schema::disableForeignKeyConstraints();
+        Order::query()->whereKey($offer->order_id)->delete();
+        Schema::enableForeignKeyConstraints();
+
+        $this->send($this->event('checkout.session.completed', $this->paidSession($offer)))->assertNoContent();
+
+        $this->assertSame('offered', $offer->refresh()->status);
     }
 }

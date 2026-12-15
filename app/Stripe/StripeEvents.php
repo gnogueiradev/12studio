@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\ShippingSwitchOffer;
 use App\Services\OrderService;
 use App\Shop\CheckoutCompletion;
+use App\Shop\ShippingSwitchOffers;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -348,7 +349,13 @@ class StripeEvents
                 return;
             }
 
-            $order = Order::query()->whereKey($offer->order_id)->lockForUpdate()->firstOrFail();
+            $order = Order::query()->whereKey($offer->order_id)->lockForUpdate()->first();
+
+            if ($order === null) {
+                report(new RuntimeException("Stripe: pagamento de portes da proposta {$offerId}, cuja encomenda não existe. Nada foi alterado."));
+
+                return;
+            }
 
             // O mesmo pagamento outra vez: nada a fazer, nem sequer uma nota.
             if ($offer->status === ShippingSwitchOffer::PAID
@@ -357,11 +364,8 @@ class StripeEvents
                 return;
             }
 
-            $open = $offer->status === ShippingSwitchOffer::OFFERED
-                && $order->isHandDelivery()
-                && ! in_array($order->status, ['delivered', 'cancelled', 'refunded'], true);
-
-            if (! $open) {
+            // A mesma regra da pagina, sobre as linhas trancadas.
+            if (! ShippingSwitchOffers::payable($offer, $order)) {
                 // Um pagamento fora de tempo ja avisado (a mesma sessao, o
                 // mesmo aviso por outro caminho) nao repete a nota.
                 if ($intent !== null && $offer->stripe_payment_intent_id === $intent) {

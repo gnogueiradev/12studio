@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ShippingSwitchOffer;
+use App\Shop\ShippingSwitchOffers;
 use App\Store\Seo;
 use App\Stripe\StripeCheckout;
 use App\Stripe\StripeClient;
@@ -89,7 +90,7 @@ class ShippingSwitchPaymentController extends Controller
     {
         return match (true) {
             $offer->status === ShippingSwitchOffer::PAID => 'paid',
-            ! StripeCheckout::shippingSwitchPayable($offer) => 'unavailable',
+            ! ShippingSwitchOffers::payable($offer, $offer->order) => 'unavailable',
             default => 'payable',
         };
     }

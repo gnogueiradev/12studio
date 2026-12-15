@@ -18,6 +18,7 @@ use App\Shop\Reorder;
 use App\Shop\ShippingSwitchOffers;
 use App\Store\Seo;
 use App\Store\VerifiedReviews;
+use App\Stripe\StripeClient;
 use App\Support\LocalizedUrl;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\Request;
@@ -43,6 +44,7 @@ class CustomerAccountController extends Controller
         private Reorder $reorder,
         private Subscriptions $newsletter,
         private ShippingSwitchOffers $shippingOffers,
+        private StripeClient $stripe,
     ) {}
 
     public function show(Request $request): Response
@@ -246,13 +248,14 @@ class CustomerAccountController extends Controller
      */
     private function shippingOffer(Order $order): ?array
     {
-        if (in_array($order->status, ['delivered', 'cancelled', 'refunded'], true) || ! $order->isHandDelivery()) {
+        // Sem o Stripe ligado o link da proposta dava 404.
+        if (! $this->stripe->isEnabled()) {
             return null;
         }
 
         $offer = $order->openShippingSwitchOffer();
 
-        return $offer === null ? null : ['url' => $this->shippingOffers->url($offer), 'amountCents' => $offer->amount_cents];
+        return $offer === null || ! ShippingSwitchOffers::payable($offer, $order) ? null : ['url' => $this->shippingOffers->url($offer), 'amountCents' => $offer->amount_cents];
     }
 
     private function user(): User
