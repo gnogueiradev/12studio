@@ -13,16 +13,20 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Newsletter\CheckoutSignup;
 use App\Newsletter\NewsletterTopics;
+use App\Newsletter\Subscriptions;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
+use App\Shop\CartEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+use RuntimeException;
 use Tests\Feature\Stripe\FakesStripe;
 use Tests\TestCase;
 
@@ -386,6 +390,56 @@ class CheckoutSignupTest extends TestCase
 
         $this->assertNotNull($customer->refresh()->marketing_opt_out_at);
         $this->assertSame(NewsletterSubscription::STATUS_UNSUBSCRIBED, $left->refresh()->status);
+    }
+
+    public function test_quem_sai_so_da_newsletter_depois_do_pagar_continua_a_recusar_ofertas(): void
+    {
+        $refusedAt = now()->subMonth()->startOfSecond();
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt', 'marketing_opt_out_at' => $refusedAt]);
+        $this->actingAs($customer, 'customer');
+
+        $cart = $this->cartWith();
+        $this->step1($cart, true);
+        $checkout = $this->pay($cart);
+
+        // Entre o "Pagar" e o pagamento saiu da newsletter (so dela): a
+        // recusa mais recente ganha, seja ela qual for.
+        $this->travel(2)->days();
+        NewsletterSubscription::factory()->create([
+            'email' => 'ana@exemplo.pt',
+            'status' => NewsletterSubscription::STATUS_UNSUBSCRIBED,
+            'unsubscribed_at' => now(),
+        ]);
+
+        $this->complete($checkout);
+
+        $this->assertTrue($customer->refresh()->marketing_opt_out_at?->equalTo($refusedAt));
+        $this->assertSame(NewsletterSubscription::STATUS_UNSUBSCRIBED, NewsletterSubscription::query()->sole()->status);
+    }
+
+    public function test_uma_falha_da_inscricao_nao_desfaz_o_pagamento_e_fica_no_relatorio(): void
+    {
+        Exceptions::fake();
+        // O ficheiro e a linha de uma excecao sao os de onde nasce.
+        $boom = new RuntimeException('A newsletter rebentou com ana@exemplo.pt.');
+        $signup = new class(app(Subscriptions::class), app(CartEmail::class)) extends CheckoutSignup
+        {
+            public ?RuntimeException $boom = null;
+
+            public function afterPayment(Order $order): void
+            {
+                throw $this->boom ?? new RuntimeException('Sem excecao.');
+            }
+        };
+        $signup->boom = $boom;
+        $this->app->instance(CheckoutSignup::class, $signup);
+
+        $order = $this->buy(true);
+
+        $this->assertSame('paid', $order->refresh()->payment_status);
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), (string) $order->getKey())
+            && str_contains($exception->getMessage(), $boom->getFile().':'.$boom->getLine())
+            && ! str_contains($exception->getMessage(), '@'));
     }
 
     public function test_a_conta_da_equipa_nunca_muda(): void

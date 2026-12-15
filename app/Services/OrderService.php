@@ -717,7 +717,8 @@ class OrderService
                     $this->checkoutSignup->afterPayment($order);
                 } catch (Throwable $exception) {
                     // Sem a mensagem: pode trazer o email (os bindings do SQL).
-                    report(new RuntimeException("A inscrição na newsletter da encomenda {$order->getKey()} falhou (".$exception::class.').'));
+                    // O sitio onde nasceu chega para a ir procurar.
+                    report(new RuntimeException("A inscrição na newsletter da encomenda {$order->getKey()} falhou (".$exception::class.' em '.$exception->getFile().':'.$exception->getLine().').'));
                 }
             });
         }

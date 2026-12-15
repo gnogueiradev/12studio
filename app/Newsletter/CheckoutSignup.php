@@ -25,8 +25,9 @@ use App\Shop\CartEmail;
  *   de outra no finalizar, e um email nao provado nunca levanta recusas.
  *
  * A caixa por marcar nao muda nada. Uma recusa feita depois do "Pagar" (o
- * Multibanco pode ser pago dias depois), pelo link de um email ou na conta,
- * e a mais recente e fica.
+ * Multibanco pode ser pago dias depois), de ofertas ou da newsletter, pelo
+ * link de um email ou na conta, e a mais recente e fica: com qualquer uma, a
+ * outra tambem nao se levanta.
  */
 class CheckoutSignup
 {
@@ -74,16 +75,20 @@ class CheckoutSignup
         $account = $checkout->user_id === null ? null : User::query()->find($checkout->user_id);
         $verified = $account !== null && ! $account->isStaff() && PromoCode::normalizeEmail($account->email) === $email;
 
-        if (! $this->leftSince($email, $checkout)) {
-            if ($verified) {
-                $this->subscriptions->subscribeVerified($email, NewsletterSubscription::SOURCE_CHECKOUT, $account, null, $checkout->locale);
-            } else {
-                $this->subscriptions->request($email, NewsletterSubscription::SOURCE_CHECKOUT, null, null, $checkout->locale);
-            }
+        // Uma recusa depois do "Pagar", seja qual for, e a mais recente e
+        // ganha: nem a newsletter nem as ofertas da conta.
+        if ($this->leftSince($email, $checkout)) {
+            return;
         }
 
-        // So a recusa de antes do "Pagar". forceFill: a recusa nao esta no
-        // #[Fillable] da conta.
+        if ($verified) {
+            $this->subscriptions->subscribeVerified($email, NewsletterSubscription::SOURCE_CHECKOUT, $account, null, $checkout->locale);
+        } else {
+            $this->subscriptions->request($email, NewsletterSubscription::SOURCE_CHECKOUT, null, null, $checkout->locale);
+        }
+
+        // So a recusa de ofertas de antes do "Pagar". forceFill: a recusa nao
+        // esta no #[Fillable] da conta.
         if ($verified && $account->marketing_opt_out_at?->lessThanOrEqualTo($checkout->created_at) === true) {
             $account->forceFill(['marketing_opt_out_at' => null])->save();
         }
