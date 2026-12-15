@@ -26,7 +26,9 @@ use App\Newsletter\NewsletterTopics;
  * (`refusedReminders`).
  *
  * Quem recusou as ofertas, ou pediu "nao quero mais lembretes", nao recebe
- * nada. Sem base, um carrinho com o aval do lembrete unico
+ * nada. Um carrinho de visitante (sem `user_id`) nunca vai como `customer` nem
+ * `marketing`: o email nao esta provado, qualquer pessoa o escreve no
+ * finalizar. So sai como `reminder`. Sem base, um carrinho com o aval do lembrete unico
  * (`ReminderPermission::allowsForCart`: a caixa marcada, ou o interruptor)
  * sai como `reminder`, so por esse carrinho.
  */
@@ -64,21 +66,32 @@ trait FamilyByLegalBase
             return null;
         }
 
-        if (CustomerBase::includes($email)) {
+        $guest = $cart !== null && $cart->user_id === null;
+
+        if (! $guest && CustomerBase::includes($email)) {
             return EmailFamily::CUSTOMER;
         }
 
-        if ($subscription?->accepts(NewsletterTopics::REMINDERS) === true) {
+        if (! $guest && $subscription?->accepts(NewsletterTopics::REMINDERS) === true) {
             return EmailFamily::MARKETING;
         }
 
         // O carrinho decide sozinho: sem ele nao ha lembrete (nunca
-        // `allows($email, null)`, que recusa sempre).
-        if ($cart !== null && app(ReminderPermission::class)->allowsForCart($email, $cart)) {
+        // `allows($email, null)`, que recusa sempre). A equipa nunca.
+        if ($cart !== null && ! $this->isStaffEmail($email) && app(ReminderPermission::class)->allowsForCart($email, $cart)) {
             return EmailFamily::REMINDER;
         }
 
         return null;
+    }
+
+    /** O email e de alguem da equipa (admin ou producao). */
+    private function isStaffEmail(string $email): bool
+    {
+        return User::query()
+            ->whereRaw('lower(trim(email)) = ?', [$email])
+            ->where(fn ($query) => $query->where('is_admin', true)->orWhereNotNull('staff_role'))
+            ->exists();
     }
 
     /**

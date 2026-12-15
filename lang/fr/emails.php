@@ -133,6 +133,7 @@ return [
         'marketing' => 'Si tu ne veux plus recevoir ce type d’e-mails, [désinscris-toi ici](:opt_out).',
         'customer' => 'Tu reçois cet e-mail parce que tu as acheté dans la boutique. Si tu ne veux plus recevoir ce type d’e-mails, [désinscris-toi ici](:opt_out).',
         'offers' => 'Tu reçois cet e-mail parce que tu as acheté dans la boutique. Si tu ne veux plus recevoir d’offres, [arrête de les recevoir ici](:opt_out).',
+        'reminder' => 'Tu reçois cet email parce que tu as laissé cette adresse en finalisant une commande chez 12studio et qu\'elle n\'a pas été terminée. C\'est le seul rappel pour cet achat. [Je ne veux plus de rappels](:opt_out).',
     ],
 
     'login_link' => [

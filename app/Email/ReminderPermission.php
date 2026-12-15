@@ -6,6 +6,7 @@ use App\Marketing\CartReminderSwitch;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\Checkout;
+use App\Models\OutboundEmail;
 use App\Models\PromoCode;
 use App\Models\ReminderOptOut;
 use App\Shop\CartEmail;
@@ -46,13 +47,17 @@ class ReminderPermission
     {
         $cart = $run === null ? null : $this->cartOf($run);
 
-        return $cart !== null && $this->allowsForCart($email, $cart);
+        return $cart !== null && $this->allowsForCart($email, $cart, $run);
     }
 
-    /** O aval para um carrinho que ja se conhece. */
-    public function allowsForCart(string $email, Cart $cart): bool
+    /**
+     * O aval para um carrinho que ja se conhece. Um lembrete so por compra:
+     * se ja houve outro (`$except` e a corrida que pergunta) que chegou, ou
+     * pode chegar, a pessoa, por este carrinho, recusa.
+     */
+    public function allowsForCart(string $email, Cart $cart, ?AutomationRun $except = null): bool
     {
-        if (ReminderOptOut::blocks($email)) {
+        if (ReminderOptOut::blocks($email) || $this->alreadyReminded($email, $cart, $except)) {
             return false;
         }
 
@@ -72,6 +77,33 @@ class ReminderPermission
             && $cart->email === $normalized
             && $this->switch->enabled()
             && ! $this->carts->refused($cart, $email);
+    }
+
+    /**
+     * Ja ha uma corrida `reminder` deste email sobre este carrinho (o proprio
+     * ou um checkout dele), que nao ficou por saltar nem por falhar.
+     */
+    private function alreadyReminded(string $email, Cart $cart, ?AutomationRun $except): bool
+    {
+        $normalized = PromoCode::normalizeEmail($email);
+
+        if ($normalized === null) {
+            return false;
+        }
+
+        return AutomationRun::query()
+            ->where('family', EmailFamily::REMINDER)
+            ->where('email', $normalized)
+            ->whereNull('skip_reason')
+            ->when($except !== null, fn ($query) => $query->whereKeyNot($except?->id))
+            ->where(fn ($query) => $query
+                ->where(fn ($own) => $own->where('subject_type', 'cart')->where('subject_id', $cart->id))
+                ->orWhere(fn ($checkout) => $checkout->where('subject_type', 'checkout')
+                    ->whereIn('subject_id', Checkout::query()->where('cart_id', $cart->id)->select('id'))))
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('outbound_emails')
+                ->whereColumn('outbound_emails.automation_run_id', 'automation_runs.id')
+                ->whereIn('outbound_emails.status', [OutboundEmail::STATUS_SKIPPED, OutboundEmail::STATUS_FAILED]))
+            ->exists();
     }
 
     private function cartOf(AutomationRun $run): ?Cart

@@ -115,10 +115,12 @@ class AbandonedCartAutomation extends Automation
                         ->where('updated_at', '>=', $from)
                         ->orWhere('email_at', '>=', $from))))
             ->whereHas('items')
-            ->with(['user', 'reminderConsent'])
+            ->with('user')
             ->get()
-            // Do mais recente para o mais antigo, entre os dois tipos.
-            ->sortBy([fn (Cart $a, Cart $b): int => $this->lastWrite($b)->getTimestamp() <=> $this->lastWrite($a)->getTimestamp(), fn (Cart $a, Cart $b): int => $b->id <=> $a->id]);
+            // Os de conta primeiro (nunca um visitante lhes tira o email), e
+            // do mais recente para o mais antigo dentro de cada tipo.
+            ->sortBy([fn (Cart $a, Cart $b): int => ($a->user_id === null) <=> ($b->user_id === null),
+                fn (Cart $a, Cart $b): int => $this->lastWrite($b)->getTimestamp() <=> $this->lastWrite($a)->getTimestamp(), fn (Cart $a, Cart $b): int => $b->id <=> $a->id]);
 
         foreach ($carts as $cart) {
             $user = $cart->user;
@@ -169,6 +171,7 @@ class AbandonedCartAutomation extends Automation
                 && ! $this->hasNewerCartFor($cart, $run->email)
                 && ! $this->checkedOutSince($cart, $since)
                 && ! $this->boughtSince(null, $run->email, $since)
+                && ! $this->isStaffEmail($run->email)
                 && ! $this->refusedReminders($run->email);
         }
 
@@ -296,12 +299,15 @@ class AbandonedCartAutomation extends Automation
         $last = $this->lastWrite($cart);
 
         return Cart::query()
-            ->whereNull('user_id')
             ->whereKeyNot($cart->id)
-            ->whereRaw('lower(trim(email)) = ?', [$email])
             ->where(fn (Builder $query) => $query
-                ->where('updated_at', '>', $last)
-                ->orWhere('email_at', '>', $last))
+                // Outro de visitante com este email, ou de uma conta com ele.
+                ->where(fn (Builder $guest) => $guest->whereNull('user_id')
+                    ->whereRaw('lower(trim(email)) = ?', [$email])
+                    ->where(fn (Builder $later) => $later->where('updated_at', '>', $last)->orWhere('email_at', '>', $last)))
+                ->orWhere(fn (Builder $account) => $account->whereNotNull('user_id')
+                    ->where('updated_at', '>', $last)
+                    ->whereHas('user', fn (Builder $owner) => $owner->whereRaw('lower(trim(email)) = ?', [$email]))))
             ->whereHas('items')
             ->exists();
     }

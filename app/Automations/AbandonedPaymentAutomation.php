@@ -106,7 +106,7 @@ class AbandonedPaymentAutomation extends Automation
                 continue;
             }
 
-            $candidates[] = new AutomationCandidate('checkout', $checkout->id, self::STEP, $email, $this->familyFor($email, $this->cartOf($checkout, $email)), $now);
+            $candidates[] = new AutomationCandidate('checkout', $checkout->id, self::STEP, $email, $this->payerFamily($checkout, $email), $now);
         }
 
         return $candidates;
@@ -161,6 +161,17 @@ class AbandonedPaymentAutomation extends Automation
                 ['checkout' => $checkout->id],
                 absolute: false,
             );
+    }
+
+    /**
+     * A base de sempre (`customer`/`marketing`, pelo email do checkout) e, so
+     * sem ela, o aval do lembrete do carrinho do checkout.
+     */
+    private function payerFamily(Checkout $checkout, string $email): ?string
+    {
+        $cart = $this->cartOf($checkout, $email);
+
+        return $this->familyFor($email) ?? ($cart === null ? null : $this->familyFor($email, $cart));
     }
 
     /**
