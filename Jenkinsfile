@@ -159,7 +159,9 @@ pipeline {
         // Portoes do frontend. O `vite build` nao verifica tipos: sem este
         // stage um erro de TypeScript, uma regra de hooks (ou do React
         // Compiler) violada ou um ficheiro por formatar chegavam a producao
-        // com o build verde. Sao os mesmos tres comandos do `composer ci:check`.
+        // com o build verde. Sao os mesmos comandos do `composer ci:check`, com
+        // os testes do que corre no browser (Vitest, resources/js/test): a
+        // logica do /finalizar que nenhum teste PHP ve.
         //
         // A imagem de teste e o stage `build` do Dockerfile, que acaba com
         // `npm prune --omit=dev`: o eslint e o prettier ja la nao estao, e o
@@ -174,7 +176,8 @@ pipeline {
                             npm ci &&
                             npm run lint:check &&
                             npm run format:check &&
-                            npm run types:check
+                            npm run types:check &&
+                            npm test
                         '
                     '''
                 }
