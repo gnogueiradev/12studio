@@ -54,7 +54,7 @@ Não é parecer jurídico. É a leitura que orientou as decisões.
 3. **Checkout em passos** (o dono gostou dos passos).
 4. **Interruptor "Lembrete a quem não recusou"**: desligado, só o dono, para
    ligar só com parecer jurídico. Ligado, o lembrete vai também a quem deu o
-   email e não recusou, e a caixa e a tooltip mudam de sentido.
+   email e não recusou, e a caixa e a ajuda do email mudam de sentido.
 5. **O texto da caixa fica por escolher pelo dono.** Não gostou da primeira
    proposta. As propostas que estão em cima da mesa estão em "Textos".
 
@@ -123,7 +123,7 @@ Não é parecer jurídico. É a leitura que orientou as decisões.
 
 Uma só página Inertia (`store/checkout`), com três passos:
 
-1. **Contacto**: o email, a tooltip "?", a caixa do lembrete, e "Já tens
+1. **Contacto**: o email (com a ajuda visível por baixo do campo), a caixa do lembrete, e "Já tens
    conta? Entrar". Botão "Continuar".
 2. **Entrega**: nome, telefone, NIF, morada, ou a entrega em mão em Gaia (o
    que o ramo de Gaia trouxe). Botão "Continuar".
@@ -267,10 +267,10 @@ nome (a saudação sem nome que o motor já usa), e o link
   aviso: "Ligar só com parecer jurídico. Trata o lembrete como mensagem de
   serviço."
 - O MCP só a lê (no `automations_list`).
-- **Desligado (rota a):** a caixa pede o lembrete (por marcar) e a tooltip
+- **Desligado (rota a):** a caixa pede o lembrete (por marcar) e a ajuda
   diz que o email só serve para o lembrete se a caixa for marcada.
 - **Ligado (rota b):** a caixa passa a ser de recusa ("Não quero um lembrete
-  desta compra", por marcar) e a tooltip diz que o email serve para a
+  desta compra", por marcar) e a ajuda diz que o email serve para a
   confirmação e para lembretes do carrinho. Marcar a recusa grava `withdrawn`
   e tira o carrinho da automação.
 - Mudar o interruptor não toca em consentimentos já dados nem em corridas já
@@ -309,7 +309,7 @@ em nenhuma lista."
 **Caixa com o interruptor ligado (rota b):** "Não quero um lembrete desta
 compra por email."
 
-**Tooltip do email** (o `checkout.email_help`, que hoje diz "Enviamos para
+**Ajuda do email** (texto visível por baixo do campo, não uma tooltip; o `checkout.email_help`, que hoje diz "Enviamos para
 aqui a confirmação da compra."):
 - rota a: "Enviamos para aqui a confirmação da compra e, se marcares a caixa,
   um lembrete desta compra.";
@@ -349,3 +349,12 @@ versão. O construtor faz es/en/fr a partir do pt.
 - Rever e publicar a política de privacidade antes de ligar a automação
   `abandoned_cart` para visitantes.
 - O interruptor fica desligado até haver parecer jurídico.
+
+## Decisões durante a execução
+
+- R5: anular uma recusa no modo "opt-out" grava a ação `unrefused`; só a caixa de consentimento concede.
+- R9: o rascunho do checkout (dados, passos alcançados) vive num store ao nível do módulo, para o Voltar do browser não perder dados.
+- R11: um carrinho de visitante só sai como `reminder`, nunca como cliente nem marketing, porque o email não está provado; os carrinhos com conta têm prioridade no dedup.
+- R12: o rodapé do lembrete diz que o email foi deixado ao finalizar uma compra e que é o único lembrete dessa compra; o dono pode querer outro texto.
+- R13: um lembrete por compra vale entre as duas automações (carrinho e pagamento abandonado).
+- R14: o apagamento RGPD não levanta o "não quero mais lembretes"; guarda-se só o hash, porque é uma oposição que continuamos a respeitar.
