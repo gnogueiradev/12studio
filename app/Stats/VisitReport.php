@@ -69,7 +69,7 @@ final class VisitReport
      *     sources: list<array{source: string, entries: int}>,
      *     devices: list<array{device: string, entries: int}>,
      *     countries: list<array{country: string, entries: int}>,
-     *     funnel: array{entries: int, productViews: int, carts: int, accounts: int, checkouts: int, orders: int},
+     *     funnel: array{entries: int, productViews: int, carts: int, emails: int, accounts: int, checkouts: int, orders: int},
      *     sample: array{visits: int, exits: list<array{path: string, visits: int}>, paths: list<array{steps: list<string>, visits: int}>, avgSeconds: int},
      * }
      */
@@ -105,6 +105,7 @@ final class VisitReport
                 'entries' => $this->total(DailyCounter::ENTRY, $from, $to),
                 'productViews' => $this->total(DailyCounter::PRODUCT_VIEW, $from, $to),
                 'carts' => $this->total(DailyCounter::CART, $from, $to),
+                'emails' => $this->total(DailyCounter::EMAIL, $from, $to),
                 'accounts' => $this->total(DailyCounter::ACCOUNT, $from, $to),
                 'checkouts' => $this->total(DailyCounter::CHECKOUT, $from, $to),
                 'orders' => $this->total(DailyCounter::ORDER, $from, $to),

@@ -6,6 +6,7 @@ export type VisitFunnel = {
     entries: number;
     productViews: number;
     carts: number;
+    emails: number;
     accounts: number;
     checkouts: number;
     orders: number;
