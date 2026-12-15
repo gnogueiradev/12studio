@@ -5,6 +5,7 @@ namespace App\Shop;
 use App\Gifts\GiftResolver;
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\Variant;
@@ -29,7 +30,11 @@ final class CartQuoter
         private readonly GiftResolver $gifts,
     ) {}
 
-    public function quote(Cart $cart, ?string $email = null): Quote
+    /**
+     * `$delivery` 'hand': entrega em mao, sem portes. A zona nao se valida
+     * aqui (e do checkout); a conta so sabe que nao ha envio.
+     */
+    public function quote(Cart $cart, ?string $email = null, string $delivery = Order::DELIVERY_POST): Quote
     {
         $items = $cart->items()->with([
             'variant.product' => fn ($query) => $query->with([...Product::withTranslations(), 'primaryImage']),
@@ -62,8 +67,10 @@ final class CartQuoter
         [$promoStatus, $promoMessage, $promoCodeId, $discount] = $this->promo($cart, $subtotal, $email);
 
         // Sem nada para enviar nao ha portes (nem falta para os portes gratis).
-        $totals = $this->totals->calculate($subtotal, $discount, $counting === [] ? 0 : null);
-        $freeLeft = $counting === [] ? 0 : max(0, (int) config('shop.shipping.free_above_cents') - $subtotal);
+        // Em mao tambem nao: portes 0 e nada em falta para os gratis.
+        $noShipping = $counting === [] || $delivery === Order::DELIVERY_HAND;
+        $totals = $this->totals->calculate($subtotal, $discount, $noShipping ? 0 : null);
+        $freeLeft = $noShipping ? 0 : max(0, (int) config('shop.shipping.free_above_cents') - $subtotal);
 
         // O brinde conta sobre o que se paga pelas pecas (sem portes) e entra
         // so depois das contas: e uma linha a 0 € fora de todos os totais.

@@ -32,6 +32,7 @@ class AnonymizeOldOrdersCommandTest extends TestCase
             'customer_name' => 'Ana Silva',
             'email' => 'ana@example.test',
             'phone' => '912345678',
+            'contact_preference' => 'whatsapp',
             'nif' => '123456789',
             'shipping_address' => ['line1' => 'Rua das Flores 12', 'postalCode' => '4000-000', 'city' => 'Porto', 'country' => 'PT'],
             'billing_address' => ['line1' => 'Rua das Flores 12'],
@@ -97,7 +98,7 @@ class AnonymizeOldOrdersCommandTest extends TestCase
         $fresh = $order->fresh();
         $this->assertNotNull($fresh);
         $this->assertSame(AnonymizeOldOrdersCommand::CUSTOMER_NAME, $fresh->customer_name);
-        foreach (['email', 'phone', 'nif', 'shipping_address', 'billing_address', 'tracking_number', 'tracking_url', 'admin_note'] as $field) {
+        foreach (['email', 'phone', 'contact_preference', 'nif', 'shipping_address', 'billing_address', 'tracking_number', 'tracking_url', 'admin_note'] as $field) {
             $this->assertNull($fresh->{$field}, "{$field} devia ter saído");
         }
 

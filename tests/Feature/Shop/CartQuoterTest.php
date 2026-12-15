@@ -153,6 +153,23 @@ class CartQuoterTest extends TestCase
         $this->assertSame(0, $from->freeShippingLeftCents);
     }
 
+    public function test_hand_delivery_has_no_shipping(): void
+    {
+        $quote = app(CartQuoter::class)->quote($this->cartWith(1200), null, 'hand');
+
+        $this->assertSame(0, $quote->shippingCents);
+        $this->assertSame(1200, $quote->totalCents);
+        $this->assertSame(0, $quote->freeShippingLeftCents);
+    }
+
+    public function test_post_is_unchanged(): void
+    {
+        $quote = $this->quote($this->cartWith(1200));
+
+        $this->assertSame(450, $quote->shippingCents);
+        $this->assertSame(1650, $quote->totalCents);
+    }
+
     public function test_free_shipping_looks_at_the_subtotal_before_the_discount(): void
     {
         PromoCode::factory()->create(['code' => 'CINCO', 'value' => 500]);

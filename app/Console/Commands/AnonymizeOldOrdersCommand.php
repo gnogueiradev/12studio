@@ -74,6 +74,7 @@ class AnonymizeOldOrdersCommand extends Command
             'user_id' => null,
             'email' => null,
             'phone' => null,
+            'contact_preference' => null,
             'nif' => null,
             'shipping_address' => null,
             'billing_address' => null,

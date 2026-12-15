@@ -32,6 +32,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property array<int, array<string, mixed>> $items_snapshot
  * @property array{name: string, email: string, phone: string, nif: string|null}|null $customer
  * @property array{name: string, line1: string, line2: string|null, postalCode: string, city: string, country: string, phone: string}|null $shipping_address
+ * @property string|null $delivery_method 'post' (CTT) ou 'hand' (em mao); nulo vale correio
  * @property int $subtotal_cents
  * @property int $shipping_cents
  * @property int $discount_cents
@@ -57,7 +58,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'user_id', 'token', 'cart_id', 'order_id', 'items_snapshot', 'customer', 'shipping_address',
     'subtotal_cents', 'shipping_cents', 'discount_cents', 'promo_code_id', 'promo_code', 'total_cents',
     'locale', 'marketing_opt_out', 'stripe_session_id', 'status', 'expires_at', 'ip_hash', 'attribution', 'campaign_origin', 'meta_signals',
-    'ip_wide_hash', 'multibanco', 'payment_failed_at',
+    'ip_wide_hash', 'multibanco', 'payment_failed_at', 'delivery_method',
 ])]
 class Checkout extends Model
 {

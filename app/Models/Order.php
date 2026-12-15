@@ -22,6 +22,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $locale A lingua da montra em que se comprou (copiada do checkout)
  * @property string|null $phone
  * @property string|null $nif
+ * @property string|null $delivery_method 'post' (CTT) ou 'hand' (em mao); nulo vale correio
+ * @property string|null $contact_preference Como contactar para a entrega em mao: phone, whatsapp ou email
  * @property string $status
  * @property string|null $payment_method
  * @property string $payment_status
@@ -81,7 +83,7 @@ use Illuminate\Support\Carbon;
     'invoice_number', 'invoice_url', 'invoiced_at',
     'attribution_link_id', 'attribution_source_type', 'attribution_source_id',
     'promised_ship_on', 'shipping_cost_cents', 'payment_fee_cents', 'other_cost_cents',
-    'locale',
+    'locale', 'delivery_method', 'contact_preference',
     'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'referrer_host',
 ])]
 #[Hidden(['guest_access_token'])]
@@ -99,6 +101,11 @@ class Order extends Model
      * @var array<string, mixed>
      */
     protected $attributes = ['discount_cents' => 0];
+
+    public function isHandDelivery(): bool
+    {
+        return $this->delivery_method === self::DELIVERY_HAND;
+    }
 
     public function tagScope(): string
     {
@@ -120,6 +127,12 @@ class Order extends Model
     public const PAYMENT_METHODS = [
         'card', 'multibanco', 'mbway', 'cash', 'bank_transfer', 'vinted', 'etsy', 'other',
     ];
+
+    public const DELIVERY_POST = 'post';
+
+    public const DELIVERY_HAND = 'hand';
+
+    public const CONTACT_PREFERENCES = ['phone', 'whatsapp', 'email'];
 
     public const SALES_CHANNELS = ['website', 'vinted', 'instagram', 'etsy', 'manual'];
 
