@@ -20,6 +20,7 @@ use App\Http\Controllers\Store\PageController;
 use App\Http\Controllers\Store\ProductController;
 use App\Http\Controllers\Store\ProductReviewController;
 use App\Http\Controllers\Store\PurchaseController;
+use App\Http\Controllers\Store\ReminderOptOutController;
 use App\Http\Controllers\Store\ShippingAbroadController;
 use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
@@ -285,6 +286,21 @@ $privatePages = function (): void {
         ->withoutMiddleware(PreventRequestForgery::class)
         ->defaults(SetStoreLocale::FALLS_BACK, true)
         ->name('store.offers.unsubscribe.store');
+
+    // "Nao quero mais lembretes" (o lembrete unico do carrinho): o mesmo
+    // desenho das ofertas, assinado sobre o caminho, com a corrida do email.
+    Route::get('lembretes/sair/{run}', [ReminderOptOutController::class, 'show'])
+        ->where('run', '[0-9]{1,18}')
+        ->middleware(['signed:relative', 'throttle:newsletter-links'])
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
+        ->name('store.reminders.unsubscribe');
+    Route::post('lembretes/sair/{run}', [ReminderOptOutController::class, 'store'])
+        ->where('run', '[0-9]{1,18}')
+        ->middleware('signed:relative')
+        // O servico de email envia o POST sem token CSRF (RFC 8058).
+        ->withoutMiddleware(PreventRequestForgery::class)
+        ->defaults(SetStoreLocale::FALLS_BACK, true)
+        ->name('store.reminders.unsubscribe.store');
 
     // A inscricao no rodape da montra (`NewsletterSignupController`): tambem
     // fora do `shop.open`; o limite esta no AppServiceProvider.

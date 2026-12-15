@@ -703,6 +703,12 @@ return [
         'unsubscribe_button' => 'I don\'t want offers',
         'unsubscribed' => 'Done: you won\'t receive any more offers by email. If you change your mind, you can turn them back on in your account.',
     ],
+    'reminders' => [
+        'unsubscribe_title' => 'No more reminders',
+        'unsubscribe_text' => 'Press the button to stop receiving reminders about unfinished purchases. This only stops those reminders: the emails about your orders keep arriving.',
+        'unsubscribe_button' => 'No more reminders',
+        'unsubscribed' => 'Done: you will not get any more reminders about unfinished purchases. The emails about your orders keep arriving.',
+    ],
     'newsletter' => [
         'confirm_title' => 'Confirm your newsletter subscription',
         'confirm_text' => 'Press the button to confirm that you want to receive emails from 12studio. In every email you can choose the topics or leave.',

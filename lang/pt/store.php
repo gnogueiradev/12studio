@@ -712,6 +712,12 @@ return [
         'unsubscribe_button' => 'Não quero receber ofertas',
         'unsubscribed' => 'Pronto: não vais receber mais ofertas por email. Se mudares de ideias, podes voltar a ligá-las na tua conta.',
     ],
+    'reminders' => [
+        'unsubscribe_title' => 'Não quero mais lembretes',
+        'unsubscribe_text' => 'Carrega no botão para deixares de receber lembretes de compras por acabar. Só afeta esses lembretes: os emails das tuas encomendas continuam a chegar.',
+        'unsubscribe_button' => 'Não quero mais lembretes',
+        'unsubscribed' => 'Pronto: não vais receber mais lembretes de compras por acabar. Os emails das tuas encomendas continuam a chegar.',
+    ],
     'newsletter' => [
         'confirm_title' => 'Confirmar a inscrição na newsletter',
         'confirm_text' => 'Carrega no botão para confirmares que queres receber os emails da 12studio. Em cada email podes escolher os temas ou sair.',

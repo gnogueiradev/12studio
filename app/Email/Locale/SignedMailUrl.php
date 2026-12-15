@@ -30,6 +30,7 @@ final class SignedMailUrl
     private const UNSUBSCRIBE_PATHS = [
         'newsletter/sair' => ['store.newsletter.unsubscribe', 'subscription'],
         'ofertas/sair' => ['store.offers.unsubscribe', 'user'],
+        'lembretes/sair' => ['store.reminders.unsubscribe', 'run'],
     ];
 
     /**

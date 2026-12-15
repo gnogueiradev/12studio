@@ -145,6 +145,7 @@ export const EMAIL_FAMILIES = [
     { value: 'transactional', label: 'Encomenda' },
     { value: 'request', label: 'Pedido' },
     { value: 'customer', label: 'Cliente' },
+    { value: 'reminder', label: 'Lembrete' },
     { value: 'marketing', label: 'Marketing' },
     { value: 'internal', label: 'Interno' },
 ] as const;

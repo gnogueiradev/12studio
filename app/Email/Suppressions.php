@@ -4,6 +4,7 @@ namespace App\Email;
 
 use App\Models\EmailSuppression;
 use App\Models\PromoCode;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -135,6 +136,13 @@ class Suppressions
             $query->where('reason', EmailSuppression::REASON_HARD_BOUNCE);
         }
 
+        // Nos lembretes a erasure nao bloqueia aqui: depois de apagada, so um
+        // consentimento provado e posterior volta a deixar sair, e isso
+        // decide-o a ReminderPermission (com `erasedAt`).
+        if ($family === EmailFamily::REMINDER) {
+            $query->where('reason', '!=', EmailSuppression::REASON_ERASURE);
+        }
+
         return $query;
     }
 
@@ -172,6 +180,26 @@ class Suppressions
             ->where('email_hash', self::hash($email))
             ->where('reason', EmailSuppression::REASON_ERASURE)
             ->exists();
+    }
+
+    /**
+     * Quando o endereco foi apagado (RGPD), ou null se nunca o foi. Cada
+     * erasure grava-se uma vez; a ultima data e a que conta.
+     */
+    public function erasedAt(string $email): ?CarbonImmutable
+    {
+        if (PromoCode::normalizeEmail($email) === null) {
+            return null;
+        }
+
+        /** @var EmailSuppression|null $row */
+        $row = EmailSuppression::query()
+            ->where('email_hash', self::hash($email))
+            ->where('reason', EmailSuppression::REASON_ERASURE)
+            ->orderByDesc('id')
+            ->first();
+
+        return $row?->created_at;
     }
 
     /**

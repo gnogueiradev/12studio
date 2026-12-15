@@ -71,8 +71,22 @@ final class OptOutLink
      */
     public static function requiredFor(AutomationRun $run, ?string $locale = null): string
     {
+        if ($run->family === EmailFamily::REMINDER) {
+            return self::forReminder($run, $locale);
+        }
+
         return self::for((string) $run->family, $run->email, $locale)
             ?? throw new RuntimeException("A corrida #{$run->id} ja nao tem para onde sair.");
+    }
+
+    /**
+     * "Nao quero mais lembretes": o link assinado da corrida do lembrete. So
+     * se usa na corrida (o `for()` da `null` para `reminder`, porque a saida
+     * nao depende do email mas da corrida que o mandou).
+     */
+    public static function forReminder(AutomationRun $run, ?string $locale = null): string
+    {
+        return SignedMailUrl::make('store.reminders.unsubscribe', ['run' => $run->id], $locale);
     }
 
     /**

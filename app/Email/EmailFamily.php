@@ -26,6 +26,16 @@ final class EmailFamily
      */
     public const CUSTOMER = 'customer';
 
+    /**
+     * O lembrete UNICO do carrinho que a pessoa abandonou: nao e `customer`
+     * nem `marketing`. Quem o autoriza e a `ReminderPermission` (o aval da
+     * caixa do checkout, ou o interruptor), nao a CustomerBase nem a
+     * newsletter. Espera pelas horas e conta para o limite como o `customer`.
+     * Bloqueiam-no o hard_bounce, a queixa e o `manual`; a erasure e o "nao
+     * quero mais lembretes" ficam com a `ReminderPermission`.
+     */
+    public const REMINDER = 'reminder';
+
     /** Newsletter e campanhas: qualquer motivo bloqueia. */
     public const MARKETING = 'marketing';
 
@@ -49,6 +59,7 @@ final class EmailFamily
         self::TRANSACTIONAL,
         self::REQUEST,
         self::CUSTOMER,
+        self::REMINDER,
         self::MARKETING,
         self::INTERNAL,
     ];

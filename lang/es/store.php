@@ -703,6 +703,12 @@ return [
         'unsubscribe_button' => 'No quiero recibir ofertas',
         'unsubscribed' => 'Listo: no recibirás más ofertas por email. Si cambias de idea, puedes volver a activarlas en tu cuenta.',
     ],
+    'reminders' => [
+        'unsubscribe_title' => 'No quiero más recordatorios',
+        'unsubscribe_text' => 'Pulsa el botón para dejar de recibir recordatorios de compras sin terminar. Solo afecta a esos recordatorios: los emails de tus pedidos siguen llegando.',
+        'unsubscribe_button' => 'No quiero más recordatorios',
+        'unsubscribed' => 'Listo: no recibirás más recordatorios de compras sin terminar. Los emails de tus pedidos siguen llegando.',
+    ],
     'newsletter' => [
         'confirm_title' => 'Confirmar la suscripción a la newsletter',
         'confirm_text' => 'Pulsa el botón para confirmar que quieres recibir los emails de 12studio. En cada email puedes elegir los temas o darte de baja.',

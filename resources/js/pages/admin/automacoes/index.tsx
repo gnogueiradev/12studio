@@ -55,6 +55,15 @@ function familiesText(families: string[]): string | null {
     }
 
     if (
+        families.length === 3 &&
+        families.includes('customer') &&
+        families.includes('marketing') &&
+        families.includes('reminder')
+    ) {
+        return `${label(EMAIL_FAMILIES, 'reminder')} a quem marcou a caixa do checkout, ou ${label(EMAIL_FAMILIES, 'customer')}, ou ${label(EMAIL_FAMILIES, 'marketing')} a quem ainda não é cliente`;
+    }
+
+    if (
         families.length === 2 &&
         families.includes('customer') &&
         families.includes('marketing')
