@@ -516,6 +516,10 @@ export default function CheckoutPage({
         paying.current = true;
         transform((form) => ({
             ...form,
+            // Vai a entrega que a página mostra, não a que ficou no
+            // formulário: com a mão tirada pelo mínimo do Stripe, o
+            // formulário ainda diz "hand" e o resumo já é o do correio.
+            delivery: hand ? 'hand' : 'post',
             // O contacto só vai com a mão; o servidor não o quer no correio.
             contact_preference: hand ? form.contact_preference : '',
             expected_total_cents: quote(shown).totalCents,

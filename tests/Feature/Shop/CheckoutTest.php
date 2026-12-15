@@ -1242,6 +1242,26 @@ class CheckoutTest extends TestCase
         $this->assertSame(470, Checkout::query()->sole()->total_cents);
     }
 
+    public function test_a_gaia_cart_under_the_minimum_by_hand_pays_by_post_as_the_page_sends_it(): void
+    {
+        // O que a pagina manda quando tira a mao pelo minimo do Stripe: o
+        // correio, o total do correio e nenhum contacto.
+        PromoCode::factory()->create(['code' => 'QUASE', 'value' => 980]);
+        $this->handDeliveryOn();
+        $cart = $this->cartWith(1000, 1);
+        $cart->update(['promo_code' => 'QUASE']);
+        $this->holding($cart)->get('/finalizar')->assertOk();
+
+        $this->pay($cart, $this->handCustomer(['delivery' => 'post', 'contact_preference' => '', 'expected_total_cents' => 470]))
+            ->assertSessionHasNoErrors();
+
+        $checkout = Checkout::query()->sole();
+        $this->assertSame('post', $checkout->delivery_method);
+        $this->assertSame(450, $checkout->shipping_cents);
+        $this->assertSame(470, $checkout->total_cents);
+        $this->assertArrayNotHasKey('contact_preference', array_filter($checkout->customer));
+    }
+
     public function test_a_hand_total_with_post_chosen_is_refused(): void
     {
         $this->handDeliveryOn();

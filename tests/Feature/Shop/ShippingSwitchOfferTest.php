@@ -129,6 +129,20 @@ class ShippingSwitchOfferTest extends TestCase
         $this->assertNull($order->fresh()->openShippingSwitchOffer());
     }
 
+    public function test_marking_it_shipped_withdraws_the_offer(): void
+    {
+        Mail::fake();
+        $order = $this->handOrder();
+        $offer = app(ShippingSwitchOffers::class)->offer($order, $this->admin);
+        $order->items()->update(['production_status' => 'ready']);
+        app(OrderService::class)->transitionOrder($order->fresh(), 'ready_to_ship', $this->admin);
+
+        app(OrderService::class)->transitionOrder($order->fresh(), 'shipped', $this->admin);
+
+        $this->assertSame('withdrawn', $offer->fresh()->status);
+        $this->assertFalse(ShippingSwitchOffers::payable($offer->fresh(), $order->fresh()));
+    }
+
     public function test_cancelling_withdraws_the_offer(): void
     {
         Mail::fake();

@@ -23,8 +23,11 @@ use RuntimeException;
  */
 class ShippingSwitchOffers
 {
-    /** Estados em que ja nao ha nada a propor. */
-    public const CLOSED = ['delivered', 'cancelled', 'refunded'];
+    /**
+     * Estados em que ja nao ha nada a propor nem a pagar. A enviada tambem: ja
+     * saiu das maos do dono, e passar a CTT nao serve de nada.
+     */
+    public const CLOSED = ['shipped', 'delivered', 'cancelled', 'refunded'];
 
     public function __construct(
         private StripeHooks $stripe,
@@ -47,15 +50,13 @@ class ShippingSwitchOffers
 
     /**
      * So se propoe numa entrega em mao ja paga, ainda em aberto e sem outra
-     * proposta a andar. Uma marcada como enviada ja saiu das maos do dono:
-     * passar a CTT nao serve de nada. E a regra do `offer()` e do botao da
-     * ficha.
+     * proposta a andar. E a regra do `offer()` e do botao da ficha.
      */
     public function canOffer(Order $order): bool
     {
         return $order->isHandDelivery()
             && $order->isPaid()
-            && ! in_array($order->status, [...self::CLOSED, 'shipped'], true)
+            && ! in_array($order->status, self::CLOSED, true)
             && $order->openShippingSwitchOffer() === null;
     }
 

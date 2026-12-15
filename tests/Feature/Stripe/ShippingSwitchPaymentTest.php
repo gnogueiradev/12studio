@@ -514,6 +514,7 @@ class ShippingSwitchPaymentTest extends TestCase
             'paid' => ['paid', 'hand', 'payable'],
             'in production' => ['in_production', 'hand', 'payable'],
             'ready to ship' => ['ready_to_ship', 'hand', 'payable'],
+            'shipped' => ['shipped', 'hand', 'unavailable'],
             'delivered' => ['delivered', 'hand', 'unavailable'],
             'cancelled' => ['cancelled', 'hand', 'unavailable'],
             'refunded' => ['refunded', 'hand', 'unavailable'],

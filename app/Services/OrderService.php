@@ -585,9 +585,10 @@ class OrderService
 
             $this->recordOrderHistory($order, $from, $to, $by, $note);
 
-            // Uma encomenda que fecha (entregue em mao, cancelada, reembolsada)
-            // ja nao espera pelo cliente: retira-se a proposta de envio por CTT.
-            if (in_array($to, ['delivered', 'cancelled', 'refunded'], true)) {
+            // Uma encomenda que fecha (enviada, entregue em mao, cancelada,
+            // reembolsada) ja nao espera pelo cliente: retira-se a proposta de
+            // envio por CTT, e a sessao dos portes com ela.
+            if (in_array($to, ShippingSwitchOffers::CLOSED, true)) {
                 $open = $order->openShippingSwitchOffer();
 
                 if ($open !== null) {
