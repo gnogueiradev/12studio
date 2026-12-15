@@ -14,11 +14,24 @@ type Category = {
 
 type Data = { title: string; subtitle: string; categories: Category[] };
 
+const TILE_SIZES = '(min-width: 768px) 33vw, 100vw';
+
+/**
+ * Na grelha de uma secção contida, a largura para nos 1152px (max-w-6xl): as
+ * tiles ficam com 363px a três por linha e 268px a quatro. Sem o teto, um
+ * ecrã de 1920px pedia a versão de 640px de uma imagem que se vê com 362.
+ */
+function gridSizes(columns: 3 | 4): string {
+    return `(min-width: 1184px) ${columns === 4 ? 268 : 363}px, ${TILE_SIZES}`;
+}
+
 function CategoryTile({
     category,
+    sizes = TILE_SIZES,
     className,
 }: {
     category: Category;
+    sizes?: string;
     className?: string;
 }) {
     return (
@@ -33,7 +46,7 @@ function CategoryTile({
                 <>
                     <ResponsiveImage
                         image={{ ...category.image, alt: '' }}
-                        sizes="(min-width: 768px) 33vw, 100vw"
+                        sizes={sizes}
                         className="absolute inset-0 size-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-foreground/70 via-foreground/10 to-transparent" />
@@ -68,6 +81,13 @@ export function CategoriesBlock({
         return null;
     }
 
+    // Quatro (ou oito) enchem linhas de quatro; o resto, de três.
+    const columns = data.categories.length % 4 === 0 ? 4 : 3;
+    const sizes =
+        !nested && block.style.width === 'contained'
+            ? gridSizes(columns)
+            : TILE_SIZES;
+
     return (
         <BlockSection shell={!nested} style={block.style}>
             <BlockHeading
@@ -92,14 +112,14 @@ export function CategoriesBlock({
                         'grid grid-cols-1 gap-4 @blk-sm:grid-cols-2',
                         // Quatro (ou oito) enchem linhas de quatro; o resto,
                         // de três — sem uma categoria sozinha na última.
-                        data.categories.length % 4 === 0
+                        columns === 4
                             ? '@blk-lg:grid-cols-4'
                             : '@blk-lg:grid-cols-3',
                     )}
                 >
                     {data.categories.map((category) => (
                         <li key={category.href}>
-                            <CategoryTile category={category} />
+                            <CategoryTile category={category} sizes={sizes} />
                         </li>
                     ))}
                 </ul>

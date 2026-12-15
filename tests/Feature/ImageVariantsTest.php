@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Images\ImageVariants;
 use App\Jobs\GenerateImageVariants;
+use App\Models\Media;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Services\ImageService;
@@ -42,7 +43,7 @@ class ImageVariantsTest extends TestCase
 
         $this->assertSame(800, $image->width);
         $this->assertSame(600, $image->height);
-        $this->assertSame([320, 640], array_keys($image->variants['webp']));
+        $this->assertSame([320, 480, 640], array_keys($image->variants['webp']));
 
         foreach ($image->variants['webp'] as $path) {
             Storage::disk('public')->assertExists($path);
@@ -203,5 +204,26 @@ class ImageVariantsTest extends TestCase
         $this->artisan('images:variants', ['--force' => true])->assertSuccessful();
 
         Queue::assertPushed(GenerateImageVariants::class, fn (GenerateImageVariants $job): bool => $job->id === $done->id);
+    }
+
+    public function test_the_backfill_command_redoes_images_missing_a_current_width(): void
+    {
+        // Feitas antes de haver a largura de 480: o deploy (que corre o
+        // images:variants) refaz-as sem passo a mao. As que ja tem as
+        // larguras certas, e as estreitas que so cabem numa, ficam.
+        $old = ['webp' => [320 => 'products/variants/a-320.webp', 640 => 'products/variants/a-640.webp'], 'og' => 'products/variants/a-og.jpg'];
+        $behind = ProductImage::factory()->create(['width' => 800, 'height' => 600, 'variants' => $old]);
+        $current = ProductImage::factory()->create(['width' => 800, 'height' => 600, 'variants' => [...$old, 'webp' => [320 => 'x', 480 => 'y', 640 => 'z']]]);
+        $narrow = ProductImage::factory()->create(['width' => 200, 'height' => 200, 'variants' => [...$old, 'webp' => [200 => 'n']]]);
+        $media = Media::factory()->create(['width' => 2172, 'height' => 724, 'variants' => $old]);
+
+        Queue::fake();
+
+        $this->artisan('images:variants')->assertSuccessful();
+
+        Queue::assertPushed(GenerateImageVariants::class, 2);
+        Queue::assertPushed(GenerateImageVariants::class, fn (GenerateImageVariants $job): bool => $job->model === ProductImage::class && $job->id === $behind->id);
+        Queue::assertPushed(GenerateImageVariants::class, fn (GenerateImageVariants $job): bool => $job->model === Media::class && $job->id === $media->id);
+        Queue::assertNotPushed(GenerateImageVariants::class, fn (GenerateImageVariants $job): bool => in_array($job->id, [$current->id, $narrow->id], true) && $job->model === ProductImage::class);
     }
 }

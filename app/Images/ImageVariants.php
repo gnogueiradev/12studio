@@ -26,8 +26,13 @@ use RuntimeException;
  */
 class ImageVariants
 {
-    /** Larguras do srcset. Nunca se amplia: um original estreito fica-se pelas que cabem. */
-    public const WIDTHS = [320, 640, 1024, 1600];
+    /**
+     * Larguras do srcset. Nunca se amplia: um original estreito fica-se pelas
+     * que cabem. A de 480 e a dos cartoes da grelha (362px no ecra largo):
+     * entre 320 e 640 o browser levava a de 640, quase o dobro dos bytes
+     * (PageSpeed de 2026-12-15).
+     */
+    public const WIDTHS = [320, 480, 640, 1024, 1600];
 
     public const OG_WIDTH = 1200;
 
@@ -109,11 +114,12 @@ class ImageVariants
 
     /**
      * As larguras que cabem no original, e sempre pelo menos uma — uma
-     * imagem de 200 px fica com uma versao WebP do seu tamanho.
+     * imagem de 200 px fica com uma versao WebP do seu tamanho. Publica para
+     * o images:variants saber que imagens ficaram atras das WIDTHS de hoje.
      *
      * @return array<int, int>
      */
-    private function widthsFor(int $width): array
+    public function widthsFor(int $width): array
     {
         $fitting = array_values(array_filter(self::WIDTHS, fn (int $target): bool => $target <= $width));
 
