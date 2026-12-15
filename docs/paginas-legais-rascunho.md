@@ -135,10 +135,11 @@ geral@twelvestudio.pt.
 - **Quando nos escreves** (contacto, "Tenho interesse" ou pedido de peça
   personalizada): nome, email, telefone se o deres, a mensagem e os ficheiros que
   anexares. Guardamos também o endereço IP de onde enviaste, para travar abusos.
-- **A tua conta:** quando compras, guardamos os teus dados (nome, email, telemóvel,
-  NIF e morada) numa conta de cliente, para não teres de os escrever outra vez.
-  Entras nela com um link que te enviamos por email, sem password. Só vês as
-  encomendas depois de abrires esse link.
+- **A tua conta:** quando compras ou crias conta, guardamos os teus dados (nome,
+  email, telemóvel, NIF e morada) numa conta de cliente, para não teres de os
+  escrever outra vez. Entras nela com o teu email e uma palavra-passe, guardada de
+  forma que nem nós a conseguimos ler. A conta só funciona depois de confirmares
+  o email, no link que te enviamos.
 - **Quando visitas o site:** os cookies técnicos descritos abaixo. A sessão guarda
   o endereço IP e o tipo de browser.
 
@@ -185,7 +186,9 @@ carregam conteúdo destes serviços quando carregas em reproduzir.
   anexados são apagados 6 meses depois do fecho e o endereço IP ao fim de 30 dias.
 - **Conta de cliente:** enquanto a quiseres. Para a apagares, escreve-nos; os dados
   das encomendas ficam o tempo que a lei fiscal obriga.
-- **Links de entrada:** valem 20 minutos e servem uma só vez.
+- **Links enviados por email** (confirmar a conta, escolher a palavra-passe):
+  servem uma só vez. O de confirmar a conta vale 24 horas; o de escolher uma
+  palavra-passe nova, 20 minutos.
 - **Cópias de segurança:** guardamos as dos últimos 14 dias.
 
 ### Os teus direitos
@@ -213,7 +216,8 @@ cookies de estatística nem de publicidade.
 - **XSRF-TOKEN:** segurança dos formulários. Dura 2 horas.
 - **12studio_carrinho:** guarda o teu carrinho. Dura 60 dias.
 - **remember_customer_…:** mantém-te dentro da tua conta. Dura 60 dias.
-- **login_link:** lembra o email a que pediste o link de entrada. Dura 30 minutos.
+- **login_link:** lembra o email a que pediste um link (por exemplo, para escolher
+  uma palavra-passe nova). Dura 30 minutos.
 - **appearance:** lembra o tema claro ou escuro. Dura 1 ano.
 - **12studio_cookies:** guarda a tua escolha sobre cookies. Dura 6 meses; depois
   perguntamos outra vez.
