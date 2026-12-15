@@ -119,6 +119,8 @@ export type HandDeliveryData = {
     postalCodes: string[];
     /** O que custa o correio, para o texto de recurso. */
     shippingCents: number;
+    /** O mínimo que o Stripe cobra: sem portes, um código pode ficar abaixo. */
+    minimumCents: number;
 } | null;
 
 export type CheckoutFormData = {

@@ -40,6 +40,7 @@ const fieldId = (name: Field) => `checkout-${name}`;
 const PROMO_ERROR_ID = 'checkout-promo-error';
 const PAY_ERROR_ID = 'checkout-pay-error';
 const DELIVERY_ERROR_ID = 'checkout-delivery-error';
+const HAND_MINIMUM_ID = 'checkout-hand-minimum';
 
 const CONTACT_OPTIONS: ContactPreference[] = ['phone', 'whatsapp', 'email'];
 
@@ -56,6 +57,8 @@ const ERROR_TARGETS: [string, string][] = [
     ['line2', fieldId('line2')],
     ['postal_code', fieldId('postal_code')],
     ['city', fieldId('city')],
+    // Sem a escolha de entrega na página (a mão desapareceu ao recarregar),
+    // o erro dela aparece junto do "Pagar": ver o `useEffect` do foco.
     ['delivery', DELIVERY_ERROR_ID],
     ['contact_preference', DELIVERY_ERROR_ID],
     ['promo_code', PROMO_ERROR_ID],
@@ -176,6 +179,7 @@ function DeliveryChoice({
     delivery,
     contact,
     error,
+    handTooLow,
     onDelivery,
     onContact,
 }: {
@@ -183,6 +187,8 @@ function DeliveryChoice({
     delivery: 'post' | 'hand';
     contact: ContactPreference | '';
     error?: string;
+    /** Sem portes, o total ficava abaixo do mínimo do Stripe: só o correio. */
+    handTooLow: boolean;
     onDelivery: (value: 'post' | 'hand') => void;
     onContact: (value: ContactPreference) => void;
 }) {
@@ -204,13 +210,28 @@ function DeliveryChoice({
                     name="delivery"
                     value="hand"
                     checked={hand}
+                    disabled={handTooLow}
+                    aria-describedby={handTooLow ? HAND_MINIMUM_ID : undefined}
                     onChange={() => onDelivery('hand')}
                     className="mt-0.5 size-4 accent-primary"
                 />
                 <span className="grid gap-1">
-                    <span className="font-medium">
+                    <span
+                        className={cn(
+                            'font-medium',
+                            handTooLow && 'text-muted-foreground',
+                        )}
+                    >
                         {t('checkout.delivery.hand')}
                     </span>
+                    {handTooLow && (
+                        <span
+                            id={HAND_MINIMUM_ID}
+                            className="text-muted-foreground"
+                        >
+                            {t('cart.below_minimum')}
+                        </span>
+                    )}
                     {hand && (
                         <>
                             <span className="text-muted-foreground">
@@ -345,7 +366,12 @@ export default function CheckoutPage({
             return;
         }
 
-        const target = document.getElementById(focusNext.current);
+        // O erro da entrega sem a escolha na página mostra-se no "Pagar".
+        const target =
+            document.getElementById(focusNext.current) ??
+            (focusNext.current === DELIVERY_ERROR_ID
+                ? document.getElementById(PAY_ERROR_ID)
+                : null);
         focusNext.current = null;
         target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
         target?.focus({ preventScroll: true });
@@ -398,10 +424,22 @@ export default function CheckoutPage({
         }));
     }, [covered, setData]);
 
-    const hand = covered && data.delivery === 'hand';
+    const email = data.email.trim();
+    const waitsForEmail = cart.promo?.status === 'pending_email';
+    // A confirmação só vale para o email com que foi feita.
+    const summary =
+        confirmed && confirmed.email === email ? confirmed.cart : cart;
 
     // Com a mão, o servidor recebe o total sem portes: os dois valores
-    // diferem exatamente nos portes.
+    // diferem exatamente nos portes. Um código que deixe esse total abaixo
+    // do mínimo do Stripe tira a mão (pelo correio ainda se cobra); o
+    // servidor recusa o mesmo, no campo da entrega.
+    const handBlocked =
+        handDelivery !== null &&
+        summary.lines.length > 0 &&
+        summary.totalCents - summary.shippingCents < handDelivery.minimumCents;
+    const hand = covered && data.delivery === 'hand' && !handBlocked;
+
     const quote = (shown: CartData): CartData =>
         hand
             ? {
@@ -412,11 +450,6 @@ export default function CheckoutPage({
               }
             : shown;
 
-    const email = data.email.trim();
-    const waitsForEmail = cart.promo?.status === 'pending_email';
-    // A confirmação só vale para o email com que foi feita.
-    const summary =
-        confirmed && confirmed.email === email ? confirmed.cart : cart;
     const busy = processing || checking || leaving;
     const needsConfirmation =
         waitsForEmail &&
@@ -559,10 +592,14 @@ export default function CheckoutPage({
     const payLabel = t('checkout.pay', {
         amount: price(quote(summary).totalCents),
     });
+    // O erro da entrega vive na escolha; se ela já não está na página (a mão
+    // foi desligada ou deixou de cobrir este código), mostra-se aqui, para
+    // o total com portes nunca subir sem uma palavra.
     const payError =
         otherErrors.cart ??
         otherErrors.payment ??
-        otherErrors.expected_total_cents;
+        otherErrors.expected_total_cents ??
+        (covered ? undefined : otherErrors.delivery);
 
     const payButton = (className?: string) => (
         <Button
@@ -808,12 +845,13 @@ export default function CheckoutPage({
                         {handDelivery !== null && covered && (
                             <DeliveryChoice
                                 handDelivery={handDelivery}
-                                delivery={data.delivery}
+                                delivery={hand ? 'hand' : 'post'}
                                 contact={data.contact_preference}
                                 error={
                                     otherErrors.delivery ??
                                     otherErrors.contact_preference
                                 }
+                                handTooLow={handBlocked}
                                 onDelivery={(value) =>
                                     setData((form) => ({
                                         ...form,

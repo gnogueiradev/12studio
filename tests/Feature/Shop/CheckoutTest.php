@@ -1133,7 +1133,8 @@ class CheckoutTest extends TestCase
         $this->holding($cart)->get('/finalizar')
             ->assertInertia(fn (Assert $page) => $page
                 ->where('handDelivery.postalCodes', ['4400'])
-                ->where('handDelivery.shippingCents', 450));
+                ->where('handDelivery.shippingCents', 450)
+                ->where('handDelivery.minimumCents', 50));
     }
 
     public function test_hand_delivery_in_gaia_pays_without_shipping(): void
@@ -1217,6 +1218,27 @@ class CheckoutTest extends TestCase
         $this->pay($cart, $this->handCustomer(['contact_preference' => null]))->assertSessionHasErrors('contact_preference');
 
         $this->assertSame(0, Checkout::query()->count());
+    }
+
+    public function test_hand_delivery_under_the_stripe_minimum_says_so_on_the_delivery(): void
+    {
+        // Pelo correio o total fica em 4,70 € (cobra-se); em mao fica em 0,20 €.
+        PromoCode::factory()->create(['code' => 'QUASE', 'value' => 980]);
+        $this->handDeliveryOn();
+        $cart = $this->cartWith(1000, 1);
+        $cart->update(['promo_code' => 'QUASE']);
+        $this->holding($cart)->get('/finalizar')->assertOk();
+        $this->stripeCalls = [];
+
+        $this->pay($cart, $this->handCustomer(['expected_total_cents' => 20]))
+            ->assertSessionHasErrors(['delivery' => trans('store.cart.below_minimum')])
+            ->assertSessionDoesntHaveErrors('cart');
+
+        $this->assertSame(0, Checkout::query()->count());
+        $this->assertSame([], $this->stripeCalls);
+
+        $this->pay($cart, $this->handCustomer(['delivery' => 'post', 'expected_total_cents' => 470]))->assertSessionHasNoErrors();
+        $this->assertSame(470, Checkout::query()->sole()->total_cents);
     }
 
     public function test_a_hand_total_with_post_chosen_is_refused(): void

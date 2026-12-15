@@ -16,6 +16,7 @@ use App\Shop\Countries;
 use App\Shop\HandDelivery;
 use App\Shop\MultibancoPolicy;
 use App\Shop\PromoEmailProbes;
+use App\Shop\Quote;
 use App\Store\Seo;
 use App\Stripe\StripeException;
 use App\Support\ClientIp;
@@ -66,10 +67,13 @@ class CheckoutController extends Controller
             // O "Moras fora de Portugal?" (ShippingAbroadController).
             'countries' => Countries::options(app()->getLocale()),
             // A entrega em mao em Gaia, ou null se esta desligada. O correio
-            // entra no texto "se nao conseguirmos combinar".
+            // entra no texto "se nao conseguirmos combinar"; o minimo do
+            // Stripe tira a mao quando um codigo deixa o total sem portes
+            // abaixo dele.
             'handDelivery' => $this->handDelivery->available() ? [
                 'postalCodes' => $this->handDelivery->postalCodes(),
                 'shippingCents' => (int) config('shop.shipping.national_cents'),
+                'minimumCents' => Quote::MINIMUM_TOTAL_CENTS,
             ] : null,
             // Porque o Multibanco nao vai aparecer na pagina do Stripe, ou
             // null (MultibancoPolicy). O "Pagar" decide outra vez, com as

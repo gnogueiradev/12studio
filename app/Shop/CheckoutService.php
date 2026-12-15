@@ -275,6 +275,13 @@ class CheckoutService
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.gift_choice')]);
         }
 
+        // Sem os portes, um codigo pode deixar o total abaixo do minimo do
+        // Stripe, que pelo correio ainda se cobrava: diz-se na forma de
+        // entrega, onde o correio esta a um clique.
+        if ($delivery === Order::DELIVERY_HAND && $quote->belowMinimum) {
+            throw ValidationException::withMessages(['delivery' => trans('store.cart.below_minimum')]);
+        }
+
         if (! $quote->canCheckout()) {
             throw ValidationException::withMessages(['cart' => trans('store.checkout.errors.cart')]);
         }
