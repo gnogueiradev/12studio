@@ -96,4 +96,26 @@ class PersonalizationDisplayTest extends TestCase
         $this->assertStringContainsString('Letra: Redonda', $html);
         $this->assertMatchesRegularExpression('/<td[^>]*>[^<]*<br\s*\/?>\s*↳ Nome a gravar/u', $html);
     }
+
+    public function test_the_confirmation_email_neutralises_markdown_and_keeps_the_table_intact(): void
+    {
+        $product = $this->product();
+        $variant = Variant::factory()->for($product)->create();
+        $order = Order::factory()->create();
+        OrderItem::factory()->for($order)->create([
+            'variant_id' => $variant->id,
+            'product_name' => 'Primeiro item',
+            'personalization' => ['nome' => "[clica](http://evil.example) **x** _y_ a|b\nlinha 2 d'Ana"],
+        ]);
+        OrderItem::factory()->for($order)->create(['product_name' => 'Segundo item', 'personalization' => null]);
+
+        $html = (new OrderConfirmationMail($order->refresh()))->render();
+
+        $this->assertStringNotContainsString('<a href="http://evil.example"', $html);
+        $this->assertStringNotContainsString('<strong>x</strong>', $html);
+        $this->assertStringNotContainsString('<em>y</em>', $html);
+        $this->assertStringContainsString('[clica](http://evil.example) **x** _y_ a|b linha 2', $html);
+        $this->assertStringContainsString('Segundo item', $html);
+        $this->assertSame(1, preg_match_all('/<td[^>]*>[^<]*Primeiro item/u', $html));
+    }
 }

@@ -21,6 +21,21 @@ final class MailFormat
         return number_format($cents / 100, 2, ',', ' ').' €';
     }
 
+    /**
+     * Texto que um cliente escreveu, para dentro de uma celula de tabela
+     * markdown de um email: sem HTML (`e()`), sem markdown (negrito, links,
+     * etc. ficam como texto), numa so linha e sem `|`. O `#` fica de fora de
+     * proposito: estragaria as entidades do `e()` (`&#039;`) e so conta ao
+     * comeco de uma linha, que nunca e aqui.
+     */
+    public static function inlineText(string $text): string
+    {
+        $text = e((string) preg_replace('/\s+/u', ' ', $text));
+        $text = (string) preg_replace('/([\\\\`*_~\[\]()!])/', '\\\\$1', $text);
+
+        return str_replace('|', '&#124;', $text);
+    }
+
     /** Uma percentagem de desconto: `10 %`, ou `10%` em ingles. */
     public static function percent(int|float $value, string $locale): string
     {

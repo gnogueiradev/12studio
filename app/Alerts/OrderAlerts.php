@@ -269,7 +269,7 @@ class OrderAlerts
             ->map(fn (OrderItem $item): string => collect([
                 "{$item->qty}× {$this->itemName($item)}",
                 ...array_map(
-                    fn (array $pair): string => '  ↳ '.$pair['label'].': '.Str::limit($pair['value'], 100),
+                    fn (array $pair): string => '  ↳ '.DiscordMessage::plain($pair['label']).': '.DiscordMessage::plain(Str::limit((string) preg_replace('/\s+/u', ' ', $pair['value']), 100)),
                     PersonalizationDisplay::pairs($item->variant?->product, $item->personalization ?? [], 'pt'),
                 ),
             ])->implode("\n"))

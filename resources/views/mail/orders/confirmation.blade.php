@@ -18,10 +18,11 @@ nomes na lingua do email (`$mailLocale`). --}}
 |:-------|:---:|------:|
 @foreach ($order->items as $item)
 @php
-    // Dentro da celula da tabela: `<br>` entre linhas, e o que o cliente
-    // escreveu passa por e(); `|` e quebras de linha estragariam a tabela.
+    // Dentro da celula da tabela: `<br>` entre linhas; o que o cliente
+    // escreveu vai por MailFormat::inlineText (HTML e markdown neutralizados,
+    // sem `|` nem quebras de linha, que estragariam a tabela).
     $personalization = collect(\App\Shop\Personalization\PersonalizationDisplay::pairs($item->variant?->product, $item->personalization ?? [], $mailLocale))
-        ->map(fn (array $pair): string => '<br>↳ '.e($pair['label']).': '.str_replace(['|', "\r", "\n"], ['&#124;', ' ', ' '], e($pair['value'])))
+        ->map(fn (array $pair): string => '<br>↳ '.\App\Email\Locale\MailFormat::inlineText($pair['label']).': '.\App\Email\Locale\MailFormat::inlineText($pair['value']))
         ->implode('');
 @endphp
 | {{ \App\Email\Locale\ProductNames::forOrderItem($item, $mailLocale) }}{{ $item->variant_label ? ' — '.$item->variant_label : '' }}{!! $personalization !!} | {{ $item->qty }} | {{ $item->isGift() ? __('emails.orders.confirmation.gift') : \App\Email\Locale\MailFormat::money($item->line_total_cents, $mailLocale) }} |

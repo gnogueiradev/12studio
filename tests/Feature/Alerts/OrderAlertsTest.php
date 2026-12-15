@@ -100,6 +100,20 @@ class OrderAlertsTest extends TestCase
         $this->assertStringNotContainsString(str_repeat('x', 101), $text);
     }
 
+    public function test_personalization_in_the_alert_is_neutralised_for_discord(): void
+    {
+        $order = $this->manualOrder();
+        $order->items()->update(['personalization' => json_encode(['nome' => "**x** [link](http://evil) @everyone `c`\nlinha 2"])]);
+        $this->fakeDiscord();
+
+        app(OrderAlerts::class)->created($order->refresh(), null);
+
+        $text = $this->embedText($this->alertEmbed(AlertChannel::ORDERS, "Nova encomenda {$order->order_number}"));
+        $this->assertStringContainsString('\\*\\*x\\*\\* \\[link\\]\\(http://evil\\) @everyone \\`c\\` linha 2', $text);
+        $recorded = Http::recorded()->first();
+        $this->assertSame(['parse' => []], $recorded[0]->data()['allowed_mentions']);
+    }
+
     public function test_a_hand_delivery_alert_says_how_to_contact(): void
     {
         // O pedido manual nao leva entrega em mao (so a loja leva): grava-se
