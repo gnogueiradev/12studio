@@ -32,6 +32,16 @@ final class VisitClassifier
         'mail.sapo.pt',
     ];
 
+    /** Pacote da app Android (android-app://pacote) -> nome da origem. */
+    private const ANDROID_APPS = [
+        'com.google.android.gm' => 'email',
+        'com.google.android.googlequicksearchbox' => 'google',
+        'com.instagram.android' => 'instagram',
+        'com.facebook.katana' => 'facebook',
+        'com.facebook.orca' => 'facebook',
+        'com.pinterest' => 'pinterest',
+    ];
+
     /** Dominio registavel -> nome da origem. */
     private const SOURCE_DOMAINS = [
         'bing.com' => 'bing',
@@ -95,6 +105,11 @@ final class VisitClassifier
             return 'other';
         }
 
+        // Apps do Android: o "dominio" e o nome do pacote.
+        if (strtolower((string) parse_url($referrer, PHP_URL_SCHEME)) === 'android-app') {
+            return self::ANDROID_APPS[strtolower($host)] ?? 'other';
+        }
+
         $host = $this->bareHost($host);
         $own = $this->bareHost($ownHost);
 
@@ -155,12 +170,28 @@ final class VisitClassifier
             array_shift($segments);
         }
 
-        $normalized = '/'.implode('/', $segments);
+        $normalized = $this->isKnownShape($segments) ? '/'.implode('/', $segments) : '/'.$segments[0].'/*';
 
         return [
             'path' => mb_substr($normalized, 0, self::PATH_MAX),
             'kind' => $this->kind($segments),
         ];
+    }
+
+    /**
+     * So os caminhos publicos conhecidos guardam-se inteiros; o resto
+     * (entrar/{token}, conta/encomendas/{numero}, compra/{token}...) leva
+     * credenciais ou referencias pessoais e colapsa em /<primeiro>/*.
+     *
+     * @param  array<int, string>  $segments
+     */
+    private function isKnownShape(array $segments): bool
+    {
+        return match (count($segments)) {
+            0, 1 => true,
+            2 => in_array($segments[0], ['produtos', 'categoria'], true),
+            default => false,
+        };
     }
 
     /**
