@@ -211,6 +211,10 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
         Route::post('marketing/visitas', [Admin\Marketing\DashboardController::class, 'viewTracking'])
             ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
             ->name('marketing.view-tracking');
+        // O lembrete do carrinho a quem nao recusou: igual.
+        Route::post('marketing/lembretes', [Admin\Marketing\DashboardController::class, 'cartReminder'])
+            ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
+            ->name('marketing.cart-reminder');
         // As visitas da loja (App\Stats\VisitReport): qualquer admin ve a
         // pagina; so o dono liga ou desliga a contagem e o percurso.
         Route::get('marketing/estatisticas', [Admin\Marketing\VisitsController::class, 'index'])

@@ -19,4 +19,14 @@ final class CartReminderSwitch
     {
         return (bool) $this->settings->get(self::KEY, false);
     }
+
+    public function enable(): void
+    {
+        $this->settings->set(self::KEY, true);
+    }
+
+    public function disable(): void
+    {
+        $this->settings->set(self::KEY, false);
+    }
 }

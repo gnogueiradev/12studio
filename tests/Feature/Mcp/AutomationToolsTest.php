@@ -9,6 +9,7 @@ use App\Automations\Automations;
 use App\Automations\RepeatOfferAutomation;
 use App\Email\EmailFamily;
 use App\Email\Templates\EmailTemplates;
+use App\Marketing\CartReminderSwitch;
 use App\Mcp\McpAuditor;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\AutomationsListTool;
@@ -109,6 +110,23 @@ class AutomationToolsTest extends TestCase
         $this->assertSame(40, strlen($token));
 
         return $token;
+    }
+
+    public function test_o_mcp_mostra_o_estado(): void
+    {
+        $this->reader()->tool(AutomationsListTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('cart_reminder_without_consent', false)
+                ->etc());
+
+        app(CartReminderSwitch::class)->enable();
+
+        $this->reader()->tool(AutomationsListTool::class)
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('cart_reminder_without_consent', true)
+                ->etc());
     }
 
     public function test_list_has_no_emails(): void
