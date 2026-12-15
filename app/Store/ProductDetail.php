@@ -11,7 +11,9 @@ use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\Variant;
 use App\Shop\Buyable;
+use App\Shop\CartService;
 use App\Shop\LeadTime;
+use App\Shop\Personalization\PersonalizationSchema;
 use App\Support\LocalizedUrl;
 use App\Support\PriceRange;
 use Illuminate\Support\Collection;
@@ -204,21 +206,21 @@ final class ProductDetail
      */
     public static function personalization(Product $product, string $locale): ?array
     {
-        // O JSON vem da BD: um item que nao seja um campo valido sai.
-        /** @var array<int, mixed> $raw */
-        $raw = (array) $product->personalization_fields;
-
-        $fields = collect($raw)
-            ->filter(fn (mixed $field): bool => is_array($field) && is_string($field['key'] ?? null) && is_string($field['label'] ?? null))
-            ->map(fn (array $field): array => [
-                'key' => $field['key'],
-                'label' => is_string($field['label_i18n'][$locale] ?? null) && $field['label_i18n'][$locale] !== '' ? $field['label_i18n'][$locale] : $field['label'],
-                'type' => ($field['type'] ?? 'text') === 'number' ? 'number' : 'text',
-                'required' => (bool) ($field['required'] ?? false),
-                'maxLength' => is_int($field['maxLength'] ?? null) ? $field['maxLength'] : null,
-            ])
-            ->values()
-            ->all();
+        // A leitura tolerante do esquema: tipo desconhecido vira texto e o
+        // que estiver estragado na BD sai.
+        $fields = array_map(fn (array $field): array => [
+            'key' => $field['key'],
+            'label' => $field['label_i18n'][$locale] ?? $field['label'],
+            'type' => $field['type'],
+            'required' => $field['required'],
+            // A nota tem sempre teto: o do carrinho, se o campo nao trouxer.
+            'maxLength' => $field['maxLength'] ?? ($field['type'] === 'note' ? CartService::MAX_PERSONALIZATION_LENGTH : null),
+            // O `value` e o texto portugues que fica gravado; so a etiqueta se traduz.
+            'options' => array_map(fn (array $option): array => [
+                'value' => $option['value'],
+                'label' => $option['label_i18n'][$locale] ?? $option['value'],
+            ], $field['options']),
+        ], PersonalizationSchema::fields($product));
 
         if ($fields === []) {
             return null;

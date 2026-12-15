@@ -382,6 +382,57 @@ class CartServiceTest extends TestCase
         $this->assertSame(['nome' => 'Ana', 'numero' => '7'], $this->service()->personalizationFor($product, ['nome' => 'Ana', 'numero' => '7']));
     }
 
+    private function withChoiceAndNote(): Product
+    {
+        return Product::factory()->create([
+            'personalization_fields' => [
+                ['key' => 'letra', 'label' => 'Letra', 'label_i18n' => ['en' => 'Letter'], 'type' => 'choice', 'required' => false, 'options' => [
+                    ['value' => 'Redonda', 'label_i18n' => ['en' => 'Rounded']],
+                    ['value' => 'Quadrada', 'label_i18n' => []],
+                ]],
+                ['key' => 'nota', 'label' => 'Nota', 'type' => 'note', 'maxLength' => 20],
+            ],
+        ]);
+    }
+
+    public function test_it_accepts_a_choice_that_is_one_of_the_options(): void
+    {
+        $this->assertSame(['letra' => 'Redonda'], $this->service()->personalizationFor($this->withChoiceAndNote(), ['letra' => 'Redonda']));
+    }
+
+    public function test_it_rejects_a_choice_outside_the_options(): void
+    {
+        try {
+            $this->service()->personalizationFor($this->withChoiceAndNote(), ['letra' => 'Gotica']);
+            $this->fail('Devia recusar.');
+        } catch (ValidationException $e) {
+            $this->assertSame(trans('store.cart.errors.choice', ['label' => 'Letra']), $e->errors()['personalization.letra'][0]);
+        }
+    }
+
+    public function test_it_limits_a_note_to_its_max_length(): void
+    {
+        $product = $this->withChoiceAndNote();
+
+        $this->assertSame(['nota' => str_repeat('a', 20)], $this->service()->personalizationFor($product, ['nota' => str_repeat('a', 20)]));
+
+        try {
+            $this->service()->personalizationFor($product, ['nota' => str_repeat('a', 21)]);
+            $this->fail('Devia recusar.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('personalization.nota', $e->errors());
+        }
+    }
+
+    public function test_a_note_without_max_length_takes_up_to_the_ceiling(): void
+    {
+        $product = Product::factory()->create([
+            'personalization_fields' => [['key' => 'nota', 'label' => 'Nota', 'type' => 'note']],
+        ]);
+
+        $this->assertSame(['nota' => str_repeat('a', 200)], $this->service()->personalizationFor($product, ['nota' => str_repeat('a', 200)]));
+    }
+
     public function test_a_product_without_fields_has_no_personalisation(): void
     {
         $this->assertSame([], $this->service()->personalizationFor(Product::factory()->create(), ['nome' => 'Ana']));

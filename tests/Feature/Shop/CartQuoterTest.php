@@ -105,6 +105,38 @@ class CartQuoterTest extends TestCase
         $this->assertSame(3000, $plain->lineCents);
     }
 
+    public function test_note_alone_has_no_surcharge(): void
+    {
+        $product = Product::factory()->create([
+            'personalization_fields' => [
+                ['key' => 'nome', 'label' => 'Nome', 'type' => 'text'],
+                ['key' => 'nota', 'label' => 'Nota', 'type' => 'note'],
+            ],
+            'personalization_surcharge_cents' => 300,
+        ]);
+
+        $line = $this->quote($this->cartWith(1500, 2, ['nota' => 'oferta'], $product))->lines[0];
+
+        $this->assertSame(0, $line->surchargeCents);
+        $this->assertSame(3000, $line->lineCents);
+        $this->assertSame(['nota' => 'oferta'], $line->personalization);
+    }
+
+    public function test_a_text_value_charges_the_surcharge(): void
+    {
+        $product = Product::factory()->create([
+            'personalization_fields' => [
+                ['key' => 'nome', 'label' => 'Nome', 'type' => 'text'],
+                ['key' => 'nota', 'label' => 'Nota', 'type' => 'note'],
+            ],
+            'personalization_surcharge_cents' => 300,
+        ]);
+
+        $line = $this->quote($this->cartWith(1500, 1, ['nome' => 'Ana', 'nota' => 'oferta'], $product))->lines[0];
+
+        $this->assertSame(300, $line->surchargeCents);
+    }
+
     public function test_a_line_carries_what_the_page_shows(): void
     {
         $product = Product::factory()->madeToOrder()->create(['name' => 'Vaso']);

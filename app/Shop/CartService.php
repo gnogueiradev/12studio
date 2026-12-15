@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Models\Variant;
+use App\Shop\Personalization\PersonalizationSchema;
 use App\Stats\DailyCounter;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -188,12 +189,13 @@ class CartService
         $errors = [];
         $locale = app()->getLocale();
 
-        foreach ($product->personalizationFieldList() as $field) {
-            $key = (string) $field['key'];
+        // A leitura tolerante do esquema: tipo desconhecido vale como texto.
+        foreach (PersonalizationSchema::fields($product) as $field) {
+            $key = $field['key'];
             $label = $this->labelOf($field, $key, $locale);
             $raw = $input[$key] ?? null;
             $value = is_scalar($raw) ? trim(strip_tags((string) $raw)) : '';
-            $max = is_int($field['maxLength'] ?? null)
+            $max = $field['maxLength'] !== null
                 ? min($field['maxLength'], self::MAX_PERSONALIZATION_LENGTH)
                 : self::MAX_PERSONALIZATION_LENGTH;
 
@@ -205,7 +207,14 @@ class CartService
                 continue;
             }
 
-            if (($field['type'] ?? 'text') === 'number' && ! is_numeric($value)) {
+            // O valor gravado e o texto canonico (portugues) de uma das opcoes.
+            if ($field['type'] === 'choice' && ! in_array($value, array_column($field['options'], 'value'), true)) {
+                $errors["personalization.{$key}"] = trans('store.cart.errors.choice', ['label' => $label]);
+
+                continue;
+            }
+
+            if ($field['type'] === 'number' && ! is_numeric($value)) {
                 $errors["personalization.{$key}"] = trans('store.cart.errors.number', ['label' => $label]);
 
                 continue;

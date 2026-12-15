@@ -11,6 +11,7 @@ use App\Models\PromoCode;
 use App\Models\Variant;
 use App\Services\OrderTotalsCalculator;
 use App\Services\PromoCodeValidator;
+use App\Shop\Personalization\PersonalizationSchema;
 use App\Store\ProductDetail;
 use App\Support\PromoCodeValidation;
 use Illuminate\Support\Facades\Auth;
@@ -115,7 +116,10 @@ final class CartQuoter
         $check = Buyable::check($variant, $item->qty, $forSale, $alsoInCart);
 
         $personalization = $item->personalization === [] ? null : $item->personalization;
-        $surcharge = $personalization === null ? 0 : (int) $product->personalization_surcharge_cents;
+        // Uma nota sozinha nunca paga a sobretaxa.
+        $surcharge = $personalization !== null && PersonalizationSchema::chargesSurcharge($product, $personalization)
+            ? (int) $product->personalization_surcharge_cents
+            : 0;
 
         return new QuoteLine(
             itemId: $item->id,

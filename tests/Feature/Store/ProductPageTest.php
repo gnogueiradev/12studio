@@ -258,6 +258,47 @@ class ProductPageTest extends TestCase
             ->where('page.blocks.0.children.0.data.items.0', ['label' => 'Catalogue', 'href' => '/fr/produtos']));
     }
 
+    public function test_choice_options_are_sent_translated(): void
+    {
+        $this->vaso(['personalization_fields' => [
+            ['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'required' => false, 'maxLength' => 40],
+            ['key' => 'letra', 'label' => 'Letra', 'type' => 'choice', 'required' => true, 'options' => [
+                ['value' => 'Redonda', 'label_i18n' => ['en' => 'Rounded']],
+                ['value' => 'Quadrada', 'label_i18n' => []],
+            ]],
+        ]]);
+
+        $this->get('/en/produtos/vaso-ondas')->assertInertia(fn (Assert $page) => $page
+            ->where('product.personalization.fields.1.type', 'choice')
+            ->where('product.personalization.fields.1.options.0', ['value' => 'Redonda', 'label' => 'Rounded'])
+            ->where('product.personalization.fields.1.options.1', ['value' => 'Quadrada', 'label' => 'Quadrada']));
+
+        $this->get('/produtos/vaso-ondas')->assertInertia(fn (Assert $page) => $page
+            ->where('product.personalization.fields.1.options.0.label', 'Redonda'));
+    }
+
+    public function test_a_legacy_field_without_type_renders_as_text(): void
+    {
+        $this->vaso(['personalization_fields' => [
+            ['key' => 'nome', 'label' => 'Nome'],
+        ]]);
+
+        $this->get('/produtos/vaso-ondas')->assertInertia(fn (Assert $page) => $page
+            ->where('product.personalization.fields.0.type', 'text')
+            ->where('product.personalization.fields.0.options', []));
+    }
+
+    public function test_a_note_field_reaches_the_page_with_its_ceiling(): void
+    {
+        $this->vaso(['personalization_fields' => [
+            ['key' => 'nota', 'label' => 'Nota', 'type' => 'note'],
+        ]]);
+
+        $this->get('/produtos/vaso-ondas')->assertInertia(fn (Assert $page) => $page
+            ->where('product.personalization.fields.0.type', 'note')
+            ->where('product.personalization.fields.0.maxLength', 200));
+    }
+
     public function test_seo_tags_and_structured_data(): void
     {
         $this->vaso(['seo_description' => 'O vaso mais bonito.']);
