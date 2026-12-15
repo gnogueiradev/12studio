@@ -32,7 +32,9 @@ use Illuminate\Support\Facades\DB;
  *   de cada cliente, e so se o dono nao tem um checkout candidato; mexido
  *   ha menos de `IDLE_MINUTES` e "a decorrer" (ao vivo), depois abandonado;
  * - carrinhos de visitantes (sem sessao de cliente ao mexer-lhes): a mesma
- *   regra, sem email; aparecem mas nao se contactam nem se recuperam;
+ *   regra; sem email aparecem mas nao se contactam nem se recuperam; com o
+ *   email do passo 1 do checkout trazem o estado do consentimento
+ *   (`AbandonedRow::$consent`);
  * - recuperado: uma encomenda paga (ou a espera do Multibanco) do mesmo email
  *   ou cliente, nos `RECOVERY_DAYS` a seguir ao inicio.
  */
@@ -123,8 +125,8 @@ final class AbandonedCarts
             'abandonedCents' => (int) $abandoned->sum(fn (AbandonedRow $row): int => $row->valueCents ?? 0),
             'recoveredCount' => $recovered->count(),
             'recoveredCents' => (int) $recovered->sum(fn (AbandonedRow $row): int => $row->recovery['totalCents'] ?? 0),
-            // Os visitantes sem conta ja estao nas linhas; isto so os conta.
-            'anonymousCount' => $abandoned->filter(fn (AbandonedRow $row): bool => $row->source === 'cart' && $row->userId === null)->count(),
+            // Os visitantes sem conta ja estao nas linhas; isto so conta os que nao deram email.
+            'anonymousCount' => $abandoned->filter(fn (AbandonedRow $row): bool => $row->source === 'cart' && $row->userId === null && $row->email === null)->count(),
         ];
     }
 
@@ -154,7 +156,7 @@ final class AbandonedCarts
         $staff = self::staffEmails();
 
         $checkouts = self::latestCheckouts($since, $staff);
-        $carts = self::latestCarts($since, $checkouts)->concat(self::anonymousCarts($since));
+        $carts = self::latestCarts($since, $checkouts)->concat(self::anonymousCarts($since, $checkouts, $staff));
 
         $reminders = self::reminders($checkouts, $carts);
 
@@ -164,7 +166,7 @@ final class AbandonedCarts
             $subjects[] = ['source' => 'checkout', 'model' => $checkout, 'email' => (string) $email, 'userId' => $checkout->user_id, 'startedAt' => CarbonImmutable::make($checkout->created_at) ?? $now];
         }
         foreach ($carts as $cart) {
-            $subjects[] = ['source' => 'cart', 'model' => $cart, 'email' => self::emailOf($cart->user), 'userId' => $cart->user_id, 'startedAt' => CarbonImmutable::make($cart->updated_at) ?? $now];
+            $subjects[] = ['source' => 'cart', 'model' => $cart, 'email' => self::cartEmailOf($cart), 'userId' => $cart->user_id, 'startedAt' => CarbonImmutable::make($cart->updated_at) ?? $now];
         }
 
         $recoveries = self::recoveriesFor(
@@ -213,6 +215,7 @@ final class AbandonedCarts
                 continue;
             }
 
+            $cartEmail = app(CartEmail::class);
             $lines = [];
             $value = null;
             // Um carrinho recuperado ja nao tem linhas que valha a pena cotar.
@@ -240,6 +243,7 @@ final class AbandonedCarts
                 reminder: $reminder,
                 recovery: $recovery,
                 expiresAt: null,
+                consent: self::consentOf($model, $cartEmail),
             );
         }
 
@@ -393,18 +397,27 @@ final class AbandonedCarts
 
     /**
      * Os carrinhos de quem nao tinha sessao de cliente quando lhes mexeu: sem
-     * email nem dono, cada um e um browser. Com linhas e sem checkout depois
-     * da ultima mudanca (esse ja conta como checkout); a decorrer ou
-     * abandonados pela mesma regra dos outros carrinhos. Nunca recebem lembrete nem se sabe se compraram.
+     * dono, cada um e um browser. Com linhas e sem checkout depois da ultima
+     * mudanca (esse ja conta como checkout); a decorrer ou abandonados pela
+     * mesma regra dos outros carrinhos. Quem deu o email no passo 1 do checkout
+     * traz-o (`carts.email`) e o estado da caixa do lembrete; a equipa nunca
+     * conta e um email que ja tem checkout aberto aparece so como checkout.
+     * Sem email nunca recebem lembrete nem se sabe se compraram.
      *
+     * @param  array<string, Checkout>  $checkouts
+     * @param  array<string, true>  $staff
      * @return Collection<int, Cart>
      */
-    private static function anonymousCarts(CarbonImmutable $since): Collection
+    private static function anonymousCarts(CarbonImmutable $since, array $checkouts, array $staff): Collection
     {
+        $skip = array_keys($checkouts + $staff);
+
         return Cart::query()
             ->whereNull('user_id')
             ->whereHas('items')
             ->where('updated_at', '>=', $since)
+            ->when($skip !== [], fn (Builder $query) => $query
+                ->where(fn (Builder $q) => $q->whereNull('email')->orWhereNotIn('email', $skip)))
             ->whereNotExists(fn ($query) => $query->select(DB::raw(1))->from('checkouts')
                 ->whereColumn('checkouts.cart_id', 'carts.id')
                 ->whereColumn('checkouts.created_at', '>=', 'carts.updated_at'))
@@ -412,6 +425,41 @@ final class AbandonedCarts
             ->orderByDesc('id')
             ->limit(self::LIMIT)
             ->get();
+    }
+
+    /**
+     * O email de uma linha de carrinho: o da conta; sem conta, o que o
+     * visitante deu no passo 1 do checkout.
+     */
+    private static function cartEmailOf(Cart $cart): ?string
+    {
+        if ($cart->user_id !== null) {
+            return self::emailOf($cart->user);
+        }
+
+        return is_string($cart->email) && trim($cart->email) !== '' ? PromoCode::normalizeEmail($cart->email) : null;
+    }
+
+    /**
+     * O estado da caixa do lembrete deste carrinho: `granted` (consentimento
+     * em vigor), `refused` (recusou), `none` (deu o email e nao decidiu);
+     * null sem email no carrinho.
+     *
+     * @return 'granted'|'none'|'refused'|null
+     */
+    private static function consentOf(Cart $cart, CartEmail $cartEmail): ?string
+    {
+        $email = is_string($cart->email) ? PromoCode::normalizeEmail($cart->email) : null;
+
+        if ($email === null) {
+            return null;
+        }
+
+        if ($cartEmail->consentFor($cart, $email) !== null) {
+            return 'granted';
+        }
+
+        return $cartEmail->refused($cart, $email) ? 'refused' : 'none';
     }
 
     /**

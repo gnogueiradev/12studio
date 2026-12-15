@@ -11,6 +11,8 @@ use App\Marketing\ContactPrivacy;
 use App\Models\Address;
 use App\Models\AutomationRun;
 use App\Models\Cart;
+use App\Models\CartItem;
+use App\Models\CartReminderConsent;
 use App\Models\Checkout;
 use App\Models\ContactNote;
 use App\Models\EmailLink;
@@ -24,9 +26,11 @@ use App\Models\Product;
 use App\Models\ProductView;
 use App\Models\PromoCode;
 use App\Models\PromoCodeRedemption;
+use App\Models\ReminderOptOut;
 use App\Models\RepeatOffer;
 use App\Models\User;
 use App\Newsletter\Subscriptions;
+use App\Shop\CartEmail;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -122,7 +126,7 @@ class ContactPrivacyTest extends TestCase
 
         $this->assertSame([
             'email', 'account', 'addresses', 'newsletter', 'waitlist', 'customer_base', 'orders',
-            'offers', 'promo_codes', 'emails', 'automation_runs', 'stock_alerts', 'product_views', 'notes',
+            'offers', 'promo_codes', 'emails', 'automation_runs', 'stock_alerts', 'carts', 'reminder_consents', 'product_views', 'notes',
             'conversations', 'reviews', 'suppression',
         ], array_keys($export));
 
@@ -644,5 +648,74 @@ class ContactPrivacyTest extends TestCase
 
         $this->assertSame(EmailSuppression::REASON_COMPLAINT, $suppressions->reasonFor('bia@exemplo.pt'));
         $this->assertDatabaseMissing('email_suppressions', ['reason' => EmailSuppression::REASON_ERASURE]);
+    }
+
+    /** Um carrinho de visitante com o email e o consentimento dados. */
+    private function reminderCart(string $email, bool $wantsReminder = true): Cart
+    {
+        $cart = Cart::factory()->create();
+        CartItem::factory()->for($cart)->create(['qty' => 2]);
+        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt');
+
+        return $cart->fresh();
+    }
+
+    public function test_export_inclui_carrinhos_e_provas(): void
+    {
+        $cart = $this->reminderCart('Visitante@Exemplo.pt');
+        $other = $this->reminderCart('outra@exemplo.pt');
+
+        $export = $this->privacy()->export(' visitante@exemplo.PT ');
+
+        $this->assertCount(1, $export['carts']);
+        $this->assertSame('granted', $export['carts'][0]['consent']);
+        $this->assertSame($cart->email_at?->format(DATE_ATOM), $export['carts'][0]['email_at']);
+        $this->assertCount(1, $export['carts'][0]['lines']);
+        $this->assertSame(2, $export['carts'][0]['lines'][0]['qty']);
+
+        $this->assertCount(1, $export['reminder_consents']);
+        $this->assertSame('granted', $export['reminder_consents'][0]['action']);
+        $this->assertSame(1, $export['reminder_consents'][0]['text_version']);
+        $this->assertSame('pt', $export['reminder_consents'][0]['locale']);
+        $this->assertArrayHasKey('created_at', $export['reminder_consents'][0]);
+
+        // Nada de outras pessoas: nem o carrinho nem as provas delas.
+        $this->assertStringNotContainsString('outra@exemplo.pt', (string) json_encode($export));
+        $this->assertNotNull($other->email);
+    }
+
+    public function test_erase_limpa_o_email_do_carrinho_e_as_provas(): void
+    {
+        $cart = $this->reminderCart('visitante@exemplo.pt');
+        $other = $this->reminderCart('outra@exemplo.pt');
+        $updatedAt = $cart->updated_at;
+        $this->assertNotNull($cart->reminder_consent_id);
+        ReminderOptOut::add('visitante@exemplo.pt');
+
+        $this->travel(2)->hours();
+        $this->privacy()->erase('Visitante@exemplo.pt');
+        // Duas vezes nao faz mal.
+        $this->privacy()->erase('visitante@exemplo.pt');
+
+        $cart = $cart->fresh();
+        $this->assertNull($cart->email);
+        $this->assertNull($cart->email_at);
+        $this->assertNull($cart->reminder_consent_id);
+        // O `updated_at` quer dizer "o cliente mexeu no carrinho": nao muda.
+        $this->assertEquals($updatedAt, $cart->updated_at);
+
+        // R10: nenhuma prova do email sobrevive, nem carrinho com ele ou com o apontador.
+        $this->assertSame(0, CartReminderConsent::query()->where('email', 'visitante@exemplo.pt')->count());
+        $this->assertSame(0, Cart::query()->where('email', 'visitante@exemplo.pt')->count());
+        $this->assertSame(0, Cart::query()->where('id', $cart->id)->whereNotNull('reminder_consent_id')->count());
+        $this->assertFalse(ReminderOptOut::blocks('visitante@exemplo.pt'));
+
+        // A erasure ja bloqueia os lembretes.
+        $this->assertNotNull(app(Suppressions::class)->erasedAt('visitante@exemplo.pt'));
+
+        // O de outra pessoa fica.
+        $this->assertSame('outra@exemplo.pt', $other->fresh()->email);
+        $this->assertNotNull($other->fresh()->reminder_consent_id);
+        $this->assertSame(1, CartReminderConsent::query()->where('email', 'outra@exemplo.pt')->count());
     }
 }

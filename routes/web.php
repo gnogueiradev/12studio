@@ -265,6 +265,13 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
             // Apagar a conta a pedido do cliente, mesmo com encomendas.
             Route::delete('clientes/{customer}/rgpd', [Admin\CustomerController::class, 'erase'])
                 ->name('clientes.erase');
+            // O pedido RGPD por email, para quem nao e um Contacto (so um
+            // carrinho com email, a lista "em breve"): o email vai no corpo,
+            // nunca no URL.
+            Route::post('clientes/rgpd/exportar', [Admin\PrivacyRequestController::class, 'export'])
+                ->name('clientes.privacy.export');
+            Route::post('clientes/rgpd/apagar', [Admin\PrivacyRequestController::class, 'erase'])
+                ->name('clientes.privacy.erase');
         });
         Route::post('marketing/contactos/{key}/notas', [Admin\Marketing\ContactNoteController::class, 'store'])
             ->where('key', '[A-Za-z0-9_-]+')

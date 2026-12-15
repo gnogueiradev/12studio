@@ -36,6 +36,8 @@ type CartRow = {
     email: string | null;
     name: string | null;
     userId: number | null;
+    /** O lembrete do carrinho de um visitante com email; null sem email. */
+    consent: 'granted' | 'none' | 'refused' | null;
     /** Já vem do servidor, sem o email no URL. */
     personHref: string | null;
     lines: Line[];
@@ -110,6 +112,20 @@ function reminderText(reminder: CartRow['reminder']): string {
             return 'sem email para avisar';
         default:
             return 'ainda não';
+    }
+}
+
+/** A caixa do lembrete de um visitante que deu o email; null sem email. */
+function consentText(consent: CartRow['consent']): string | null {
+    switch (consent) {
+        case 'granted':
+            return 'Visitante · com caixa';
+        case 'refused':
+            return 'Visitante · recusou';
+        case 'none':
+            return 'Visitante · sem caixa';
+        default:
+            return null;
     }
 }
 
@@ -195,6 +211,12 @@ export default function AbandonedCarts({
                                 {row.email}
                             </div>
                         )}
+                        {row.userId === null &&
+                            consentText(row.consent) !== null && (
+                                <div className="text-xs text-muted-foreground">
+                                    {consentText(row.consent)}
+                                </div>
+                            )}
                     </div>
                 );
             },
@@ -366,7 +388,7 @@ export default function AbandonedCarts({
                     <StatCard
                         label="Sem email"
                         value={String(summary.anonymousCount)}
-                        hint="Visitantes sem conta: estão na lista, mas não dá para os contactar."
+                        hint="Visitantes sem conta e sem email: estão na lista, mas não dá para os contactar."
                     />
                     <div className="flex items-start justify-end">
                         <Select

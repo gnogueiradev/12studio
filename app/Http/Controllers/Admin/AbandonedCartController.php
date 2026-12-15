@@ -94,6 +94,8 @@ class AbandonedCartController extends Controller
             'email' => $row->email,
             'name' => $row->name,
             'userId' => $row->userId,
+            // O lembrete do carrinho com email: granted, none ou refused (null sem email no carrinho).
+            'consent' => $row->consent,
             'personHref' => $this->personHref($row, $known),
             'lines' => $row->lines,
             'valueCents' => $row->valueCents,

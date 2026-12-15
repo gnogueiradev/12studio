@@ -75,6 +75,8 @@ class CustomerController extends Controller
             'tagSuggestions' => $this->tagService->suggestions(Tag::SCOPE_CUSTOMER),
             'tagOptions' => $this->tagService->optionsFor(Tag::SCOPE_CUSTOMER),
             'editing' => $this->editingCustomer($request),
+            // O pedido RGPD por email e so do dono (as rotas tambem o exigem).
+            'canErase' => $request->user()?->isOwner() ?? false,
         ]);
     }
 
