@@ -89,6 +89,12 @@ class UpdateStoreSettingsRequest extends AdminFormRequest
             'offers.days_after_shipping' => ['required_with:offers', 'integer', 'min:1', 'max:120'],
             'offers.valid_days' => ['required_with:offers', 'integer', 'min:7', 'max:365'],
             'offers.reminder_days' => ['required_with:offers', 'integer', 'min:1', 'max:30', 'lt:offers.valid_days'],
+            // A entrega em mao: ligada, precisa de pelo menos um codigo postal
+            // (4 digitos = todo o prefixo, 7 = so esse).
+            'hand_delivery' => ['nullable', 'array'],
+            'hand_delivery.enabled' => ['required_with:hand_delivery', 'boolean'],
+            'hand_delivery.postal_codes' => ['array', 'required_if_accepted:hand_delivery.enabled'],
+            'hand_delivery.postal_codes.*' => ['string', 'regex:/^\d{4}(-\d{3})?$/'],
             // A pagina das Definicoes de onde veio o pedido, so para lhe
             // voltar. Nao se grava.
             'section' => ['nullable', 'in:estado,montra,promocoes'],
@@ -132,6 +138,9 @@ class UpdateStoreSettingsRequest extends AdminFormRequest
             'offers.days_after_shipping' => 'dias depois do envio',
             'offers.valid_days' => 'validade do código',
             'offers.reminder_days' => 'dias do lembrete',
+            'hand_delivery.enabled' => 'entrega em mão ligada',
+            'hand_delivery.postal_codes' => 'códigos postais da entrega em mão',
+            'hand_delivery.postal_codes.*' => 'código postal da entrega em mão',
         ];
 
         foreach ((array) config('locales.available') as $locale => ['name' => $name]) {

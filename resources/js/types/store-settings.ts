@@ -18,6 +18,13 @@ export type OffersForm = {
     reminder_days: number;
 };
 
+/** A entrega em mão em Gaia (StoreSettings::KEY_HAND_DELIVERY). */
+export type HandDeliveryForm = {
+    enabled: boolean;
+    /** De 4 dígitos (todo o prefixo) ou de 7 ("4400-123"). */
+    postal_codes: string[];
+};
+
 /** O formulário inteiro do StoreSettings::toForm(). */
 export type StoreForm = {
     open: boolean;
@@ -31,6 +38,7 @@ export type StoreForm = {
     locales: string[];
     announcement: AnnouncementForm;
     offers: OffersForm;
+    hand_delivery: HandDeliveryForm;
 };
 
 /**

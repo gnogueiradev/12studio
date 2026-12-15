@@ -18,7 +18,7 @@ const SECTIONS: Record<
     estado: {
         title: 'Estado da loja',
         href: () => estado().url,
-        keys: ['open', 'shop'],
+        keys: ['open', 'shop', 'hand_delivery'],
     },
     montra: {
         title: 'Montra',

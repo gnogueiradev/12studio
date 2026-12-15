@@ -30,6 +30,23 @@ const SHOP_MODES = [
     { value: 'on', label: 'Ligadas' },
 ];
 
+/** Um código por linha ou separados por vírgulas; repetidos juntam-se. */
+const parseCodes = (text: string): string[] => [
+    ...new Set(
+        text
+            .split(/[\s,;]+/)
+            .map((code) => code.trim())
+            .filter((code) => code !== ''),
+    ),
+];
+
+const formFrom = (store: StoreSettingsProps['store']) => ({
+    open: store.open,
+    shop: store.shop,
+    hand_delivery_enabled: store.hand_delivery.enabled,
+    hand_delivery_codes: store.hand_delivery.postal_codes.join('\n'),
+});
+
 /**
  * Definições → Estado da loja: a montra aberta ou fechada, e as compras. As
  * duas mudanças que os clientes sentem logo — abrir e ligar as compras —
@@ -49,7 +66,15 @@ export default function StoreStatusSettings({
         processing,
         errors,
         clearErrors,
-    } = useForm({ open: store.open, shop: store.shop });
+    } = useForm({
+        open: store.open,
+        shop: store.shop,
+        hand_delivery_enabled: store.hand_delivery.enabled,
+        hand_delivery_codes: store.hand_delivery.postal_codes.join('\n'),
+    });
+
+    // Os erros do servidor chegam com as chaves do pedido, não as do useForm.
+    const fieldErrors = errors as Record<string, string | undefined>;
 
     const [saved, setSaved] = useState(false);
     const [confirming, setConfirming] = useState(false);
@@ -66,7 +91,12 @@ export default function StoreStatusSettings({
 
     // Contra as props: depois de gravar, trazem o estado novo e o formulário
     // é realinhado com elas no onSuccess.
-    const dirty = data.open !== store.open || data.shop !== store.shop;
+    const dirty =
+        data.open !== store.open ||
+        data.shop !== store.shop ||
+        data.hand_delivery_enabled !== store.hand_delivery.enabled ||
+        JSON.stringify(parseCodes(data.hand_delivery_codes)) !==
+            JSON.stringify(store.hand_delivery.postal_codes);
 
     useUnsavedChanges(dirty);
 
@@ -76,13 +106,21 @@ export default function StoreStatusSettings({
     const save = () => {
         // Só esta parte: o pedido completa o resto com o que está gravado, e
         // props velhas (o Back do browser) não repõem nada das outras páginas.
-        transform((current) => ({ ...current, section: 'estado' }));
+        transform((current) => ({
+            open: current.open,
+            shop: current.shop,
+            hand_delivery: {
+                enabled: current.hand_delivery_enabled,
+                postal_codes: parseCodes(current.hand_delivery_codes),
+            },
+            section: 'estado',
+        }));
         patch(update().url, {
             preserveScroll: true,
             onSuccess: (page) => {
                 const fresh = (page.props as unknown as StoreSettingsProps)
                     .store;
-                const form = { open: fresh.open, shop: fresh.shop };
+                const form = formFrom(fresh);
 
                 setData(form);
                 setDefaults(form);
@@ -114,7 +152,7 @@ export default function StoreStatusSettings({
     };
 
     const discard = () => {
-        setData({ open: store.open, shop: store.shop });
+        setData(formFrom(store));
         clearErrors();
     };
 
@@ -203,6 +241,62 @@ export default function StoreStatusSettings({
                                     «Ligadas» escolhido.
                                 </p>
                             )}
+                        </div>
+                    </Panel>
+
+                    <Panel
+                        title="Entrega em mão"
+                        description="Entrega grátis em mão, em Gaia, para quem compra com uma morada dos códigos postais abaixo."
+                    >
+                        <Label className="flex items-start gap-3 font-normal">
+                            <Checkbox
+                                checked={data.hand_delivery_enabled}
+                                onCheckedChange={(checked) =>
+                                    change({
+                                        hand_delivery_enabled: checked === true,
+                                    })
+                                }
+                                className="mt-0.5"
+                            />
+                            <span className="font-medium">
+                                Entrega em mão ligada
+                            </span>
+                        </Label>
+                        <InputError
+                            message={fieldErrors['hand_delivery.enabled']}
+                        />
+
+                        <div className="mt-4 grid gap-2">
+                            <Label htmlFor="hand_delivery_codes">
+                                Códigos postais
+                            </Label>
+                            <textarea
+                                id="hand_delivery_codes"
+                                rows={4}
+                                value={data.hand_delivery_codes}
+                                onChange={(event) =>
+                                    change({
+                                        hand_delivery_codes: event.target.value,
+                                    })
+                                }
+                                className="w-64 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs"
+                            />
+                            <p className="text-sm text-muted-foreground">
+                                Um por linha ou separados por vírgulas. Com 4
+                                dígitos (4400) vale para todas as moradas; com 7
+                                (4400-123), só para essa. Só aparece a quem
+                                compra com uma morada destes códigos postais.
+                            </p>
+                            <InputError
+                                message={
+                                    fieldErrors['hand_delivery.postal_codes'] ??
+                                    Object.entries(fieldErrors).find(([key]) =>
+                                        key.startsWith(
+                                            'hand_delivery.postal_codes.',
+                                        ),
+                                    )?.[1]
+                                }
+                            />
                         </div>
                     </Panel>
 

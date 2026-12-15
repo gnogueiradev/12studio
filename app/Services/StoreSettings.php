@@ -61,6 +61,22 @@ class StoreSettings
     ];
 
     /**
+     * A entrega em mao em Gaia (App\Shop\HandDelivery):
+     * { enabled, postal_codes }. Cada codigo e de 4 digitos (cobre todas as
+     * moradas desse prefixo) ou de 7 (so esse).
+     */
+    public const KEY_HAND_DELIVERY = 'store.hand_delivery';
+
+    /**
+     * Codigos de 4 digitos que so servem Vila Nova de Gaia. 4415 e 4430 ficam
+     * de fora ate o dono os confirmar nos CTT (so os vimos num agregador de
+     * terceiros); 4420, 4425 e 4435 sao de Gondomar/Maia e nunca entram.
+     *
+     * @var list<string>
+     */
+    public const HAND_DELIVERY_DEFAULT_POSTAL_CODES = ['4400', '4405', '4410'];
+
+    /**
      * Redes que a montra sabe mostrar => [rotulo, hosts aceites]. O host
      * confere-se ao gravar: um link do TikTok colado no campo do Instagram
      * aparecia no rodape com o icone errado.
@@ -130,7 +146,7 @@ class StoreSettings
      * o que o UpdateStoreSettingsRequest usa para completar o que uma pagina
      * nao manda.
      *
-     * @return array{open: bool, shop: string, contact_email: string, phone: string, address: string, opening_hours: string, response_hours: int|null, social: array<string, string>, locales: array<int, string>, announcement: array{enabled: bool, text: array<string, string>, link: string}, offers: array{enabled: bool, percent: int, days_after_shipping: int, valid_days: int, reminder_days: int}}
+     * @return array{open: bool, shop: string, contact_email: string, phone: string, address: string, opening_hours: string, response_hours: int|null, social: array<string, string>, locales: array<int, string>, announcement: array{enabled: bool, text: array<string, string>, link: string}, offers: array{enabled: bool, percent: int, days_after_shipping: int, valid_days: int, reminder_days: int}, hand_delivery: array{enabled: bool, postal_codes: list<string>}}
      */
     public function toForm(): array
     {
@@ -156,6 +172,7 @@ class StoreSettings
             'locales' => $this->locales(),
             'announcement' => $this->announcementForm(),
             'offers' => $this->offers(),
+            'hand_delivery' => $this->handDelivery(),
         ];
     }
 
@@ -180,6 +197,32 @@ class StoreSettings
         }
 
         return $offers;
+    }
+
+    /**
+     * A entrega em mao como foi gravada: desligada a nascenca, e sem lista
+     * gravada valem os codigos por omissao.
+     *
+     * @return array{enabled: bool, postal_codes: list<string>}
+     */
+    public function handDelivery(): array
+    {
+        $saved = $this->settings->get(self::KEY_HAND_DELIVERY);
+        $saved = is_array($saved) ? $saved : [];
+
+        $codes = [];
+        if (is_array($saved['postal_codes'] ?? null)) {
+            foreach ($saved['postal_codes'] as $code) {
+                if (is_string($code) && preg_match('/^\d{4}(-\d{3})?$/', $code) === 1) {
+                    $codes[] = $code;
+                }
+            }
+        }
+
+        return [
+            'enabled' => ($saved['enabled'] ?? false) === true,
+            'postal_codes' => $codes !== [] ? array_values(array_unique($codes)) : self::HAND_DELIVERY_DEFAULT_POSTAL_CODES,
+        ];
     }
 
     /**
@@ -281,6 +324,21 @@ class StoreSettings
                 'days_after_shipping' => (int) ($offers['days_after_shipping'] ?? self::OFFERS_DEFAULTS['days_after_shipping']),
                 'valid_days' => (int) ($offers['valid_days'] ?? self::OFFERS_DEFAULTS['valid_days']),
                 'reminder_days' => (int) ($offers['reminder_days'] ?? self::OFFERS_DEFAULTS['reminder_days']),
+            ];
+        }
+
+        // A entrega em mao, igual: so quando vem o grupo. Repetidos juntam-se.
+        if (is_array($form['hand_delivery'] ?? null)) {
+            $hand = $form['hand_delivery'];
+
+            $codes = [];
+            foreach ((array) ($hand['postal_codes'] ?? []) as $code) {
+                $codes[] = trim((string) $code);
+            }
+
+            $values[self::KEY_HAND_DELIVERY] = [
+                'enabled' => (bool) ($hand['enabled'] ?? false),
+                'postal_codes' => array_values(array_unique(array_filter($codes, fn (string $code): bool => $code !== ''))),
             ];
         }
 

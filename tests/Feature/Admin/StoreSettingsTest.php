@@ -240,6 +240,35 @@ class StoreSettingsTest extends TestCase
             ->patch(route('admin.montra.update'), ['section' => $section, ...$payload]);
     }
 
+    public function test_the_owner_saves_hand_delivery(): void
+    {
+        $this->saveSection('estado', ['hand_delivery' => [
+            'enabled' => true,
+            'postal_codes' => ['4400', '4405', '4400'],
+        ]])->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            ['enabled' => true, 'postal_codes' => ['4400', '4405']],
+            app(StoreSettings::class)->handDelivery(),
+        );
+    }
+
+    public function test_bad_postal_codes_are_refused(): void
+    {
+        $this->saveSection('estado', ['hand_delivery' => [
+            'enabled' => true,
+            'postal_codes' => ['4400-12', 'abcd'],
+        ]])->assertSessionHasErrors(['hand_delivery.postal_codes.0', 'hand_delivery.postal_codes.1']);
+    }
+
+    public function test_enabled_with_an_empty_list_is_refused(): void
+    {
+        $this->saveSection('estado', ['hand_delivery' => [
+            'enabled' => true,
+            'postal_codes' => [],
+        ]])->assertSessionHasErrors('hand_delivery.postal_codes');
+    }
+
     public function test_saving_the_promotions_leaves_the_status_and_contacts_alone(): void
     {
         $this->save(['open' => true, 'shop' => 'staff'])->assertSessionHasNoErrors();
