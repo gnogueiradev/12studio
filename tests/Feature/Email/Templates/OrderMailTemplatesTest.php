@@ -152,6 +152,34 @@ class OrderMailTemplatesTest extends TestCase
         $this->templates()->saveLayered('order_confirmation', ['intro' => 'Olá {{nome}}'], 0, null);
     }
 
+    public function test_the_confirmation_of_a_hand_delivery_says_it_is_arranged(): void
+    {
+        $order = $this->order([
+            'delivery_method' => Order::DELIVERY_HAND,
+            'contact_preference' => 'whatsapp',
+            'shipping_cents' => 0,
+            'shipping_method_name' => Order::HAND_DELIVERY_METHOD_NAME,
+        ]);
+
+        ['html' => $html, 'text' => $text] = $this->renderMail(new OrderConfirmationMail($order));
+
+        $this->assertStringContainsString('combinamos contigo o dia e a hora por WhatsApp', $html);
+        $this->assertStringContainsString('combinamos contigo o dia e a hora por WhatsApp', $text);
+        $this->assertStringNotContainsString('Portes', $html);
+        $this->assertStringNotContainsString('Portes', $text);
+    }
+
+    public function test_the_multibanco_confirmation_of_a_hand_delivery_says_hand_to(): void
+    {
+        $order = $this->multibancoOrder();
+        $order->update(['delivery_method' => Order::DELIVERY_HAND, 'contact_preference' => 'phone', 'shipping_cents' => 0]);
+
+        ['text' => $text] = $this->renderMail(new OrderConfirmationMail($order->refresh()));
+
+        $this->assertStringContainsString('Entrega em mão em: 4000-123 Porto', $text);
+        $this->assertStringNotContainsString('Envio para', $text);
+    }
+
     public function test_an_edited_intro_and_subject_are_used_with_variables(): void
     {
         $this->templates()->saveLayered('order_shipped', [

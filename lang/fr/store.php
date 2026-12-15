@@ -557,6 +557,7 @@ return [
         'refresh' => 'Actualiser',
         'paid_title' => 'Merci ! Ta commande :number est confirmée.',
         'paid_text' => 'Nous t’avons envoyé un e-mail de confirmation. Nous te prévenons quand la commande part.',
+        'paid_text_hand' => 'Nous t’avons envoyé un e-mail de confirmation. Nous convenons avec toi du jour et de l’heure de la remise en main propre par :method.',
         'awaiting_title' => 'Paiement en attente',
         'awaiting_text' => 'La référence de paiement a été générée. La commande :number avance dès qu’elle est payée.',
         'multibanco_title' => 'Paie par Multibanco',
@@ -643,6 +644,7 @@ return [
         'tracking' => 'Suivi',
         'track' => 'Suivre la commande',
         'address' => 'Adresse de livraison',
+        'address_hand' => 'Adresse de remise',
         'quantity' => 'Quantité : :count',
         'status' => [
             'pending_payment' => 'En attente de paiement',
@@ -653,6 +655,10 @@ return [
             'delivered' => 'Livrée',
             'cancelled' => 'Annulée',
             'refunded' => 'Remboursée',
+        ],
+        'status_hand' => [
+            'ready_to_ship' => 'Prête à remettre — nous convenons avec toi',
+            'shipped' => 'En route',
         ],
         'details_title' => 'Vos coordonnées',
         'details_text' => 'Elles sont préremplies lors de votre prochain achat. L’email ne se change pas ici : c’est avec lui que vous vous connectez.',

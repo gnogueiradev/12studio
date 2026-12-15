@@ -154,7 +154,14 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
         },
         paid: {
             title: t('purchase.paid_title', { number }),
-            text: t('purchase.paid_text'),
+            text:
+                purchase.delivery === 'hand' && purchase.contactPreference
+                    ? t('purchase.paid_text_hand', {
+                          method: t(
+                              `checkout.delivery.contact.${purchase.contactPreference}`,
+                          ),
+                      })
+                    : t('purchase.paid_text'),
             tone: 'bg-success-soft text-success-soft-foreground',
             icon: <CircleCheck aria-hidden="true" className="size-7" />,
         },
@@ -356,12 +363,16 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
                             )}
 
                             <dt className="text-muted-foreground">
-                                {t('cart.shipping')}
+                                {purchase.delivery === 'hand'
+                                    ? t('checkout.delivery.title')
+                                    : t('cart.shipping')}
                             </dt>
                             <dd className="text-right">
-                                {purchase.shippingCents > 0
-                                    ? price(purchase.shippingCents)
-                                    : t('cart.free')}
+                                {purchase.delivery === 'hand'
+                                    ? t('checkout.delivery.hand')
+                                    : purchase.shippingCents > 0
+                                      ? price(purchase.shippingCents)
+                                      : t('cart.free')}
                             </dd>
 
                             <dt className="border-t border-border pt-3 text-base font-semibold">

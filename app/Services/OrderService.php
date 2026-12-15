@@ -570,6 +570,12 @@ class OrderService
                 $attributes[$stamp] = now();
             }
 
+            // A entrega em mao salta o "enviada": carimba-se tambem o envio,
+            // com a mesma hora, para as automacoes que contam pelo `shipped_at`.
+            if ($to === 'delivered' && $order->isHandDelivery() && $order->shipped_at === null) {
+                $attributes['shipped_at'] = $attributes['delivered_at'] ?? $order->delivered_at;
+            }
+
             $order->update($attributes);
 
             if ($to === 'cancelled') {

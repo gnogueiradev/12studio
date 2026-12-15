@@ -24,7 +24,8 @@ class SendOrderShippedMail
     {
         $order = $event->order;
 
-        if ($event->to !== 'shipped' || $order->email === null) {
+        // A entrega em mao nao tem envio nem seguimento: nada a avisar.
+        if ($event->to !== 'shipped' || $order->email === null || $order->isHandDelivery()) {
             return;
         }
 

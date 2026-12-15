@@ -37,7 +37,10 @@ export default function AccountOrderPage({ order }: { order: AccountOrder }) {
                     <h1 className="text-2xl font-semibold tracking-tight">
                         {t('account.order_number', { number: order.number })}
                     </h1>
-                    <OrderStatus status={order.status} />
+                    <OrderStatus
+                        status={order.status}
+                        delivery={order.delivery}
+                    />
                 </div>
                 {order.date && (
                     <p className="-mt-6 text-sm text-muted-foreground">
@@ -142,7 +145,9 @@ export default function AccountOrderPage({ order }: { order: AccountOrder }) {
                             id="order-address"
                             className="mb-2 text-lg font-semibold"
                         >
-                            {t('account.address')}
+                            {order.delivery === 'hand'
+                                ? t('account.address_hand')
+                                : t('account.address')}
                         </h2>
                         <address className="text-sm text-muted-foreground not-italic">
                             {order.address.map((line) => (

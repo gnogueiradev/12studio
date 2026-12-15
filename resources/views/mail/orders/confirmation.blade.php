@@ -25,7 +25,9 @@ nomes na lingua do email (`$mailLocale`). --}}
 {!! __('emails.orders.confirmation.discount', ['code' => e($order->promo_code), 'amount' => e(\App\Email\Locale\MailFormat::money($order->discount_cents, $mailLocale))]) !!}
 @endif
 
-@if ($order->shipping_cents > 0)
+@if ($order->isHandDelivery())
+{!! __('emails.orders.confirmation.hand_delivery', ['method' => e(__('store.checkout.delivery.contact.'.$order->contact_preference, [], $mailLocale))]) !!}
+@elseif ($order->shipping_cents > 0)
 {!! __('emails.orders.confirmation.shipping', ['amount' => e(\App\Email\Locale\MailFormat::money($order->shipping_cents, $mailLocale))]) !!}
 @endif
 
@@ -39,7 +41,7 @@ nomes na lingua do email (`$mailLocale`). --}}
 @include('mail.orders.partials.multibanco')
 
 @if (filled($order->shipping_address['postalCode'] ?? null))
-{!! __('emails.orders.confirmation.ship_to', ['postal_code' => e($order->shipping_address['postalCode']), 'city' => e($order->shipping_address['city'] ?? '')]) !!}
+{!! __($order->isHandDelivery() ? 'emails.orders.confirmation.hand_to' : 'emails.orders.confirmation.ship_to', ['postal_code' => e($order->shipping_address['postalCode']), 'city' => e($order->shipping_address['city'] ?? '')]) !!}
 @endif
 
 {!! __('emails.orders.confirmation.not_yours') !!}

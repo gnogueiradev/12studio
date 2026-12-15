@@ -50,6 +50,50 @@ class OrderTransitionTest extends TestCase
         $this->assertSame('ready_to_ship', $order->refresh()->status);
     }
 
+    public function test_delivering_by_hand_stamps_shipped_at(): void
+    {
+        $order = Order::factory()->paid()->create([
+            'status' => 'ready_to_ship',
+            'delivery_method' => Order::DELIVERY_HAND,
+            'contact_preference' => 'email',
+        ]);
+        OrderItem::factory()->create(['order_id' => $order->id]);
+
+        app(OrderService::class)->transitionOrder($order, 'delivered', $this->admin);
+
+        $order->refresh();
+        $this->assertSame('delivered', $order->status);
+        $this->assertNotNull($order->delivered_at);
+        $this->assertTrue($order->shipped_at->equalTo($order->delivered_at));
+    }
+
+    public function test_delivering_a_posted_order_does_not_stamp_shipped_at(): void
+    {
+        $order = Order::factory()->paid()->create(['status' => 'ready_to_ship']);
+        OrderItem::factory()->create(['order_id' => $order->id]);
+
+        app(OrderService::class)->transitionOrder($order, 'delivered', $this->admin);
+
+        $order->refresh();
+        $this->assertSame('delivered', $order->status);
+        $this->assertNull($order->shipped_at);
+    }
+
+    public function test_a_hand_delivery_marked_shipped_sends_no_shipped_mail(): void
+    {
+        $order = Order::factory()->paid()->create([
+            'status' => 'ready_to_ship',
+            'delivery_method' => Order::DELIVERY_HAND,
+            'contact_preference' => 'phone',
+        ]);
+        OrderItem::factory()->create(['order_id' => $order->id]);
+
+        app(OrderService::class)->transitionOrder($order, 'shipped', $this->admin);
+
+        Mail::assertNotQueued(OrderShippedMail::class);
+        Mail::assertNotSent(OrderShippedMail::class);
+    }
+
     public function test_shipping_sends_the_email_and_stamps_the_date(): void
     {
         $order = Order::factory()->paid()->create();

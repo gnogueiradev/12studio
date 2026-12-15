@@ -50,6 +50,8 @@ return [
             'multibanco_title' => 'Falta o pagamento por Multibanco',
             'multibanco_how' => 'Paga num multibanco ou no homebanking, em "Pagamento de serviços", com estes dados:',
             'ship_to' => 'Envio para: **:postal_code :city**',
+            'hand_delivery' => 'Entrega em mão em Gaia — combinamos contigo o dia e a hora por :method.',
+            'hand_to' => 'Entrega em mão em: :postal_code :city',
             'not_yours' => 'Se não fizeste esta encomenda, ignora este email e não pagues nada.',
             'multibanco_next' => 'Assim que o pagamento chegar, avisamos-te e começamos a preparar tudo.',
             'pending_next' => 'Assim que o pagamento estiver confirmado, começamos a preparar tudo.',

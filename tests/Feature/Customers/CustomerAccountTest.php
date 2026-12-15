@@ -86,6 +86,35 @@ class CustomerAccountTest extends TestCase
                 ->where('account.offers', true));
     }
 
+    public function test_a_hand_delivery_order_is_flagged_for_the_account_pages(): void
+    {
+        $user = $this->signIn();
+        $order = Order::factory()->paid()->create([
+            'user_id' => $user->id,
+            'status' => 'ready_to_ship',
+            'delivery_method' => 'hand',
+            'contact_preference' => 'whatsapp',
+            'order_number' => '2026-0020',
+        ]);
+
+        $this->get('/conta')->assertInertia(fn (Assert $page) => $page
+            ->where('orders.0.delivery', 'hand')
+            ->where('orders.0.status', 'ready_to_ship'));
+        $this->get('/conta/encomendas/'.$order->order_number)->assertInertia(fn (Assert $page) => $page
+            ->where('order.delivery', 'hand')
+            ->where('order.contactPreference', 'whatsapp'));
+    }
+
+    public function test_a_posted_order_is_not_flagged_as_hand_delivery(): void
+    {
+        $user = $this->signIn();
+        $order = Order::factory()->paid()->create(['user_id' => $user->id, 'order_number' => '2026-0021']);
+
+        $this->get('/conta/encomendas/'.$order->order_number)->assertInertia(fn (Assert $page) => $page
+            ->where('order.delivery', 'post')
+            ->where('order.contactPreference', null));
+    }
+
     public function test_another_customers_order_is_404(): void
     {
         $user = $this->signIn();

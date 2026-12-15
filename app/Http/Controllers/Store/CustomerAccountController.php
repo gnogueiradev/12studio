@@ -72,6 +72,7 @@ class CustomerAccountController extends Controller
                     'date' => $order->created_at?->toIso8601String(),
                     'totalCents' => $order->total_cents,
                     'status' => $order->status,
+                    'delivery' => $order->isHandDelivery() ? 'hand' : 'post',
                     'tracking' => $this->tracking($order),
                 ])
                 ->all(),
@@ -89,6 +90,8 @@ class CustomerAccountController extends Controller
                 'number' => $order->order_number,
                 'date' => $order->created_at?->toIso8601String(),
                 'status' => $order->status,
+                'delivery' => $order->isHandDelivery() ? 'hand' : 'post',
+                'contactPreference' => $order->isHandDelivery() ? $order->contact_preference : null,
                 'tracking' => $this->tracking($order),
                 'lines' => $order->items->map(fn (OrderItem $item): array => [
                     'name' => $item->product_name,

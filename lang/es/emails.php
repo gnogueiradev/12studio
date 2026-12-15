@@ -44,6 +44,8 @@ return [
             'multibanco_title' => 'Falta el pago por Multibanco',
             'multibanco_how' => 'Paga en un cajero Multibanco o en tu banca online, en «Pagamento de serviços» (pago de servicios), con estos datos:',
             'ship_to' => 'Envío a: **:postal_code :city**',
+            'hand_delivery' => 'Entrega en mano en Gaia — acordamos contigo el día y la hora por :method.',
+            'hand_to' => 'Entrega en mano en: :postal_code :city',
             'not_yours' => 'Si no has hecho este pedido, ignora este email y no pagues nada.',
             'multibanco_next' => 'En cuanto llegue el pago, te avisamos y empezamos a prepararlo todo.',
             'pending_next' => 'En cuanto se confirme el pago, empezamos a prepararlo todo.',

@@ -557,6 +557,7 @@ return [
         'refresh' => 'Refresh',
         'paid_title' => 'Thank you! Your order :number is confirmed.',
         'paid_text' => 'We have emailed you the confirmation. We will let you know when the order ships.',
+        'paid_text_hand' => 'We have emailed you the confirmation. We will arrange the day and time of the hand delivery with you by :method.',
         'awaiting_title' => 'Payment still due',
         'awaiting_text' => 'The payment reference has been generated. Order :number moves on as soon as it is paid.',
         'multibanco_title' => 'Pay by Multibanco',
@@ -643,6 +644,7 @@ return [
         'tracking' => 'Tracking',
         'track' => 'Track the order',
         'address' => 'Shipping address',
+        'address_hand' => 'Delivery address',
         'quantity' => 'Quantity: :count',
         'status' => [
             'pending_payment' => 'Awaiting payment',
@@ -653,6 +655,10 @@ return [
             'delivered' => 'Delivered',
             'cancelled' => 'Cancelled',
             'refunded' => 'Refunded',
+        ],
+        'status_hand' => [
+            'ready_to_ship' => 'Ready for delivery — we’ll arrange it with you',
+            'shipped' => 'On its way',
         ],
         'details_title' => 'Your details',
         'details_text' => 'These are filled in for you on your next purchase. Your email cannot be changed here: it is what you sign in with.',

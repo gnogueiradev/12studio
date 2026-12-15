@@ -81,6 +81,26 @@ class PurchasePageTest extends TestCase
             ->where('purchase.leadDays', [1, 2]));
     }
 
+    public function test_a_hand_delivery_purchase_says_it_is_arranged(): void
+    {
+        $order = Order::factory()->paid()->create(['delivery_method' => 'hand', 'contact_preference' => 'whatsapp', 'shipping_cents' => 0]);
+        $checkout = $this->checkout(['order_id' => $order->id, 'status' => 'completed', 'delivery_method' => 'hand']);
+
+        $this->open($checkout)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('purchase.delivery', 'hand')
+            ->where('purchase.contactPreference', 'whatsapp'));
+    }
+
+    public function test_a_posted_purchase_has_no_contact_preference(): void
+    {
+        $order = Order::factory()->paid()->create();
+
+        $this->open($this->checkout(['order_id' => $order->id, 'status' => 'completed']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('purchase.delivery', 'post')
+                ->where('purchase.contactPreference', null));
+    }
+
     public function test_a_partially_refunded_order_still_counts_as_paid(): void
     {
         $order = Order::factory()->paid()->create(['payment_status' => 'partially_refunded']);

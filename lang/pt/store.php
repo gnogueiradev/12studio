@@ -566,6 +566,7 @@ return [
         'refresh' => 'Atualizar',
         'paid_title' => 'Obrigado! A tua encomenda :number está confirmada.',
         'paid_text' => 'Enviámos-te um email com a confirmação. Avisamos-te quando a encomenda seguir.',
+        'paid_text_hand' => 'Enviámos-te um email com a confirmação. Combinamos contigo o dia e a hora da entrega em mão por :method.',
         'awaiting_title' => 'Falta o pagamento',
         'awaiting_text' => 'A referência de pagamento foi gerada. A encomenda :number avança assim que for paga.',
         'multibanco_title' => 'Paga por Multibanco',
@@ -652,6 +653,7 @@ return [
         'tracking' => 'Seguimento',
         'track' => 'Seguir a encomenda',
         'address' => 'Morada de envio',
+        'address_hand' => 'Morada de entrega',
         'quantity' => 'Quantidade: :count',
         'status' => [
             'pending_payment' => 'À espera de pagamento',
@@ -662,6 +664,10 @@ return [
             'delivered' => 'Entregue',
             'cancelled' => 'Cancelada',
             'refunded' => 'Reembolsada',
+        ],
+        'status_hand' => [
+            'ready_to_ship' => 'Pronta a entregar — vamos combinar contigo',
+            'shipped' => 'A caminho',
         ],
         'details_title' => 'Os teus dados',
         'details_text' => 'São os que vêm preenchidos na próxima compra. O email não se muda aqui: é com ele que entras na conta.',

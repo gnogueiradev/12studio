@@ -90,6 +90,9 @@ export type PurchaseData = {
     shippingCents: number;
     totalCents: number;
     leadDays: [number, number] | null;
+    /** `hand`: entrega em mão em Gaia, a combinar. */
+    delivery: 'hand' | 'post';
+    contactPreference: string | null;
     canSaveAccount: boolean;
     /** A referência por pagar, enquanto ainda serve. */
     multibanco: {
@@ -165,6 +168,7 @@ export type AccountOrderSummary = {
     date: string | null;
     totalCents: number;
     status: string;
+    delivery: 'hand' | 'post';
     tracking: AccountTracking;
 };
 
@@ -173,6 +177,8 @@ export type AccountOrder = {
     number: string;
     date: string | null;
     status: string;
+    delivery: 'hand' | 'post';
+    contactPreference: string | null;
     tracking: AccountTracking;
     lines: {
         name: string;

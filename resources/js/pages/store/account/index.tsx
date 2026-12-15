@@ -138,7 +138,10 @@ export default function AccountIndex({
                                             </p>
                                         )}
                                     </div>
-                                    <OrderStatus status={order.status} />
+                                    <OrderStatus
+                                        status={order.status}
+                                        delivery={order.delivery}
+                                    />
                                     <p className="font-medium tabular-nums">
                                         {price(order.totalCents)}
                                     </p>
