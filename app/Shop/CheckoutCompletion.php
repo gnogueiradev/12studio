@@ -266,11 +266,12 @@ class CheckoutCompletion
 
     /**
      * O cliente a quem a compra pertence. Quem entrou na conta ao pagar
-     * guarda os dados e a escolha de marketing (a caixa desmarcada volta a
-     * aceitar ofertas); quem comprou sem entrar so pode recusar, nunca voltar
-     * a aceitar: nao se prova que o email e dele. Sem escolha (`null`, um
-     * pedido sem a caixa) a conta fica como esta. Equipa ou email ambiguo:
-     * sem cliente, a encomenda fica sem conta.
+     * guarda os dados. A recusa de ofertas de um checkout antigo
+     * (`marketing_opt_out` true, a caixa do passo 3 que saiu) passa para a
+     * conta; voltar a aceitar ofertas e so com a caixa do passo 1, depois de
+     * pagar (App\Newsletter\CheckoutSignup), e nunca aqui. Sem recusa a conta
+     * fica como esta. Equipa ou email ambiguo: sem cliente, a encomenda fica
+     * sem conta.
      *
      * Quem comprou sem entrar so ganha conta quando paga (`$paid`; por
      * pagar, CheckoutCompletion::attachAccount quando o pagamento chegar):
@@ -286,17 +287,11 @@ class CheckoutCompletion
 
         if ($signedIn !== null && ! $signedIn->isStaff()) {
             $this->customers->saveDetails($signedIn, $customer, $checkout->shipping_address ?? []);
-            // Recusar guarda a data da primeira recusa; a caixa desmarcada so
-            // desfaz uma recusa de antes do "Pagar": o aviso do Stripe pode
-            // chegar dias depois (o Multibanco), e uma recusa feita entretanto,
-            // pelo link de um email ou na conta, e a mais recente. forceFill:
-            // a recusa nao esta no #[Fillable] da conta.
-            $refusedAt = $signedIn->marketing_opt_out_at;
 
-            if ($optOut === true && $refusedAt === null) {
+            // Recusar guarda a data da primeira recusa. forceFill: a recusa
+            // nao esta no #[Fillable] da conta.
+            if ($optOut === true && $signedIn->marketing_opt_out_at === null) {
                 $signedIn->forceFill(['marketing_opt_out_at' => now()])->save();
-            } elseif ($optOut === false && $refusedAt?->lessThanOrEqualTo($checkout->created_at)) {
-                $signedIn->forceFill(['marketing_opt_out_at' => null])->save();
             }
 
             return $signedIn;

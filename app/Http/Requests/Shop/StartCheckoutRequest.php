@@ -11,6 +11,9 @@ use Illuminate\Foundation\Http\FormRequest;
  * envia para Portugal (continente e ilhas). Os precos e o total nao vem
  * daqui — o `expected_total_cents` e so o que o cliente viu, para o servidor
  * recusar cobrar outro.
+ *
+ * A caixa de ofertas do passo 3 saiu: o `marketing_opt_out` de uma pagina
+ * antiga e ignorado. A escolha vem da caixa do passo 1 (CheckoutSignup).
  */
 class StartCheckoutRequest extends FormRequest
 {
@@ -50,7 +53,6 @@ class StartCheckoutRequest extends FormRequest
             'postal_code' => ['required', 'string', 'regex:/^\d{4}-\d{3}$/'],
             'city' => ['required', 'string', 'max:80'],
             'terms' => ['accepted'],
-            'marketing_opt_out' => ['boolean'],
             'expected_total_cents' => ['required', 'integer'],
             // O brinde que o resumo mostrava (0 = nenhum); sem ele, nao se confere.
             'expected_gift_variant_id' => ['nullable', 'integer', 'min:0'],
@@ -133,16 +135,6 @@ class StartCheckoutRequest extends FormRequest
             'phone' => (string) $this->validated('phone'),
             'nif' => $this->filled('nif') ? (string) $this->validated('nif') : null,
         ];
-    }
-
-    /**
-     * A caixa desmarcada e "nao recusa". Ausente (uma pagina de antes de um
-     * deploy, um pedido feito a mao) e `null`: nao se perguntou, e uma
-     * encomenda assim nunca da oferta.
-     */
-    public function marketingOptOut(): ?bool
-    {
-        return $this->has('marketing_opt_out') ? $this->boolean('marketing_opt_out') : null;
     }
 
     /**

@@ -20,6 +20,7 @@ use App\Models\StockMovement;
 use App\Models\Tag;
 use App\Models\User;
 use App\Models\Variant;
+use App\Newsletter\CheckoutSignup;
 use App\Shop\ShippingSwitchOffers;
 use App\Stripe\StripeHooks;
 use App\Support\Money;
@@ -30,6 +31,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Throwable;
 
 /**
  * Unica via de escrita de estados de encomenda e de producao.
@@ -74,6 +76,7 @@ class OrderService
         private PromoCodeValidator $promoCodes,
         private PromoCodeRedeemer $redeemer,
         private StripeHooks $stripe,
+        private CheckoutSignup $checkoutSignup,
     ) {}
 
     /**
@@ -702,6 +705,22 @@ class OrderService
         $order->refresh();
 
         $this->alerts->paymentChanged($order, $previous, $by, $note);
+
+        // A caixa de novidades e ofertas do finalizar inscreve so agora, na
+        // passagem para paga (o cartao e o Multibanco pago mais tarde passam
+        // os dois por aqui). Depois do commit (o do aviso do Stripe, se for
+        // ele a chamar): um pagamento desfeito nao inscreve ninguem, e uma
+        // falha da newsletter fica no relatorio sem tocar no pagamento.
+        if ($previous !== 'paid' && $paymentStatus === 'paid') {
+            DB::afterCommit(function () use ($order): void {
+                try {
+                    $this->checkoutSignup->afterPayment($order);
+                } catch (Throwable $exception) {
+                    // Sem a mensagem: pode trazer o email (os bindings do SQL).
+                    report(new RuntimeException("A inscrição na newsletter da encomenda {$order->getKey()} falhou (".$exception::class.').'));
+                }
+            });
+        }
 
         // Pago por outra via: o link que ficou aberto cobrava segunda vez.
         if ($paymentStatus === 'paid') {

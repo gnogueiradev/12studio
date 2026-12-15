@@ -286,7 +286,6 @@ class CheckoutController extends Controller
                 app()->getLocale(),
                 $request->integer('expected_total_cents'),
                 $account,
-                $request->marketingOptOut(),
                 ClientIp::key($request),
                 ClientIp::wideKey($request),
                 $request->expectedGiftVariantId(),
