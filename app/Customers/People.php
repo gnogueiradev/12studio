@@ -169,6 +169,24 @@ class People
     }
 
     /**
+     * A linha de um cliente, pela chave calculada em SQL a partir da conta
+     * (a mesma `USER_KEY` da lista), ou null (a equipa, ou um id que nao e
+     * de um cliente). Sem passar pelo `normalizeEmail` do PHP: as maiusculas
+     * nao-ASCII que o `lower()` do SQLite deixa ficar dariam outra chave.
+     */
+    public function findForUser(int $userId): ?PersonRow
+    {
+        $key = User::query()->customers()
+            ->whereKey($userId)
+            ->selectRaw(self::USER_KEY)
+            ->toBase();
+
+        $record = $this->query()->whereIn('people.person_key', $key)->first();
+
+        return $record === null ? null : $this->rows(collect([$record]))->first();
+    }
+
+    /**
      * A uniao das chaves, com os agregados por LEFT JOIN a subconsultas
      * agrupadas (nada de subconsultas correlacionadas por linha).
      */

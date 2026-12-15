@@ -5,6 +5,7 @@ namespace App\Customers;
 use App\Email\Locale\MailLocale;
 use App\Marketing\ContactProfile;
 use App\Marketing\Contacts;
+use App\Marketing\Purchases;
 use App\Models\ContactNote;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -30,6 +31,7 @@ final readonly class PersonProfile
      * @param  Collection<int, OutboundEmail>  $emails  as ultimas `Contacts::PROFILE_EMAILS` da caixa de saida
      * @param  Collection<int, ContactNote>  $notes  com o autor, a mais recente primeiro
      * @param  bool  $canHaveNotes  so com email: as notas estao presas a ele
+     * @param  User|null  $ordersAccount  sem ficha, a conta de outro email onde as encomendas deste foram feitas
      */
     public function __construct(
         public PersonRow $row,
@@ -39,27 +41,31 @@ final readonly class PersonProfile
         public Collection $emails,
         public Collection $notes,
         public bool $canHaveNotes,
+        public ?User $ordersAccount = null,
     ) {}
 
     /**
-     * A ficha de um cliente (quem chama ja recusou a equipa). A chave e o
-     * email normalizado ou, sem email, `#<id>`. Um cliente que a lista nao
+     * A ficha de um cliente (quem chama ja recusou a equipa), pela linha da
+     * lista desta conta (`People::findForUser`). Um cliente que a lista nao
      * tem (o email e o de alguem da equipa) da ModelNotFoundException: um 404.
      */
     public static function forUser(User $user): self
     {
-        $key = PromoCode::normalizeEmail($user->email) ?? '#'.$user->id;
-
-        $row = app(People::class)->find($key)
+        $row = app(People::class)->findForUser($user->id)
             ?? throw (new ModelNotFoundException)->setModel(User::class, [$user->id]);
 
         return self::build($row, $user);
     }
 
     /**
-     * A ficha pelo email, ou null quando o email nao e de ninguem da lista
-     * (a equipa, ou um email que a loja nao conhece). Com ficha, e a da conta
-     * mais antiga com esse email, como na lista.
+     * A ficha pelo email, ou null quando o email nao e de ninguem dos
+     * Contactos (a equipa, ou um email que a loja nao conhece). Com ficha, e
+     * a da conta mais antiga com esse email, como na lista.
+     *
+     * Um email que os Contactos conhecem e a lista nao (so aparece em
+     * encomendas feitas numa conta com outro email) abre como quem comprou
+     * sem conta, com os numeros das encomendas desse email e a conta onde
+     * foram feitas (`ordersAccount`).
      */
     public static function forEmail(string $email): ?self
     {
@@ -73,7 +79,7 @@ final readonly class PersonProfile
         $row = app(People::class)->find($email);
 
         if ($row === null) {
-            return null;
+            return self::forOrderEmail($email);
         }
 
         $user = $row->userId === null ? null : User::query()->customers()->find($row->userId);
@@ -81,9 +87,55 @@ final readonly class PersonProfile
         return self::build($row, $user);
     }
 
-    private static function build(PersonRow $row, ?User $user): self
+    /**
+     * A ficha de um email que so os Contactos conhecem, ou null. A linha
+     * leva os numeros do contacto (as encomendas validas desse email), como
+     * a ficha do contacto de antes.
+     */
+    private static function forOrderEmail(string $email): ?self
     {
-        $contact = $row->email === null ? null : app(Contacts::class)->find($row->email);
+        $contact = app(Contacts::class)->find($email);
+
+        if ($contact === null) {
+            return null;
+        }
+
+        $found = $contact->row;
+
+        $row = new PersonRow(
+            key: $found->email,
+            userId: null,
+            email: $found->email,
+            name: $found->name,
+            origin: 'bought',
+            subscribed: $found->subscribed,
+            inCustomerBase: $found->inCustomerBase,
+            suppression: $found->suppression,
+            customerType: null,
+            tags: [],
+            ordersCount: $found->ordersCount,
+            totalCents: $found->totalCents,
+            lastOrderAt: $found->lastOrderAt,
+        );
+
+        // A conta (de cliente) onde estas encomendas foram feitas: a mais
+        // antiga, se houver mais do que uma.
+        $accountId = Purchases::validOrders()
+            ->whereRaw(Purchases::emailExpression().' = ?', [$found->email])
+            ->whereIn('user_id', User::query()->customers()->select('id'))
+            ->min('user_id');
+
+        return self::build(
+            $row,
+            null,
+            $contact,
+            $accountId === null ? null : User::query()->customers()->find((int) $accountId),
+        );
+    }
+
+    private static function build(PersonRow $row, ?User $user, ?ContactProfile $contact = null, ?User $ordersAccount = null): self
+    {
+        $contact ??= $row->email === null ? null : app(Contacts::class)->find($row->email);
 
         /** @var Collection<int, Order> $orders */
         $orders = collect($contact?->orders->all() ?? []);
@@ -108,6 +160,7 @@ final readonly class PersonProfile
             emails: collect($contact?->emails->all() ?? []),
             notes: collect($contact?->notes->all() ?? []),
             canHaveNotes: $row->email !== null,
+            ordersAccount: $ordersAccount,
         );
     }
 

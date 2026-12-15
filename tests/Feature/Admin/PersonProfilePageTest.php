@@ -7,6 +7,7 @@ use App\Marketing\ContactKey;
 use App\Models\ContactNote;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
+use App\Models\OutboundEmail;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
@@ -107,6 +108,36 @@ class PersonProfilePageTest extends TestCase
                 ->where('editing.customer.id', $customer->id));
     }
 
+    /**
+     * Um email com maiusculas nao-ASCII: o `lower()` do SQLite nao lhes
+     * toca, e a chave da lista fica diferente da que o PHP calcula. A ficha
+     * por id encontra a linha pela conta, com os numeros da lista.
+     */
+    public function test_a_customer_with_a_non_ascii_uppercase_email_opens_by_id_with_the_list_numbers(): void
+    {
+        $admin = $this->admin();
+        $elia = User::factory()->create(['name' => 'Élia Costa', 'email' => 'ÉLIA@Exemplo.pt']);
+        Order::factory()->paid()->create(['user_id' => $elia->id, 'email' => 'ÉLIA@Exemplo.pt', 'total_cents' => 2500]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.clientes.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('customers.data', 1)
+                ->where('customers.data.0.userId', $elia->id)
+                ->where('customers.data.0.ordersCount', 1)
+                ->where('customers.data.0.totalCents', 2500));
+
+        $this->actingAs($admin)
+            ->get(route('admin.clientes.show', $elia))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('person.userId', $elia->id)
+                ->where('person.ordersCount', 1)
+                ->where('person.totalCents', 2500)
+                ->where('account.id', $elia->id));
+    }
+
     public function test_a_subscriber_opens_by_key_and_a_key_of_someone_with_a_record_redirects_to_the_id(): void
     {
         $admin = $this->admin();
@@ -197,6 +228,74 @@ class PersonProfilePageTest extends TestCase
         $this->actingAs($admin)
             ->get(route('admin.clientes.show', $ana))
             ->assertInertia(fn (Assert $page) => $page->has('notes', 0));
+    }
+
+    /**
+     * Um email que os Contactos conhecem e a lista de pessoas nao: so aparece
+     * em encomendas de uma conta com outro email (aqui, sem email). A ficha
+     * pela chave abre na mesma, com as encomendas, os emails e as notas
+     * desse email, e liga a conta onde as encomendas foram feitas.
+     */
+    public function test_an_order_email_of_another_account_opens_by_key_and_links_the_account(): void
+    {
+        $admin = $this->admin();
+        $joaquim = User::factory()->create(['name' => 'Joaquim Sem Email', 'email' => null]);
+        $order = Order::factory()->paid()->create(['user_id' => $joaquim->id, 'email' => 'joaquim@exemplo.pt', 'total_cents' => 3100, 'created_at' => '2026-11-10 12:00:00']);
+        OutboundEmail::factory()->create(['email' => 'joaquim@exemplo.pt', 'status' => OutboundEmail::STATUS_SENT, 'sent_at' => '2026-12-10 10:00:00']);
+
+        // O link da linha nos Emails enviados.
+        $contactKey = null;
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.emails.index'))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use (&$contactKey): void {
+                $page->where('emails.data.0.email', 'joaquim@exemplo.pt');
+                $contactKey = $page->toArray()['props']['emails']['data'][0]['contactKey'];
+            });
+        $this->assertIsString($contactKey);
+
+        $this->actingAs($admin)
+            ->get(route('admin.clientes.contact', $contactKey))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/clientes/show')
+                ->where('person.userId', null)
+                ->where('person.email', 'joaquim@exemplo.pt')
+                ->where('person.origin', 'bought')
+                ->where('person.ordersCount', 1)
+                ->where('person.totalCents', 3100)
+                ->where('person.lastOrderAt', fn (?string $at) => $at !== null)
+                ->where('person.contactKey', fn (string $key) => ContactKey::decode($key) === 'joaquim@exemplo.pt')
+                ->where('account', null)
+                ->where('editing', null)
+                ->where('ordersAccount.id', $joaquim->id)
+                ->where('ordersAccount.name', 'Joaquim Sem Email')
+                ->has('orders', 1)
+                ->where('orders.0.id', $order->id)
+                ->has('emails', 1));
+
+        // O endereco antigo dos Contactos chega a mesma ficha.
+        $response = $this->actingAs($admin)
+            ->get(route('admin.marketing.contacts.show', ContactKey::encode('joaquim@exemplo.pt')))
+            ->assertStatus(301);
+        $this->assertSame('joaquim@exemplo.pt', $this->contactEmail($this->location($response)));
+        $this->actingAs($admin)->get($this->location($response))->assertOk();
+
+        // As notas voltam a ficha, que abre.
+        $response = $this->actingAs($admin)
+            ->post(route('admin.marketing.contacts.notes.store', ContactKey::encode('joaquim@exemplo.pt')), ['body' => 'Encomenda por telefone.'])
+            ->assertRedirect();
+        $this->assertSame('joaquim@exemplo.pt', $this->contactEmail($this->location($response)));
+        $this->actingAs($admin)
+            ->get($this->location($response))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('notes', 1));
+
+        // A ficha da conta continua a sua, sem o link para si propria.
+        $this->actingAs($admin)
+            ->get(route('admin.clientes.show', $joaquim))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('ordersAccount', null));
     }
 
     public function test_editing_from_the_profile_returns_to_the_profile(): void

@@ -17,12 +17,13 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
-import { index } from '@/routes/admin/clientes';
+import { index, show } from '@/routes/admin/clientes';
 import type {
     CustomerEditing,
     PersonAccount,
     PersonDetail,
     PersonOrder,
+    PersonOrdersAccount,
 } from '@/types/customer';
 import { CUSTOMER_TYPES, PERSON_ORIGINS } from '@/types/customer';
 import type {
@@ -36,6 +37,8 @@ type Props = {
     person: PersonDetail;
     /** A ficha; null para quem comprou sem conta ou só se inscreveu. */
     account: PersonAccount | null;
+    /** Sem ficha: a conta de outro email onde estas encomendas foram feitas. */
+    ordersAccount: PersonOrdersAccount | null;
     subscription: ContactSubscription | null;
     /** Todas, em qualquer estado: as da conta e as do email, sem repetir. */
     orders: PersonOrder[];
@@ -60,6 +63,7 @@ type Props = {
 export default function PersonShow({
     person,
     account,
+    ordersAccount,
     subscription,
     orders,
     emails,
@@ -112,6 +116,17 @@ export default function PersonShow({
                                 .filter((part) => part !== null)
                                 .join(' · ')}
                         </p>
+                        {ordersAccount !== null && (
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                Encomendas feitas na conta de{' '}
+                                <Link
+                                    href={show(ordersAccount.id)}
+                                    className="font-medium text-foreground hover:underline"
+                                >
+                                    {ordersAccount.name}
+                                </Link>
+                            </p>
+                        )}
                         {(facts.length > 0 || person.tags.length > 0) && (
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                                 {facts.length > 0 && (

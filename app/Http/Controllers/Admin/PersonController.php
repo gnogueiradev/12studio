@@ -83,6 +83,7 @@ class PersonController extends Controller
             return to_route('admin.clientes.show', $userId);
         }
 
+        // Null so para quem os Contactos nao conhecem (a equipa incluida).
         $profile = PersonProfile::forEmail($email);
 
         abort_if($profile === null, 404);
@@ -136,6 +137,12 @@ class PersonController extends Controller
                     'city' => $address->city,
                     'country' => $address->country,
                 ],
+            ],
+            // Sem ficha, a conta (com outro email) onde as encomendas deste
+            // email foram feitas: o cabecalho liga-a. Null nos outros casos.
+            'ordersAccount' => $profile->ordersAccount === null ? null : [
+                'id' => $profile->ordersAccount->id,
+                'name' => $profile->ordersAccount->name,
             ],
             'subscription' => $subscription === null ? null : [
                 'status' => $subscription->status,

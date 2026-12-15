@@ -80,6 +80,15 @@ export type PersonAccount = {
     } | null;
 };
 
+/**
+ * Sem ficha: a conta (com outro email) onde as encomendas deste email foram
+ * feitas, para o cabeçalho a ligar.
+ */
+export type PersonOrdersAccount = {
+    id: number;
+    name: string;
+};
+
 /** Uma encomenda da pessoa, de qualquer estado. */
 export type PersonOrder = {
     id: number;
