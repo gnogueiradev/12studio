@@ -6,7 +6,9 @@ use App\Jobs\ExpireStripeSession;
 use App\Jobs\SyncStripeProduct;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ShippingSwitchOffer;
 use App\Models\Variant;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -57,6 +59,38 @@ class StripeHooks
             }
 
             ExpireStripeSession::dispatch((int) $order->getKey(), $order->stripe_session_id)->afterCommit();
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
+    /**
+     * A proposta de portes foi retirada (ou a encomenda fechou): a sessao do
+     * Stripe que o cliente abriu ainda cobrava durante 24 horas. Fecha-se, a
+     * melhor tentativa: se falhar, a nota de reembolso do aviso do Stripe
+     * continua a apanhar um pagamento tardio.
+     *
+     * Agenda dentro de um `afterCommit` com o erro engolido: mesmo com a fila
+     * sincrona, um Stripe em baixo nunca desfaz nem rebenta a retirada.
+     */
+    public function offerSessionOutdated(ShippingSwitchOffer $offer): void
+    {
+        try {
+            $sessionId = $offer->stripe_session_id;
+
+            if (! $this->stripe->isEnabled() || $sessionId === null || $offer->stripe_payment_intent_id !== null) {
+                return;
+            }
+
+            $orderId = (int) $offer->order_id;
+
+            DB::afterCommit(function () use ($orderId, $sessionId): void {
+                try {
+                    ExpireStripeSession::dispatch($orderId, $sessionId);
+                } catch (Throwable $exception) {
+                    report($exception);
+                }
+            });
         } catch (Throwable $exception) {
             report($exception);
         }

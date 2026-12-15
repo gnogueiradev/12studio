@@ -5,13 +5,16 @@ namespace Tests\Feature\Stripe;
 use App\Models\Order;
 use App\Models\ShippingSwitchOffer;
 use App\Models\User;
+use App\Services\OrderService;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
+use App\Shop\ShippingSwitchOffers;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -492,6 +495,47 @@ class ShippingSwitchPaymentTest extends TestCase
         $this->send($this->event('checkout.session.completed', $this->paidSession($offer)))->assertNoContent();
         $this->assertSame($state === 'payable' ? 'paid' : 'offered', $offer->refresh()->status);
         $this->assertSame($state === 'payable' ? 3450 : 3000, $offer->order->refresh()->total_cents);
+    }
+
+    public function test_withdrawing_expires_the_open_postage_session(): void
+    {
+        $offer = $this->offer();
+        $this->post($this->link($offer));
+        $session = $offer->refresh()->stripe_session_id;
+
+        app(OrderService::class)->transitionOrder($offer->order->refresh(), 'delivered', User::factory()->admin()->create());
+
+        $this->assertSame('withdrawn', $offer->refresh()->status);
+        $this->assertSame('expired', $this->stripe['sessions'][$session]['status']);
+        $this->assertCount(1, $this->stripeCallsTo('POST', "checkout/sessions/{$session}/expire"));
+    }
+
+    public function test_withdrawing_a_submitted_session_expires_nothing(): void
+    {
+        $offer = $this->offer();
+        $this->post($this->link($offer));
+        $offer->refresh()->update(['stripe_payment_intent_id' => 'pi_submetido']);
+
+        app(ShippingSwitchOffers::class)->withdraw($offer, null);
+
+        $this->assertSame('withdrawn', $offer->refresh()->status);
+        $this->assertSame([], $this->stripeCallsTo('POST', 'checkout/sessions/*/expire'));
+    }
+
+    public function test_a_stripe_failure_does_not_stop_the_withdrawal(): void
+    {
+        Sleep::fake();
+        $offer = $this->offer();
+        $this->post($this->link($offer));
+        $session = $offer->refresh()->stripe_session_id;
+        // O Stripe nao responde: a leitura da sessao falha sempre.
+        $this->stripeLostResponses[] = "checkout/sessions/{$session}";
+
+        $order = app(OrderService::class)->transitionOrder($offer->order->refresh(), 'cancelled', User::factory()->admin()->create());
+
+        $this->assertSame('cancelled', $order->status);
+        $this->assertSame('withdrawn', $offer->refresh()->status);
+        $this->assertSame('open', $this->stripe['sessions'][$session]['status']);
     }
 
     public function test_a_missing_order_is_reported_not_a_500(): void

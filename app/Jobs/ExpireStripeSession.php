@@ -13,6 +13,9 @@ use Throwable;
 /**
  * Fecha uma sessao do Stripe que ja nao devia cobrar. So toca na sessao que lhe
  * pediram: se entretanto nasceu outra para a encomenda, essa fica.
+ *
+ * Serve a sessao da propria encomenda e a dos portes de uma proposta de envio
+ * por CTT: o `orderId` so vai para o registo.
  */
 class ExpireStripeSession implements ShouldQueue
 {

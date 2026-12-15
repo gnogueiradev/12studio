@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\ShippingSwitchOffer;
 use App\Models\User;
+use App\Stripe\StripeHooks;
 use App\Support\LocalizedUrl;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -24,6 +25,10 @@ class ShippingSwitchOffers
 {
     /** Estados em que ja nao ha nada a propor. */
     public const CLOSED = ['delivered', 'cancelled', 'refunded'];
+
+    public function __construct(
+        private StripeHooks $stripe,
+    ) {}
 
     /**
      * A unica regra de "esta proposta ainda se pode pagar": a pagina, o
@@ -100,6 +105,9 @@ class ShippingSwitchOffers
 
             $this->note($offer->order, $by, 'Proposta de envio por CTT retirada');
         });
+
+        // A sessao dos portes que o cliente abriu ainda cobrava 24 horas.
+        $this->stripe->offerSessionOutdated($offer);
     }
 
     /** O link da pagina de pagamento dos portes, no idioma da encomenda. */
