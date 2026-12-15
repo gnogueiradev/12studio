@@ -57,13 +57,19 @@ class Suppressions
                 ->where('reason', EmailSuppression::REASON_ERASURE)
                 ->exists();
 
-            EmailSuppression::query()->createOrFirst(
+            $row = EmailSuppression::query()->createOrFirst(
                 ['email_hash' => $hash, 'reason' => $reason],
                 [
                     'email' => $forgotten ? null : $normalized,
                     'source' => $source,
                 ],
             );
+
+            // Uma nova erasure sobre a antiga renova a hora: `erasedAt` le a
+            // ultima, e um consentimento anterior a ela ja nao conta.
+            if ($erasure && ! $row->wasRecentlyCreated) {
+                $row->touch();
+            }
 
             // Apagar e esquecer: nenhuma linha desta pessoa guarda o endereco.
             // Volta-se a ver depois do insert: uma erasure que entrou entre a
@@ -74,7 +80,8 @@ class Suppressions
                 ->exists();
 
             if ($erased) {
-                EmailSuppression::query()->where('email_hash', $hash)->update(['email' => null]);
+                // Sem tocar o `updated_at`: o da erasure e a hora do apagamento.
+                EmailSuppression::query()->where('email_hash', $hash)->toBase()->update(['email' => null]);
             }
         });
     }
@@ -183,8 +190,9 @@ class Suppressions
     }
 
     /**
-     * Quando o endereco foi apagado (RGPD), ou null se nunca o foi. Cada
-     * erasure grava-se uma vez; a ultima data e a que conta.
+     * Quando o endereco foi apagado (RGPD) pela ultima vez, ou null se nunca
+     * o foi. Uma linha por motivo: um novo apagamento renova o `updated_at`
+     * da mesma linha (`suppress`), e e esse o momento que conta.
      */
     public function erasedAt(string $email): ?CarbonImmutable
     {
@@ -199,7 +207,7 @@ class Suppressions
             ->orderByDesc('id')
             ->first();
 
-        return $row?->created_at;
+        return $row?->updated_at;
     }
 
     /**

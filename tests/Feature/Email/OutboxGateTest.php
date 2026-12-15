@@ -620,4 +620,43 @@ class OutboxGateTest extends TestCase
             $this->assertSame(GateDecision::REASON_SUPPRESSED, $this->gate()->check($row, $now)->reason, $reason);
         }
     }
+
+    public function test_reminder_com_interruptor_so_sai_para_o_email_atual_do_carrinho(): void
+    {
+        $now = $this->at('2026-12-02 10:00:00');
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+
+        // O email atual do carrinho, sem recusa: sai.
+        [$cart, $row] = $this->reminderFor('ana@exemplo.pt', false);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, $now)->action);
+
+        // A pessoa corrigiu o email depois da corrida: o antigo pode ser de um estranho.
+        $cart->forceFill(['email' => 'rui@exemplo.pt'])->save();
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
+
+        // O email do carrinho expirou (CartEmail::expire).
+        $cart->forceFill(['email' => null, 'email_at' => null])->save();
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
+    }
+
+    public function test_reminder_apagado_de_novo_exige_consentimento_posterior_ao_ultimo_apagamento(): void
+    {
+        $now = $this->at('2026-12-02 10:00:00');
+        $suppressions = app(Suppressions::class);
+
+        $this->travel(1)->hours();
+        $suppressions->suppress('ana@exemplo.pt', EmailSuppression::REASON_ERASURE);
+
+        $this->travel(1)->hours();
+        [, $row] = $this->reminderFor('ana@exemplo.pt', true, true);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, $now)->action);
+
+        // Um segundo apagamento: o consentimento de antes ja nao conta.
+        $this->travel(1)->hours();
+        $suppressions->suppress('ana@exemplo.pt', EmailSuppression::REASON_ERASURE);
+
+        $this->assertSame(1, EmailSuppression::query()->where('reason', EmailSuppression::REASON_ERASURE)->count());
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
+        $this->assertTrue($suppressions->erasedAt('ana@exemplo.pt')?->equalTo(CarbonImmutable::now()));
+    }
 }

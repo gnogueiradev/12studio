@@ -6,6 +6,7 @@ use App\Marketing\CartReminderSwitch;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\Checkout;
+use App\Models\PromoCode;
 use App\Models\ReminderOptOut;
 use App\Shop\CartEmail;
 
@@ -22,7 +23,8 @@ use App\Shop\CartEmail;
  *    `verified` e posterior ao apagamento;
  * 3. rota (b), o interruptor `marketing.cart_reminder_without_consent`: ligado,
  *    o endereco nunca foi apagado e a pessoa nao recusou neste carrinho
- *    (`CartEmail::refused`). Um `unrefused` nao e consentimento: so deixa de
+ *    (`CartEmail::refused`), e o endereco e o que o carrinho guarda agora
+ *    (como na rota (a)). Um `unrefused` nao e consentimento: so deixa de
  *    haver recusa.
  *
  * O aval nao quer saber que caixa o checkout mostrou: aplica so a regra.
@@ -61,7 +63,13 @@ class ReminderPermission
             return true;
         }
 
+        // Na rota (b) o endereco tem de ser o que o carrinho guarda agora: um
+        // email corrigido depois (ou expirado) pode ser o de um estranho.
+        $normalized = PromoCode::normalizeEmail($email);
+
         return $erasedAt === null
+            && $normalized !== null
+            && $cart->email === $normalized
             && $this->switch->enabled()
             && ! $this->carts->refused($cart, $email);
     }

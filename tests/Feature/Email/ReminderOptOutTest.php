@@ -7,6 +7,7 @@ use App\Email\EmailFamily;
 use App\Email\GateDecision;
 use App\Email\OutboxGate;
 use App\Models\AutomationRun;
+use App\Models\Cart;
 use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\OutboundEmail;
@@ -14,6 +15,7 @@ use App\Models\ReminderOptOut;
 use App\Models\User;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
+use App\Shop\CartEmail;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -80,7 +82,16 @@ class ReminderOptOutTest extends TestCase
         $this->enforceCsrf();
         $now = CarbonImmutable::parse('2026-12-02 10:00:00', 'UTC');
         CarbonImmutable::setTestNow($now);
+        $cart = Cart::factory()->create();
+        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', true, 'pt');
         $run = $this->makeRun('Ana@Exemplo.pt');
+        $run->forceFill(['subject_id' => $cart->id])->save();
+        $reminder = OutboundEmail::factory()->create([
+            'email' => 'ana@exemplo.pt', 'family' => EmailFamily::REMINDER, 'kind' => 'teste', 'automation_run_id' => $run->id,
+        ]);
+
+        // Antes de recusar, o consentimento do carrinho deixa-o sair: e a recusa que o trava.
+        $this->assertSame(GateDecision::SEND, app(OutboxGate::class)->check($reminder, $now)->action);
 
         // O POST de um clique chega sem sessao nem CSRF.
         $this->call('POST', $this->path($run), ['List-Unsubscribe' => 'One-Click'])
@@ -97,9 +108,6 @@ class ReminderOptOutTest extends TestCase
         $this->assertSame(1, ReminderOptOut::query()->count());
 
         // O gate salta o lembrete, mas um `customer` ao mesmo endereco passa.
-        $reminder = OutboundEmail::factory()->create([
-            'email' => 'ana@exemplo.pt', 'family' => EmailFamily::REMINDER, 'kind' => 'teste', 'automation_run_id' => $run->id,
-        ]);
         $this->assertSame(GateDecision::REASON_NO_CONSENT, app(OutboxGate::class)->check($reminder, $now)->reason);
 
         $user = User::factory()->create(['email' => 'ana@exemplo.pt']);
@@ -150,5 +158,24 @@ class ReminderOptOutTest extends TestCase
         // Os headers de um clique usam o mesmo link, e o `for()` nao o da.
         $this->assertArrayHasKey('List-Unsubscribe', OptOutLink::headers($url));
         $this->assertNull(OptOutLink::for(EmailFamily::REMINDER, 'ana@exemplo.pt'));
+    }
+
+    public function test_o_link_com_o_prefixo_da_lingua_resolve(): void
+    {
+        app(SettingService::class)->set(StoreSettings::KEY_LOCALES, ['pt', 'es', 'en', 'fr']);
+        $run = $this->makeRun();
+
+        $url = OptOutLink::forReminder($run, 'en');
+        $this->assertStringContainsString("/en/lembretes/sair/{$run->id}?signature=", $url);
+        $path = (string) parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY);
+
+        $this->get($path)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('store/reminders-unsubscribe')->where('done', false));
+        $this->post($path)->assertOk();
+        $this->assertTrue(ReminderOptOut::blocks('ana@exemplo.pt'));
+
+        // A assinatura e a do caminho com o prefixo: sem ele nao vale.
+        $this->get(str_replace('/en/', '/', $path))->assertForbidden();
     }
 }
