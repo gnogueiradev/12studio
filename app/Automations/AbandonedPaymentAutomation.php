@@ -29,7 +29,8 @@ use Illuminate\Support\Facades\URL;
  *
  * A familia segue a regra D1(a): `customer` se o email e de um cliente da
  * base, senao `marketing` com uma inscricao confirmada que aceita os
- * lembretes, senao nenhuma (a corrida fica com `no_base`, sem email).
+ * lembretes, senao nenhuma (a corrida fica com `no_base`, sem email; num
+ * checkout de visitante nem fica corrida, R16).
  * Sem nome no email: foi escrito
  * por quem comprou e pode nao ser o dono do endereco.
  */
@@ -107,7 +108,16 @@ class AbandonedPaymentAutomation extends Automation
                 continue;
             }
 
-            $candidates[] = new AutomationCandidate('checkout', $checkout->id, self::STEP, $email, $this->payerFamily($checkout, $email), $now);
+            $family = $this->payerFamily($checkout, $email);
+
+            // Um checkout de visitante sem familia nem e candidato (R16): o
+            // email escrito nao esta provado e nao fica 24 meses numa corrida
+            // `no_base`. O de uma conta fica como estava.
+            if ($checkout->user_id === null && $family === null) {
+                continue;
+            }
+
+            $candidates[] = new AutomationCandidate('checkout', $checkout->id, self::STEP, $email, $family, $now);
         }
 
         return $candidates;

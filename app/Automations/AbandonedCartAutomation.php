@@ -38,7 +38,8 @@ use RuntimeException;
  * - um por email a cada 14 dias, e uma vez por carrinho (a corrida e unica).
  *
  * A familia segue a regra D1(a) (`FamilyByLegalBase`); um visitante sem base
- * so recebe como `reminder`, com o aval do carrinho. O email vai para o
+ * so recebe como `reminder`, com o aval do carrinho, e sem ele nem fica
+ * corrida (R16). O email vai para o
  * endereco da conta, com o nome dela; o do visitante, sem nome.
  */
 class AbandonedCartAutomation extends Automation
@@ -142,7 +143,17 @@ class AbandonedCartAutomation extends Automation
                 continue;
             }
 
-            $candidates[] = new AutomationCandidate('cart', $cart->id, self::STEP, $email, $this->familyFor($email, $cart), $now);
+            $family = $this->familyFor($email, $cart);
+
+            // Um visitante sem familia nem e candidato (R16): a corrida `no_base`
+            // guardava 24 meses um email que nao esta provado (pode ser de um
+            // estranho), e o "um a cada 14 dias" tirava o lembrete do carrinho
+            // da conta de quem e dono dele.
+            if ($cart->user_id === null && $family === null) {
+                continue;
+            }
+
+            $candidates[] = new AutomationCandidate('cart', $cart->id, self::STEP, $email, $family, $now);
         }
 
         return $candidates;

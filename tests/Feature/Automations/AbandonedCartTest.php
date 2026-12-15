@@ -586,6 +586,11 @@ class AbandonedCartTest extends TestCase
         return AutomationRun::query()->where('subject_type', 'cart')->where('subject_id', $cart->id)->sole();
     }
 
+    private function assertNoRunFor(Cart $cart): void
+    {
+        $this->assertFalse(AutomationRun::query()->where('subject_type', 'cart')->where('subject_id', $cart->id)->exists());
+    }
+
     public function test_visitante_que_marcou_a_caixa_recebe_um_lembrete(): void
     {
         $cart = $this->guestCart('Ana@Exemplo.pt');
@@ -611,14 +616,33 @@ class AbandonedCartTest extends TestCase
     {
         $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false);
 
-        $this->assertSame([$cart->id], $this->dueIds());
+        // R16: sem familia, um carrinho de visitante nem e candidato, e nenhuma
+        // corrida guarda o email (que pode ser de um estranho) 24 meses.
+        $this->assertSame([], $this->dueIds());
         $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
 
-        $run = $this->runOf($cart);
-        $this->assertNull($run->family);
-        $this->assertSame(GateDecision::REASON_NO_BASE, $run->skip_reason);
+        $this->assertNoRunFor($cart);
+        $this->assertSame(0, AutomationRun::query()->where('email', 'ana@exemplo.pt')->count());
         $this->deliver();
         Mail::assertNothingOutgoing();
+    }
+
+    public function test_o_email_de_um_cliente_num_carrinho_de_visitante_sem_caixa_nao_tira_o_lembrete_da_conta(): void
+    {
+        $user = $this->customer('cliente@exemplo.pt');
+        // Alguem escreve o email do cliente num carrinho de visitante, sem a caixa.
+        $guest = $this->guestCart('Cliente@Exemplo.pt', wantsReminder: false, hoursAgo: 30);
+
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($guest);
+
+        // Dias depois, o cliente deixa o carrinho da propria conta: dentro
+        // dos 14 dias, o lembrete dele sai na mesma.
+        $this->travel(4)->days();
+        $account = $this->cart($user, 30);
+        $this->assertSame([$account->id], $this->dueIds());
+        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertSame(EmailFamily::CUSTOMER, $this->runOf($account)->family);
     }
 
     public function test_visitante_sem_caixa_com_interruptor_recebe(): void
@@ -640,7 +664,7 @@ class AbandonedCartTest extends TestCase
         app(CartEmail::class)->refuse($cart, 'ana@exemplo.pt', 'pt');
 
         $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
-        $this->assertNull($this->runOf($cart)->family);
+        $this->assertNoRunFor($cart);
         $this->deliver();
         Mail::assertNothingOutgoing();
     }
@@ -651,7 +675,7 @@ class AbandonedCartTest extends TestCase
         $cart = $this->guestCart('cliente@exemplo.pt', wantsReminder: false);
 
         $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
-        $this->assertNull($this->runOf($cart)->family);
+        $this->assertNoRunFor($cart);
         $this->deliver();
         Mail::assertNothingOutgoing();
     }
@@ -699,8 +723,8 @@ class AbandonedCartTest extends TestCase
         $production = $this->guestCart('oficina@exemplo.pt');
 
         $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
-        $this->assertNull($this->runOf($admin)->family);
-        $this->assertNull($this->runOf($production)->family);
+        $this->assertNoRunFor($admin);
+        $this->assertNoRunFor($production);
 
         // Nem ao sair, se a pessoa passar a equipa depois de agendada.
         $late = $this->guestCart('tarde@exemplo.pt');
@@ -715,7 +739,7 @@ class AbandonedCartTest extends TestCase
         $cart = $this->guestCart('ana@exemplo.pt');
 
         $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
-        $this->assertNull($this->runOf($cart)->family);
+        $this->assertNoRunFor($cart);
     }
 
     public function test_o_rodape_do_lembrete_diz_a_razao_certa_e_nao_a_de_cliente(): void
@@ -742,7 +766,7 @@ class AbandonedCartTest extends TestCase
         $this->guestCart('ana@exemplo.pt');
 
         $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
-        $this->assertNull(AutomationRun::query()->sole()->family);
+        $this->assertSame(0, AutomationRun::query()->count());
     }
 
     public function test_um_so_lembrete_por_compra(): void
