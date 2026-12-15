@@ -150,6 +150,10 @@ class CheckoutController extends Controller
 
         if ($saved) {
             $request->session()->put('checkout.email_cart', $cart->id);
+        } else {
+            // Nao gravou, por qualquer razao: se o email e outro, o do
+            // carrinho deixa de ter o lembrete (R17). A resposta nao muda.
+            $this->emails->abandon($cart, $email, app()->getLocale(), $rendered === ReminderOffer::OPT_OUT);
         }
 
         Inertia::flash('cart', CartPresenter::make($cart, $saved ? $email : null));

@@ -488,6 +488,96 @@ class CheckoutEmailStepTest extends TestCase
         $this->assertSame(0, CartReminderConsent::query()->count());
     }
 
+    public function test_o_teto_dos_codigos_com_outro_email_retira_o_consentimento_do_anterior(): void
+    {
+        // R17: o passo nao gravou, mas o ultimo ato da pessoa e "nao e esse
+        // endereco": o do carrinho perde o consentimento.
+        $this->remindersOn();
+        $code = PromoCode::factory()->create();
+        $cart = $this->cartWith();
+        $cart->update(['promo_code' => $code->code]);
+
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
+        $this->assertNotNull(app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com'));
+
+        for ($i = 1; $i < PromoEmailProbes::PER_CART; $i++) {
+            $this->assertTrue(app(PromoEmailProbes::class)->allow(request(), $cart->id, "x{$i}@example.com"));
+        }
+
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'rui@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $cart = $cart->fresh();
+        $this->assertSame('ana@example.com', $cart->email);
+        $this->assertNull($cart->reminder_consent_id);
+        $this->assertNull(app(CartEmail::class)->consentFor($cart, 'ana@example.com'));
+        $this->assertSame(
+            [CartReminderConsent::ACTION_GRANTED, CartReminderConsent::ACTION_WITHDRAWN],
+            CartReminderConsent::query()->where('email', 'ana@example.com')->orderBy('id')->pluck('action')->all(),
+        );
+        $this->assertFalse(CartReminderConsent::query()->where('email', 'rui@example.com')->exists());
+    }
+
+    public function test_passado_o_teto_com_outro_email_marcado_retira_o_consentimento_do_anterior(): void
+    {
+        $this->remindersOn();
+        $cart = $this->cartWith();
+
+        for ($i = 1; $i <= 4; $i++) {
+            $this->holding($cart)->post('/finalizar/email', ['email' => "a{$i}@example.com", 'reminder_mode' => 'opt_in']);
+        }
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'a5@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
+        $this->assertNotNull(app(CartEmail::class)->consentFor($cart->fresh(), 'a5@example.com'));
+
+        // O sexto, marcado: passado o teto nao grava, e o a5 deixa de ter o lembrete.
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'a6@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $cart = $cart->fresh();
+        $this->assertSame('a5@example.com', $cart->email);
+        $this->assertNull($cart->reminder_consent_id);
+        $this->assertSame(CartReminderConsent::ACTION_WITHDRAWN, CartReminderConsent::query()->where('email', 'a5@example.com')->orderByDesc('id')->value('action'));
+        $this->assertSame(0, CartReminderConsent::query()->where('email', 'a6@example.com')->count());
+    }
+
+    public function test_em_opt_out_passado_o_teto_recusa_o_email_do_carrinho(): void
+    {
+        $this->remindersOn();
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $cart = $this->cartWith();
+
+        for ($i = 1; $i <= 5; $i++) {
+            $this->holding($cart)->post('/finalizar/email', ['email' => "a{$i}@example.com", 'reminder' => false, 'reminder_mode' => 'opt_out']);
+        }
+        $this->assertFalse(app(CartEmail::class)->refused($cart->fresh(), 'a5@example.com'));
+
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'a6@example.com', 'reminder' => false, 'reminder_mode' => 'opt_out'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        // A rota (b) ja nao vai para o a5: a pessoa disse que o seu e outro.
+        $this->assertSame('a5@example.com', $cart->fresh()->email);
+        $this->assertTrue(app(CartEmail::class)->refused($cart->fresh(), 'a5@example.com'));
+        $this->assertFalse(app(CartEmail::class)->refused($cart->fresh(), 'a6@example.com'));
+    }
+
+    public function test_o_mesmo_email_que_nao_grava_nao_retira_nada(): void
+    {
+        // A equipa nao grava; o email e o do carrinho: nada a retirar.
+        $this->remindersOn();
+        $cart = $this->cartWith();
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]), 'web');
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertNotNull(app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com'));
+        $this->assertSame(1, CartReminderConsent::query()->count());
+    }
+
     public function test_o_limitador_de_email_existe(): void
     {
         $cart = $this->cartWith();

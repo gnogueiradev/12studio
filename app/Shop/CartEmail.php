@@ -119,6 +119,41 @@ class CartEmail
     }
 
     /**
+     * O passo 1 nao gravou (um teto, o dos codigos, a equipa...) e o email
+     * submetido nao e o do carrinho: o ultimo ato da pessoa e "nao e esse
+     * endereco" (R17). Retira o consentimento em vigor e, com a caixa de
+     * recusa a mostra (`$refuse`), recusa o email do carrinho, para a rota
+     * (b) tambem o deixar. Sem email no carrinho, ou com o mesmo, nada.
+     */
+    public function abandon(Cart $cart, string $email, string $locale, bool $refuse): void
+    {
+        $cart->refresh();
+        $current = $cart->email;
+
+        if ($current === null || PromoCode::normalizeEmail($email) === $current) {
+            return;
+        }
+
+        DB::transaction(function () use ($cart, $current, $locale, $refuse): void {
+            if ($cart->reminder_consent_id !== null) {
+                $consent = $cart->reminderConsent;
+
+                if ($consent !== null && $consent->action === CartReminderConsent::ACTION_GRANTED) {
+                    $this->record($cart, $consent->email, CartReminderConsent::ACTION_WITHDRAWN, $locale);
+                }
+
+                $cart->reminder_consent_id = null;
+                $this->persist($cart);
+                $cart->unsetRelation('reminderConsent');
+            }
+
+            if ($refuse) {
+                $this->refuse($cart, $current, $locale);
+            }
+        });
+    }
+
+    /**
      * O consentimento em vigor, se for um `granted` deste email e o carrinho
      * ainda tiver este email.
      */
