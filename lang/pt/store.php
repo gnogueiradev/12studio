@@ -496,6 +496,7 @@ return [
                 'whatsapp' => 'WhatsApp',
                 'email' => 'Email',
             ],
+            'contact_required' => 'Escolhe como preferes que te contactemos.',
             'post' => 'Envio por correio',
             'summary_hand' => 'Entrega em mão — grátis',
         ],

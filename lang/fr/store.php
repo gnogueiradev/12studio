@@ -488,6 +488,7 @@ return [
                 'whatsapp' => 'WhatsApp',
                 'email' => 'Email',
             ],
+            'contact_required' => 'Choisis comment tu préfères que nous te contactions.',
             'post' => 'Envoi par la poste',
             'summary_hand' => 'Remise en main propre — gratuite',
         ],

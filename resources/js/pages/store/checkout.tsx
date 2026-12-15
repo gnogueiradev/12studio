@@ -239,7 +239,6 @@ function DeliveryChoice({
                                 type="radio"
                                 name="contact_preference"
                                 value={option}
-                                required
                                 checked={contact === option}
                                 onChange={() => onContact(option)}
                                 className="size-4 accent-primary"
@@ -352,7 +351,7 @@ export default function CheckoutPage({
         target?.focus({ preventScroll: true });
     });
 
-    const { data, setData, post, processing, errors, transform } =
+    const { data, setData, post, processing, errors, transform, setError } =
         useForm<CheckoutFormData>({
             name: customer?.name ?? '',
             email: customer?.email ?? '',
@@ -529,6 +528,17 @@ export default function CheckoutPage({
         event.preventDefault();
 
         if (paying.current) {
+            return;
+        }
+
+        // Com a mão, o contacto é obrigatório; o servidor recusa o mesmo.
+        if (hand && data.contact_preference === '') {
+            setError(
+                'contact_preference',
+                t('checkout.delivery.contact_required'),
+            );
+            focusNext.current = DELIVERY_ERROR_ID;
+
             return;
         }
 
