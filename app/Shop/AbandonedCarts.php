@@ -30,6 +30,8 @@ use Illuminate\Support\Facades\DB;
  * - carrinhos: de um cliente com sessao (nunca a equipa), com linhas, parados
  *   ha `IDLE_MINUTES`, sem checkout depois da ultima mudanca, o mais recente
  *   de cada cliente, e so se o dono nao tem um checkout candidato;
+ * - carrinhos de visitantes (sem sessao de cliente ao mexer-lhes): a mesma
+ *   regra, sem email; aparecem mas nao se contactam nem se recuperam;
  * - recuperado: uma encomenda paga (ou a espera do Multibanco) do mesmo email
  *   ou cliente, nos `RECOVERY_DAYS` a seguir ao inicio.
  */
@@ -120,12 +122,8 @@ final class AbandonedCarts
             'abandonedCents' => (int) $abandoned->sum(fn (AbandonedRow $row): int => $row->valueCents ?? 0),
             'recoveredCount' => $recovered->count(),
             'recoveredCents' => (int) $recovered->sum(fn (AbandonedRow $row): int => $row->recovery['totalCents'] ?? 0),
-            'anonymousCount' => Cart::query()
-                ->whereNull('user_id')
-                ->whereHas('items')
-                ->where('updated_at', '<=', $now->subMinutes(self::IDLE_MINUTES))
-                ->where('updated_at', '>=', $now->subDays($days))
-                ->count(),
+            // Os visitantes sem conta ja estao nas linhas; isto so os conta.
+            'anonymousCount' => $abandoned->filter(fn (AbandonedRow $row): bool => $row->source === 'cart' && $row->userId === null)->count(),
         ];
     }
 
@@ -146,7 +144,7 @@ final class AbandonedCarts
         $staff = self::staffEmails();
 
         $checkouts = self::latestCheckouts($since, $staff);
-        $carts = self::latestCarts($since, $now, $checkouts);
+        $carts = self::latestCarts($since, $now, $checkouts)->concat(self::anonymousCarts($since, $now));
 
         $reminders = self::reminders($checkouts, $carts);
 
@@ -168,7 +166,10 @@ final class AbandonedCarts
         foreach ($subjects as $i => $s) {
             $model = $s['model'];
             $recovery = $recoveries[$i];
-            $reminder = self::reminderOf($reminders[$s['source'].':'.$model->id] ?? null, $s['source'], $enabled);
+            // Sem email nao ha lembrete possivel: dizer "ainda nao" enganava.
+            $reminder = $s['email'] === null
+                ? ['status' => 'unreachable', 'at' => null, 'reason' => null]
+                : self::reminderOf($reminders[$s['source'].':'.$model->id] ?? null, $s['source'], $enabled);
 
             if ($model instanceof Checkout) {
                 $lines = [];
@@ -379,6 +380,30 @@ final class AbandonedCarts
                 return ! isset($owners[$cart->user_id]) && ($email === null || ! isset($checkouts[$email]));
             })
             ->values();
+    }
+
+    /**
+     * Os carrinhos de quem nao tinha sessao de cliente quando lhes mexeu: sem
+     * email nem dono, cada um e um browser. Com linhas, parados ha
+     * `IDLE_MINUTES` e sem checkout depois da ultima mudanca (esse ja conta
+     * como checkout). Nunca recebem lembrete nem se sabe se compraram.
+     *
+     * @return Collection<int, Cart>
+     */
+    private static function anonymousCarts(CarbonImmutable $since, CarbonImmutable $now): Collection
+    {
+        return Cart::query()
+            ->whereNull('user_id')
+            ->whereHas('items')
+            ->where('updated_at', '<=', $now->subMinutes(self::IDLE_MINUTES))
+            ->where('updated_at', '>=', $since)
+            ->whereNotExists(fn ($query) => $query->select(DB::raw(1))->from('checkouts')
+                ->whereColumn('checkouts.cart_id', 'carts.id')
+                ->whereColumn('checkouts.created_at', '>=', 'carts.updated_at'))
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->limit(self::LIMIT)
+            ->get();
     }
 
     /**
