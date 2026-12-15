@@ -443,10 +443,12 @@ class OutboxGateTest extends TestCase
      *
      * @return array{0: Cart, 1: OutboundEmail}
      */
-    private function reminderFor(string $email, bool $wantsReminder, bool $verified = false): array
+    private function reminderFor(string $email, bool $wantsReminder, bool $verified = false, ?string $mode = null): array
     {
         $cart = Cart::factory()->create();
-        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt', $verified);
+        // O modo que a pagina mostrou (R15): a caixa marcada so concede em
+        // `opt_in`; sem a marcar, por omissao, a caixa de recusa (rota b).
+        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt', $verified, $mode ?? ($wantsReminder ? 'opt_in' : 'opt_out'));
 
         return [$cart, $this->reminderRow($cart, $email)];
     }
@@ -555,6 +557,33 @@ class OutboxGateTest extends TestCase
         $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
 
         app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, $now)->action);
+    }
+
+    public function test_reminder_com_interruptor_ignora_o_carrinho_dado_em_opt_in(): void
+    {
+        // R15: quem deu o email com a caixa de pedido por marcar nunca viu a
+        // de recusa; ligar o interruptor depois nao o mete na rota (b).
+        $now = $this->at('2026-12-02 10:00:00');
+        [, $row] = $this->reminderFor('ana@exemplo.pt', false, mode: 'opt_in');
+
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
+
+        // Nem um carrinho sem modo (a caixa nao estava a mostra).
+        $cart = Cart::factory()->create();
+        app(CartEmail::class)->remember($cart, 'rui@exemplo.pt', false, 'pt');
+        $this->assertNull($cart->fresh()->reminder_mode);
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($this->reminderRow($cart, 'rui@exemplo.pt'), $now)->reason);
+    }
+
+    public function test_reminder_com_interruptor_aplica_se_ao_carrinho_dado_em_opt_out(): void
+    {
+        $now = $this->at('2026-12-02 10:00:00');
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        [$cart, $row] = $this->reminderFor('ana@exemplo.pt', false, mode: 'opt_out');
+
+        $this->assertSame('opt_out', $cart->fresh()->reminder_mode);
         $this->assertSame(GateDecision::SEND, $this->gate()->check($row, $now)->action);
     }
 

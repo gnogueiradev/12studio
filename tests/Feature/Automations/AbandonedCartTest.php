@@ -568,10 +568,11 @@ class AbandonedCartTest extends TestCase
      * `$hoursAgo` horas, a que se deu o email ha `$emailHoursAgo` (por
      * omissao, no mesmo momento), com a caixa marcada ou nao.
      */
-    private function guestCart(string $email = 'ana@exemplo.pt', bool $wantsReminder = true, float $hoursAgo = 30, ?float $emailHoursAgo = null): Cart
+    private function guestCart(string $email = 'ana@exemplo.pt', bool $wantsReminder = true, float $hoursAgo = 30, ?float $emailHoursAgo = null, ?string $mode = null): Cart
     {
         $cart = $this->cart(null, $hoursAgo);
-        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt');
+        // O modo que a pagina mostrou (R15); por omissao, a caixa de pedido.
+        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt', mode: $mode ?? 'opt_in');
 
         // O remember grava `email_at` agora; recua-o (nao toca em `updated_at`).
         DB::table('carts')->where('id', $cart->id)->update([
@@ -648,7 +649,7 @@ class AbandonedCartTest extends TestCase
     public function test_visitante_sem_caixa_com_interruptor_recebe(): void
     {
         app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false);
+        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false, mode: 'opt_out');
 
         $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
         $this->assertSame(EmailFamily::REMINDER, $this->runOf($cart)->family);
@@ -657,10 +658,21 @@ class AbandonedCartTest extends TestCase
         Mail::assertSent(AbandonedCartMail::class, fn (AbandonedCartMail $sent): bool => $sent->hasTo('ana@exemplo.pt') && str_contains($sent->render(), 'lembretes/sair/'));
     }
 
+    public function test_visitante_que_deu_o_email_em_opt_in_nao_entra_na_rota_b(): void
+    {
+        // R15: a caixa que viu era a de pedido, e nao a marcou.
+        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false, mode: 'opt_in');
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+
+        $this->assertSame([], $this->dueIds());
+        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
+        $this->assertNoRunFor($cart);
+    }
+
     public function test_visitante_que_recusou_com_interruptor_nao_recebe(): void
     {
         app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false);
+        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false, mode: 'opt_out');
         app(CartEmail::class)->refuse($cart, 'ana@exemplo.pt', 'pt');
 
         $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));

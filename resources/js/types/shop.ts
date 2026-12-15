@@ -142,6 +142,9 @@ export type CheckoutFormData = {
     contact_preference: ContactPreference | '';
 };
 
+/** O sentido da caixa do lembrete: `opt_in` pede, `opt_out` recusa. */
+export type ReminderMode = 'opt_in' | 'opt_out';
+
 /**
  * A caixa do lembrete do carrinho, no 1.º passo do /finalizar. Em `opt_in`
  * marcar pede o lembrete; em `opt_out` marcar recusa-o. Sem `offered`, a
@@ -149,8 +152,19 @@ export type CheckoutFormData = {
  */
 export type CheckoutReminder = {
     offered: boolean;
-    mode: 'opt_in' | 'opt_out';
+    mode: ReminderMode;
     checked: boolean;
+};
+
+/**
+ * O que o 1.º passo manda para /finalizar/email. `reminder_mode` é a caixa
+ * que a página mostrou: só vai com a caixa à vista, e o servidor confere-a
+ * com a de agora (o dono pode ter mudado o interruptor entretanto).
+ */
+export type CheckoutEmailPayload = {
+    email: string;
+    reminder: boolean;
+    reminder_mode?: ReminderMode;
 };
 
 /** O seguimento de uma encomenda; o link só vem se for http(s). */

@@ -19,6 +19,9 @@ return new class extends Migration
             $table->string('email', 255)->nullable()->index();
             $table->timestamp('email_at')->nullable();
             $table->unsignedBigInteger('reminder_consent_id')->nullable();
+            // A caixa que a pessoa viu no passo 1 (`opt_in` ou `opt_out`), ou
+            // nula sem caixa: a rota (b) so vale para quem viu a de recusa.
+            $table->string('reminder_mode', 10)->nullable();
         });
 
         Schema::create('cart_reminder_consents', function (Blueprint $table): void {
@@ -46,7 +49,7 @@ return new class extends Migration
 
         Schema::table('carts', function (Blueprint $table): void {
             $table->dropIndex(['email']);
-            $table->dropColumn(['email', 'email_at', 'reminder_consent_id']);
+            $table->dropColumn(['email', 'email_at', 'reminder_consent_id', 'reminder_mode']);
         });
     }
 };

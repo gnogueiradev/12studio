@@ -17,6 +17,14 @@ use App\Newsletter\NewsletterTopics;
  */
 class ReminderOffer
 {
+    /** A caixa pede o lembrete (rota a). */
+    public const OPT_IN = 'opt_in';
+
+    /** A caixa recusa o lembrete (rota b, o interruptor ligado). */
+    public const OPT_OUT = 'opt_out';
+
+    public const MODES = [self::OPT_IN, self::OPT_OUT];
+
     public function __construct(
         private Automations $automations,
         private CartReminderSwitch $switch,
@@ -28,7 +36,7 @@ class ReminderOffer
      */
     public function for(?Cart $cart, ?User $account, ?string $emailGiven = null): array
     {
-        $mode = $this->switch->enabled() ? 'opt_out' : 'opt_in';
+        $mode = $this->switch->enabled() ? self::OPT_OUT : self::OPT_IN;
 
         return [
             'offered' => $this->offered($account),
@@ -71,7 +79,7 @@ class ReminderOffer
             return false;
         }
 
-        return $mode === 'opt_out'
+        return $mode === self::OPT_OUT
             ? $this->emails->refused($cart, $emailGiven)
             : $this->emails->consentFor($cart, $emailGiven) !== null;
     }

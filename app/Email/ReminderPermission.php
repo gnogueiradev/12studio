@@ -10,6 +10,7 @@ use App\Models\OutboundEmail;
 use App\Models\PromoCode;
 use App\Models\ReminderOptOut;
 use App\Shop\CartEmail;
+use App\Shop\ReminderOffer;
 
 /**
  * O aval do lembrete unico do carrinho abandonado (`EmailFamily::REMINDER`):
@@ -24,11 +25,11 @@ use App\Shop\CartEmail;
  *    `verified` e posterior ao apagamento;
  * 3. rota (b), o interruptor `marketing.cart_reminder_without_consent`: ligado,
  *    o endereco nunca foi apagado e a pessoa nao recusou neste carrinho
- *    (`CartEmail::refused`), e o endereco e o que o carrinho guarda agora
- *    (como na rota (a)). Um `unrefused` nao e consentimento: so deixa de
- *    haver recusa.
- *
- * O aval nao quer saber que caixa o checkout mostrou: aplica so a regra.
+ *    (`CartEmail::refused`), o endereco e o que o carrinho guarda agora
+ *    (como na rota (a)) e foi dado com a caixa de recusa a mostra
+ *    (`carts.reminder_mode` = `opt_out`, R15): quem o deu com a caixa de
+ *    pedido, ou sem caixa, nunca teve onde recusar. Um `unrefused` nao e
+ *    consentimento: so deixa de haver recusa.
  */
 class ReminderPermission
 {
@@ -69,12 +70,14 @@ class ReminderPermission
         }
 
         // Na rota (b) o endereco tem de ser o que o carrinho guarda agora: um
-        // email corrigido depois (ou expirado) pode ser o de um estranho.
+        // email corrigido depois (ou expirado) pode ser o de um estranho. E
+        // tem de ter sido dado com a caixa de recusa a mostra (R15).
         $normalized = PromoCode::normalizeEmail($email);
 
         return $erasedAt === null
             && $normalized !== null
             && $cart->email === $normalized
+            && $cart->reminder_mode === ReminderOffer::OPT_OUT
             && $this->switch->enabled()
             && ! $this->carts->refused($cart, $email);
     }

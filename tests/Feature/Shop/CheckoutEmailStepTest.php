@@ -274,9 +274,10 @@ class CheckoutEmailStepTest extends TestCase
         $this->remindersOn();
         $cart = $this->cartWith();
 
-        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true]);
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
 
         $this->assertSame(1, CartReminderConsent::query()->where('action', CartReminderConsent::ACTION_GRANTED)->count());
+        $this->assertSame('opt_in', $cart->fresh()->reminder_mode);
         $this->holding($cart)->get('/finalizar')
             ->assertInertia(fn (Assert $page) => $page->where('reminder.checked', true));
     }
@@ -285,7 +286,7 @@ class CheckoutEmailStepTest extends TestCase
     {
         $cart = $this->cartWith();
 
-        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true]);
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
 
         $this->assertSame(0, CartReminderConsent::query()->count());
     }
@@ -296,14 +297,14 @@ class CheckoutEmailStepTest extends TestCase
         app(SettingService::class)->set(CartReminderSwitch::KEY, true);
         $cart = $this->cartWith();
 
-        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true]);
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_out']);
 
         $row = CartReminderConsent::query()->sole();
         $this->assertSame(CartReminderConsent::ACTION_WITHDRAWN, $row->action);
         $this->holding($cart)->get('/finalizar')
             ->assertInertia(fn (Assert $page) => $page->where('reminder.checked', true));
 
-        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => false]);
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => false, 'reminder_mode' => 'opt_out']);
 
         $this->holding($cart)->get('/finalizar')
             ->assertInertia(fn (Assert $page) => $page->where('reminder.checked', false));
@@ -319,8 +320,8 @@ class CheckoutEmailStepTest extends TestCase
         $cart = $this->cartWith();
         $this->actingAs(User::factory()->create(['email' => 'conta@example.com']), 'customer');
 
-        $this->holding($cart)->post('/finalizar/email', ['reminder' => true, 'email' => 'x@example.com']);
-        $this->holding($cart)->post('/finalizar/email', ['reminder' => false, 'email' => 'x@example.com']);
+        $this->holding($cart)->post('/finalizar/email', ['reminder' => true, 'reminder_mode' => 'opt_out', 'email' => 'x@example.com']);
+        $this->holding($cart)->post('/finalizar/email', ['reminder' => false, 'reminder_mode' => 'opt_out', 'email' => 'x@example.com']);
 
         $this->assertTrue(ReminderOptOut::blocks('conta@example.com'));
         $this->assertSame(0, CartReminderConsent::query()->where('action', CartReminderConsent::ACTION_GRANTED)->count());
@@ -362,7 +363,7 @@ class CheckoutEmailStepTest extends TestCase
         foreach (['cliente@example.com', 'ninguem@example.com'] as $email) {
             $cart = $this->cartWith();
             $this->flushSession();
-            $responses[] = $this->holding($cart)->post('/finalizar/email', ['email' => $email, 'reminder' => true]);
+            $responses[] = $this->holding($cart)->post('/finalizar/email', ['email' => $email, 'reminder' => true, 'reminder_mode' => $optOut ? 'opt_out' : 'opt_in']);
         }
 
         $this->assertSame($responses[0]->getStatusCode(), $responses[1]->getStatusCode());
@@ -381,13 +382,110 @@ class CheckoutEmailStepTest extends TestCase
         ReminderOptOut::add('conta@example.com');
 
         $guest = $this->cartWith();
-        $this->holding($guest)->post('/finalizar/email', ['email' => 'conta@example.com', 'reminder' => true]);
+        $this->holding($guest)->post('/finalizar/email', ['email' => 'conta@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
         $this->assertTrue(ReminderOptOut::blocks('conta@example.com'));
 
         $mine = $this->cartWith();
         $this->actingAs(User::factory()->create(['email' => 'conta@example.com']), 'customer');
-        $this->holding($mine)->post('/finalizar/email', ['email' => 'conta@example.com', 'reminder' => true]);
+        $this->holding($mine)->post('/finalizar/email', ['email' => 'conta@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
         $this->assertFalse(ReminderOptOut::blocks('conta@example.com'));
+    }
+
+    public function test_modo_mostrado_opt_out_com_o_servidor_em_opt_in_marcado_recusa_e_nao_concede(): void
+    {
+        // A pagina mostrou a caixa de recusa; entretanto o dono desligou o
+        // interruptor. Marcar continua a querer dizer "nao quero" (R15).
+        $this->remindersOn();
+        $cart = $this->cartWith();
+
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_out'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(0, CartReminderConsent::query()->where('action', CartReminderConsent::ACTION_GRANTED)->count());
+        $this->assertSame(CartReminderConsent::ACTION_WITHDRAWN, CartReminderConsent::query()->sole()->action);
+        $this->assertTrue(app(CartEmail::class)->refused($cart->fresh(), 'ana@example.com'));
+        $this->assertNull($cart->fresh()->reminder_consent_id);
+        $this->assertSame('opt_out', $cart->fresh()->reminder_mode);
+    }
+
+    public function test_modo_mostrado_opt_in_com_o_servidor_em_opt_out_marcado_nao_concede(): void
+    {
+        // A pagina mostrou a caixa de pedido; entretanto o dono ligou o
+        // interruptor: o pedido nao vale (o servidor ja nao pede), nem e recusa.
+        $this->remindersOn();
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $cart = $this->cartWith();
+
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(0, CartReminderConsent::query()->count());
+        $this->assertSame('ana@example.com', $cart->fresh()->email);
+        $this->assertSame('opt_in', $cart->fresh()->reminder_mode);
+    }
+
+    public function test_desmarcar_a_caixa_de_pedido_nao_desfaz_uma_recusa(): void
+    {
+        $this->remindersOn();
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $cart = $this->cartWith();
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_out']);
+
+        // Uma pagina antiga (opt_in) com a caixa por marcar: nao e "nao recuso".
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => false, 'reminder_mode' => 'opt_in']);
+
+        $this->assertTrue(app(CartEmail::class)->refused($cart->fresh(), 'ana@example.com'));
+        $this->assertSame(0, CartReminderConsent::query()->where('action', CartReminderConsent::ACTION_UNREFUSED)->count());
+    }
+
+    public function test_desmarcar_a_recusa_com_o_servidor_em_opt_in_nao_a_desfaz(): void
+    {
+        $this->remindersOn();
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $cart = $this->cartWith();
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_out']);
+
+        // O interruptor desligou-se: so com o modo igual dos dois lados se desfaz.
+        app(SettingService::class)->set(CartReminderSwitch::KEY, false);
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => false, 'reminder_mode' => 'opt_out']);
+
+        $this->assertTrue(app(CartEmail::class)->refused($cart->fresh(), 'ana@example.com'));
+    }
+
+    public function test_o_modo_mostrado_fica_no_carrinho_sem_mexer_em_updated_at(): void
+    {
+        $this->remindersOn();
+        $cart = $this->cartWith();
+        $updatedAt = $cart->fresh()->updated_at;
+
+        $this->travel(2)->hours();
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder_mode' => 'opt_in']);
+        $this->assertSame('opt_in', $cart->fresh()->reminder_mode);
+
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => false, 'reminder_mode' => 'opt_out']);
+        $this->assertSame('opt_out', $cart->fresh()->reminder_mode);
+
+        // Sem a caixa a mostra (sem modo), o carrinho fica sem modo.
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com']);
+        $this->assertNull($cart->fresh()->reminder_mode);
+
+        $this->assertEquals($updatedAt, $cart->fresh()->updated_at);
+    }
+
+    public function test_caixa_marcada_sem_modo_ou_com_modo_desconhecido_da_erro(): void
+    {
+        $this->remindersOn();
+        $cart = $this->cartWith();
+
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true])
+            ->assertSessionHasErrors('reminder_mode');
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder_mode' => 'sempre'])
+            ->assertSessionHasErrors('reminder_mode');
+
+        $this->assertNull($cart->fresh()->email);
+        $this->assertSame(0, CartReminderConsent::query()->count());
     }
 
     public function test_o_limitador_de_email_existe(): void

@@ -77,7 +77,7 @@ class ContactPrivacy
      *     emails: array<int, array<string, mixed>>,
      *     automation_runs: array<int, array<string, mixed>>,
      *     stock_alerts: array<int, array<string, mixed>>,
-     *     carts: array<int, array{email_at: string|null, lines: array<int, array<string, mixed>>, consent: string}>,
+     *     carts: array<int, array{email_at: string|null, reminder_mode: string|null, lines: array<int, array<string, mixed>>, consent: string}>,
      *     reminder_consents: array<int, array{action: string, text_version: int, locale: string, created_at: string|null}>,
      *     product_views: array<int, array<string, mixed>>,
      *     notes: array<int, array<string, mixed>>,
@@ -257,6 +257,8 @@ class ContactPrivacy
                 ->get()
                 ->map(fn (Cart $cart): array => [
                     'email_at' => $this->date($cart->email_at),
+                    // A caixa que viu ao dar o email (opt_in, opt_out ou nenhuma).
+                    'reminder_mode' => $cart->reminder_mode,
                     'lines' => $cart->items->map(fn (CartItem $item): array => [
                         'product' => data_get($item, 'variant.product.name') ?? '#'.$item->variant_id,
                         'variant' => CartQuoter::variantLabel($item->variant),
@@ -429,7 +431,7 @@ class ContactPrivacy
             // que uma nova inscricao a levante (R14).
             $this->byEmail(Cart::query(), $email)
                 ->toBase()
-                ->update(['email' => null, 'email_at' => null, 'reminder_consent_id' => null]);
+                ->update(['email' => null, 'email_at' => null, 'reminder_consent_id' => null, 'reminder_mode' => null]);
             // Anular o apontador de um carrinho que ja leva outro email e de proposito
             // e inofensivo: `consentFor` ja recusa um email que nao bate.
             Cart::query()

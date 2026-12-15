@@ -21,10 +21,12 @@ import { cn } from '@/lib/utils';
 import type {
     CartData,
     CartLine,
+    CheckoutEmailPayload,
     CheckoutFormData,
     CheckoutReminder,
     ContactPreference,
     HandDeliveryData,
+    ReminderMode,
 } from '@/types/shop';
 
 type Field = Exclude<
@@ -131,6 +133,9 @@ type CheckoutDraft = {
     data: CheckoutFormData;
     reached: CheckoutStep;
     reminderTicked: boolean;
+    // A caixa em que se marcou: outra caixa (o dono mudou o interruptor) não
+    // herda a marca, que lá quer dizer o contrário.
+    reminderMode: ReminderMode;
     confirmed: Confirmed | null;
 };
 
@@ -490,7 +495,9 @@ export default function CheckoutPage({
     // A caixa do lembrete, como o servidor a diz: marcada só com uma escolha
     // já feita nesta sessão (o consentimento dado, ou a recusa).
     const [reminderTicked, setReminderTicked] = useState(
-        restored?.reminderTicked ?? reminder.checked,
+        restored !== null && restored.reminderMode === reminder.mode
+            ? restored.reminderTicked
+            : reminder.checked,
     );
     const [savingEmail, setSavingEmail] = useState(false);
     // Um erro do 1.º passo que não é do email (a caixa, por exemplo).
@@ -633,9 +640,10 @@ export default function CheckoutPage({
             data,
             reached: reached.current,
             reminderTicked,
+            reminderMode: reminder.mode,
             confirmed,
         };
-    }, [key, data, step, reminderTicked, confirmed]);
+    }, [key, data, step, reminderTicked, reminder.mode, confirmed]);
 
     // A caminho do Stripe, a página sai: o rascunho não fica para depois.
     useEffect(
@@ -780,56 +788,59 @@ export default function CheckoutPage({
         clearErrors('email');
         setContactError(null);
 
-        router.post(
-            url('/finalizar/email'),
-            { email: asked, reminder: reminder.offered && reminderTicked },
-            {
-                preserveScroll: true,
-                // O que já se escreveu para o 2.º passo fica.
-                preserveState: true,
-                onStart: () => setSavingEmail(true),
-                onSuccess: (response) => {
-                    saved = true;
-                    answer = (response.flash as { cart?: CartData }).cart;
-                },
-                onError: (errors) => {
-                    if (errors.email) {
-                        setError('email', errors.email);
-                        focusNext.current = fieldId('email');
-                    }
+        // A caixa que se mostrou vai com o pedido: o servidor só lhe dá o
+        // sentido que tinha no ecrã.
+        const payload: CheckoutEmailPayload = reminder.offered
+            ? {
+                  email: asked,
+                  reminder: reminderTicked,
+                  reminder_mode: reminder.mode,
+              }
+            : { email: asked, reminder: false };
 
-                    const other = Object.entries(errors).find(
-                        ([key]) => key !== 'email',
-                    )?.[1];
-
-                    if (other) {
-                        setContactError(other);
-                        focusNext.current ??= CONTACT_ERROR_ID;
-                    }
-                },
-                onFinish: () => {
-                    savingEmailNow.current = false;
-                    setSavingEmail(false);
-
-                    if (!saved) {
-                        return;
-                    }
-
-                    if (needsConfirmation) {
-                        if (
-                            answer &&
-                            answer.promo?.status !== 'pending_email'
-                        ) {
-                            setConfirmed({ email: asked, cart: answer });
-                        } else {
-                            confirmCode();
-                        }
-                    }
-
-                    go(2);
-                },
+        router.post(url('/finalizar/email'), payload, {
+            preserveScroll: true,
+            // O que já se escreveu para o 2.º passo fica.
+            preserveState: true,
+            onStart: () => setSavingEmail(true),
+            onSuccess: (response) => {
+                saved = true;
+                answer = (response.flash as { cart?: CartData }).cart;
             },
-        );
+            onError: (errors) => {
+                if (errors.email) {
+                    setError('email', errors.email);
+                    focusNext.current = fieldId('email');
+                }
+
+                const other = Object.entries(errors).find(
+                    ([key]) => key !== 'email',
+                )?.[1];
+
+                if (other) {
+                    setContactError(other);
+                    focusNext.current ??= CONTACT_ERROR_ID;
+                }
+            },
+            onFinish: () => {
+                savingEmailNow.current = false;
+                setSavingEmail(false);
+
+                if (!saved) {
+                    return;
+                }
+
+                if (needsConfirmation) {
+                    if (answer && answer.promo?.status !== 'pending_email') {
+                        setConfirmed({ email: asked, cart: answer });
+                    } else {
+                        confirmCode();
+                    }
+                }
+
+                go(2);
+            },
+        });
     };
 
     // O "Continuar" do 2.º passo: só no browser, com as regras do servidor,

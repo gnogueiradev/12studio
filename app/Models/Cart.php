@@ -33,6 +33,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $email O email do passo 1 do checkout (CartEmail); sai ao fim de CartEmail::EMAIL_DAYS
  * @property CarbonImmutable|null $email_at
  * @property int|null $reminder_consent_id O consentimento em vigor para o lembrete (sem chave estrangeira)
+ * @property string|null $reminder_mode A caixa que o passo 1 mostrou quando o email se gravou (ReminderOffer::OPT_IN ou OPT_OUT; nula sem caixa)
  * @property array{link_id?: mixed, clicked_at?: mixed}|null $attribution
  * @property int|null $gift_variant_id O brinde que o cliente escolheu (so vale se estiver no escalao atingido: App\Gifts\GiftResolver)
  * @property array<string, string>|null $gift_personalization

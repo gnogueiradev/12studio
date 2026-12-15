@@ -34,8 +34,14 @@ class CartEmail
     /**
      * Grava o email no carrinho e trata o consentimento. Devolve false quando
      * nao gravou (equipa, email invalido ou passou o teto).
+     *
+     * `$wantsReminder`: true concede, false retira o consentimento em vigor,
+     * null nao lhe toca (o pedido nao vale, mas tambem nao e um desmarcar; um
+     * email novo retira na mesma o do anterior). `$mode` e a caixa que a
+     * pagina mostrou (ReminderOffer::OPT_IN/OPT_OUT, ou nula sem caixa): fica
+     * no carrinho a cada gravacao (R15).
      */
-    public function remember(Cart $cart, string $email, bool $wantsReminder, string $locale, bool $verified = false): bool
+    public function remember(Cart $cart, string $email, ?bool $wantsReminder, string $locale, bool $verified = false, ?string $mode = null): bool
     {
         if (Auth::guard('web')->user()?->isStaff() === true) {
             return false;
@@ -54,7 +60,7 @@ class CartEmail
         if ($cart->email !== $email && ! $this->fits($cart->id, $email)) {
             // Passado o teto nada se grava, mas desmarcar retira sempre o
             // consentimento em vigor; marcar nunca concede.
-            if (! $wantsReminder && $cart->reminder_consent_id !== null) {
+            if ($wantsReminder === false && $cart->reminder_consent_id !== null) {
                 DB::transaction(function () use ($cart, $locale): void {
                     $current = $cart->reminderConsent;
 
@@ -70,7 +76,7 @@ class CartEmail
             return false;
         }
 
-        $firstEmail = DB::transaction(function () use ($cart, $email, $wantsReminder, $locale, $verified): bool {
+        $firstEmail = DB::transaction(function () use ($cart, $email, $wantsReminder, $locale, $verified, $mode): bool {
             $first = $cart->email_at === null;
             $changed = $cart->email !== $email;
 
@@ -79,15 +85,16 @@ class CartEmail
                 $cart->email_at = CarbonImmutable::now();
             }
 
+            $cart->reminder_mode = $mode;
             $current = $cart->reminder_consent_id === null ? null : $cart->reminderConsent;
 
-            if ($current !== null && ($changed || ! $wantsReminder)) {
+            if ($current !== null && ($changed || $wantsReminder === false)) {
                 $this->record($cart, $current->email, CartReminderConsent::ACTION_WITHDRAWN, $locale);
                 $cart->reminder_consent_id = null;
                 $current = null;
             }
 
-            if ($wantsReminder && ($current === null || $current->action !== CartReminderConsent::ACTION_GRANTED)) {
+            if ($wantsReminder === true && ($current === null || $current->action !== CartReminderConsent::ACTION_GRANTED)) {
                 $cart->reminder_consent_id = $this->record($cart, $email, CartReminderConsent::ACTION_GRANTED, $locale, $verified)->id;
 
                 // So um email provado (o da conta com sessao) levanta o "nao
@@ -204,7 +211,7 @@ class CartEmail
             ->toBase()
             ->whereNotNull('email_at')
             ->where('email_at', '<', $now->subDays(self::EMAIL_DAYS))
-            ->update(['email' => null, 'email_at' => null, 'reminder_consent_id' => null]);
+            ->update(['email' => null, 'email_at' => null, 'reminder_consent_id' => null, 'reminder_mode' => null]);
     }
 
     /** Grava o carrinho sem mexer em `updated_at` (ver expire). */

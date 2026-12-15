@@ -655,7 +655,7 @@ class ContactPrivacyTest extends TestCase
     {
         $cart = Cart::factory()->create();
         CartItem::factory()->for($cart)->create(['qty' => 2]);
-        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt');
+        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt', mode: 'opt_in');
 
         return $cart->fresh();
     }
@@ -669,6 +669,8 @@ class ContactPrivacyTest extends TestCase
 
         $this->assertCount(1, $export['carts']);
         $this->assertSame('granted', $export['carts'][0]['consent']);
+        // O modo da caixa que a pessoa viu (R15).
+        $this->assertSame('opt_in', $export['carts'][0]['reminder_mode']);
         $this->assertSame($cart->email_at?->format(DATE_ATOM), $export['carts'][0]['email_at']);
         $this->assertCount(1, $export['carts'][0]['lines']);
         $this->assertSame(2, $export['carts'][0]['lines'][0]['qty']);
@@ -701,6 +703,7 @@ class ContactPrivacyTest extends TestCase
         $this->assertNull($cart->email);
         $this->assertNull($cart->email_at);
         $this->assertNull($cart->reminder_consent_id);
+        $this->assertNull($cart->reminder_mode);
         // O `updated_at` quer dizer "o cliente mexeu no carrinho": nao muda.
         $this->assertEquals($updatedAt, $cart->updated_at);
 

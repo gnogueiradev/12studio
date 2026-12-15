@@ -138,10 +138,13 @@ class CheckoutController extends Controller
         $email = $account !== null ? $account->email : (string) $request->validated('email');
         $saved = false;
 
+        $rendered = $request->validated('reminder_mode');
+        $rendered = is_string($rendered) ? $rendered : null;
+
         if (Auth::guard('web')->user()?->isStaff() !== true) {
             // Com codigo, o email tambem diz se ja o usou: o mesmo teto do /finalizar/codigo.
             if ($cart->promo_code === null || $this->probes->allow($request, $cart->id, $email)) {
-                $saved = $this->save($cart, $email, $request->boolean('reminder'), $account);
+                $saved = $this->save($cart, $email, $request->boolean('reminder'), $rendered, $account);
             }
         }
 
@@ -154,31 +157,47 @@ class CheckoutController extends Controller
         return back();
     }
 
-    private function save(Cart $cart, string $email, bool $ticked, ?User $account): bool
+    /**
+     * Grava o email e o que a caixa quer dizer. O que conta e a caixa que a
+     * pagina mostrou (`$rendered`, R15), conferida com a de agora: o dono
+     * pode ter mudado o interruptor (ou a automacao) entretanto.
+     *
+     * - a caixa de recusa (`opt_out`) marcada recusa sempre, seja qual for o
+     *   modo de agora; desmarcada so desfaz a recusa com o servidor tambem
+     *   em `opt_out`;
+     * - a caixa de pedido (`opt_in`) marcada so concede com o servidor a
+     *   oferecer a mesma caixa; senao nao concede nem retira. Desmarcada
+     *   retira sempre;
+     * - sem caixa, nada se pede nem se recusa.
+     */
+    private function save(Cart $cart, string $email, bool $ticked, ?string $rendered, ?User $account): bool
     {
         $locale = app()->getLocale();
         $offer = $this->reminders->for($cart, $account);
+        $server = $offer['offered'] ? $offer['mode'] : null;
+        $verified = $account !== null;
 
-        // Sem a caixa a mostra, nada se pede nem se recusa.
-        if (! $offer['offered']) {
-            return $this->emails->remember($cart, $email, false, $locale, $account !== null);
+        if ($rendered === ReminderOffer::OPT_OUT) {
+            // Nunca se pede consentimento aqui (remember com false guarda so
+            // o email e retira o que houver).
+            $saved = $this->emails->remember($cart, $email, false, $locale, $verified, $rendered);
+
+            if ($saved && $ticked) {
+                $this->emails->refuse($cart, $email, $locale);
+            } elseif ($saved && $server === ReminderOffer::OPT_OUT) {
+                $this->emails->unrefuse($cart, $email, $locale);
+            }
+
+            return $saved;
         }
 
-        if ($offer['mode'] === 'opt_in') {
-            return $this->emails->remember($cart, $email, $ticked, $locale, $account !== null);
+        if ($rendered === ReminderOffer::OPT_IN && $ticked) {
+            // So concede se o servidor oferece a mesma caixa; senao o pedido
+            // fica sem efeito (nem e um desmarcar).
+            return $this->emails->remember($cart, $email, $server === ReminderOffer::OPT_IN ? true : null, $locale, $verified, $rendered);
         }
 
-        // opt_out: marcar e RECUSAR; desmarcar desfaz a recusa. Nunca se
-        // pede consentimento aqui (remember com false guarda so o email).
-        $saved = $this->emails->remember($cart, $email, false, $locale, $account !== null);
-
-        if ($saved && $ticked) {
-            $this->emails->refuse($cart, $email, $locale);
-        } elseif ($saved) {
-            $this->emails->unrefuse($cart, $email, $locale);
-        }
-
-        return $saved;
+        return $this->emails->remember($cart, $email, false, $locale, $verified, $rendered);
     }
 
     /**

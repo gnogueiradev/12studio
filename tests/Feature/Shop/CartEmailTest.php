@@ -273,9 +273,10 @@ class CartEmailTest extends TestCase
     public function test_expire_limpa_email_aos_30_dias(): void
     {
         $cart = $this->cart();
-        $this->service()->remember($cart, 'ana@x.pt', true, 'pt');
+        $this->service()->remember($cart, 'ana@x.pt', true, 'pt', mode: 'opt_in');
+        $this->assertSame('opt_in', $cart->fresh()->reminder_mode);
         $fresh = $this->cart();
-        $this->service()->remember($fresh, 'rui@x.pt', true, 'pt');
+        $this->service()->remember($fresh, 'rui@x.pt', true, 'pt', mode: 'opt_in');
         $before = now()->subDays(40)->startOfSecond();
         Cart::query()->whereKey($cart->id)->toBase()->update(['email_at' => now()->subDays(31), 'updated_at' => $before]);
 
@@ -286,6 +287,7 @@ class CartEmailTest extends TestCase
         $this->assertNull($cart->email);
         $this->assertNull($cart->email_at);
         $this->assertNull($cart->reminder_consent_id);
+        $this->assertNull($cart->reminder_mode);
         $this->assertTrue($cart->updated_at->equalTo($before));
         $this->assertSame(2, CartReminderConsent::query()->count());
         $this->assertSame('rui@x.pt', $fresh->fresh()->email);
