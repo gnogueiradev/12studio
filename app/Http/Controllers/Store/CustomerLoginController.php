@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Store;
 
 use App\Customers\CustomerDirectory;
 use App\Customers\CustomerLoginLinks;
-use App\Customers\CustomerRegistrations;
 use App\Customers\CustomerSession;
 use App\Customers\DecoyHash;
 use App\Customers\GoogleSignIn;
@@ -38,7 +37,6 @@ class CustomerLoginController extends Controller
     public function __construct(
         private CustomerLoginLinks $links,
         private CustomerDirectory $directory,
-        private CustomerRegistrations $registrations,
     ) {}
 
     public function show(Request $request): Response
@@ -52,18 +50,17 @@ class CustomerLoginController extends Controller
             'returnTo' => $returnTo,
             // Sem as chaves do Google, a pagina fica so com a palavra-passe.
             'googleEnabled' => GoogleSignIn::enabled(),
-            // A palavra-passe estava certa, mas o registo ainda nao foi
-            // confirmado: a pagina oferece reenviar o email.
-            'unconfirmed' => (bool) $request->session()->get('customer_unconfirmed', false),
         ])
             ->withViewData(['seo' => Seo::make(path: '/entrar', title: trans('store.account.login_title'), index: false)])
             ->toResponse($request));
     }
 
     /**
-     * A mensagem de erro e sempre a mesma, haja conta ou nao. So quem escreve
-     * a palavra-passe de um registo por confirmar fica a saber que falta
-     * confirmar o email.
+     * A mensagem de erro e sempre a mesma, haja conta ou nao, e tambem para um
+     * registo por confirmar: com uma mensagem propria, registar um email com
+     * uma palavra-passe e tentar entrar com ela dizia se esse email ja tinha
+     * conta (revisao de seguranca de 2026-12-12, 2.a ronda). A pagina oferece
+     * sempre reenviar o email de confirmacao, que responde sempre o mesmo.
      */
     public function login(Request $request): Response
     {
@@ -89,14 +86,8 @@ class CustomerLoginController extends Controller
         $matches = Hash::check($data['password'], $usable ? (string) $user->password : DecoyHash::value());
 
         if (! $usable || ! $matches) {
-            $unconfirmed = $this->registrations->awaitsConfirmation($data['email'], $data['password']);
-
-            if ($unconfirmed) {
-                $request->session()->flash('customer_unconfirmed', true);
-            }
-
             return $this->private(redirect($this->loginPath($returnTo))
-                ->withErrors(['email' => trans($unconfirmed ? 'store.account.not_confirmed' : 'store.account.login_failed')]));
+                ->withErrors(['email' => trans('store.account.login_failed')]));
         }
 
         CustomerSession::start($request, $user, remember: (bool) ($data['remember'] ?? false));

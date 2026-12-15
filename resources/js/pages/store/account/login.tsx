@@ -11,21 +11,19 @@ import { useLocalizedUrl, useT } from '@/lib/i18n';
 
 /**
  * "Entrar na tua conta": com o Google (se a loja tiver as chaves) ou com o
- * email e a palavra-passe. O erro é sempre o mesmo, haja conta ou não; só
- * quem escreve a palavra-passe de uma conta por confirmar (`unconfirmed`)
- * vê o botão para reenviar o email de confirmação.
+ * email e a palavra-passe. O erro é sempre o mesmo, haja conta ou não, e
+ * também para uma conta por confirmar: depois de um erro, o botão para
+ * reenviar o email de confirmação aparece sempre (o reenvio responde sempre
+ * o mesmo), para a página não dizer que emails já têm conta.
  */
 export default function AccountLogin({
     returnTo,
     googleEnabled,
-    unconfirmed,
 }: {
     /** A página de onde se veio (`?voltar=`), já validada no servidor. */
     returnTo: string | null;
     /** Só com as duas chaves do Google configuradas. */
     googleEnabled: boolean;
-    /** A palavra-passe estava certa, mas o email ainda não foi confirmado. */
-    unconfirmed: boolean;
 }) {
     const t = useT();
     const url = useLocalizedUrl();
@@ -85,7 +83,7 @@ export default function AccountLogin({
                         }
                     />
                     <InputError message={form.errors.email} />
-                    {unconfirmed && form.data.email !== '' && (
+                    {form.errors.email && form.data.email !== '' && (
                         <Button
                             type="button"
                             variant="outline"

@@ -198,6 +198,9 @@ class CustomerAccountController extends Controller
         // Este browser continua dentro (com o cookie "lembrar" novo, se o
         // tinha); as outras sessoes saem na pagina seguinte.
         $guard->login($user, $remember);
+        // Id de sessao novo, como em qualquer entrada: um id que tenha sido
+        // apanhado antes da mudanca deixa de servir.
+        $request->session()->regenerate();
         CustomerSession::mark($request, $user);
         $this->toast(trans('store.account.password_saved'));
 
