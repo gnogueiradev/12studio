@@ -659,4 +659,19 @@ class OutboxGateTest extends TestCase
         $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
         $this->assertTrue($suppressions->erasedAt('ana@exemplo.pt')?->equalTo(CarbonImmutable::now()));
     }
+
+    public function test_reminder_com_erasure_sem_updated_at_continua_apagado(): void
+    {
+        $now = $this->at('2026-12-02 10:00:00');
+        $suppressions = app(Suppressions::class);
+        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        $suppressions->suppress('ana@exemplo.pt', EmailSuppression::REASON_ERASURE);
+        EmailSuppression::query()->where('reason', EmailSuppression::REASON_ERASURE)->toBase()->update(['updated_at' => null]);
+
+        $this->assertNotNull($suppressions->erasedAt('ana@exemplo.pt'));
+
+        // A rota (b) nunca se aplica a um endereco apagado.
+        [, $row] = $this->reminderFor('ana@exemplo.pt', false);
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
+    }
 }

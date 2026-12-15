@@ -207,7 +207,15 @@ class Suppressions
             ->orderByDesc('id')
             ->first();
 
-        return $row?->updated_at;
+        if ($row === null) {
+            return null;
+        }
+
+        // As colunas aceitam null: nunca falhar aberto (um apagamento sem hora
+        // continua a ser um apagamento).
+        $moments = array_filter([$row->updated_at, $row->created_at]);
+
+        return $moments === [] ? CarbonImmutable::now() : max($moments);
     }
 
     /**
