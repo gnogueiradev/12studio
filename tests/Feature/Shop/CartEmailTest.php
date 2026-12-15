@@ -232,6 +232,18 @@ class CartEmailTest extends TestCase
         $this->assertTrue($cart->fresh()->updated_at->equalTo($before));
     }
 
+    public function test_gravar_limpa_o_reminder_mode_antigo_sem_mexer_em_updated_at(): void
+    {
+        $cart = $this->cart();
+        $before = now()->subDays(3)->startOfSecond();
+        Cart::query()->whereKey($cart->id)->toBase()->update(['reminder_mode' => 'opt_out', 'updated_at' => $before]);
+
+        $this->service()->remember($cart->fresh(), 'a@x.pt', false, 'pt');
+
+        $this->assertNull($cart->fresh()->reminder_mode);
+        $this->assertTrue($cart->fresh()->updated_at->equalTo($before));
+    }
+
     public function test_o_opt_out_guarda_so_o_hash(): void
     {
         ReminderOptOut::add('Ana@X.pt');

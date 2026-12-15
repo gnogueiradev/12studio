@@ -290,11 +290,14 @@ class CheckoutEmailStepTest extends TestCase
         $this->assertNull(app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com'));
     }
 
-    public function test_um_pedido_com_reminder_mode_opt_out_de_uma_pagina_antiga_conta_como_caixa_marcada_normal(): void
+    public function test_um_pedido_com_reminder_mode_de_uma_pagina_antiga_grava_a_prova_da_versao_1(): void
     {
-        // Uma pagina aberta antes do deploy ainda manda `reminder_mode`: o
-        // campo e ignorado (qualquer valor) e so `reminder` conta.
+        // Uma pagina aberta antes do deploy ainda manda `reminder_mode` (o
+        // valor nao importa): mostrou a caixa da versao 1, so o lembrete do
+        // carrinho. Marcada, a prova e um `granted` da versao 1, nunca um
+        // consentimento de marketing (a Task 2 so inscreve com a 2).
         $cart = $this->cartWith();
+        Cart::query()->whereKey($cart->id)->toBase()->update(['reminder_mode' => 'opt_in']);
 
         $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_out'])
             ->assertRedirect()
@@ -302,10 +305,13 @@ class CheckoutEmailStepTest extends TestCase
 
         $proof = CartReminderConsent::query()->sole();
         $this->assertSame(CartReminderConsent::ACTION_GRANTED, $proof->action);
+        $this->assertSame(1, $proof->text_version);
+        $this->assertSame(CartReminderConsent::SOURCE_CHECKOUT, $proof->source);
         $this->assertNotNull(app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com'));
-        // A coluna antiga fica sem uso.
+        // A coluna antiga fica limpa na primeira gravacao.
         $this->assertNull($cart->fresh()->reminder_mode);
 
+        // Desmarcar e igual, venha de onde vier.
         $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => false, 'reminder_mode' => 'sempre'])
             ->assertSessionHasNoErrors();
 
@@ -314,7 +320,29 @@ class CheckoutEmailStepTest extends TestCase
             [CartReminderConsent::ACTION_GRANTED, CartReminderConsent::ACTION_WITHDRAWN],
             CartReminderConsent::query()->orderBy('id')->pluck('action')->all(),
         );
-        $this->assertNull($cart->fresh()->reminder_mode);
+    }
+
+    public function test_marcar_a_caixa_nova_depois_da_antiga_grava_a_prova_da_versao_2(): void
+    {
+        $cart = $this->cartWith();
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
+
+        // A pagina nova (sem `reminder_mode`) com a caixa marcada: a pessoa
+        // viu o texto da versao 2.
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            [[CartReminderConsent::ACTION_GRANTED, 1], [CartReminderConsent::ACTION_GRANTED, 2]],
+            CartReminderConsent::query()->orderBy('id')->get()->map(fn ($row): array => [$row->action, $row->text_version])->all(),
+        );
+        $this->assertSame(2, app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com')?->text_version);
+
+        // Repetir nao duplica, e uma pagina antiga depois nao baixa a versao.
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true]);
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
+        $this->assertSame(2, CartReminderConsent::query()->count());
+        $this->assertSame(2, app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com')?->text_version);
     }
 
     public function test_resposta_igual_para_cliente_da_base_e_desconhecido(): void

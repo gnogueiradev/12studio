@@ -608,15 +608,26 @@ class OutboxGateTest extends TestCase
     {
         $now = $this->at('2026-12-02 10:00:00');
         $suppressions = app(Suppressions::class);
+
+        // Um consentimento provado ANTES do apagamento.
+        [, $before] = $this->reminderFor('ana@exemplo.pt', true, true);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($before, $now)->action);
+
+        // O apagamento, uma hora depois, sem `updated_at`: conta o `created_at`.
+        $this->travel(1)->hours();
+        $now = $now->addHour();
         $suppressions->suppress('ana@exemplo.pt', EmailSuppression::REASON_ERASURE);
         EmailSuppression::query()->where('reason', EmailSuppression::REASON_ERASURE)->toBase()->update(['updated_at' => null]);
+        $this->assertTrue($suppressions->erasedAt('ana@exemplo.pt')?->equalTo($now));
 
-        $this->assertNotNull($suppressions->erasedAt('ana@exemplo.pt'));
+        // O provado de antes ja nao conta.
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($before, $now)->reason);
 
-        // Continua apagado: um consentimento posterior sem prova nao conta.
+        // Um provado DEPOIS do apagamento sai.
         $this->travel(1)->hours();
-        [, $row] = $this->reminderFor('ana@exemplo.pt', true);
-        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
+        $now = $now->addHour();
+        [, $after] = $this->reminderFor('ana@exemplo.pt', true, true);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($after, $now)->action);
     }
 
     public function test_um_carrinho_de_visitante_sem_consentimento_nao_recebe_lembrete_mesmo_com_o_antigo_interruptor_ligado(): void

@@ -9,9 +9,9 @@ use Illuminate\Foundation\Http\FormRequest;
  * lembretes (`reminder`). Com sessao de cliente o email do pedido e ignorado
  * (manda o da conta), mas a regra e a mesma do "Pagar".
  *
- * Uma pagina aberta antes de a rota (b) sair ainda manda `reminder_mode`: o
- * campo a mais e ignorado (nao tem regra, por isso nao entra em `validated`),
- * para um erro num campo que nao se ve nunca bloquear a venda.
+ * Uma pagina aberta antes do deploy ainda manda `reminder_mode`: o campo nao
+ * tem regra (um erro num campo que nao se ve nunca bloqueia a venda); o
+ * controlador so ve se veio, porque essa pagina mostrou a caixa da versao 1.
  */
 class SaveCheckoutEmailRequest extends FormRequest
 {

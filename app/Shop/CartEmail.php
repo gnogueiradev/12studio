@@ -39,8 +39,13 @@ class CartEmail
      * `$wantsReminder`: true concede, false retira o consentimento em vigor,
      * null nao lhe toca (o pedido nao vale, mas tambem nao e um desmarcar; um
      * email novo retira na mesma o do anterior).
+     *
+     * `$textVersion` e a versao do texto da caixa que a pessoa viu: uma
+     * pagina aberta antes do deploy mostra ainda a 1 (so o lembrete), que
+     * nunca vale como consentimento de marketing. Um `granted` de versao mais
+     * baixa e substituido quando a pessoa marca a caixa de versao mais alta.
      */
-    public function remember(Cart $cart, string $email, ?bool $wantsReminder, string $locale, bool $verified = false): bool
+    public function remember(Cart $cart, string $email, ?bool $wantsReminder, string $locale, bool $verified = false, int $textVersion = CartReminderConsent::TEXT_VERSION): bool
     {
         if (Auth::guard('web')->user()?->isStaff() === true) {
             return false;
@@ -75,7 +80,7 @@ class CartEmail
             return false;
         }
 
-        $firstEmail = DB::transaction(function () use ($cart, $email, $wantsReminder, $locale, $verified): bool {
+        $firstEmail = DB::transaction(function () use ($cart, $email, $wantsReminder, $locale, $verified, $textVersion): bool {
             $first = $cart->email_at === null;
             $changed = $cart->email !== $email;
 
@@ -84,6 +89,9 @@ class CartEmail
                 $cart->email_at = CarbonImmutable::now();
             }
 
+            // A coluna da rota (b) ja nao se usa: um valor antigo deixava o
+            // export RGPD dizer uma caixa que a pessoa ja nao viu.
+            $cart->reminder_mode = null;
             $current = $cart->reminder_consent_id === null ? null : $cart->reminderConsent;
 
             if ($current !== null && ($changed || $wantsReminder === false)) {
@@ -92,8 +100,8 @@ class CartEmail
                 $current = null;
             }
 
-            if ($wantsReminder === true && ($current === null || $current->action !== CartReminderConsent::ACTION_GRANTED)) {
-                $cart->reminder_consent_id = $this->record($cart, $email, CartReminderConsent::ACTION_GRANTED, $locale, $verified)->id;
+            if ($wantsReminder === true && ($current === null || $current->action !== CartReminderConsent::ACTION_GRANTED || $current->text_version < $textVersion)) {
+                $cart->reminder_consent_id = $this->record($cart, $email, CartReminderConsent::ACTION_GRANTED, $locale, $verified, $textVersion)->id;
 
                 // So um email provado (o da conta com sessao) levanta o "nao
                 // quero mais lembretes": qualquer pessoa pode escrever o email
@@ -214,12 +222,12 @@ class CartEmail
         }
     }
 
-    private function record(Cart $cart, string $email, string $action, string $locale, bool $verified = false): CartReminderConsent
+    private function record(Cart $cart, string $email, string $action, string $locale, bool $verified = false, int $textVersion = CartReminderConsent::TEXT_VERSION): CartReminderConsent
     {
         return CartReminderConsent::query()->create([
             'cart_id' => $cart->id,
             'email' => $email,
-            'text_version' => CartReminderConsent::TEXT_VERSION,
+            'text_version' => $textVersion,
             'locale' => $locale,
             'action' => $action,
             'verified' => $verified,

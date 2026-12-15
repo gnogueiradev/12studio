@@ -8,6 +8,7 @@ use App\Http\Requests\Shop\StartCheckoutRequest;
 use App\Marketing\CampaignOrigin;
 use App\Marketing\MetaPixel;
 use App\Models\Cart;
+use App\Models\CartReminderConsent;
 use App\Models\Checkout;
 use App\Models\User;
 use App\Shop\CartEmail;
@@ -129,8 +130,8 @@ class CheckoutController extends Controller
     /**
      * O 1.o passo: grava o email no carrinho e o estado da caixa de
      * novidades, ofertas e lembretes (marcada concede, por marcar retira o
-     * que houver). So `reminder` conta: o `reminder_mode` de uma pagina
-     * antiga e ignorado. A resposta e a mesma seja quem for o email, e
+     * que houver). So `reminder` conta; o `reminder_mode` de uma pagina
+     * antiga so diz que a caixa que viu era a da versao 1. A resposta e a mesma seja quem for o email, e
      * passado qualquer teto o passo continua sem gravar e sem erro: nao diz
      * se o email e conhecido.
      */
@@ -146,7 +147,10 @@ class CheckoutController extends Controller
         if (Auth::guard('web')->user()?->isStaff() !== true) {
             // Com codigo, o email tambem diz se ja o usou: o mesmo teto do /finalizar/codigo.
             if ($cart->promo_code === null || $this->probes->allow($request, $cart->id, $email)) {
-                $saved = $this->emails->remember($cart, $email, $request->boolean('reminder'), app()->getLocale(), $account !== null);
+                // So a pagina antiga (aberta antes do deploy) manda
+                // `reminder_mode`: mostrou a caixa da versao 1, so o lembrete.
+                $textVersion = $request->has('reminder_mode') ? 1 : CartReminderConsent::TEXT_VERSION;
+                $saved = $this->emails->remember($cart, $email, $request->boolean('reminder'), app()->getLocale(), $account !== null, $textVersion);
             }
         }
 
