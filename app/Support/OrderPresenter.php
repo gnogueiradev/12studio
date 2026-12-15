@@ -64,6 +64,12 @@ class OrderPresenter
             'shippingAddress' => $order->shipping_address,
             'billingAddress' => $order->billing_address,
             'shippingMethodName' => $order->shipping_method_name,
+            // Entrega em mao em Gaia: decide-se sempre por delivery_method,
+            // nunca pelo nome do metodo. O link abre a conversa pelo meio que
+            // o cliente preferiu (nulo se faltar o dado desse meio).
+            'deliveryMethod' => $order->isHandDelivery() ? Order::DELIVERY_HAND : Order::DELIVERY_POST,
+            'contactPreference' => $order->isHandDelivery() ? $order->contact_preference : null,
+            'contactLink' => $order->isHandDelivery() ? self::contactLink($order) : null,
             'trackingNumber' => $order->tracking_number,
             'trackingUrl' => $order->tracking_url,
             'adminNote' => $order->admin_note,
@@ -88,6 +94,37 @@ class OrderPresenter
             'timeline' => self::timeline($order),
             'etsy' => self::etsy($order),
         ];
+    }
+
+    /**
+     * O link para falar com o cliente pelo meio que ele escolheu: tel: ou
+     * wa.me com o telefone so em digitos (9 digitos levam o 351 de Portugal;
+     * outro indicativo fica como esta), ou mailto: com o email da encomenda.
+     * Nulo quando falta o dado do meio escolhido.
+     */
+    public static function contactLink(Order $order): ?string
+    {
+        $preference = $order->contact_preference;
+
+        if ($preference === 'email') {
+            return $order->email === null || $order->email === '' ? null : 'mailto:'.$order->email;
+        }
+
+        if ($preference !== 'phone' && $preference !== 'whatsapp') {
+            return null;
+        }
+
+        $digits = preg_replace('/\D+/', '', (string) $order->phone) ?? '';
+
+        if ($digits === '') {
+            return null;
+        }
+
+        if (strlen($digits) === 9) {
+            $digits = '351'.$digits;
+        }
+
+        return $preference === 'phone' ? 'tel:+'.$digits : 'https://wa.me/'.$digits;
     }
 
     /**

@@ -5,6 +5,8 @@ export type DashboardTodo = {
     /** Encomendas pagas que ainda não começaram a ser produzidas. */
     toStart: number;
     toShip: number;
+    /** Entregas em mão pagas ainda por combinar com o cliente. */
+    handToArrange: number;
     /** O mesmo número do contador de Conversas na barra lateral. */
     unreadConversations: number;
 };

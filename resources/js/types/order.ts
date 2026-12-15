@@ -118,6 +118,8 @@ export type OrderRow = {
     email: string | null;
     status: string;
     paymentStatus: string;
+    /** 'hand' é a entrega em mão em Gaia; nas encomendas antigas é 'post'. */
+    deliveryMethod: 'hand' | 'post';
     salesChannel: string;
     /** O `utm_source` do link por onde chegou (compras da montra), ou null. */
     utmSource: string | null;
@@ -275,6 +277,12 @@ export type OrderDetail = {
     shippingAddress: OrderAddress | null;
     billingAddress: OrderAddress | null;
     shippingMethodName: string | null;
+    /** 'hand' é a entrega em mão em Gaia; o seguimento CTT não se aplica. */
+    deliveryMethod: 'hand' | 'post';
+    /** phone, whatsapp ou email; só na entrega em mão. */
+    contactPreference: 'phone' | 'whatsapp' | 'email' | null;
+    /** tel:, wa.me ou mailto:; nulo se faltar o dado do meio escolhido. */
+    contactLink: string | null;
     trackingNumber: string | null;
     trackingUrl: string | null;
     adminNote: string | null;

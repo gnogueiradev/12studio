@@ -32,6 +32,8 @@ class OrderAlerts
                 ->field('Referência externa', $order->external_order_reference)
                 ->field('Total', $this->money($order->total_cents))
                 ->field('Pagamento', $this->paymentLabel($order))
+                // So o nome do meio, nunca o telefone nem o email.
+                ->field('Contacto', $order->isHandDelivery() ? Labels::of(Labels::CONTACT_PREFERENCES, $order->contact_preference) : null)
                 ->field('Registada por', $this->sender->actor($by))
                 ->field('Nota', $order->admin_note, inline: false);
 

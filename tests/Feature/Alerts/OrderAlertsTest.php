@@ -3,6 +3,7 @@
 namespace Tests\Feature\Alerts;
 
 use App\Alerts\AlertChannel;
+use App\Alerts\OrderAlerts;
 use App\Models\Order;
 use App\Models\User;
 use App\Models\Variant;
@@ -77,6 +78,23 @@ class OrderAlertsTest extends TestCase
 
         $this->assertNoCustomerData($text);
         $this->assertSame(route('admin.encomendas.show', $order), $embed['url']);
+    }
+
+    public function test_a_hand_delivery_alert_says_how_to_contact(): void
+    {
+        // O pedido manual nao leva entrega em mao (so a loja leva): grava-se
+        // na encomenda e dispara-se o aviso de nova encomenda a mao.
+        $order = $this->manualOrder();
+        $order->forceFill(['delivery_method' => 'hand', 'contact_preference' => 'whatsapp'])->save();
+        $this->fakeDiscord();
+        app(OrderAlerts::class)->created($order, null);
+
+        $embed = $this->alertEmbed(AlertChannel::ORDERS, "Nova encomenda {$order->order_number}");
+        $text = $this->embedText($embed);
+
+        $this->assertStringContainsString('Contacto', $text);
+        $this->assertStringContainsString('WhatsApp', $text);
+        $this->assertNoCustomerData($text);
     }
 
     /**

@@ -29,7 +29,8 @@ type Props = {
  * "Para tratar hoje": o topo do painel. Trabalho por fazer, cada caixa um
  * atalho para a lista já filtrada, antes de qualquer métrica de faturação.
  *
- * As quatro caixas aparecem sempre, mesmo a zero: se desaparecessem, as
+ * As quatro caixas fixas aparecem sempre, mesmo a zero (a das entregas em
+ * mão só aparece quando há alguma por combinar): se desaparecessem, as
  * outras mudavam de sítio de um dia para o outro e o olho deixava de as
  * encontrar onde as deixou. Os alertas (encomendas paradas, problemas de
  * stock) ficam no rodapé do mesmo bloco, por serem também coisas a tratar.
@@ -61,6 +62,21 @@ export function TodayTasks({
             action: 'Ver encomendas',
             href: ordersIndex({ query: { status: 'ready_to_ship' } }),
         },
+        // Só aparece quando há alguma por combinar.
+        ...(todo.handToArrange > 0
+            ? [
+                  {
+                      key: 'hand-to-arrange',
+                      count: todo.handToArrange,
+                      label:
+                          todo.handToArrange === 1
+                              ? 'Entrega em mão por combinar'
+                              : 'Entregas em mão por combinar',
+                      action: 'Ver encomendas',
+                      href: ordersIndex(),
+                  },
+              ]
+            : []),
         {
             key: 'conversations',
             count: todo.unreadConversations,
@@ -109,7 +125,12 @@ export function TodayTasks({
 
             {/* gap-px sobre o fundo da borda: separadores de um píxel que
                 acompanham a grelha quando passa de 4 para 2 colunas. */}
-            <ul className="grid gap-px border-t border-border/60 bg-border/60 sm:grid-cols-2 xl:grid-cols-4">
+            <ul
+                className={cn(
+                    'grid gap-px border-t border-border/60 bg-border/60 sm:grid-cols-2',
+                    tasks.length > 4 ? 'xl:grid-cols-5' : 'xl:grid-cols-4',
+                )}
+            >
                 {tasks.map((task) => {
                     const idle = task.count === 0;
 

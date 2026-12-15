@@ -146,6 +146,11 @@ export default function OrdersIndex({
                         >
                             {order.orderNumber}
                         </Link>
+                        {order.deliveryMethod === 'hand' && (
+                            <span className="rounded-full border border-border/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                                Em mão
+                            </span>
+                        )}
                         {order.stockIssue && (
                             <AlertTriangle
                                 className="size-4 text-warning"

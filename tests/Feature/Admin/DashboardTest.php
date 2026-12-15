@@ -234,6 +234,26 @@ class DashboardTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('kpis.lowStockCount', 0));
     }
 
+    public function test_hand_deliveries_to_arrange_are_counted(): void
+    {
+        // Em mao, paga, por entregar: a unica que conta.
+        Order::factory()->paid()->create(['delivery_method' => 'hand', 'contact_preference' => 'phone']);
+        Order::factory()->paid()->create(['delivery_method' => 'hand', 'status' => 'delivered']);
+        Order::factory()->paid()->create(['delivery_method' => 'hand', 'status' => 'cancelled']);
+        // Em mao mas por pagar, e uma de correio paga.
+        Order::factory()->create(['delivery_method' => 'hand', 'payment_status' => 'pending', 'status' => 'pending_payment']);
+        Order::factory()->paid()->create(['delivery_method' => 'post']);
+        Order::factory()->create(['status' => 'ready_to_ship']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('todo.handToArrange', 1)
+                // Os contadores de antes nao mudam.
+                ->where('todo.toStart', 2)
+                ->where('todo.toShip', 1));
+    }
+
     /**
      * "Para tratar hoje" conta trabalho por fazer: pagas por comecar e
      * prontas a enviar. O resto do pipeline (por pagar, em producao,

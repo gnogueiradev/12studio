@@ -159,4 +159,44 @@ class OrderDetailPresenterTest extends TestCase
             ->get('/admin/clientes/'.$customer->id)
             ->assertOk();
     }
+
+    public function test_the_order_page_shows_how_to_reach_the_customer(): void
+    {
+        $order = Order::factory()->paid()->create([
+            'delivery_method' => 'hand',
+            'contact_preference' => 'whatsapp',
+            'phone' => '912 345 678',
+            'email' => 'ana@example.test',
+        ]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.encomendas.show', $order))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('order.deliveryMethod', 'hand')
+                ->where('order.contactPreference', 'whatsapp')
+                ->where('order.contactLink', 'https://wa.me/351912345678'));
+    }
+
+    public function test_the_contact_link_follows_the_chosen_method(): void
+    {
+        $make = fn (array $attributes): array => OrderPresenter::detail(Order::factory()->create([
+            'delivery_method' => 'hand',
+            'phone' => '912 345 678',
+            'email' => 'ana@example.test',
+            ...$attributes,
+        ]));
+
+        $this->assertSame('tel:+351912345678', $make(['contact_preference' => 'phone'])['contactLink']);
+        $this->assertSame('mailto:ana@example.test', $make(['contact_preference' => 'email'])['contactLink']);
+        // Ja com indicativo, fica como esta.
+        $this->assertSame('https://wa.me/351912345678', $make(['contact_preference' => 'whatsapp', 'phone' => '+351 912 345 678'])['contactLink']);
+        $this->assertSame('https://wa.me/447911123456', $make(['contact_preference' => 'whatsapp', 'phone' => '+44 7911 123456'])['contactLink']);
+        // Falta o dado do meio escolhido.
+        $this->assertNull($make(['contact_preference' => 'whatsapp', 'phone' => null])['contactLink']);
+
+        $post = $make(['delivery_method' => 'post', 'contact_preference' => null]);
+        $this->assertSame('post', $post['deliveryMethod']);
+        $this->assertNull($post['contactLink']);
+    }
 }

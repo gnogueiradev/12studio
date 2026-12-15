@@ -151,6 +151,8 @@ class ContactPrivacy
                     'customer_name' => $order->customer_name,
                     'email' => $order->email,
                     'phone' => $order->phone,
+                    'delivery_method' => $order->delivery_method,
+                    'contact_preference' => $order->contact_preference,
                     'nif' => $order->nif,
                     'shipping_address' => $order->shipping_address,
                     'billing_address' => $order->billing_address,

@@ -289,6 +289,21 @@ class ReadToolsTest extends TestCase
             ->assertDontSee('4000-123');
     }
 
+    public function test_order_get_says_how_a_hand_delivery_is_arranged(): void
+    {
+        $order = Order::factory()->create(['delivery_method' => 'hand', 'contact_preference' => 'email']);
+        $post = Order::factory()->create();
+
+        $this->server()->tool(OrderGetTool::class, ['order_number' => $order->order_number])
+            ->assertOk()
+            ->assertSee('"delivery_method":"hand"')
+            ->assertSee('"contact_preference":"email"');
+
+        $this->server()->tool(OrderGetTool::class, ['order_number' => $post->order_number])
+            ->assertOk()
+            ->assertSee('"delivery_method":"post"');
+    }
+
     public function test_order_get_wraps_personalization_and_cannot_be_broken_out_of(): void
     {
         $order = Order::factory()->create();

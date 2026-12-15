@@ -133,6 +133,13 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
     );
 }
 
+/** Como o cliente prefere ser contactado na entrega em mão. */
+const CONTACT_PREFERENCE_LABELS: Record<string, string> = {
+    phone: 'Telefone',
+    whatsapp: 'WhatsApp',
+    email: 'Email',
+};
+
 export default function OrdersShow({
     order,
     tagSuggestions,
@@ -511,6 +518,57 @@ export default function OrdersShow({
                         <AlertTriangle className="size-4 shrink-0" />O cliente
                         pagou mas o stock não pôde ser descontado. Resolver
                         manualmente antes de expedir.
+                    </div>
+                )}
+
+                {order.deliveryMethod === 'hand' && (
+                    <div className="flex flex-col gap-1 rounded-xl border border-gold/40 bg-secondary/50 p-4 text-sm">
+                        <p className="font-semibold">
+                            Entrega em mão — a combinar
+                        </p>
+                        <p className="text-muted-foreground">
+                            {order.contactPreference === null ? (
+                                'O cliente não indicou como prefere ser contactado.'
+                            ) : (
+                                <>
+                                    Prefere{' '}
+                                    {CONTACT_PREFERENCE_LABELS[
+                                        order.contactPreference
+                                    ] ?? order.contactPreference}
+                                    :{' '}
+                                    {order.contactLink !== null ? (
+                                        <a
+                                            href={order.contactLink}
+                                            target={
+                                                order.contactPreference ===
+                                                'whatsapp'
+                                                    ? '_blank'
+                                                    : undefined
+                                            }
+                                            rel="noreferrer"
+                                            className="font-medium text-foreground underline underline-offset-4"
+                                        >
+                                            {order.contactPreference === 'email'
+                                                ? order.email
+                                                : order.phone}
+                                        </a>
+                                    ) : (
+                                        <>
+                                            sem esse contacto na encomenda
+                                            {[order.phone, order.email].filter(
+                                                Boolean,
+                                            ).length > 0 &&
+                                                ` (tem ${[
+                                                    order.phone,
+                                                    order.email,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')})`}
+                                        </>
+                                    )}
+                                </>
+                            )}
+                        </p>
                     </div>
                 )}
 
@@ -1121,61 +1179,68 @@ export default function OrdersShow({
                                         )}
                                     </div>
 
-                                    <div className="grid gap-1.5">
-                                        <Label
-                                            htmlFor="tracking_number"
-                                            className="text-xs font-normal text-muted-foreground"
-                                        >
-                                            Nº de seguimento
-                                        </Label>
-                                        <Input
-                                            id="tracking_number"
-                                            value={
-                                                detailsForm.data.tracking_number
-                                            }
-                                            onChange={(event) =>
-                                                detailsForm.setData(
-                                                    'tracking_number',
-                                                    event.target.value,
-                                                )
-                                            }
-                                            placeholder="Opcional"
-                                        />
-                                        <InputError
-                                            message={
-                                                detailsForm.errors
-                                                    .tracking_number
-                                            }
-                                        />
-                                    </div>
+                                    {order.deliveryMethod !== 'hand' && (
+                                        <>
+                                            <div className="grid gap-1.5">
+                                                <Label
+                                                    htmlFor="tracking_number"
+                                                    className="text-xs font-normal text-muted-foreground"
+                                                >
+                                                    Nº de seguimento
+                                                </Label>
+                                                <Input
+                                                    id="tracking_number"
+                                                    value={
+                                                        detailsForm.data
+                                                            .tracking_number
+                                                    }
+                                                    onChange={(event) =>
+                                                        detailsForm.setData(
+                                                            'tracking_number',
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                    placeholder="Opcional"
+                                                />
+                                                <InputError
+                                                    message={
+                                                        detailsForm.errors
+                                                            .tracking_number
+                                                    }
+                                                />
+                                            </div>
 
-                                    <div className="grid gap-1.5">
-                                        <Label
-                                            htmlFor="tracking_url"
-                                            className="text-xs font-normal text-muted-foreground"
-                                        >
-                                            Link de seguimento
-                                        </Label>
-                                        <Input
-                                            id="tracking_url"
-                                            type="url"
-                                            value={
-                                                detailsForm.data.tracking_url
-                                            }
-                                            onChange={(event) =>
-                                                detailsForm.setData(
-                                                    'tracking_url',
-                                                    event.target.value,
-                                                )
-                                            }
-                                            placeholder="Opcional"
-                                        />
-                                        <InputError
-                                            message={
-                                                detailsForm.errors.tracking_url
-                                            }
-                                        />
-                                    </div>
+                                            <div className="grid gap-1.5">
+                                                <Label
+                                                    htmlFor="tracking_url"
+                                                    className="text-xs font-normal text-muted-foreground"
+                                                >
+                                                    Link de seguimento
+                                                </Label>
+                                                <Input
+                                                    id="tracking_url"
+                                                    type="url"
+                                                    value={
+                                                        detailsForm.data
+                                                            .tracking_url
+                                                    }
+                                                    onChange={(event) =>
+                                                        detailsForm.setData(
+                                                            'tracking_url',
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                    placeholder="Opcional"
+                                                />
+                                                <InputError
+                                                    message={
+                                                        detailsForm.errors
+                                                            .tracking_url
+                                                    }
+                                                />
+                                            </div>
+                                        </>
+                                    )}
 
                                     <div className="grid gap-1.5">
                                         <Label
@@ -1226,24 +1291,27 @@ export default function OrdersShow({
                                         <Row term="Método">
                                             {order.shippingMethodName ?? '—'}
                                         </Row>
-                                        <Row term="Seguimento">
-                                            {order.trackingNumber === null ? (
-                                                <span className="text-muted-foreground">
-                                                    —
-                                                </span>
-                                            ) : order.trackingUrl ? (
-                                                <a
-                                                    href={order.trackingUrl}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    className="underline underline-offset-4"
-                                                >
-                                                    {order.trackingNumber}
-                                                </a>
-                                            ) : (
-                                                order.trackingNumber
-                                            )}
-                                        </Row>
+                                        {order.deliveryMethod !== 'hand' && (
+                                            <Row term="Seguimento">
+                                                {order.trackingNumber ===
+                                                null ? (
+                                                    <span className="text-muted-foreground">
+                                                        —
+                                                    </span>
+                                                ) : order.trackingUrl ? (
+                                                    <a
+                                                        href={order.trackingUrl}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="underline underline-offset-4"
+                                                    >
+                                                        {order.trackingNumber}
+                                                    </a>
+                                                ) : (
+                                                    order.trackingNumber
+                                                )}
+                                            </Row>
+                                        )}
                                     </dl>
 
                                     {order.shippingAddress && (

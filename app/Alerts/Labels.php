@@ -47,6 +47,13 @@ final class Labels
         'manual' => 'Manual',
     ];
 
+    /** Como o cliente prefere ser contactado na entrega em mao. */
+    public const CONTACT_PREFERENCES = [
+        'phone' => 'Telefone',
+        'whatsapp' => 'WhatsApp',
+        'email' => 'Email',
+    ];
+
     public const PRODUCTION_STATUSES = [
         'not_required' => 'Sem produção',
         'awaiting_production' => 'Por produzir',

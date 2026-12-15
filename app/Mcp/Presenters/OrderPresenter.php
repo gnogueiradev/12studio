@@ -91,6 +91,8 @@ final class OrderPresenter
             ],
             'shipping' => [
                 'method' => $order->shipping_method_name,
+                'delivery_method' => $order->isHandDelivery() ? Order::DELIVERY_HAND : Order::DELIVERY_POST,
+                'contact_preference' => $order->isHandDelivery() ? $order->contact_preference : null,
                 'tracking_number' => $order->tracking_number,
             ],
             'dates' => [

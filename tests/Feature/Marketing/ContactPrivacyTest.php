@@ -78,6 +78,8 @@ class ContactPrivacyTest extends TestCase
             'customer_name' => 'Ana Silva',
             'status' => 'shipped',
             'total_cents' => 2500,
+            'delivery_method' => 'hand',
+            'contact_preference' => 'whatsapp',
             'shipping_address' => ['line1' => 'Rua das Flores 1', 'city' => 'Lisboa', 'postal_code' => '1000-001'],
             'created_at' => '2026-11-10 12:00:00',
         ]);
@@ -146,6 +148,8 @@ class ContactPrivacyTest extends TestCase
         $this->assertSame('shipped', $export['orders'][0]['status']);
         $this->assertSame('paid', $export['orders'][0]['payment_status']);
         $this->assertSame(2500, $export['orders'][0]['total_cents']);
+        $this->assertSame('hand', $export['orders'][0]['delivery_method']);
+        $this->assertSame('whatsapp', $export['orders'][0]['contact_preference']);
 
         $this->assertSame([], $export['offers']);
 

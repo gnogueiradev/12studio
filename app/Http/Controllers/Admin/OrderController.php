@@ -106,6 +106,7 @@ class OrderController extends Controller
                 'email' => $order->email,
                 'status' => $order->status,
                 'paymentStatus' => $order->payment_status,
+                'deliveryMethod' => $order->isHandDelivery() ? Order::DELIVERY_HAND : Order::DELIVERY_POST,
                 'salesChannel' => $order->sales_channel,
                 'utmSource' => $order->utm_source,
                 'utmCampaign' => $order->utm_campaign,
