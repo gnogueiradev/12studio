@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Models\Variant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Mcp\Server\Testing\PendingTestResponse;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
@@ -68,6 +69,28 @@ class OrderWriteToolsTest extends TestCase
             'items' => [['variant_id' => $variant->id, 'qty' => 2]],
             ...$overrides,
         ];
+    }
+
+    /**
+     * O primeiro passo de marcar como paga: devolve a confirmacao e nada muda.
+     *
+     * @param  class-string  $tool
+     * @param  array<string, mixed>  $arguments
+     */
+    private function ask(string $tool, array $arguments): string
+    {
+        $token = null;
+
+        $this->writer()->tool($tool, $arguments)
+            ->assertOk()
+            ->assertStructuredContent(function (AssertableJson $json) use (&$token): void {
+                $token = $json->toArray()['confirmacao'] ?? null;
+                $json->whereType('confirmacao', 'string')->has('expira_em')->has('total')->etc();
+            });
+
+        $this->assertIsString($token);
+
+        return $token;
     }
 
     public function test_orders_need_a_write_key(): void
@@ -151,7 +174,10 @@ class OrderWriteToolsTest extends TestCase
         $this->writer()->tool(OrderCreateManualTool::class, $this->order($variant))->assertOk();
         $order = Order::query()->sole();
 
-        $this->writer()->tool(OrderSetPaymentStatusTool::class, ['order_number' => $order->order_number, 'payment_status' => 'paid'])
+        $arguments = ['order_number' => $order->order_number, 'payment_status' => 'paid'];
+        $token = $this->ask(OrderSetPaymentStatusTool::class, $arguments);
+
+        $this->writer()->tool(OrderSetPaymentStatusTool::class, [...$arguments, 'confirmacao' => $token])
             ->assertOk();
 
         $order->refresh();
@@ -231,6 +257,124 @@ class OrderWriteToolsTest extends TestCase
 
         $activity = McpActivity::query()->where('tool', 'order_item_set_production_status')->sole();
         $this->assertSame('quality_check', $activity->changes['before']['production_status']);
+    }
+
+    public function test_marking_paid_needs_two_steps(): void
+    {
+        $order = Order::factory()->create(['status' => 'pending_payment', 'payment_status' => 'pending', 'payment_method' => 'cash']);
+        $arguments = ['order_id' => $order->id, 'payment_status' => 'paid', 'payment_method' => 'mbway'];
+
+        $token = $this->ask(OrderSetPaymentStatusTool::class, $arguments);
+
+        // O primeiro passo nao muda nada, nem o metodo.
+        $order->refresh();
+        $this->assertSame('pending', $order->payment_status);
+        $this->assertSame('pending_payment', $order->status);
+        $this->assertSame('cash', $order->payment_method);
+
+        $this->writer()->tool(OrderSetPaymentStatusTool::class, [...$arguments, 'confirmacao' => $token])->assertOk();
+        $this->assertSame('paid', $order->refresh()->payment_status);
+
+        // A confirmacao nao vai para o rasto (nem para o Discord).
+        $activity = McpActivity::query()->where('tool', 'order_set_payment_status')->latest('id')->first();
+        $this->assertNotNull($activity);
+        $this->assertArrayNotHasKey('confirmacao', $activity->arguments ?? []);
+    }
+
+    public function test_a_paid_confirmation_is_single_use_and_bound_to_the_order(): void
+    {
+        $order = Order::factory()->create(['status' => 'pending_payment', 'payment_status' => 'pending']);
+        $other = Order::factory()->create(['status' => 'pending_payment', 'payment_status' => 'pending']);
+
+        $token = $this->ask(OrderSetPaymentStatusTool::class, ['order_id' => $order->id, 'payment_status' => 'paid']);
+
+        // Noutra encomenda, a mesma confirmacao nao vale — e gasta-se.
+        $this->writer()->tool(OrderSetPaymentStatusTool::class, ['order_id' => $other->id, 'payment_status' => 'paid', 'confirmacao' => $token])
+            ->assertHasErrors([OrderSetPaymentStatusTool::EXPIRED_MESSAGE]);
+        $this->writer()->tool(OrderSetPaymentStatusTool::class, ['order_id' => $order->id, 'payment_status' => 'paid', 'confirmacao' => $token])
+            ->assertHasErrors([OrderSetPaymentStatusTool::EXPIRED_MESSAGE]);
+
+        $this->assertSame('pending', $order->refresh()->payment_status);
+        $this->assertSame('pending', $other->refresh()->payment_status);
+    }
+
+    public function test_a_paid_confirmation_dies_when_the_total_changes(): void
+    {
+        $order = Order::factory()->create(['status' => 'pending_payment', 'payment_status' => 'pending', 'total_cents' => 2000]);
+        $token = $this->ask(OrderSetPaymentStatusTool::class, ['order_id' => $order->id, 'payment_status' => 'paid']);
+
+        $order->update(['total_cents' => 200]);
+
+        $this->writer()->tool(OrderSetPaymentStatusTool::class, ['order_id' => $order->id, 'payment_status' => 'paid', 'confirmacao' => $token])
+            ->assertHasErrors([OrderSetPaymentStatusTool::EXPIRED_MESSAGE]);
+        $this->assertSame('pending', $order->refresh()->payment_status);
+    }
+
+    public function test_an_online_store_order_warns_about_stripe(): void
+    {
+        $order = Order::factory()->create([
+            'status' => 'pending_payment',
+            'payment_status' => 'pending',
+            'sales_channel' => 'website',
+            'stripe_session_id' => 'cs_test_123',
+        ]);
+
+        $this->writer()->tool(OrderSetPaymentStatusTool::class, ['order_id' => $order->id, 'payment_status' => 'paid'])
+            ->assertOk()
+            ->assertSee('Stripe');
+
+        $this->assertSame('pending', $order->refresh()->payment_status);
+    }
+
+    public function test_back_to_pending_is_one_call(): void
+    {
+        $order = Order::factory()->paid()->create();
+
+        $this->writer()->tool(OrderSetPaymentStatusTool::class, ['order_id' => $order->id, 'payment_status' => 'pending'])
+            ->assertOk();
+
+        $this->assertSame('pending', $order->refresh()->payment_status);
+    }
+
+    public function test_a_manual_order_born_paid_needs_two_steps(): void
+    {
+        $variant = $this->stockVariant(stock: 5, priceCents: 1990);
+        $arguments = $this->order($variant, ['payment_status' => 'paid', 'shipping_price' => '4,50']);
+
+        $token = null;
+        $this->writer()->tool(OrderCreateManualTool::class, $arguments)
+            ->assertOk()
+            ->assertSee('Nada foi registado')
+            ->assertStructuredContent(function (AssertableJson $json) use (&$token): void {
+                $token = $json->toArray()['confirmacao'] ?? null;
+                // 2 x 19,90 + 4,50 de portes.
+                $json->where('total.cents', 4430)->has('expira_em')->etc();
+            });
+
+        $this->assertIsString($token);
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(5, $variant->refresh()->stock);
+
+        // Outra quantidade com a mesma confirmacao: recusa e nada fica.
+        $changed = $arguments;
+        $changed['items'][0]['qty'] = 1;
+        $this->writer()->tool(OrderCreateManualTool::class, [...$changed, 'confirmacao' => $token])
+            ->assertHasErrors([OrderSetPaymentStatusTool::EXPIRED_MESSAGE]);
+        $this->assertSame(0, Order::query()->count());
+
+        // Um pedido novo, e o segundo passo igual ao primeiro: regista.
+        $token = null;
+        $this->writer()->tool(OrderCreateManualTool::class, $arguments)
+            ->assertStructuredContent(function (AssertableJson $json) use (&$token): void {
+                $token = $json->toArray()['confirmacao'] ?? null;
+                $json->etc();
+            });
+        $this->assertIsString($token);
+
+        $this->writer()->tool(OrderCreateManualTool::class, [...$arguments, 'confirmacao' => $token])->assertOk();
+
+        $order = Order::query()->sole();
+        $this->assertSame('paid', $order->payment_status);
     }
 
     public function test_the_audit_masks_the_customer_contacts(): void

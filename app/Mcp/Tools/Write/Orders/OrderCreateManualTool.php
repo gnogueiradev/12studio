@@ -5,8 +5,11 @@ namespace App\Mcp\Tools\Write\Orders;
 use App\Email\Locale\MailLocale;
 use App\Http\Requests\Order\StoreManualOrderRequest;
 use App\Mail\OrderConfirmationMail;
+use App\Mcp\CurrentToken;
 use App\Mcp\FormRequestRunner;
+use App\Mcp\McpFormat;
 use App\Mcp\Presenters\OrderPresenter;
+use App\Mcp\Support\ConfirmationTokens;
 use App\Mcp\Tools\WriteTool;
 use App\Models\Order;
 use App\Models\User;
@@ -27,7 +30,7 @@ use RuntimeException;
 
 #[Name('order_create_manual')]
 #[Title('Registar encomenda manual')]
-#[Description('Regista uma venda feita fora da loja online (Vinted, Instagram ou em mão). Cada artigo é uma variante (variant_id) e uma quantidade; o preço é o do catálogo, a menos que indiques outro com o motivo. Os artigos em stock descontam o stock logo. O email do cliente é obrigatório fora das vendas em mão. Por omissão NÃO envia email ao cliente (send_confirmation: true para enviar). A resposta mostra os contactos mascarados.')]
+#[Description('Regista uma venda feita fora da loja online (Vinted, Instagram ou em mão). Cada artigo é uma variante (variant_id) e uma quantidade; o preço é o do catálogo, a menos que indiques outro com o motivo. Os artigos em stock descontam o stock logo. O email do cliente é obrigatório fora das vendas em mão. Por omissão NÃO envia email ao cliente (send_confirmation: true para enviar). A resposta mostra os contactos mascarados. Registar já paga ("payment_status": "paid") funciona em dois passos: a primeira chamada não regista nada e devolve o resumo (artigos, portes, total) e uma "confirmacao"; mostra-o ao dono e só repete a chamada, igual e com essa "confirmacao", se ele disser claramente que recebeu o dinheiro. Pendente (por omissão) regista numa chamada.')]
 #[IsDestructive(false)]
 class OrderCreateManualTool extends WriteTool
 {
@@ -42,6 +45,7 @@ class OrderCreateManualTool extends WriteTool
     public function __construct(
         private FormRequestRunner $runner,
         private OrderService $orders,
+        private ConfirmationTokens $confirmations,
     ) {}
 
     public function schema(JsonSchema $schema): array
@@ -70,6 +74,7 @@ class OrderCreateManualTool extends WriteTool
                 'price_override_reason' => $schema->string()->max(200)->description('Obrigatório quando o preço difere do catálogo.'),
             ]))->required(),
             'send_confirmation' => $schema->boolean()->description('Enviar email de confirmação ao cliente (por omissão, não).'),
+            'confirmacao' => $schema->string()->max(100)->description('Só no segundo passo de registar já paga: a "confirmacao" da primeira resposta, depois de o dono dizer que recebeu o dinheiro.'),
         ];
     }
 
@@ -84,6 +89,21 @@ class OrderCreateManualTool extends WriteTool
         $input['items'] = $this->withCatalogPrices((array) ($input['items'] ?? []));
 
         $data = $this->runner->validate(StoreManualOrderRequest::class, $input, $user);
+
+        // Nascer paga e o mesmo que marcar paga depois: a encomenda segue para
+        // producao e conta como receita. O mesmo sim do order_set_payment_status.
+        if (($data['payment_status'] ?? 'pending') === 'paid') {
+            $fingerprint = $this->fingerprint($data, $request->boolean('send_confirmation'), $user);
+            $confirmation = $request->get('confirmacao');
+
+            if (! is_string($confirmation) || $confirmation === '') {
+                return $this->ask($data, $fingerprint);
+            }
+
+            if (! $this->confirmations->consume(OrderSetPaymentStatusTool::CONFIRMATION_PURPOSE, $confirmation, $fingerprint)) {
+                return Response::error(OrderSetPaymentStatusTool::EXPIRED_MESSAGE);
+            }
+        }
 
         try {
             $order = $this->orders->createManual($data, $user);
@@ -142,5 +162,76 @@ class OrderCreateManualTool extends WriteTool
 
             return $item;
         }, $items);
+    }
+
+    /**
+     * O primeiro passo de registar ja paga: o que vai ser gravado, sem
+     * contactos (o dono sabe a quem vendeu; o rasto nao precisa deles).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function ask(array $data, string $fingerprint): ResponseFactory
+    {
+        $expires = $this->confirmations->expiresAt();
+
+        /** @var array<int, array<string, mixed>> $items */
+        $items = array_values((array) $data['items']);
+        $variants = Variant::query()
+            ->with('product')
+            ->whereKey(collect($items)->pluck('variant_id')->filter()->all())
+            ->get()
+            ->keyBy('id');
+
+        $subtotal = 0;
+        $lines = [];
+
+        foreach ($items as $item) {
+            $unit = Money::fromDecimal((string) $item['unit_price']);
+            $qty = (int) $item['qty'];
+            $subtotal += $unit * $qty;
+            $variant = $variants->get((int) ($item['variant_id'] ?? 0));
+
+            $lines[] = [
+                'variant_id' => $variant?->id,
+                'sku' => $variant?->sku,
+                'product' => $variant?->product?->name,
+                'qty' => $qty,
+                'unit_price' => McpFormat::money($unit),
+            ];
+        }
+
+        $shipping = Money::fromDecimal((string) $data['shipping_price']);
+
+        return Response::structured([
+            'message' => 'Nada foi registado. Mostra isto ao dono: a encomenda nasce paga e avança sozinha para produção ou expedição. Só repete a chamada, igual e com esta "confirmacao", se ele disser claramente que recebeu o dinheiro.'
+                .(empty($data['promo_code']) ? '' : ' O código promocional é aplicado ao gravar e pode baixar o total.'),
+            'customer' => McpFormat::untrusted(McpFormat::shortName((string) $data['customer_name'])),
+            'sales_channel' => $data['sales_channel'],
+            'payment_method' => $data['payment_method'],
+            'items' => $lines,
+            'shipping' => McpFormat::money($shipping),
+            'total' => McpFormat::money($subtotal + $shipping),
+            'confirmacao' => $this->confirmations->issue(OrderSetPaymentStatusTool::CONFIRMATION_PURPOSE, $fingerprint),
+            'expira_em' => $expires->format('Y-m-d H:i:s'),
+        ]);
+    }
+
+    /**
+     * O sim vale para esta encomenda exatamente: os mesmos dados validados,
+     * a mesma escolha de email, a mesma conta e o mesmo token. So o hash vai
+     * para a cache.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function fingerprint(array $data, bool $sendConfirmation, User $user): string
+    {
+        ksort($data);
+
+        return hash('sha256', json_encode([
+            'create' => $data,
+            'send_confirmation' => $sendConfirmation,
+            'user' => $user->getKey(),
+            'token' => CurrentToken::id($user),
+        ], JSON_THROW_ON_ERROR));
     }
 }
