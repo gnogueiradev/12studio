@@ -32,6 +32,14 @@ type Props = {
     errors: Record<string, string | undefined>;
 };
 
+/** Sem campos que cobrem sobretaxa (so notas, ou nenhum), a sobretaxa limpa-se. */
+function keepSurcharge(
+    fields: PersonalizationFieldInput[],
+    surcharge: string,
+): string {
+    return fields.some((field) => field.type !== 'note') ? surcharge : '';
+}
+
 function emptyField(): PersonalizationFieldInput {
     return {
         label: '',
@@ -50,9 +58,12 @@ function emptyField(): PersonalizationFieldInput {
 export function PersonalizationEditor({
     fields,
     surcharge,
-    onChange,
+    onChange: emit,
     errors,
 }: Props) {
+    const onChange = (next: PersonalizationFieldInput[], value: string) =>
+        emit(next, keepSurcharge(next, value));
+
     const update = (index: number, patch: Partial<PersonalizationFieldInput>) =>
         onChange(
             fields.map((field, i) =>
@@ -360,6 +371,10 @@ export function PersonalizationEditor({
                     </span>
                 )}
             </div>
+
+            {!hasChargeable && errors.personalization_surcharge && (
+                <InputError message={errors.personalization_surcharge} />
+            )}
 
             {hasChargeable && (
                 <div className="grid max-w-56 gap-2">
