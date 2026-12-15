@@ -77,7 +77,8 @@ type Sent = { url: string; data: Record<string, unknown> };
  */
 function renderCheckout({
     emailGiven = null,
-}: { emailGiven?: string | null } = {}) {
+    signedIn = false,
+}: { emailGiven?: string | null; signedIn?: boolean } = {}) {
     const sent: Sent[] = [];
     vi.spyOn(router, 'post').mockImplementation(((
         url: string,
@@ -106,7 +107,9 @@ function renderCheckout({
                           expected_gift_variant_id: 0,
                       }
             }
-            account={null}
+            account={
+                signedIn && emailGiven !== null ? { email: emailGiven } : null
+            }
             email_given={emailGiven}
             reminder={{ offered: true, checked: false }}
             multibanco_notice={null}
@@ -193,5 +196,30 @@ describe('checkout: the news, offers and reminders box', () => {
         expect(sent).toHaveLength(1);
         expect(sent[0].url).toContain('/finalizar/pagar');
         expect(sent[0].data).not.toHaveProperty('marketing_opt_out');
+    });
+    it('opens on step 1 for a signed-in customer, with the box unticked', async () => {
+        const { sent, user } = renderCheckout({
+            emailGiven: 'ana@example.test',
+            signedIn: true,
+        });
+
+        expect(
+            screen.getByRole('heading', { name: 'checkout.steps.contact' }),
+        ).toBeInTheDocument();
+        const box = screen.getByRole('checkbox', {
+            name: 'checkout.reminder.opt_in',
+        });
+        expect(box).not.toBeChecked();
+
+        await user.click(box);
+        await user.click(continueButton());
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0].url).toContain('/finalizar/email');
+        expect(sent[0].data).toEqual({
+            email: 'ana@example.test',
+            reminder: true,
+        });
+        expect(sent[0].data).not.toHaveProperty('reminder_mode');
     });
 });

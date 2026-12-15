@@ -467,8 +467,10 @@ export default function CheckoutPage({
     // O passo de entrada, pelo `?passo` do URL. Com rascunho, até onde já se
     // tinha chegado. Sem ele: sem email dado nesta sessão, o 1.º, diga o URL
     // o que disser; com ele, no máximo o 2.º (o que se escreveu no 2.º não
-    // se guarda no servidor); sem `?passo`, o 2.º, salvo com sessão iniciada
-    // e a caixa por marcar, para a caixa se ver.
+    // se guarda no servidor); sem `?passo`, o 2.º, salvo com sessão iniciada:
+    // o cliente abre no 1.º, para ver a caixa de novidades, ofertas e
+    // lembretes. O `!reminder.offered` é só defesa: com carrinho, a caixa
+    // vem sempre oferecida.
     const [firstStep] = useState<CheckoutStep>(() => {
         const asked = stepIn(
             typeof window === 'undefined' ? page.url : window.location.href,
