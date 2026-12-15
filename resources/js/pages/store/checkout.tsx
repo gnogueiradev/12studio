@@ -50,6 +50,7 @@ const DELIVERY_ERROR_ID = 'checkout-delivery-error';
 const HAND_MINIMUM_ID = 'checkout-hand-minimum';
 const STEP_HEADING_ID = 'checkout-step-heading';
 const REMINDER_ID = 'checkout-reminder';
+const CONTACT_ERROR_ID = 'checkout-contact-error';
 
 const CONTACT_OPTIONS: ContactPreference[] = ['phone', 'whatsapp', 'email'];
 
@@ -443,9 +444,12 @@ export default function CheckoutPage({
     // do browser não salta para lá dele.
     const reached = useRef<CheckoutStep>(firstStep);
     const shownStep = useRef<CheckoutStep>(firstStep);
-    // A caixa do lembrete; o servidor diz como vem (nunca marcada para pedir).
+    // A caixa do lembrete, como o servidor a diz: marcada só com uma escolha
+    // já feita nesta sessão (o consentimento dado, ou a recusa).
     const [reminderTicked, setReminderTicked] = useState(reminder.checked);
     const [savingEmail, setSavingEmail] = useState(false);
+    // Um erro do 1.º passo que não é do email (a caixa, por exemplo).
+    const [contactError, setContactError] = useState<string | null>(null);
     const savingEmailNow = useRef(false);
 
     // O carrinho feito conta com o email, e o email com que se fez.
@@ -539,6 +543,16 @@ export default function CheckoutPage({
     // Avança ou recua um passo, com uma entrada nova no histórico.
     const go = (next: CheckoutStep) => {
         reached.current = Math.max(reached.current, next) as CheckoutStep;
+
+        // A entrada atual passa a dizer o passo que mostra (o URL de entrada
+        // pode não o trazer, ou trazer outro: um `?passo=2` numa sessão
+        // nova abre no 1.º). Assim o "Voltar" cai sempre no passo anterior.
+        const here = new URL(window.location.href);
+
+        if (stepIn(here.href) !== step) {
+            here.searchParams.set('passo', String(step));
+            window.history.replaceState(window.history.state, '', here);
+        }
 
         const target = new URL(window.location.href);
         target.searchParams.set('passo', String(next));
@@ -698,8 +712,8 @@ export default function CheckoutPage({
     };
 
     // O "Continuar" do 1.º passo: grava o email (e a caixa) no carrinho. A
-    // resposta é a mesma seja qual for o email; um erro só pode ser do
-    // próprio email. Com um código à espera do email, as contas novas vêm
+    // resposta é a mesma seja qual for o email. Um erro do email vai para o
+    // campo; outro qualquer (a caixa) aparece no fim do passo. Com um código à espera do email, as contas novas vêm
     // na resposta; se não vierem (o email não se gravou), pergunta-se.
     const saveEmail = () => {
         if (savingEmailNow.current) {
@@ -718,6 +732,7 @@ export default function CheckoutPage({
         let answer: CartData | undefined;
         savingEmailNow.current = true;
         clearErrors('email');
+        setContactError(null);
 
         router.post(
             url('/finalizar/email'),
@@ -735,6 +750,15 @@ export default function CheckoutPage({
                     if (errors.email) {
                         setError('email', errors.email);
                         focusNext.current = fieldId('email');
+                    }
+
+                    const other = Object.entries(errors).find(
+                        ([key]) => key !== 'email',
+                    )?.[1];
+
+                    if (other) {
+                        setContactError(other);
+                        focusNext.current ??= CONTACT_ERROR_ID;
                     }
                 },
                 onFinish: () => {
@@ -1089,7 +1113,7 @@ export default function CheckoutPage({
                                             </button>
                                         </p>
                                     )}
-                                    {/* Nunca vem marcada para pedir: só o servidor a marca, e só para recusar. */}
+                                    {/* Vem como o servidor a diz (ReminderOffer): marcada só com uma escolha já feita nesta sessão (o consentimento dado, ou a recusa). */}
                                     {reminder.offered && (
                                         <div className="flex items-start gap-3">
                                             <Checkbox
@@ -1145,6 +1169,12 @@ export default function CheckoutPage({
                                             </Link>
                                         </p>
                                     )}
+                                    <InputError
+                                        id={CONTACT_ERROR_ID}
+                                        role="alert"
+                                        tabIndex={-1}
+                                        message={contactError ?? undefined}
+                                    />
                                 </div>
                                 {continueButton(
                                     'w-full sm:w-auto sm:self-start',

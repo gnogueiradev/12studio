@@ -475,9 +475,9 @@ return [
         'email_help_opt_in' => 'Nous t’envoyons ici la confirmation de la commande et, si tu coches la case, un rappel de cette commande.',
         'email_help_opt_out' => 'Nous t’envoyons ici la confirmation de la commande et un rappel si tu ne la termines pas.',
         'reminder' => [
-            'opt_in' => 'Si je ne termine pas, envoyez-moi ce panier par email.',
-            'opt_in_note' => 'Un seul email, uniquement sur cette commande. Aucune inscription à une liste.',
-            'opt_out' => 'Je ne veux pas de rappel de cette commande par email.',
+            'opt_in' => 'Si je ne termine pas, envoyez-moi ce panier par e-mail.',
+            'opt_in_note' => 'Un seul e-mail, uniquement sur cette commande. Aucune inscription à une liste.',
+            'opt_out' => 'Je ne veux pas de rappel de cette commande par e-mail.',
         ],
         'steps' => [
             'label' => 'Étapes de la commande',
