@@ -32,7 +32,8 @@ mais detalhe. Nada aparece aos visitantes.
   contagens diárias ficam para sempre, porque não identificam ninguém.
 - **A equipa e os bots não contam.**
 - **Dois interruptores, ambos a nascer desligados** (padrão `ViewTracking`),
-  nas Definições → Marketing, só do dono:
+  na página `/admin/marketing/estatisticas` (o dono liga-os lá, com
+  confirmação da palavra-passe):
   - **"Contar visitas"**: liga a recolha agregada. Desligado, o beacon nem
     carrega e os cartões/página dizem "a contagem está desligada". *(Minha
     decisão depois da revisão: a política de privacidade ainda diz "não usamos
@@ -179,13 +180,13 @@ médio na visita**.
   "Online agora" (com quantos em páginas de produto) e "Entradas hoje" (com a
   variação face a ontem à mesma hora), a ligar para a página.
 - **Página "Visitas"** no grupo Marketing da barra lateral
-  (`/admin/marketing/visitas`): escolha 7/30/90 dias; gráfico de entradas por
+  (`/admin/marketing/estatisticas`; a entrada do menu continua "Visitas"): escolha 7/30/90 dias; gráfico de entradas por
   dia; páginas mais vistas; origens; aparelhos; países; funil; e um bloco
   "Percurso (com consentimento)" com páginas de saída, percursos e a amostra
   ("com base em X de Y visitas"). Com o interruptor desligado, esse bloco
   explica o que é e onde se liga.
-- **Os dois interruptores** nas Definições → Marketing (onde está o do "Viu e
-  não comprou"), só do dono.
+- **Os dois interruptores** nesta mesma página, só do dono, com confirmação da
+  palavra-passe.
 
 ### Aviso de cookies
 
