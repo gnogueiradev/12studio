@@ -283,6 +283,15 @@ export type OrderDetail = {
     contactPreference: 'phone' | 'whatsapp' | 'email' | null;
     /** tel:, wa.me ou mailto:; nulo se faltar o dado do meio escolhido. */
     contactLink: string | null;
+    /** A última proposta de envio por CTT, aberta ou não; null se nunca houve. */
+    shippingOffer: {
+        status: 'offered' | 'paid' | 'withdrawn';
+        amountCents: number;
+        url: string;
+        offeredAt: string | null;
+    } | null;
+    /** O botão "Propor envio por CTT" só aparece quando o servidor a aceitaria. */
+    canOfferShipping: boolean;
     trackingNumber: string | null;
     trackingUrl: string | null;
     adminNote: string | null;

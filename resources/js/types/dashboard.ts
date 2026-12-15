@@ -7,6 +7,8 @@ export type DashboardTodo = {
     toShip: number;
     /** Entregas em mão pagas ainda por combinar com o cliente. */
     handToArrange: number;
+    /** Entregas em mão paradas à espera do cliente (proposta de CTT em aberto). */
+    handWaiting: number;
     /** O mesmo número do contador de Conversas na barra lateral. */
     unreadConversations: number;
 };

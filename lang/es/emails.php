@@ -75,6 +75,13 @@ return [
             'tracking_number' => 'Número de seguimiento: **:number**',
             'track' => 'Seguir el pedido',
         ],
+        'shipping_switch' => [
+            'subject' => 'Pedido :number: recíbelo por CTT',
+            'title' => 'Recibe tu pedido por CTT',
+            'intro' => 'No hemos podido acordar la entrega en mano de tu pedido :number. Puedes recibirlo por CTT pagando los gastos de envío: :amount.',
+            'button' => 'Pagar :amount y recibirlo por CTT',
+            'outro' => 'Si prefieres esperar, no tienes que hacer nada.',
+        ],
         'multibanco_expiring' => [
             'title' => 'La referencia Multibanco está a punto de caducar',
             'warning' => 'Si la referencia caduca sin que se haya pagado, el pedido se cancela. Si ya has pagado, ignora este email.',

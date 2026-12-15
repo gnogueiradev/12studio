@@ -77,6 +77,21 @@ export function TodayTasks({
                   },
               ]
             : []),
+        // Propostas de CTT por responder: o cliente é que tem de agir.
+        ...(todo.handWaiting > 0
+            ? [
+                  {
+                      key: 'hand-waiting',
+                      count: todo.handWaiting,
+                      label:
+                          todo.handWaiting === 1
+                              ? 'Parada à espera do cliente'
+                              : 'Paradas à espera do cliente',
+                      action: 'Ver encomendas',
+                      href: ordersIndex(),
+                  },
+              ]
+            : []),
         {
             key: 'conversations',
             count: todo.unreadConversations,

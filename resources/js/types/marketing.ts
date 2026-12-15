@@ -75,6 +75,7 @@ export const EMAIL_KINDS = [
     { value: 'repeat_offer', label: 'Oferta de nova compra' },
     { value: 'repeat_offer_reminder', label: 'Lembrete da oferta' },
     { value: 'multibanco_expiring', label: 'Referência Multibanco a expirar' },
+    { value: 'shipping_switch_offer', label: 'Proposta de envio por CTT' },
     { value: 'abandoned_payment', label: 'Pagamento abandonado' },
     { value: 'abandoned_cart', label: 'Carrinho abandonado' },
     { value: 'browse_abandonment', label: 'Viu e não comprou' },

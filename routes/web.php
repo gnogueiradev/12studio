@@ -152,6 +152,12 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
             ->name('encomendas.totais');
         Route::post('encomendas/{order}/link-pagamento', [Admin\OrderController::class, 'paymentLink'])
             ->name('encomendas.link-pagamento');
+        // A proposta de envio por CTT de uma entrega em mao que nao se combinou.
+        Route::post('encomendas/{order}/proposta-ctt', [Admin\ShippingSwitchOfferController::class, 'offer'])
+            ->middleware('throttle:15,1')
+            ->name('encomendas.proposta-ctt.propor');
+        Route::delete('encomendas/{order}/proposta-ctt', [Admin\ShippingSwitchOfferController::class, 'withdraw'])
+            ->name('encomendas.proposta-ctt.retirar');
 
         // Sem `destroy`: um codigo desativa-se, as encomendas continuam a apontar
         // para ele.

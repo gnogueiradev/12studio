@@ -95,6 +95,21 @@ function stateEvent(entry: TimelineEntry): Event {
         entry.fromStatus === 'ready_to_ship' &&
         entry.toStatus === 'in_production';
 
+    // A proposta de envio por CTT não muda o estado: é só uma nota.
+    if (
+        entry.fromStatus === entry.toStatus &&
+        entry.note !== null &&
+        entry.note.includes('envio por CTT')
+    ) {
+        return {
+            ...base,
+            category: 'state',
+            title: entry.note,
+            chip: label(ORDER_STATUSES, entry.toStatus),
+            note: null,
+        };
+    }
+
     return {
         ...base,
         category: 'state',

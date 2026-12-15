@@ -1,0 +1,106 @@
+<?php
+
+namespace App\Shop;
+
+use App\Email\Locale\MailFormat;
+use App\Email\Locale\MailLocale;
+use App\Mail\ShippingSwitchOfferMail;
+use App\Models\Order;
+use App\Models\OrderStatusHistory;
+use App\Models\ShippingSwitchOffer;
+use App\Models\User;
+use App\Support\LocalizedUrl;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * A proposta de envio por CTT: o dono nao consegue combinar a entrega em mao
+ * e propoe ao cliente receber a encomenda pelos CTT, pagando os portes. Ate
+ * ele pagar a encomenda fica parada a espera (nada muda no estado dela).
+ */
+class ShippingSwitchOffers
+{
+    /** Estados em que ja nao ha nada a propor. */
+    private const CLOSED = ['delivered', 'cancelled', 'refunded'];
+
+    /**
+     * So se propoe numa entrega em mao ja paga, ainda em aberto e sem outra
+     * proposta a andar. E a regra do `offer()` e do botao da ficha.
+     */
+    public function canOffer(Order $order): bool
+    {
+        return $order->isHandDelivery()
+            && $order->isPaid()
+            && ! in_array($order->status, self::CLOSED, true)
+            && $order->openShippingSwitchOffer() === null;
+    }
+
+    public function offer(Order $order, User $by): ShippingSwitchOffer
+    {
+        if (! $this->canOffer($order)) {
+            throw new RuntimeException('Só se propõe o envio por CTT numa entrega em mão paga, ainda em aberto e sem outra proposta.');
+        }
+
+        $offer = DB::transaction(function () use ($order, $by): ShippingSwitchOffer {
+            $offer = $order->shippingSwitchOffers()->create([
+                'token' => Str::random(64),
+                // Sempre os portes nacionais, mesmo acima do portes gratis da loja.
+                'amount_cents' => (int) config('shop.shipping.national_cents'),
+                'status' => ShippingSwitchOffer::OFFERED,
+                'offered_at' => now(),
+            ]);
+
+            $this->note($order, $by, 'Proposto envio por CTT ('.MailFormat::money($offer->amount_cents, 'pt').')');
+
+            return $offer;
+        });
+
+        // Sem email na encomenda (um contacto so por telefone): a proposta
+        // existe na mesma, e o dono copia o link e manda-o ele.
+        if (filled($order->email)) {
+            Mail::to($order->email)
+                ->locale(MailLocale::effective(MailLocale::forOrder($order)))
+                ->send(new ShippingSwitchOfferMail($order, $offer, $this->url($offer)));
+        }
+
+        return $offer;
+    }
+
+    /** Retira a proposta (o dono desistiu, ou a encomenda fechou). */
+    public function withdraw(ShippingSwitchOffer $offer, ?User $by): void
+    {
+        if (! $offer->isOpen()) {
+            return;
+        }
+
+        DB::transaction(function () use ($offer, $by): void {
+            $offer->update(['status' => ShippingSwitchOffer::WITHDRAWN, 'withdrawn_at' => now()]);
+
+            $this->note($offer->order, $by, 'Proposta de envio por CTT retirada');
+        });
+    }
+
+    /** O link da pagina de pagamento dos portes, no idioma da encomenda. */
+    public function url(ShippingSwitchOffer $offer): string
+    {
+        $order = $offer->order;
+        $locale = MailLocale::effective(MailLocale::forOrder($order));
+
+        return rtrim((string) config('app.url'), '/')
+            .LocalizedUrl::path("/portes/{$offer->token}", $locale);
+    }
+
+    /** Nota no historico, sem mudar de estado (de e para o mesmo estado). */
+    private function note(Order $order, ?User $by, string $note): void
+    {
+        OrderStatusHistory::query()->create([
+            'order_id' => $order->getKey(),
+            'from_status' => $order->status,
+            'to_status' => $order->status,
+            'changed_by_user_id' => $by?->getKey(),
+            'note' => $note,
+        ]);
+    }
+}

@@ -20,6 +20,7 @@ use App\Models\StockMovement;
 use App\Models\Tag;
 use App\Models\User;
 use App\Models\Variant;
+use App\Shop\ShippingSwitchOffers;
 use App\Stripe\StripeHooks;
 use App\Support\Money;
 use App\Support\OrderTotals;
@@ -583,6 +584,16 @@ class OrderService
             }
 
             $this->recordOrderHistory($order, $from, $to, $by, $note);
+
+            // Uma encomenda que fecha (entregue em mao, cancelada, reembolsada)
+            // ja nao espera pelo cliente: retira-se a proposta de envio por CTT.
+            if (in_array($to, ['delivered', 'cancelled', 'refunded'], true)) {
+                $open = $order->openShippingSwitchOffer();
+
+                if ($open !== null) {
+                    app(ShippingSwitchOffers::class)->withdraw($open, $by);
+                }
+            }
 
             $order->refresh();
 

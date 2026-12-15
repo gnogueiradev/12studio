@@ -75,6 +75,13 @@ return [
             'tracking_number' => 'Tracking number: **:number**',
             'track' => 'Track your order',
         ],
+        'shipping_switch' => [
+            'subject' => 'Order :number: get it by CTT',
+            'title' => 'Get your order by CTT',
+            'intro' => 'We could not arrange the hand delivery of your order :number. You can get it by CTT post by paying the postage: :amount.',
+            'button' => 'Pay :amount and get it by CTT',
+            'outro' => 'If you would rather wait, you do not need to do anything.',
+        ],
         'multibanco_expiring' => [
             'title' => 'Your Multibanco reference is about to expire',
             'warning' => 'If the reference expires without payment, the order is cancelled. If you’ve already paid, ignore this email.',

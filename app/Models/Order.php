@@ -223,6 +223,21 @@ class Order extends Model
         return $this->hasMany(OrderStatusHistory::class);
     }
 
+    /** @return HasMany<ShippingSwitchOffer, $this> */
+    public function shippingSwitchOffers(): HasMany
+    {
+        return $this->hasMany(ShippingSwitchOffer::class);
+    }
+
+    /** A proposta de envio por CTT em aberto (so pode haver uma). */
+    public function openShippingSwitchOffer(): ?ShippingSwitchOffer
+    {
+        return $this->shippingSwitchOffers()
+            ->where('status', ShippingSwitchOffer::OFFERED)
+            ->latest('id')
+            ->first();
+    }
+
     /** @return HasMany<StockReservation, $this> */
     public function stockReservations(): HasMany
     {

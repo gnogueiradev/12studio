@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\ShippingSwitchOffer;
 use App\Models\Variant;
 use App\Services\OrderOperations;
 use App\Services\StoreSettings;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -81,7 +83,7 @@ class DashboardController extends Controller
      * metricas. O stock baixo vem do mesmo `lowStockVariants()` do KPI, por
      * isso nao entra aqui — a interface le-o de `kpis.lowStockCount`.
      *
-     * @return array{toStart: int, toShip: int, handToArrange: int, unreadConversations: int}
+     * @return array{toStart: int, toShip: int, handToArrange: int, handWaiting: int, unreadConversations: int}
      */
     private function todo(): array
     {
@@ -95,17 +97,31 @@ class DashboardController extends Controller
             // Pagas e ainda sem nada na impressora.
             'toStart' => (int) ($byStatus['paid'] ?? 0),
             'toShip' => (int) ($byStatus['ready_to_ship'] ?? 0),
-            // Entregas em mao pagas que ainda ha que combinar com o cliente.
-            // A Task 7 acrescenta aqui a exclusao das que ja tem uma proposta
-            // de CTT em aberto.
-            'handToArrange' => Order::query()
-                ->where('delivery_method', Order::DELIVERY_HAND)
-                ->where('payment_status', 'paid')
-                ->whereNotIn('status', ['delivered', 'cancelled', 'refunded'])
+            // Entregas em mao pagas que ainda ha que combinar com o cliente,
+            // sem proposta de CTT em aberto: com ela ficam paradas a espera
+            // dele (`handWaiting`).
+            'handToArrange' => $this->openHandOrders()
+                ->whereDoesntHave('shippingSwitchOffers', fn ($offers) => $offers->where('status', ShippingSwitchOffer::OFFERED))
+                ->count(),
+            'handWaiting' => $this->openHandOrders()
+                ->whereHas('shippingSwitchOffers', fn ($offers) => $offers->where('status', ShippingSwitchOffer::OFFERED))
                 ->count(),
             // O mesmo numero do contador da barra lateral (HandleInertiaRequests).
             'unreadConversations' => Conversation::query()->unread()->count(),
         ];
+    }
+
+    /**
+     * As entregas em mao pagas e ainda em aberto.
+     *
+     * @return Builder<Order>
+     */
+    private function openHandOrders(): Builder
+    {
+        return Order::query()
+            ->where('delivery_method', Order::DELIVERY_HAND)
+            ->where('payment_status', 'paid')
+            ->whereNotIn('status', ['delivered', 'cancelled', 'refunded']);
     }
 
     /**

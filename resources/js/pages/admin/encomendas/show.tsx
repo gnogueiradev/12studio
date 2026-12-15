@@ -45,6 +45,7 @@ import {
     pagamento,
 } from '@/routes/admin/encomendas';
 import { envio as sendShipmentToEtsy } from '@/routes/admin/encomendas/etsy';
+import { propor, retirar } from '@/routes/admin/encomendas/proposta-ctt';
 import { producao } from '@/routes/admin/itens';
 import type {
     ApprovedFile,
@@ -569,6 +570,7 @@ export default function OrdersShow({
                                 </>
                             )}
                         </p>
+                        <ShippingOffer order={order} />
                     </div>
                 )}
 
@@ -1595,6 +1597,100 @@ OrdersShow.layout = {
 };
 
 /**
+ * Quando a entrega em mão não se consegue combinar: propor ao cliente receber
+ * pelos CTT, pagando os portes. Até ele pagar a encomenda fica parada.
+ */
+function ShippingOffer({ order }: { order: OrderDetail }) {
+    const [asking, setAsking] = useState(false);
+    const [withdrawing, setWithdrawing] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const offer = order.shippingOffer;
+    const open = offer !== null && offer.status === 'offered';
+
+    const run = (action: 'offer' | 'withdraw') => {
+        setBusy(true);
+        const request =
+            action === 'offer' ? propor(order.id) : retirar(order.id);
+
+        router.visit(request.url, {
+            method: request.method,
+            preserveScroll: true,
+            onFinish: () => {
+                setBusy(false);
+                setAsking(false);
+                setWithdrawing(false);
+            },
+        });
+    };
+
+    return (
+        <>
+            {open && offer !== null && (
+                <div className="mt-2 grid gap-1 border-t border-gold/30 pt-3">
+                    <p className="font-semibold">
+                        Parada — à espera do cliente
+                    </p>
+                    <p className="text-muted-foreground">
+                        Proposto o envio por CTT (
+                        {formatCents(offer.amountCents)}) a {offer.offeredAt}. A
+                        encomenda fica parada até o cliente pagar os portes.
+                    </p>
+                    <PaymentLink
+                        url={offer.url}
+                        label="Link dos portes (para mandar ao cliente)"
+                    />
+                    <div>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => setWithdrawing(true)}
+                        >
+                            Retirar proposta
+                        </Button>
+                    </div>
+                </div>
+            )}
+
+            {order.canOfferShipping && (
+                <div className="mt-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setAsking(true)}
+                    >
+                        Propor envio por CTT
+                    </Button>
+                </div>
+            )}
+
+            <ConfirmDialog
+                open={asking}
+                onOpenChange={setAsking}
+                title="Propor envio por CTT"
+                description="O cliente recebe um email com um link para pagar os portes (4,50 €) e receber a encomenda pelos CTT. Até pagar, a encomenda fica parada à espera dele."
+                confirmLabel="Propor envio"
+                processing={busy}
+                onConfirm={() => run('offer')}
+            />
+            <ConfirmDialog
+                open={withdrawing}
+                onOpenChange={setWithdrawing}
+                title="Retirar a proposta"
+                description="O link dos portes deixa de funcionar e a encomenda volta às entregas em mão por combinar."
+                confirmLabel="Retirar proposta"
+                destructive
+                processing={busy}
+                onConfirm={() => run('withdraw')}
+            />
+        </>
+    );
+}
+
+/**
  * A sessão do Stripe direta, para mandar por DM. Dura 24 horas no máximo; gerar
  * outra vez devolve a mesma enquanto estiver aberta, e cria uma nova se expirou.
  */
@@ -1648,7 +1744,13 @@ function GeneratedPaymentLink({ orderId }: { orderId: number }) {
  * um botão que paga pelo Stripe. Quando o pagamento chega, a encomenda passa
  * sozinha a paga.
  */
-function PaymentLink({ url }: { url: string }) {
+function PaymentLink({
+    url,
+    label = 'Link de pagamento (Stripe)',
+}: {
+    url: string;
+    label?: string;
+}) {
     const [copied, setCopied] = useState<'copied' | 'selected' | null>(null);
     const input = useRef<HTMLInputElement>(null);
     const id = useId();
@@ -1677,7 +1779,7 @@ function PaymentLink({ url }: { url: string }) {
                 htmlFor={id}
                 className="text-xs font-normal text-muted-foreground"
             >
-                Link de pagamento (Stripe)
+                {label}
             </Label>
             <div className="flex gap-2">
                 <Input

@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemStatusHistory;
 use App\Models\OrderStatusHistory;
+use App\Shop\ShippingSwitchOffers;
 use App\Stripe\StripeCheckout;
 use App\Stripe\StripeClient;
 use Carbon\CarbonInterface;
@@ -70,6 +71,10 @@ class OrderPresenter
             'deliveryMethod' => $order->isHandDelivery() ? Order::DELIVERY_HAND : Order::DELIVERY_POST,
             'contactPreference' => $order->isHandDelivery() ? $order->contact_preference : null,
             'contactLink' => $order->isHandDelivery() ? self::contactLink($order) : null,
+            // A proposta de envio por CTT (a ultima, aberta ou nao) e se o
+            // botao "Propor envio por CTT" se aplica: a regra e a do servico.
+            'shippingOffer' => self::shippingOffer($order),
+            'canOfferShipping' => app(ShippingSwitchOffers::class)->canOffer($order),
             'trackingNumber' => $order->tracking_number,
             'trackingUrl' => $order->tracking_url,
             'adminNote' => $order->admin_note,
@@ -93,6 +98,25 @@ class OrderPresenter
             'items' => $order->items->map(self::item(...))->all(),
             'timeline' => self::timeline($order),
             'etsy' => self::etsy($order),
+        ];
+    }
+
+    /**
+     * @return array{status: string, amountCents: int, url: string, offeredAt: string|null}|null
+     */
+    private static function shippingOffer(Order $order): ?array
+    {
+        $offer = $order->shippingSwitchOffers()->latest('id')->first();
+
+        if ($offer === null) {
+            return null;
+        }
+
+        return [
+            'status' => $offer->status,
+            'amountCents' => $offer->amount_cents,
+            'url' => app(ShippingSwitchOffers::class)->url($offer),
+            'offeredAt' => $offer->offered_at->format('Y-m-d H:i'),
         ];
     }
 
