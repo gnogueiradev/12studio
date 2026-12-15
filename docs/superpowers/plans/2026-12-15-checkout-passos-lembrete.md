@@ -105,13 +105,13 @@
 - Consumes: `DailyCounter::EMAIL` (Task 1), `PromoCode::normalizeEmail`, `Suppressions::hash`.
 - Produces:
   - Colunas `carts.email` (string 255, nula, índice), `carts.email_at` (timestamp, nulo) e `carts.reminder_consent_id` (unsignedBigInteger, nulo, sem FK, como o `user_id`).
-  - Tabela `cart_reminder_consents`: `id`, `cart_id` (índice), `email` (índice), `text_version` (unsignedSmallInteger), `locale` (string 5), `action` (string 10), `created_at` (índice).
+  - Tabela `cart_reminder_consents`: `id`, `cart_id` (índice), `email` (índice), `text_version` (unsignedSmallInteger), `locale` (string 5), `action` (string 10), `verified` (boolean, falso por omissão), `created_at` (índice).
   - Tabela `reminder_opt_outs`: `id`, `email_hash` (string 64, único), `created_at`.
   - `CartReminderConsent`, com `MassPrunable`, `RETENTION_DAYS = 1095`, `ACTION_GRANTED = 'granted'`, `ACTION_WITHDRAWN = 'withdrawn'`, `TEXT_VERSION = 1` e `UPDATED_AT = null`.
   - `ReminderOptOut::blocks(string $email): bool`, `ReminderOptOut::add(string $email): void`, `ReminderOptOut::lift(string $email): void` e `ReminderOptOut::addedAt(string $email): ?CarbonImmutable`. Guarda só o `Suppressions::hash` do email.
   - `Cart::reminderConsent(): BelongsTo` (para `CartReminderConsent`, pela `reminder_consent_id`), com `email_at` em `datetime`.
   - `CartEmail::EMAIL_DAYS = 30`, `CartEmail::PER_CART = 5`.
-  - `CartEmail::remember(Cart $cart, string $email, bool $wantsReminder, string $locale): bool`. Devolve `false` quando não gravou (passou o teto).
+  - `CartEmail::remember(Cart $cart, string $email, bool $wantsReminder, string $locale, bool $verified = false): bool`. Devolve `false` quando não gravou (passou o teto). `$verified` é verdadeiro só quando quem chama é um cliente com sessão e o email é o da conta; fica gravado na linha `granted`.
   - `CartEmail::consentFor(Cart $cart, string $email): ?CartReminderConsent`. Devolve o consentimento em vigor se o email bater certo com o do carrinho.
   - `CartEmail::refuse(Cart $cart, string $email, string $locale): void`. Grava uma linha `withdrawn` (a recusa do modo `opt_out`), uma vez por carrinho e email.
   - `CartEmail::refused(Cart $cart, string $email): bool`. Diz se há uma linha `withdrawn` deste carrinho e deste email sem um `granted` posterior.
@@ -126,7 +126,8 @@
   - `test_repetir_o_mesmo_estado_nao_duplica_linhas`: `true` duas vezes dá uma só linha.
   - `test_refuse_grava_a_recusa_uma_vez`: duas chamadas a `refuse` dão uma linha `withdrawn` e `refused()` verdadeiro; um `remember(..., true, ...)` depois dá `refused()` falso.
   - `test_o_sexto_email_diferente_nao_grava`: 5 emails diferentes dão `true`; o 6.º dá `false` e `carts.email` fica com o 5.º.
-  - `test_marcar_levanta_o_nao_quero_mais_lembretes`: com `ReminderOptOut::add('a@x.pt')`, `remember(..., true, ...)` deixa `ReminderOptOut::blocks('a@x.pt') === false`.
+  - `test_marcar_sem_email_provado_nao_levanta_o_bloqueio`: com `ReminderOptOut::add('a@x.pt')`, `remember(..., true, 'pt')` deixa `ReminderOptOut::blocks('a@x.pt') === true`.
+  - `test_marcar_com_email_provado_levanta_o_bloqueio`: o mesmo com `$verified = true` deixa `blocks` falso e a linha `granted` com `verified = true`.
   - `test_o_funil_conta_uma_vez_por_carrinho`: duas chamadas dão `site_daily_counts` metric `email` = 1.
   - `test_a_equipa_nao_grava`: com `actingAs($staff, 'web')`, devolve `false` e `carts.email` fica nulo.
   - `test_expire_limpa_email_aos_30_dias`: com `email_at` de há 31 dias, `expire()` devolve 1; `email`, `email_at` e `reminder_consent_id` ficam nulos e as linhas de prova ficam.
@@ -139,7 +140,7 @@
     - grava só se `email_at` estava nulo, ou se o email mudou;
     - chama `DailyCounter::bumpFunnel(DailyCounter::EMAIL)` só quando `email_at` era nulo;
     - grava `withdrawn` no consentimento anterior quando o email muda ou a caixa é desmarcada;
-    - grava `granted` e chama `ReminderOptOut::lift` quando a caixa é marcada e o consentimento em vigor não é deste email.
+    - grava `granted` quando a caixa é marcada e o consentimento em vigor não é deste email, e chama `ReminderOptOut::lift` **só** com `$verified`.
 - [ ] **Step 4:** Correr `CartEmailTest`: PASS. Depois `phpstan`.
 - [ ] **Step 5:** Commit `feat: email e consentimento do lembrete no carrinho`.
 
@@ -186,6 +187,7 @@
 - [ ] **Step 2:** Correr: FAIL.
 - [ ] **Step 3: Implementar.** No `email()`:
   - ignorar o pedido se o utilizador `web` for da equipa (303 sem gravar);
+  - com sessão de cliente, chamar `remember(..., verified: true)` com o email da conta; sem sessão, `verified` fica falso;
   - com código, chamar `probes->allow` antes e, se recusar, não gravar;
   - gravar `checkout.email_cart` na sessão só se gravou;
   - fazer `Inertia::flash('cart', CartPresenter::make($cart, $saved ? $email : null))` e `back()`.
@@ -256,7 +258,7 @@
   - `EmailFamily::REMINDER`.
   - `ReminderPermission::allows(string $email, ?AutomationRun $run): bool`. É verdadeiro quando:
     - não há `ReminderOptOut::blocks($email)`;
-    - e há uma de duas coisas: (a) o sujeito da corrida (um carrinho, ou o carrinho de um checkout) tem `consentFor($cart, $email)` e, se o email foi apagado (`Suppressions::erasedAt`), o consentimento é posterior a isso; ou (b) o interruptor está ligado, não há `erasure`, e `CartEmail::refused($cart, $email)` é falso.
+    - e há uma de duas coisas: (a) o sujeito da corrida (um carrinho, ou o carrinho de um checkout) tem `consentFor($cart, $email)` e, se o email foi apagado (`Suppressions::erasedAt`), o consentimento é `verified` e posterior a isso; ou (b) o interruptor está ligado, não há `erasure`, e `CartEmail::refused($cart, $email)` é falso.
   - `Suppressions::erasedAt(string $email): ?CarbonImmutable`.
   - Na `blocking(REMINDER)` entram `hard_bounce`, `complaint` e `manual`, mas não `erasure`, que fica com a `ReminderPermission`.
   - `GateDecision::REASON_NO_CONSENT`, já existente, quando a `ReminderPermission` recusa.
@@ -272,7 +274,7 @@
     - `test_reminder_bloqueado_por_nao_quero_mais_lembretes`;
     - `test_reminder_com_interruptor_e_sem_recusa_sai`;
     - `test_reminder_com_interruptor_e_recusa_salta`;
-    - `test_reminder_apagado_volta_so_com_consentimento_posterior`.
+    - `test_reminder_apagado_volta_so_com_consentimento_provado_posterior` (um posterior sem `verified` continua a saltar).
   - **SuppressionsTest:** acrescentar `EmailFamily::REMINDER => $reason !== EmailSuppression::REASON_ERASURE` ao `match` do teste que percorre as famílias.
   - **ReminderOptOutTest:**
     - `test_o_link_assinado_mostra_a_pagina`;

@@ -239,12 +239,15 @@ aceite o tema.
   continuam a chegar.
 - Grava-se numa tabela própria, ou numa razão de supressão nova limitada aos
   lembretes, à escolha do construtor.
-- **Uma caixa marcada mais tarde levanta o bloqueio:** é a vontade mais
-  recente e explícita da pessoa. Com o interruptor ligado (caso 6) não há
-  caixa marcada, e por isso o bloqueio fica.
-- Também se levanta com o consentimento novo uma supressão `erasure` ("apagar
-  contacto"), mas só para esse lembrete. É o que a reinscrição na newsletter
-  já faz.
+- **Só uma caixa marcada com o email provado levanta o bloqueio**, ou seja,
+  por um cliente com sessão iniciada cujo email da conta é esse. Uma caixa
+  marcada por um visitante não prova que o email é dele: quem escrevesse o
+  email de outra pessoa desfazia a recusa dela. Por isso, sem sessão, o
+  bloqueio ganha à caixa. Com o interruptor ligado (caso 6) o bloqueio também
+  fica. (Corrigido a 2026-12-16, depois de uma revisão de segurança.)
+- Pela mesma razão, uma supressão `erasure` ("apagar contacto") só deixa sair
+  um lembrete com um consentimento provado (`verified`) posterior ao
+  apagamento.
 
 **O pagamento abandonado** (`AbandonedPaymentAutomation`) aceita o mesmo
 consentimento: o `checkouts.cart_id` leva ao carrinho e ao
