@@ -30,6 +30,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $token
  * @property int|null $user_id
  * @property string|null $promo_code
+ * @property string|null $email O email do passo 1 do checkout (CartEmail); sai ao fim de CartEmail::EMAIL_DAYS
+ * @property CarbonImmutable|null $email_at
+ * @property int|null $reminder_consent_id O consentimento em vigor para o lembrete (sem chave estrangeira)
  * @property array{link_id?: mixed, clicked_at?: mixed}|null $attribution
  * @property int|null $gift_variant_id O brinde que o cliente escolheu (so vale se estiver no escalao atingido: App\Gifts\GiftResolver)
  * @property array<string, string>|null $gift_personalization
@@ -53,7 +56,14 @@ class Cart extends Model
             'attribution' => 'array',
             'gift_variant_id' => 'integer',
             'gift_personalization' => 'array',
+            'email_at' => 'immutable_datetime',
         ];
+    }
+
+    /** @return BelongsTo<CartReminderConsent, $this> */
+    public function reminderConsent(): BelongsTo
+    {
+        return $this->belongsTo(CartReminderConsent::class, 'reminder_consent_id');
     }
 
     /** @return BelongsTo<User, $this> */
