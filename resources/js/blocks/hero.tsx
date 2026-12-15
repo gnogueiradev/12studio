@@ -13,8 +13,17 @@ type Data = {
     image: ResponsiveImageData | null;
 };
 
-const RISE_IN =
-    'ease-[cubic-bezier(0.2,0.7,0.2,1)] fill-mode-both motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 duration-700';
+// A entrada sobe e aparece só com opacity e transform (animate-rise-in, em
+// app.css): o `enter` do tw-animate-css leva também um `filter: blur()`, e um
+// filtro tira a animação do compositor (PageSpeed: "animações não
+// compostas"), no bloco que costuma ser o LCP da página.
+const RISE_IN = 'motion-safe:animate-rise-in';
+
+// A imagem do hero partido ocupa meia secção. Numa secção contida, a largura
+// para nos 1152px (max-w-6xl): a meia coluna fica nos 528px e, sem o teto, um
+// ecrã largo pedia a versão de 1024px de uma imagem que se vê com metade.
+const SPLIT_SIZES = '(min-width: 768px) 50vw, 100vw';
+const SPLIT_SIZES_CONTAINED = `(min-width: 1184px) 528px, ${SPLIT_SIZES}`;
 
 export function HeroBlock({
     block,
@@ -92,13 +101,16 @@ export function HeroBlock({
                     <div
                         className={cn(
                             'aspect-[4/5] overflow-hidden rounded-xl bg-muted @blk-md:aspect-square',
-                            RISE_IN,
-                            'delay-150',
+                            'motion-safe:animate-rise-in-late',
                         )}
                     >
                         <ResponsiveImage
                             image={data.image}
-                            sizes="(min-width: 768px) 50vw, 100vw"
+                            sizes={
+                                !nested && block.style.width === 'contained'
+                                    ? SPLIT_SIZES_CONTAINED
+                                    : SPLIT_SIZES
+                            }
                             priority={first}
                             className="size-full object-cover"
                         />

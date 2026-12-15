@@ -2,13 +2,19 @@ import { createInertiaApp } from '@inertiajs/react';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
-import AdminSettingsLayout from '@/layouts/admin-settings-layout';
-import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import EditorLayout from '@/layouts/editor-layout';
-import SettingsLayout from '@/layouts/settings/layout';
 import StoreLayout from '@/layouts/store-layout';
+import { lazyLayout } from '@/lib/lazy-layout';
 import { initializeCurrency } from '@/lib/money';
+
+// Os layouts do backoffice vêm à parte (lib/lazy-layout.tsx): sem isto, o
+// app.js da montra levava a sidebar e as Definições a quem só vem comprar.
+const AppLayout = lazyLayout(() => import('@/layouts/app-layout'));
+const SettingsLayout = lazyLayout(() => import('@/layouts/settings/layout'));
+const AdminSettingsLayout = lazyLayout(
+    () => import('@/layouts/admin-settings-layout'),
+);
 
 // O que o callback do título devolve entra como HTML num `<title>`, tanto no
 // SSR como no browser (o Inertia monta o head por innerHTML). O título da

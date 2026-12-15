@@ -9,6 +9,7 @@ import {
     LanguageSwitcher,
 } from '@/components/store/language-switcher';
 import { MenuLink } from '@/components/store/menu-link';
+import { ResponsiveImage } from '@/components/store/responsive-image';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -21,7 +22,7 @@ import {
 } from '@/components/ui/sheet';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { home } from '@/routes';
-import type { MenuItem } from '@/types/store';
+import type { MenuItem, ResponsiveImageData } from '@/types/store';
 
 /** O link do menu em que se está: o caminho atual começa por ele. */
 function isCurrent(item: MenuItem, url: string): boolean {
@@ -40,7 +41,7 @@ export function StoreHeader({
 }: {
     items: MenuItem[];
     /** O logotipo do tema; sem ele, o símbolo e o nome da loja. */
-    logo?: string | null;
+    logo?: ResponsiveImageData | null;
 }) {
     const { brand, storefront } = usePage().props;
     const { url } = usePage();
@@ -73,9 +74,13 @@ export function StoreHeader({
                     className="flex shrink-0 items-center gap-2.5 rounded-md text-lg font-semibold tracking-tight"
                 >
                     {logo ? (
-                        <img
-                            src={logo}
-                            alt={brand.name}
+                        // 32px de altura e no máximo 160px de largura
+                        // (max-w-40): o `sizes` fica nos 160px e o browser
+                        // escolhe a versão de 320px, não o original.
+                        <ResponsiveImage
+                            image={{ ...logo, alt: brand.name }}
+                            sizes="160px"
+                            loading="eager"
                             className="h-8 w-auto max-w-40 object-contain"
                         />
                     ) : (

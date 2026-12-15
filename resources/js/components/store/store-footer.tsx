@@ -4,6 +4,7 @@ import { CookieSettingsButton } from '@/components/store/cookie-consent';
 import { LanguageLinks } from '@/components/store/language-switcher';
 import { MenuLink } from '@/components/store/menu-link';
 import { NewsletterSignupForm } from '@/components/store/newsletter-signup-form';
+import { ResponsiveImage } from '@/components/store/responsive-image';
 import { SocialIcon } from '@/components/store/social-icon';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { home } from '@/routes';
@@ -33,10 +34,9 @@ export function StoreFooter({ storefront }: { storefront: Storefront }) {
                     >
                         {/* O mesmo logotipo do header (o do tema); sem ele, o símbolo e o nome. */}
                         {storefront.logo ? (
-                            <img
-                                src={storefront.logo}
-                                alt={brand.name}
-                                loading="lazy"
+                            <ResponsiveImage
+                                image={{ ...storefront.logo, alt: brand.name }}
+                                sizes="160px"
                                 className="h-8 w-auto max-w-40 object-contain"
                             />
                         ) : (

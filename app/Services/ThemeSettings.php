@@ -184,6 +184,27 @@ class ThemeSettings
     }
 
     /**
+     * O logotipo para o cabecalho e o rodape da montra, com as versoes WebP
+     * reduzidas. Aparece com 32px de altura, e o original carregado no tema
+     * pode ter milhares de pixeis: o de producao tinha 2172x724 e 477 KB, o
+     * maior ficheiro da pagina inicial no PageSpeed. A versao de 320px pesa
+     * uns 9 KB. As medidas do original vao no `width`/`height` e reservam o
+     * espaco, para o cabecalho nao saltar quando a imagem chega.
+     *
+     * @return array{src: string, srcset: string|null, width: int|null, height: int|null, alt: string}|null
+     */
+    public function logoImage(): ?array
+    {
+        $id = $this->values()['logo'];
+
+        if ($id === null) {
+            return null;
+        }
+
+        return Media::query()->find($id)?->responsive();
+    }
+
+    /**
      * O logotipo para o cabecalho dos emails, ou null (fica o nome em texto).
      * So PNG e JPG — o Outlook do computador nao mostra webp, e uma imagem
      * partida e pior do que o nome. O URL e absoluto: o disco `public` da-os

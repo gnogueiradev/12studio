@@ -56,7 +56,7 @@ class ShareStorefront
             'contact' => $this->contact(),
             'social' => $this->social(),
             'categories' => $this->categories(),
-            'logo' => app(ThemeSettings::class)->logoUrl(),
+            'logo' => app(ThemeSettings::class)->logoImage(),
             'announcement' => $this->store->announcement(),
             // Se este visitante pode comprar (o interruptor das compras) e
             // quantas pecas tem no carrinho: o cabecalho so mostra o carrinho

@@ -86,6 +86,38 @@ class BrandSettingsTest extends TestCase
             ->where('brand.logo', '/storage/media/x.png'));
     }
 
+    public function test_storefront_logo_carries_the_reduced_versions(): void
+    {
+        // O cabecalho da montra mostra o logotipo com 32px de altura: vai o
+        // srcset das versoes WebP, nao so o original (o de producao tinha
+        // 477 KB, o maior ficheiro da pagina inicial no PageSpeed).
+        $media = Media::factory()->create([
+            'path' => 'media/x.png',
+            'mime' => 'image/png',
+            'width' => 2172,
+            'height' => 724,
+            'variants' => ['webp' => [320 => 'media/variants/x-320.webp', 640 => 'media/variants/x-640.webp'], 'og' => 'media/variants/x-og.jpg'],
+        ]);
+        app(SettingService::class)->set(ThemeSettings::KEY, ['logo' => $media->id]);
+        config(['access.store_open' => true]);
+
+        $this->get('/entrar')->assertInertia(fn (Assert $page) => $page
+            ->where('storefront.logo.src', '/storage/media/x.png')
+            ->where('storefront.logo.srcset', '/storage/media/variants/x-320.webp 320w, /storage/media/variants/x-640.webp 640w')
+            ->where('storefront.logo.width', 2172)
+            ->where('storefront.logo.height', 724)
+            ->etc());
+    }
+
+    public function test_storefront_logo_is_null_without_one(): void
+    {
+        config(['access.store_open' => true]);
+
+        $this->get('/entrar')->assertInertia(fn (Assert $page) => $page
+            ->where('storefront.logo', null)
+            ->etc());
+    }
+
     public function test_shared_brand_logo_is_null_when_its_media_is_gone(): void
     {
         app(SettingService::class)->set(ThemeSettings::KEY, ['logo' => 999]);

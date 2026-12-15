@@ -48,8 +48,11 @@ export type Storefront = {
     };
     social: SocialLink[];
     categories: { label: string; href: string }[];
-    /** O logotipo do tema, ou null (fica o nome da loja). */
-    logo: string | null;
+    /**
+     * O logotipo do tema com as versões WebP reduzidas, ou null (fica o nome
+     * da loja). O `alt` vem vazio: quem o desenha põe o nome da loja.
+     */
+    logo: ResponsiveImageData | null;
     /** A faixa de aviso do topo, ou null quando está desligada. */
     announcement: Announcement | null;
     /** A hora a que a página abriu, encriptada (anti-spam das conversas). */
