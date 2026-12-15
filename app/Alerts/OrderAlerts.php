@@ -69,6 +69,21 @@ class OrderAlerts
         });
     }
 
+    /**
+     * O cliente pagou os portes de uma proposta: a entrega em mao passou a
+     * envio por CTT e a encomenda segue como as outras. Sem dados do cliente.
+     */
+    public function shippingSwitchPaid(Order $order): void
+    {
+        $this->guard(function () use ($order): void {
+            $message = DiscordMessage::make("💶 Portes pagos — {$order->order_number}, segue por CTT", DiscordMessage::SUCCESS)
+                ->field('Total', $this->money($order->total_cents))
+                ->field('Portes', $this->money($order->shipping_cents));
+
+            $this->send(AlertChannel::ORDERS, $message, $order);
+        });
+    }
+
     public function adjusted(Order $order, int $previousTotal, ?User $by): void
     {
         $this->guard(function () use ($order, $previousTotal, $by): void {

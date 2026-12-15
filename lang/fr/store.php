@@ -721,4 +721,18 @@ return [
             ],
         ],
     ],
+    'shipping_switch' => [
+        'title' => 'Recevoir la commande par CTT',
+        'heading' => 'Commande :number',
+        'explanation' => 'Nous n\'avons pas réussi à convenir de la remise en main propre de la commande :number. Si vous préférez, nous l\'envoyons par CTT : il suffit de payer les frais de port, :amount.',
+        'button' => 'Payer :amount et la recevoir par CTT',
+        'secure' => 'Le paiement se fait sur la page sécurisée de Stripe.',
+        'confirming' => 'Merci ! Nous confirmons le paiement — cette page se met à jour dès qu\'il arrive.',
+        'paid' => 'C\'est fait : les frais de port sont payés. Nous enverrons la commande :number par CTT et nous vous prévenons dès son expédition.',
+        'unavailable' => 'Cette proposition n\'est plus disponible. Si vous avez des questions, répondez à notre email.',
+        'error' => 'Impossible d\'ouvrir le paiement. Réessayez dans un instant.',
+        'awaiting' => 'En attente de votre choix',
+        'account_text' => 'Nous n\'avons pas réussi à convenir de la remise en main propre. Vous pouvez recevoir la commande par CTT en payant :amount de frais de port.',
+        'account_button' => 'La recevoir par CTT',
+    ],
 ];

@@ -15,6 +15,7 @@ use App\Newsletter\Subscriptions;
 use App\Shop\CartCookie;
 use App\Shop\CartService;
 use App\Shop\Reorder;
+use App\Shop\ShippingSwitchOffers;
 use App\Store\Seo;
 use App\Store\VerifiedReviews;
 use App\Support\LocalizedUrl;
@@ -41,6 +42,7 @@ class CustomerAccountController extends Controller
         private CartService $carts,
         private Reorder $reorder,
         private Subscriptions $newsletter,
+        private ShippingSwitchOffers $shippingOffers,
     ) {}
 
     public function show(Request $request): Response
@@ -93,6 +95,7 @@ class CustomerAccountController extends Controller
                 'delivery' => $order->isHandDelivery() ? 'hand' : 'post',
                 'contactPreference' => $order->isHandDelivery() ? $order->contact_preference : null,
                 'tracking' => $this->tracking($order),
+                'shippingOffer' => $this->shippingOffer($order),
                 'lines' => $order->items->map(fn (OrderItem $item): array => [
                     'name' => $item->product_name,
                     'label' => $item->variant_label,
@@ -233,6 +236,23 @@ class CustomerAccountController extends Controller
 
         return $this->private(redirect(LocalizedUrl::path('/carrinho'))
             ->withCookie(CartCookie::make($request, $cart)));
+    }
+
+    /**
+     * A proposta de envio por CTT em aberto: o botao da conta leva ao link de
+     * pagamento dos portes. Nada se mostra numa encomenda ja fechada.
+     *
+     * @return array{url: string, amountCents: int}|null
+     */
+    private function shippingOffer(Order $order): ?array
+    {
+        if (in_array($order->status, ['delivered', 'cancelled', 'refunded'], true) || ! $order->isHandDelivery()) {
+            return null;
+        }
+
+        $offer = $order->openShippingSwitchOffer();
+
+        return $offer === null ? null : ['url' => $this->shippingOffers->url($offer), 'amountCents' => $offer->amount_cents];
     }
 
     private function user(): User

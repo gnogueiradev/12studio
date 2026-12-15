@@ -5,6 +5,7 @@ namespace App\Stripe;
 use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\PromoCode;
+use App\Models\ShippingSwitchOffer;
 use App\Stripe\StripeCatalog as Catalog;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -115,6 +116,85 @@ class StripeCheckout
         $session = $this->stripe->post('checkout/sessions', $this->payload($order, $returnUrl));
 
         $order->forceFill(['stripe_session_id' => (string) $session['id']])->save();
+
+        return (string) $session['url'];
+    }
+
+    /**
+     * O tranco de quem abre uma sessao para os portes de uma proposta.
+     */
+    public static function shippingSwitchLockKey(ShippingSwitchOffer $offer): string
+    {
+        return "stripe-checkout:portes-{$offer->getKey()}";
+    }
+
+    /**
+     * Quando os portes de uma proposta se podem pagar: ainda em aberto, e a
+     * encomenda ainda em entrega em mao e por fechar.
+     */
+    public static function shippingSwitchPayable(ShippingSwitchOffer $offer): bool
+    {
+        $order = $offer->order;
+
+        return $offer->isOpen()
+            && $order->isHandDelivery()
+            && ! in_array($order->status, ['delivered', 'cancelled', 'refunded'], true);
+    }
+
+    /**
+     * A sessao para pagar os portes de uma proposta, ou PROCESSING quando a
+     * anterior ja foi submetida. Como o start(): uma sessao viva por
+     * proposta, a anterior expira-se antes de abrir outra. O valor e sempre o
+     * da proposta (Charge::fromShippingSwitchOffer).
+     *
+     * A chave de idempotencia muda de cada vez que e preciso uma sessao nova
+     * (vem da sessao anterior): repetir o pedido depois de uma resposta
+     * perdida devolve a mesma sessao em vez de abrir outra.
+     */
+    public function startForShippingSwitch(ShippingSwitchOffer $offer, string $returnUrl): string
+    {
+        $lock = Cache::lock(self::shippingSwitchLockKey($offer), self::LOCK_SECONDS);
+
+        if (! $lock->get()) {
+            throw new StripeException('Já está a ser aberto um pagamento para esta proposta.');
+        }
+
+        try {
+            return $this->startShippingSwitchLocked($offer->refresh(), $returnUrl);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function startShippingSwitchLocked(ShippingSwitchOffer $offer, string $returnUrl): string
+    {
+        if (! self::shippingSwitchPayable($offer->loadMissing('order'))) {
+            throw new StripeException('Esta proposta de portes já não está por pagar.');
+        }
+
+        $previousId = $offer->stripe_session_id;
+
+        if ($previousId !== null) {
+            $previous = $this->stripe->get("checkout/sessions/{$previousId}");
+
+            if (($previous['status'] ?? null) === 'complete') {
+                return self::PROCESSING;
+            }
+
+            if (($previous['status'] ?? null) === 'open') {
+                $this->stripe->post("checkout/sessions/{$previousId}/expire");
+            }
+        }
+
+        $payload = $this->sessionPayload(Charge::fromShippingSwitchOffer($offer, $returnUrl));
+
+        $session = $this->stripe->post(
+            'checkout/sessions',
+            $payload,
+            "portes-{$offer->getKey()}-session-".($previousId === null ? '1' : substr(sha1($previousId), 0, 12)),
+        );
+
+        $offer->forceFill(['stripe_session_id' => (string) $session['id']])->save();
 
         return (string) $session['url'];
     }

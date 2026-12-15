@@ -5,6 +5,7 @@ namespace App\Stripe;
 use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\ShippingSwitchOffer;
 use App\Models\Variant;
 use Illuminate\Support\Str;
 
@@ -96,6 +97,37 @@ final readonly class Charge
             totalCents: $order->total_cents,
             successUrl: $returnUrl.'?pago=1',
             cancelUrl: $returnUrl,
+        );
+    }
+
+    /**
+     * Os portes CTT de uma proposta de envio: cobra-se o valor congelado na
+     * proposta (amount_cents), numa unica linha, e nunca o da configuracao de
+     * hoje. Sem Multibanco: a referencia demora dias e a encomenda estava
+     * parada a espera.
+     */
+    public static function fromShippingSwitchOffer(ShippingSwitchOffer $offer, string $returnUrl): self
+    {
+        $order = $offer->order;
+
+        return new self(
+            reference: 'portes-'.$offer->getKey(),
+            metadata: ['shipping_switch_offer_id' => (string) $offer->getKey()],
+            label: "proposta de portes {$offer->getKey()} da encomenda {$order->order_number}",
+            summary: "Portes de envio por CTT da encomenda {$order->order_number}.",
+            currency: $order->currency,
+            email: $order->email,
+            lines: [],
+            shippingCents: 0,
+            shippingName: null,
+            extraCents: $offer->amount_cents,
+            extraName: "Portes CTT — encomenda {$order->order_number}",
+            couponCents: 0,
+            couponName: null,
+            totalCents: $offer->amount_cents,
+            successUrl: $returnUrl.'?pago=1',
+            cancelUrl: $returnUrl,
+            multibanco: false,
         );
     }
 

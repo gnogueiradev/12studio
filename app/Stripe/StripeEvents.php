@@ -2,11 +2,13 @@
 
 namespace App\Stripe;
 
+use App\Alerts\OrderAlerts;
 use App\Email\Locale\MailLocale;
 use App\Mail\OrderConfirmationMail;
 use App\Mail\OrderPaymentReceivedMail;
 use App\Models\Checkout;
 use App\Models\Order;
+use App\Models\ShippingSwitchOffer;
 use App\Services\OrderService;
 use App\Shop\CheckoutCompletion;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +26,10 @@ use Throwable;
  *   checkout.session.async_payment_failed      nao foi → nota, o link volta a servir e,
  *                                         passada a folga, a encomenda cancela-se
  *   charge.refunded                       reembolso total ou parcial
+ *
+ * Os portes de uma proposta de envio por CTT (client_reference_id
+ * "portes-{id}") tem o seu caminho: pago, passa a encomenda de entrega em mao
+ * para CTT uma so vez; fora de tempo, so deixa uma nota (shippingSwitchPaid).
  *
  * Uma compra da loja ainda nao tem encomenda quando o cliente paga: nasce no
  * primeiro destes avisos, do retrato do `checkout` (CheckoutCompletion), e
@@ -43,6 +49,7 @@ class StripeEvents
         private StripeClient $stripe,
         private CheckoutCompletion $completion,
         private MultibancoReference $multibanco,
+        private OrderAlerts $alerts,
     ) {}
 
     /**
@@ -70,6 +77,11 @@ class StripeEvents
      */
     private function sessionCompleted(array $session): void
     {
+        // Os portes so contam pagos; sem Multibanco nao ha referencia por pagar.
+        if ($this->shippingSwitchOfferId($session) !== null && ($session['payment_status'] ?? null) !== 'paid') {
+            return;
+        }
+
         if (($session['payment_status'] ?? null) === 'paid') {
             $this->sessionPaid($session);
 
@@ -116,6 +128,14 @@ class StripeEvents
      */
     private function sessionPaid(array $session, bool $late = false): void
     {
+        $offerId = $this->shippingSwitchOfferId($session);
+
+        if ($offerId !== null) {
+            $this->shippingSwitchPaid($offerId, $session);
+
+            return;
+        }
+
         $order = $this->orderOf($session);
 
         if ($order === null) {
@@ -271,8 +291,14 @@ class StripeEvents
 
         $order = Order::query()->where('stripe_payment_intent_id', $intent)->first();
 
+        if ($order === null) {
+            $this->shippingSwitchRefunded($intent, $charge);
+
+            return;
+        }
+
         // O Stripe pode entregar um reembolso parcial depois do reembolso total.
-        if ($order === null || $order->payment_status === 'refunded') {
+        if ($order->payment_status === 'refunded') {
             return;
         }
 
@@ -290,6 +316,163 @@ class StripeEvents
             // Stripe repetia-o durante tres dias.
             $this->orders->notePayment($order, $note.' A encomenda fica no estado em que estava.');
         }
+    }
+
+    /**
+     * O cliente pagou os portes de uma proposta. Tudo debaixo do tranco da
+     * proposta e da encomenda, e a regra volta a ver-se la dentro: dois avisos
+     * (o `completed` e o `async_payment_succeeded`, ou o mesmo entregue duas
+     * vezes) mudam a encomenda uma so vez. Cobra-se e regista-se sempre o valor
+     * da proposta, nunca o que o aviso diz.
+     *
+     * Fora de tempo (proposta retirada ou ja paga por outra sessao, encomenda
+     * entregue, cancelada, reembolsada ou ja nao em mao) o dinheiro esta no
+     * Stripe e a encomenda fica como estava: so uma nota para o dono
+     * reembolsar.
+     *
+     * @param  array<string, mixed>  $session
+     */
+    private function shippingSwitchPaid(int $offerId, array $session): void
+    {
+        $sessionId = $this->string($session['id'] ?? null);
+        $intent = $this->string($session['payment_intent'] ?? null);
+        $paid = (int) ($session['amount_total'] ?? 0);
+        $switched = null;
+
+        DB::transaction(function () use ($offerId, $sessionId, $intent, $paid, &$switched): void {
+            $offer = ShippingSwitchOffer::query()->whereKey($offerId)->lockForUpdate()->first();
+
+            if ($offer === null) {
+                report(new RuntimeException("Stripe: pagamento de portes da proposta {$offerId}, que não existe. Nada foi alterado."));
+
+                return;
+            }
+
+            $order = Order::query()->whereKey($offer->order_id)->lockForUpdate()->firstOrFail();
+
+            // O mesmo pagamento outra vez: nada a fazer, nem sequer uma nota.
+            if ($offer->status === ShippingSwitchOffer::PAID
+                && (($sessionId !== null && $offer->stripe_session_id === $sessionId)
+                    || ($intent !== null && $offer->stripe_payment_intent_id === $intent))) {
+                return;
+            }
+
+            $open = $offer->status === ShippingSwitchOffer::OFFERED
+                && $order->isHandDelivery()
+                && ! in_array($order->status, ['delivered', 'cancelled', 'refunded'], true);
+
+            if (! $open) {
+                // Um pagamento fora de tempo ja avisado (a mesma sessao, o
+                // mesmo aviso por outro caminho) nao repete a nota.
+                if ($intent !== null && $offer->stripe_payment_intent_id === $intent) {
+                    return;
+                }
+
+                // Guarda-se o pagamento na proposta (sem mudar o estado dela)
+                // para um reembolso depois ficar ligado a esta encomenda.
+                if ($offer->stripe_payment_intent_id === null) {
+                    $offer->forceFill(['stripe_payment_intent_id' => $intent])->save();
+                }
+
+                $note = sprintf(
+                    'Atenção: chegou o pagamento dos portes (%s, %s) a uma proposta que já não estava em aberto. Confirma no Dashboard e reembolsa.',
+                    $this->euros($paid),
+                    $intent ?? 'sem referência',
+                );
+
+                $this->orders->notePayment($order, $note);
+                Log::warning($note, ['order' => $order->order_number]);
+
+                return;
+            }
+
+            $offer->forceFill([
+                'status' => ShippingSwitchOffer::PAID,
+                'paid_at' => now(),
+                'stripe_session_id' => $sessionId ?? $offer->stripe_session_id,
+                'stripe_payment_intent_id' => $intent,
+            ])->save();
+
+            // Os portes entram no total e a encomenda passa a seguir como
+            // qualquer outra por CTT (o `payment_intent` da encomenda, o da
+            // compra, nao se toca). O valor e sempre o da proposta.
+            $order->forceFill([
+                'delivery_method' => Order::DELIVERY_POST,
+                'shipping_cents' => $order->shipping_cents + $offer->amount_cents,
+                'total_cents' => $order->total_cents + $offer->amount_cents,
+                'shipping_method_name' => 'CTT',
+            ])->save();
+
+            $note = sprintf('Portes CTT pagos pelo cliente (%s).', $this->euros($offer->amount_cents));
+
+            if ($paid !== $offer->amount_cents) {
+                $note .= sprintf(' Atenção: foram pagos %s e a proposta era de %s.', $this->euros($paid), $this->euros($offer->amount_cents));
+
+                Log::channel('api')->warning('Valor pago no Stripe diferente do da proposta de portes.', [
+                    'order_id' => $order->getKey(),
+                    'offer_id' => $offer->getKey(),
+                    'amount_total' => $paid,
+                    'amount_cents' => $offer->amount_cents,
+                ]);
+            }
+
+            $this->orders->notePayment($order, $note);
+
+            $switched = $order;
+        });
+
+        // O aviso no Discord so depois do commit, e so se a encomenda mudou.
+        if ($switched instanceof Order) {
+            $order = $switched;
+
+            DB::afterCommit(fn () => $this->alerts->shippingSwitchPaid($order));
+        }
+    }
+
+    /**
+     * Reembolsaram os portes no Stripe: so uma nota na encomenda. A encomenda
+     * continua paga (o reembolso e de outro pagamento) e a proposta fica como
+     * estava.
+     *
+     * @param  array<string, mixed>  $charge
+     */
+    private function shippingSwitchRefunded(string $intent, array $charge): void
+    {
+        $offer = ShippingSwitchOffer::query()->where('stripe_payment_intent_id', $intent)->first();
+
+        if ($offer === null) {
+            return;
+        }
+
+        $order = $offer->order;
+
+        if ($order === null) {
+            return;
+        }
+
+        $this->orders->notePayment($order, sprintf(
+            'Portes reembolsados no Stripe: %s.',
+            $this->euros((int) ($charge['amount_refunded'] ?? 0)),
+        ));
+    }
+
+    /**
+     * O id da proposta de portes de uma sessao, so quando a referencia e a
+     * metadata batem certo — como o `checkoutId`.
+     *
+     * @param  array<string, mixed>  $session
+     */
+    private function shippingSwitchOfferId(array $session): ?int
+    {
+        $reference = $this->string($session['client_reference_id'] ?? null);
+        $metadata = $session['metadata'] ?? [];
+        $id = is_array($metadata) ? ($metadata['shipping_switch_offer_id'] ?? null) : null;
+
+        if (! is_string($id) || ! ctype_digit($id) || $reference !== 'portes-'.$id) {
+            return null;
+        }
+
+        return (int) $id;
     }
 
     /**

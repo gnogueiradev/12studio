@@ -730,4 +730,18 @@ return [
             ],
         ],
     ],
+    'shipping_switch' => [
+        'title' => 'Receber a encomenda pelos CTT',
+        'heading' => 'Encomenda :number',
+        'explanation' => 'Não conseguimos combinar a entrega em mão da encomenda :number. Se preferires, enviamo-la pelos CTT: só tens de pagar os portes, :amount.',
+        'button' => 'Pagar :amount e receber pelos CTT',
+        'secure' => 'O pagamento é feito na página segura do Stripe.',
+        'confirming' => 'Obrigado! Estamos a confirmar o pagamento — esta página atualiza-se quando ele chegar.',
+        'paid' => 'Pronto: os portes estão pagos. Vamos enviar a encomenda :number pelos CTT e avisamos-te quando seguir.',
+        'unavailable' => 'Esta proposta já não está disponível. Se tiveres dúvidas, responde ao nosso email.',
+        'error' => 'Não foi possível abrir o pagamento. Tenta outra vez daqui a pouco.',
+        'awaiting' => 'À espera da tua escolha',
+        'account_text' => 'Não conseguimos combinar a entrega em mão. Podes receber a encomenda pelos CTT pagando :amount de portes.',
+        'account_button' => 'Receber pelos CTT',
+    ],
 ];

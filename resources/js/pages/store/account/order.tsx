@@ -37,10 +37,16 @@ export default function AccountOrderPage({ order }: { order: AccountOrder }) {
                     <h1 className="text-2xl font-semibold tracking-tight">
                         {t('account.order_number', { number: order.number })}
                     </h1>
-                    <OrderStatus
-                        status={order.status}
-                        delivery={order.delivery}
-                    />
+                    {order.shippingOffer ? (
+                        <span className="inline-flex rounded-full border border-border px-2.5 py-0.5 text-xs font-medium">
+                            {t('shipping_switch.awaiting')}
+                        </span>
+                    ) : (
+                        <OrderStatus
+                            status={order.status}
+                            delivery={order.delivery}
+                        />
+                    )}
                 </div>
                 {order.date && (
                     <p className="-mt-6 text-sm text-muted-foreground">
@@ -48,6 +54,30 @@ export default function AccountOrderPage({ order }: { order: AccountOrder }) {
                             date: new Date(order.date).toLocaleDateString(intl),
                         })}
                     </p>
+                )}
+
+                {order.shippingOffer && (
+                    <section
+                        aria-labelledby="order-shipping-offer"
+                        className="flex flex-col gap-3 rounded-lg border border-border p-4"
+                    >
+                        <h2
+                            id="order-shipping-offer"
+                            className="text-lg font-semibold"
+                        >
+                            {t('shipping_switch.awaiting')}
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                            {t('shipping_switch.account_text', {
+                                amount: price(order.shippingOffer.amountCents),
+                            })}
+                        </p>
+                        <Button className="self-start" asChild>
+                            <a href={order.shippingOffer.url}>
+                                {t('shipping_switch.account_button')}
+                            </a>
+                        </Button>
+                    </section>
                 )}
 
                 {order.tracking && (

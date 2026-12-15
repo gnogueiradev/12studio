@@ -180,6 +180,7 @@ export type AccountOrder = {
     delivery: 'hand' | 'post';
     contactPreference: string | null;
     tracking: AccountTracking;
+    shippingOffer: { url: string; amountCents: number } | null;
     lines: {
         name: string;
         label: string | null;

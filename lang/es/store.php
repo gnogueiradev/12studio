@@ -721,4 +721,18 @@ return [
             ],
         ],
     ],
+    'shipping_switch' => [
+        'title' => 'Recibir el pedido por CTT',
+        'heading' => 'Pedido :number',
+        'explanation' => 'No hemos conseguido acordar la entrega en mano del pedido :number. Si lo prefieres, te lo enviamos por CTT: solo tienes que pagar los gastos de envío, :amount.',
+        'button' => 'Pagar :amount y recibirlo por CTT',
+        'secure' => 'El pago se hace en la página segura de Stripe.',
+        'confirming' => '¡Gracias! Estamos confirmando el pago: esta página se actualiza cuando llegue.',
+        'paid' => 'Listo: los gastos de envío están pagados. Enviaremos el pedido :number por CTT y te avisaremos cuando salga.',
+        'unavailable' => 'Esta propuesta ya no está disponible. Si tienes dudas, responde a nuestro email.',
+        'error' => 'No se ha podido abrir el pago. Inténtalo de nuevo dentro de un momento.',
+        'awaiting' => 'A la espera de tu elección',
+        'account_text' => 'No hemos conseguido acordar la entrega en mano. Puedes recibir el pedido por CTT pagando :amount de gastos de envío.',
+        'account_button' => 'Recibir por CTT',
+    ],
 ];

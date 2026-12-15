@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ShippingSwitchPaymentController;
 use App\Http\Controllers\Store\CartController;
 use App\Http\Controllers\Store\CartRecoveryController;
 use App\Http\Controllers\Store\CatalogController;
@@ -228,6 +229,17 @@ $privatePages = function (): void {
     Route::get('conversa/{token}/anexos/{attachment}', [ConversationController::class, 'attachment'])
         ->where('token', '[A-Za-z0-9]{1,64}')
         ->name('store.conversation.attachment');
+
+    // Os portes de uma proposta de envio por CTT (entrega em mao que nao se
+    // combinou): o link dos emails, com o idioma da encomenda. Fora do
+    // `store.open`, como a compra. O POST fala com o Stripe, dai o throttle.
+    Route::get('portes/{token}', [ShippingSwitchPaymentController::class, 'show'])
+        ->where('token', '[A-Za-z0-9]{64}')
+        ->name('store.shipping-switch');
+    Route::post('portes/{token}', [ShippingSwitchPaymentController::class, 'pay'])
+        ->where('token', '[A-Za-z0-9]{64}')
+        ->middleware('throttle:payment-link')
+        ->name('store.shipping-switch.pay');
 
     // Onde o Stripe devolve o cliente: quem pagou ve a sua compra mesmo que
     // a montra se desligue depois. So le.

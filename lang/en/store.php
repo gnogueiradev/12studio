@@ -721,4 +721,18 @@ return [
             ],
         ],
     ],
+    'shipping_switch' => [
+        'title' => 'Receive your order by CTT',
+        'heading' => 'Order :number',
+        'explanation' => 'We could not arrange the hand delivery of order :number. If you prefer, we will post it with CTT: you only have to pay the postage, :amount.',
+        'button' => 'Pay :amount and receive it by CTT',
+        'secure' => 'Payment is made on Stripe\'s secure page.',
+        'confirming' => 'Thank you! We are confirming the payment — this page updates when it arrives.',
+        'paid' => 'Done: the postage is paid. We will send order :number by CTT and let you know when it ships.',
+        'unavailable' => 'This offer is no longer available. If you have any questions, reply to our email.',
+        'error' => 'We could not open the payment. Please try again in a moment.',
+        'awaiting' => 'Waiting for your choice',
+        'account_text' => 'We could not arrange the hand delivery. You can receive the order by CTT by paying :amount postage.',
+        'account_button' => 'Receive it by CTT',
+    ],
 ];
