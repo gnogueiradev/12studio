@@ -1,6 +1,6 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePoll } from '@inertiajs/react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AdminTable } from '@/components/admin/admin-table';
 import type { Column } from '@/components/admin/admin-table';
 import { PageHeader } from '@/components/admin/page-header';
@@ -129,6 +129,27 @@ export default function AbandonedCarts({
     checkoutsPrunedNote,
 }: Props) {
     const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+
+    // Ao vivo: com "A decorrer" aberto, as linhas e os numeros refrescam-se
+    // sozinhos. Os outros separadores mudam devagar e ficam quietos.
+    // A pagina nao se remonta ao mudar de separador (preserveState), por isso
+    // o refresco segue o separador em vez de so o arranque.
+    const live = filters.separador === 'a-decorrer';
+    const { start, stop } = usePoll(
+        30_000,
+        { only: ['rows', 'summary', 'tabCounts'] },
+        { autoStart: false },
+    );
+
+    useEffect(() => {
+        if (live) {
+            start();
+        } else {
+            stop();
+        }
+
+        return stop;
+    }, [live, start, stop]);
 
     const toggle = (key: string) =>
         setOpen((current) => {
@@ -326,7 +347,12 @@ export default function AbandonedCarts({
                     description="Compras que ficaram a meio e o que aconteceu a seguir. A equipa não aparece."
                 />
 
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                    <StatCard
+                        label="Agora"
+                        value={String(tabCounts.running)}
+                        hint="A escolher ou a pagar neste momento."
+                    />
                     <StatCard
                         label="Abandonados"
                         value={String(summary.abandonedCount)}

@@ -27,9 +27,10 @@ use Illuminate\Support\Facades\DB;
  * - checkouts: `open`, sem encomenda e com `customer` (o `expired` quer dizer
  *   substituido, nunca abandono); de cada email fica o mais recente; a sessao
  *   dentro do prazo e "a decorrer";
- * - carrinhos: de um cliente com sessao (nunca a equipa), com linhas, parados
- *   ha `IDLE_MINUTES`, sem checkout depois da ultima mudanca, o mais recente
- *   de cada cliente, e so se o dono nao tem um checkout candidato;
+ * - carrinhos: de um cliente com sessao (nunca a equipa), com linhas, sem
+ *   checkout depois da ultima mudanca, o mais recente
+ *   de cada cliente, e so se o dono nao tem um checkout candidato; mexido
+ *   ha menos de `IDLE_MINUTES` e "a decorrer" (ao vivo), depois abandonado;
  * - carrinhos de visitantes (sem sessao de cliente ao mexer-lhes): a mesma
  *   regra, sem email; aparecem mas nao se contactam nem se recuperam;
  * - recuperado: uma encomenda paga (ou a espera do Multibanco) do mesmo email
@@ -127,9 +128,18 @@ final class AbandonedCarts
         ];
     }
 
+    /**
+     * A decorrer: um checkout com a sessao de pagamento aberta, ou um carrinho
+     * mexido ha menos de `IDLE_MINUTES` (ao vivo: a pessoa ainda esta a
+     * escolher). Parado esse tempo, o carrinho passa a abandonado.
+     */
     private static function isRunning(AbandonedRow $row, CarbonImmutable $now): bool
     {
-        return $row->source === 'checkout' && $row->expiresAt !== null && $row->expiresAt->greaterThan($now);
+        if ($row->source === 'cart') {
+            return $row->recovery === null && $row->startedAt->greaterThan($now->subMinutes(self::IDLE_MINUTES));
+        }
+
+        return $row->expiresAt !== null && $row->expiresAt->greaterThan($now);
     }
 
     /**
@@ -144,7 +154,7 @@ final class AbandonedCarts
         $staff = self::staffEmails();
 
         $checkouts = self::latestCheckouts($since, $staff);
-        $carts = self::latestCarts($since, $now, $checkouts)->concat(self::anonymousCarts($since, $now));
+        $carts = self::latestCarts($since, $checkouts)->concat(self::anonymousCarts($since));
 
         $reminders = self::reminders($checkouts, $carts);
 
@@ -344,7 +354,7 @@ final class AbandonedCarts
      * @param  array<string, Checkout>  $checkouts
      * @return Collection<int, Cart>
      */
-    private static function latestCarts(CarbonImmutable $since, CarbonImmutable $now, array $checkouts): Collection
+    private static function latestCarts(CarbonImmutable $since, array $checkouts): Collection
     {
         $owners = [];
         foreach ($checkouts as $checkout) {
@@ -359,7 +369,6 @@ final class AbandonedCarts
             ->whereNotNull('user_id')
             ->whereHas('user', fn (Builder $query) => $query->scopes('customers'))
             ->whereHas('items')
-            ->where('updated_at', '<=', $now->subMinutes(self::IDLE_MINUTES))
             ->where('updated_at', '>=', $since)
             ->whereNotExists(fn ($query) => $query->select(DB::raw(1))->from('checkouts')
                 ->whereColumn('checkouts.cart_id', 'carts.id')
@@ -384,18 +393,17 @@ final class AbandonedCarts
 
     /**
      * Os carrinhos de quem nao tinha sessao de cliente quando lhes mexeu: sem
-     * email nem dono, cada um e um browser. Com linhas, parados ha
-     * `IDLE_MINUTES` e sem checkout depois da ultima mudanca (esse ja conta
-     * como checkout). Nunca recebem lembrete nem se sabe se compraram.
+     * email nem dono, cada um e um browser. Com linhas e sem checkout depois
+     * da ultima mudanca (esse ja conta como checkout); a decorrer ou
+     * abandonados pela mesma regra dos outros carrinhos. Nunca recebem lembrete nem se sabe se compraram.
      *
      * @return Collection<int, Cart>
      */
-    private static function anonymousCarts(CarbonImmutable $since, CarbonImmutable $now): Collection
+    private static function anonymousCarts(CarbonImmutable $since): Collection
     {
         return Cart::query()
             ->whereNull('user_id')
             ->whereHas('items')
-            ->where('updated_at', '<=', $now->subMinutes(self::IDLE_MINUTES))
             ->where('updated_at', '>=', $since)
             ->whereNotExists(fn ($query) => $query->select(DB::raw(1))->from('checkouts')
                 ->whereColumn('checkouts.cart_id', 'carts.id')
