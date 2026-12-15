@@ -1,6 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
-    BookUser,
     Boxes,
     Calculator,
     ExternalLink,
@@ -96,7 +95,7 @@ const backofficeNavGroups: NavGroup[] = [
                 icon: MessagesSquare,
             },
             {
-                // A ficha de quem compra; os Contactos (Marketing) são toda a gente com email.
+                // Toda a gente que a loja conhece: com ficha, que só compraram ou só newsletter.
                 title: 'Clientes',
                 href: '/admin/clientes',
                 match: '/admin/clientes',
@@ -163,7 +162,7 @@ const backofficeNavGroups: NavGroup[] = [
             {
                 // O mês em números, o que está agendado e a medição de
                 // cliques. Sem `match`: as outras páginas de /admin/marketing
-                // (Contactos, Automações, Templates) têm item próprio.
+                // (Automações, Templates) têm item próprio.
                 title: 'Painel',
                 href: '/admin/marketing',
                 icon: Megaphone,
@@ -181,13 +180,6 @@ const backofficeNavGroups: NavGroup[] = [
                 href: '/admin/newsletter',
                 match: '/admin/newsletter',
                 icon: Mail,
-            },
-            {
-                // Uma pessoa por email: clientes, inscritos e quem comprou.
-                title: 'Contactos',
-                href: '/admin/marketing/contactos',
-                match: '/admin/marketing/contactos',
-                icon: BookUser,
             },
             {
                 // Os emails que a loja manda sozinha; nascem desligados.

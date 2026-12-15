@@ -12,6 +12,7 @@ use App\Marketing\Contacts;
 use App\Models\ContactNote;
 use App\Models\Order;
 use App\Models\OutboundEmail;
+use App\Support\QueryText;
 use App\Support\ShortDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -26,36 +27,35 @@ use Inertia\Response;
  */
 class ContactController extends Controller
 {
-    public const PER_PAGE = 25;
-
     public function __construct(
         private readonly Contacts $contacts,
         private readonly ContactPrivacy $privacy,
     ) {}
 
-    public function index(Request $request): Response
+    /**
+     * Os Contactos passaram para os Clientes: o endereco antigo (e os filtros
+     * que alguem tenha guardado) segue para a lista nova, com os nomes novos.
+     * Um valor que nao seja `1` ou `0` fica de fora.
+     */
+    public function index(Request $request): RedirectResponse
     {
-        $filters = $this->filters($request);
+        $query = [];
 
-        // So os filtros com valor: o `Contacts::list` recusa (com excecao) um
-        // null, e `''` quer dizer "sem filtro".
-        $active = array_map(
-            fn (string $value): bool => $value === '1',
-            array_filter(
-                array_intersect_key($filters, array_flip(Contacts::FILTERS)),
-                fn (string $value): bool => $value !== '',
-            ),
-        );
+        $q = trim(QueryText::query($request, 'q', ''));
 
-        $contacts = $this->contacts
-            ->list($filters['q'], max(1, $request->integer('page', 1)), self::PER_PAGE, $active)
-            ->withQueryString()
-            ->through(fn (ContactRow $row): array => $this->row($row));
+        if ($q !== '') {
+            $query['search'] = $q;
+        }
 
-        return Inertia::render('admin/contactos/index', [
-            'contacts' => $contacts,
-            'filters' => $filters,
-        ]);
+        foreach (['subscribed' => 'newsletter', 'in_customer_base' => 'base', 'suppressed' => 'suprimido'] as $old => $new) {
+            $value = trim(QueryText::query($request, $old, ''));
+
+            if (in_array($value, ['1', '0'], true)) {
+                $query[$new] = $value;
+            }
+        }
+
+        return redirect()->route('admin.clientes.index', $query, 301);
     }
 
     public function show(Request $request, string $key): Response
@@ -164,37 +164,6 @@ class ContactController extends Controller
         $this->toast('Dados de marketing apagados. As encomendas ficam.');
 
         return to_route('admin.marketing.contacts.index');
-    }
-
-    /**
-     * A query string, lida sem confiar nela: um filtro so vale `'1'`, `'0'` ou
-     * `''` (sem filtro), e um valor que nao e booleano (`?subscribed=talvez`,
-     * um array) fica ignorado em vez de chegar ao `Contacts::list`, que o
-     * recusava com uma excecao (um 500).
-     *
-     * @return array{q: string, subscribed: string, in_customer_base: string, suppressed: string}
-     */
-    private function filters(Request $request): array
-    {
-        $q = $request->query('q');
-
-        $filters = ['q' => is_string($q) ? trim($q) : ''];
-
-        foreach (Contacts::FILTERS as $name) {
-            $value = $request->query($name);
-            $bool = is_string($value) && trim($value) !== ''
-                ? filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE)
-                : null;
-
-            $filters[$name] = match ($bool) {
-                true => '1',
-                false => '0',
-                null => '',
-            };
-        }
-
-        /** @var array{q: string, subscribed: string, in_customer_base: string, suppressed: string} $filters */
-        return $filters;
     }
 
     /**

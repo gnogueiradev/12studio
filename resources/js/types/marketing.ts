@@ -22,16 +22,6 @@ export type ContactRow = {
     lastOrderAtShort: string | null;
 };
 
-/** `''` sem filtro; `'1'` só os que sim; `'0'` só os que não. */
-export type ContactFlagFilter = '' | '1' | '0';
-
-export type ContactFilters = {
-    q: string;
-    subscribed: ContactFlagFilter;
-    in_customer_base: ContactFlagFilter;
-    suppressed: ContactFlagFilter;
-};
-
 export type ContactDetail = ContactRow & {
     /** A língua guardada (a da inscrição, senão a da conta); null para quem existia antes das línguas. */
     locale: string | null;

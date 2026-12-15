@@ -7,23 +7,49 @@ export const CUSTOMER_TYPES = [
     { value: 'empresa', label: 'Empresa' },
 ] as const;
 
-export type CustomerRow = {
-    id: number;
-    name: string;
-    /** Vazio quando o cliente foi criado só com o nome. */
+/** De onde vem uma pessoa da lista; uma só, por esta ordem. */
+export type PersonOrigin = 'record' | 'bought' | 'newsletter';
+
+/**
+ * As origens, com o texto e o valor que vai no URL (`?origem=`). Na ordem das
+ * chips.
+ */
+export const PERSON_ORIGINS: {
+    value: PersonOrigin;
+    param: string;
+    label: string;
+}[] = [
+    { value: 'record', param: 'com-ficha', label: 'Com ficha' },
+    { value: 'newsletter', param: 'newsletter', label: 'Só newsletter' },
+    { value: 'bought', param: 'comprou', label: 'Comprou sem conta' },
+];
+
+/** Uma pessoa da lista de Clientes (`App\Customers\PersonRow`). */
+export type PersonRow = {
+    /** O email normalizado, ou `#<id>` para um cliente sem email. */
+    key: string;
+    userId: number | null;
     email: string | null;
-    customerType: string;
-    nif: string | null;
+    name: string | null;
+    origin: PersonOrigin;
+    /** Inscrição na newsletter confirmada. */
+    subscribed: boolean;
+    /** Na base do "cliente" (`App\Customers\CustomerBase`). */
+    inCustomerBase: boolean;
+    /** O motivo mais forte da supressão, ou null. */
+    suppression: string | null;
+    /** Só para quem tem ficha. */
+    customerType: string | null;
+    /** Nomes das etiquetas da ficha. */
     tags: string[];
-    /** Canal mais frequente nas encomendas; null sem histórico. */
-    habitualChannel: string | null;
+    /** Só as encomendas válidas (pagas, nem canceladas nem reembolsadas). */
     ordersCount: number;
-    /** Só encomendas com payment_status = paid. */
-    paidTotalCents: number;
+    totalCents: number;
     lastOrderAt: string | null;
     /** "09 ago", já formatado em PT pelo servidor. */
     lastOrderAtShort: string | null;
-    createdAt: string | null;
+    /** Para onde leva a linha; nunca leva o email. */
+    href: string;
 };
 
 export type CustomerDetail = {

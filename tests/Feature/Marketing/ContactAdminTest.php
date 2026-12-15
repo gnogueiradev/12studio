@@ -109,21 +109,26 @@ class ContactAdminTest extends TestCase
         app(Suppressions::class)->suppress('ana@exemplo.pt', EmailSuppression::REASON_COMPLAINT);
         $this->note('ana@exemplo.pt', $admin, 'Ligou a pedir fatura.');
 
+        // A lista passou para os Clientes: o endereco antigo redireciona.
         $this->actingAs($admin)
-            ->get(route('admin.marketing.contacts.index', ['q' => 'ana']))
+            ->get(route('admin.marketing.contacts.index'))
+            ->assertStatus(301)
+            ->assertRedirect(route('admin.clientes.index'));
+
+        $this->actingAs($admin)
+            ->get(route('admin.clientes.index', ['search' => 'ana']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('admin/contactos/index')
-                ->where('filters.q', 'ana')
-                ->has('contacts.data', 1)
-                ->where('contacts.data.0.email', 'ana@exemplo.pt')
-                ->where('contacts.data.0.name', 'Ana Silva')
-                ->where('contacts.data.0.subscribed', true)
-                ->where('contacts.data.0.suppression', EmailSuppression::REASON_COMPLAINT)
-                ->where('contacts.data.0.ordersCount', 1)
-                ->where('contacts.data.0.totalCents', 2500)
-                ->where('contacts.data.0.lastOrderAt', '2026-11-10 12:00')
-                ->has('contacts.data.0.key'));
+                ->component('admin/clientes/index')
+                ->where('filters.search', 'ana')
+                ->has('customers.data', 1)
+                ->where('customers.data.0.email', 'ana@exemplo.pt')
+                ->where('customers.data.0.name', 'Ana Silva')
+                ->where('customers.data.0.subscribed', true)
+                ->where('customers.data.0.suppression', EmailSuppression::REASON_COMPLAINT)
+                ->where('customers.data.0.ordersCount', 1)
+                ->where('customers.data.0.totalCents', 2500)
+                ->where('customers.data.0.lastOrderAt', '2026-11-10 12:00'));
 
         $this->actingAs($admin)
             ->get(route('admin.marketing.contacts.show', ContactKey::encode('ANA@exemplo.pt ')))
@@ -204,25 +209,26 @@ class ContactAdminTest extends TestCase
         Order::factory()->paid()->create(['email' => 'marta+loja@exemplo.pt', 'status' => 'shipped']);
 
         $response = $this->actingAs($this->admin())
-            ->get(route('admin.marketing.contacts.index'))
+            ->get(route('admin.clientes.index'))
             ->assertOk();
 
-        /** @var list<array{key: string, email: string}> $rows */
-        $rows = $response->viewData('page')['props']['contacts']['data'];
+        /** @var list<array{href: string, email: string}> $rows */
+        $rows = $response->viewData('page')['props']['customers']['data'];
 
         $this->assertCount(2, $rows);
 
         foreach ($rows as $row) {
             $local = strstr($row['email'], '@', true);
+            $key = basename($row['href']);
 
             $this->assertIsString($local);
-            $this->assertStringNotContainsString('@', $row['key']);
-            $this->assertStringNotContainsString($local, $row['key']);
-            $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]+$/', $row['key']);
-            $this->assertSame($row['email'], ContactKey::decode($row['key']));
+            $this->assertStringNotContainsString('@', $key);
+            $this->assertStringNotContainsString($local, $key);
+            $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]+$/', $key);
+            $this->assertSame($row['email'], ContactKey::decode($key));
 
             $this->actingAs($this->admin())
-                ->get(route('admin.marketing.contacts.show', $row['key']))
+                ->get($row['href'])
                 ->assertOk();
         }
     }
@@ -314,33 +320,24 @@ class ContactAdminTest extends TestCase
         }
     }
 
-    public function test_bad_filters_and_search_are_ignored_not_a_500(): void
+    public function test_old_contacts_list_redirects_with_its_filters(): void
     {
         $admin = $this->admin();
-        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
-        NewsletterSubscription::factory()->unsubscribed()->create(['email' => 'rui@exemplo.pt']);
 
         $this->actingAs($admin)
-            ->get(route('admin.marketing.contacts.index', ['subscribed' => '1']))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->has('contacts.data', 1)
-                ->where('contacts.data.0.email', 'ana@exemplo.pt')
-                ->where('filters.subscribed', '1'));
+            ->get('/admin/marketing/contactos?q=ana&subscribed=1&in_customer_base=0&suppressed=1')
+            ->assertStatus(301)
+            ->assertRedirect(route('admin.clientes.index', [
+                'search' => 'ana',
+                'newsletter' => '1',
+                'base' => '0',
+                'suprimido' => '1',
+            ]));
 
-        $this->actingAs($admin)
-            ->get(route('admin.marketing.contacts.index', ['subscribed' => '0']))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->has('contacts.data', 1)
-                ->where('contacts.data.0.email', 'rui@exemplo.pt'));
-
+        // Lixo na query: ignora-se, nunca um 500.
         $this->actingAs($admin)
             ->get('/admin/marketing/contactos?subscribed=talvez&suppressed=&in_customer_base[]=1&q[]=x&page=abc&outro=1')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->has('contacts.data', 2)
-                ->where('filters.subscribed', '')
-                ->where('filters.q', ''));
+            ->assertStatus(301)
+            ->assertRedirect(route('admin.clientes.index'));
     }
 }

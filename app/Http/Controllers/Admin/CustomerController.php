@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Customers\AccountErasure;
+use App\Customers\People;
+use App\Customers\PersonRow;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
 use App\Http\Requests\Customer\StoreCustomerRequest;
 use App\Http\Requests\Customer\UpdateCustomerRequest;
+use App\Marketing\ContactKey;
 use App\Models\Address;
 use App\Models\Order;
 use App\Models\Tag;
@@ -14,7 +17,6 @@ use App\Models\User;
 use App\Services\CustomerService;
 use App\Services\TagService;
 use App\Support\QueryText;
-use App\Support\SearchText;
 use App\Support\ShortDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -31,96 +33,132 @@ use Inertia\Response;
  */
 class CustomerController extends Controller
 {
+    public const PER_PAGE = 25;
+
+    /** A origem do URL (`?origem=`) e a do `People`. */
+    private const ORIGINS = ['com-ficha' => 'record', 'comprou' => 'bought', 'newsletter' => 'newsletter'];
+
+    /** A ordem do URL (`?ordem=`) e a do `People`. */
+    private const SORTS = ['recente' => 'recent', 'nome' => 'name'];
+
     public function __construct(
         private CustomerService $customerService,
         private TagService $tagService,
+        private People $people,
     ) {}
 
     public function index(Request $request): Response
     {
-        $filters = [
-            'search' => trim(QueryText::query($request, 'search', '')),
-            'customer_type' => QueryText::query($request, 'customer_type', ''),
-            'sales_channel' => QueryText::query($request, 'sales_channel', ''),
-            'tag' => QueryText::query($request, 'tag', ''),
-        ];
+        [$filters, $query] = $this->peopleFilters($request);
 
-        // Base com todos os filtros MENOS o tipo, pela mesma razao das chips de
-        // estado das encomendas: se a contagem respeitasse o proprio filtro,
-        // todas as chips exceto a ativa mostrariam zero.
-        $scoped = fn () => User::query()
-            ->customers()
-            ->when($filters['search'] !== '', fn ($query) => $query->where(function ($inner) use ($filters): void {
-                SearchText::whereLike($inner, 'name', $filters['search']);
-                SearchText::orWhereLike($inner, 'email', $filters['search']);
-                SearchText::orWhereLike($inner, 'nif', $filters['search']);
-            }))
-            // "Tem pelo menos uma encomenda neste canal" — nao e o mesmo que o
-            // canal habitual da coluna, que e o mais frequente. Filtrar pelo
-            // habitual escondia o cliente que comprou uma vez pelo Instagram.
-            ->when($filters['sales_channel'] !== '', fn ($query) => $query->whereHas(
-                'orders',
-                fn ($order) => $order->where('sales_channel', $filters['sales_channel']),
-            ))
-            // Dentro do $scoped, como a pesquisa: filtrar por etiqueta tem de
-            // reduzir as contagens das chips de tipo.
-            ->when($filters['tag'] !== '', fn ($query) => $query->whereHas(
-                'tags',
-                fn ($tag) => $tag->where('slug', $filters['tag']),
-            ));
+        $page = QueryText::query($request, 'page', '1');
+        $page = ctype_digit($page) ? max(1, (int) $page) : 1;
 
-        $typeCounts = $scoped()
-            ->toBase()
-            ->selectRaw('customer_type, count(*) as aggregate')
-            ->groupBy('customer_type')
-            ->pluck('aggregate', 'customer_type')
-            ->map(fn ($count): int => (int) $count)
-            ->all();
+        // Sem o `editar`: as ligacoes da paginacao nao reabrem o modal.
+        $people = $this->people
+            ->list($query, $page, self::PER_PAGE)
+            ->appends(array_filter($filters, fn (string $value, string $name): bool => $value !== '' && ! ($name === 'ordem' && $value === 'recente'), ARRAY_FILTER_USE_BOTH))
+            ->through(fn (PersonRow $row): array => $this->row($row));
 
-        $customers = $scoped()
-            ->when($filters['customer_type'] !== '', fn ($query) => $query->where('customer_type', $filters['customer_type']))
-            ->with(['addresses', 'tags'])
-            ->withCount('orders')
-            // Total gasto = so o que esta efetivamente pago; o indicador
-            // financeiro e payment_status, nunca o status da encomenda.
-            ->withSum(
-                ['orders as paid_total_cents' => fn ($query) => $query->where('payment_status', 'paid')],
-                'total_cents',
-            )
-            ->orderBy('name')
-            ->paginate(20)
-            ->withQueryString();
-
-        $history = $this->orderHistory($customers->getCollection()->pluck('id')->all());
-
-        $customers->through(function (User $customer) use ($history): array {
-            $lastOrderAt = $history[$customer->id]['lastOrderAt'] ?? null;
-
-            return [
-                'id' => $customer->id,
-                'name' => $customer->name,
-                'email' => $customer->email,
-                'customerType' => $customer->customer_type,
-                'nif' => $customer->nif,
-                'tags' => $customer->tags->pluck('name')->all(),
-                'habitualChannel' => $history[$customer->id]['channel'] ?? null,
-                'ordersCount' => $customer->orders_count,
-                'paidTotalCents' => (int) ($customer->paid_total_cents ?? 0),
-                'lastOrderAt' => $lastOrderAt?->format('Y-m-d H:i'),
-                'lastOrderAtShort' => ShortDate::of($lastOrderAt),
-                'createdAt' => $customer->created_at?->format('Y-m-d'),
-            ];
-        });
+        // Sem o filtro da origem: cada chip mostra o que daria se fosse a ativa.
+        $originCounts = $this->people->originCounts($query);
 
         return Inertia::render('admin/clientes/index', [
-            'customers' => $customers,
+            'customers' => $people,
+            'originCounts' => $originCounts,
             'filters' => $filters,
-            'typeCounts' => $typeCounts,
             'stats' => $this->stats(),
             'tagSuggestions' => $this->tagService->suggestions(Tag::SCOPE_CUSTOMER),
             'tagOptions' => $this->tagService->optionsFor(Tag::SCOPE_CUSTOMER),
             'editing' => $this->editingCustomer($request),
         ]);
+    }
+
+    /**
+     * A query string em portugues, lida sem confiar nela: um valor invalido
+     * (`?origem=talvez`, um array, `?newsletter=2`) ignora-se em vez de chegar
+     * ao `People::list`, que o recusava com uma excecao (um 500).
+     *
+     * @return array{0: array<string, string>, 1: array<string, mixed>} os filtros para a pagina (texto, '' sem filtro) e os do `People`
+     */
+    private function peopleFilters(Request $request): array
+    {
+        $text = fn (string $name): string => trim(QueryText::query($request, $name, ''));
+        $choice = fn (string $name, array $allowed): string => in_array($text($name), $allowed, true) ? $text($name) : '';
+        $flag = fn (string $name): string => in_array($text($name), ['1', '0'], true) ? $text($name) : '';
+
+        $filters = [
+            'search' => mb_substr($text('search'), 0, 120),
+            'origem' => $choice('origem', array_keys(self::ORIGINS)),
+            'newsletter' => $flag('newsletter'),
+            'base' => $flag('base'),
+            'suprimido' => $flag('suprimido'),
+            'customer_type' => $choice('customer_type', People::CUSTOMER_TYPES),
+            'sales_channel' => $choice('sales_channel', Order::SALES_CHANNELS),
+            'tag' => mb_substr($text('tag'), 0, 120),
+            'ordem' => $choice('ordem', array_keys(self::SORTS)) ?: 'recente',
+        ];
+
+        $query = [
+            'search' => $filters['search'],
+            'sort' => self::SORTS[$filters['ordem']],
+        ];
+
+        if ($filters['origem'] !== '') {
+            $query['origin'] = self::ORIGINS[$filters['origem']];
+        }
+
+        foreach (['newsletter' => 'subscribed', 'base' => 'in_customer_base', 'suprimido' => 'suppressed'] as $name => $key) {
+            if ($filters[$name] !== '') {
+                $query[$key] = $filters[$name] === '1';
+            }
+        }
+
+        foreach (['customer_type', 'sales_channel', 'tag'] as $name) {
+            if ($filters[$name] !== '') {
+                $query[$name] = $filters[$name];
+            }
+        }
+
+        return [$filters, $query];
+    }
+
+    /**
+     * Uma linha da lista. O `href` nunca leva o email: a ficha sem conta abre
+     * pela `ContactKey`.
+     *
+     * @return array<string, mixed>
+     */
+    private function row(PersonRow $row): array
+    {
+        return [
+            'key' => $row->key,
+            'userId' => $row->userId,
+            'email' => $row->email,
+            'name' => $row->name,
+            'origin' => $row->origin,
+            'subscribed' => $row->subscribed,
+            'inCustomerBase' => $row->inCustomerBase,
+            'suppression' => $row->suppression,
+            'customerType' => $row->customerType,
+            'tags' => $row->tags,
+            'ordersCount' => $row->ordersCount,
+            'totalCents' => $row->totalCents,
+            'lastOrderAt' => $row->lastOrderAt?->format('Y-m-d H:i'),
+            'lastOrderAtShort' => ShortDate::of($row->lastOrderAt),
+            'href' => $row->userId === null
+                ? route('admin.marketing.contacts.show', ContactKey::encode($row->key), false)
+                : $this->recordHref($row->userId),
+        ];
+    }
+
+    /**
+     * Para onde leva a linha de quem tem ficha. Ate a ficha ter pagina propria
+     * (`admin.clientes.show`), e o modal de editar, por `?editar`.
+     */
+    private function recordHref(int $userId): string
+    {
+        return route('admin.clientes.index', ['editar' => $userId], false);
     }
 
     /**
@@ -255,67 +293,6 @@ class CustomerController extends Controller
         $this->toast('Conta apagada. As encomendas ficam, sem os dados da conta.');
 
         return to_route('admin.clientes.index');
-    }
-
-    /**
-     * Canal habitual e ultima compra dos clientes da pagina, numa consulta so.
-     *
-     * O canal habitual e o mais frequente no historico, nao o mais recente:
-     * uma venda avulsa pelo Instagram nao muda o habito de quem compra sempre
-     * pela loja. As duas colunas saem da mesma leitura das encomendas, em vez
-     * de uma subconsulta correlacionada por linha da tabela.
-     *
-     * @param  array<int, mixed>  $customerIds
-     * @return array<int, array{channel: string, lastOrderAt: CarbonImmutable|null}>
-     */
-    private function orderHistory(array $customerIds): array
-    {
-        if ($customerIds === []) {
-            return [];
-        }
-
-        $history = [];
-        $best = [];
-
-        Order::query()
-            ->toBase()
-            ->whereIn('user_id', $customerIds)
-            ->selectRaw('user_id, sales_channel, count(*) as aggregate, max(created_at) as last_at')
-            ->groupBy('user_id', 'sales_channel')
-            // Empate resolvido pelo nome do canal, para a coluna nao mudar
-            // sozinha entre visitas.
-            ->orderBy('sales_channel')
-            ->get()
-            ->each(function (object $row) use (&$history, &$best): void {
-                $userId = (int) $row->user_id;
-                $channel = (string) $row->sales_channel;
-                $count = (int) $row->aggregate;
-                $lastAt = $row->last_at === null ? null : CarbonImmutable::parse((string) $row->last_at);
-
-                // A entrada nasce completa. Preencher campo a campo deixava a
-                // porta aberta a um cliente com ultima compra e sem canal.
-                if (! isset($history[$userId])) {
-                    $history[$userId] = ['channel' => $channel, 'lastOrderAt' => $lastAt];
-                    $best[$userId] = $count;
-
-                    return;
-                }
-
-                // A ultima compra e a mais recente de todos os canais; o canal
-                // habitual e o da linha com mais encomendas.
-                $previous = $history[$userId]['lastOrderAt'];
-
-                if ($lastAt !== null && ($previous === null || $lastAt->greaterThan($previous))) {
-                    $history[$userId]['lastOrderAt'] = $lastAt;
-                }
-
-                if ($best[$userId] < $count) {
-                    $best[$userId] = $count;
-                    $history[$userId]['channel'] = $channel;
-                }
-            });
-
-        return $history;
     }
 
     /**

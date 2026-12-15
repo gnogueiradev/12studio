@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -55,89 +56,6 @@ class CustomerIndexTest extends TestCase
                 ->where('customers.data.0.name', 'Rui Tavares'));
     }
 
-    public function test_type_counts_ignore_the_type_filter(): void
-    {
-        User::factory()->count(3)->create();
-        User::factory()->company()->count(2)->create();
-
-        $this->actingAs($this->admin)
-            ->get(route('admin.clientes.index', ['customer_type' => 'empresa']))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                // A tabela obedece ao filtro...
-                ->has('customers.data', 2)
-                // ...as chips continuam a mostrar o total de cada tipo, senao
-                // nao havia como voltar aos particulares.
-                ->where('typeCounts.particular', 3)
-                ->where('typeCounts.empresa', 2));
-    }
-
-    public function test_the_type_counts_respect_the_other_filters(): void
-    {
-        User::factory()->create(['name' => 'Ana Marques']);
-        // Email fixo: a pesquisa tambem olha para o email, e o do faker de vez
-        // em quando traz "ana" la dentro (dana, banana...) e a empresa aparecia.
-        User::factory()->company()->create([
-            'name' => 'Café Bonjardim',
-            'email' => 'geral@bonjardim.example.test',
-        ]);
-
-        $this->actingAs($this->admin)
-            ->get(route('admin.clientes.index', ['search' => 'Ana']))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('typeCounts.particular', 1)
-                ->missing('typeCounts.empresa'));
-    }
-
-    public function test_the_habitual_channel_is_the_most_frequent_not_the_most_recent(): void
-    {
-        $customer = User::factory()->create();
-
-        Order::factory()->count(3)->channel('website')->create([
-            'user_id' => $customer->id,
-            'created_at' => now()->subWeek(),
-        ]);
-        // Uma venda avulsa, mais recente, nao pode mudar o habito.
-        Order::factory()->channel('instagram')->create([
-            'user_id' => $customer->id,
-            'created_at' => now(),
-        ]);
-
-        $this->actingAs($this->admin)
-            ->get(route('admin.clientes.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('customers.data.0.habitualChannel', 'website')
-                ->where('customers.data.0.ordersCount', 4));
-    }
-
-    public function test_a_customer_without_orders_has_no_habitual_channel(): void
-    {
-        User::factory()->create();
-
-        $this->actingAs($this->admin)
-            ->get(route('admin.clientes.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('customers.data.0.habitualChannel', null)
-                ->where('customers.data.0.lastOrderAtShort', null));
-    }
-
-    public function test_the_total_spent_counts_only_paid_orders(): void
-    {
-        $customer = User::factory()->create();
-
-        Order::factory()->paid()->create(['user_id' => $customer->id, 'total_cents' => 5000]);
-        Order::factory()->create(['user_id' => $customer->id, 'total_cents' => 9900]);
-
-        $this->actingAs($this->admin)
-            ->get(route('admin.clientes.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('customers.data.0.paidTotalCents', 5000));
-    }
-
     public function test_the_stat_cards_summarise_the_whole_customer_base(): void
     {
         // Recorrente (2 encomendas pagas, 200,00 EUR no total) e novo este mes.
@@ -180,14 +98,19 @@ class CustomerIndexTest extends TestCase
 
     public function test_the_list_is_paginated(): void
     {
-        User::factory()->count(25)->create();
+        User::factory()->count(30)->create();
 
         $this->actingAs($this->admin)
             ->get(route('admin.clientes.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->has('customers.data', 20)
-                ->where('customers.total', 25));
+                ->has('customers.data', 25)
+                ->where('customers.total', 30));
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['page' => 2]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('customers.data', 5));
     }
 
     public function test_admins_never_show_up_in_the_customer_list(): void
@@ -201,5 +124,188 @@ class CustomerIndexTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->has('customers.data', 1)
                 ->where('stats.total', 1));
+    }
+
+    public function test_the_numbers_count_only_valid_orders(): void
+    {
+        $customer = User::factory()->create();
+
+        Order::factory()->paid()->create(['user_id' => $customer->id, 'total_cents' => 5000]);
+        Order::factory()->create(['user_id' => $customer->id, 'total_cents' => 9900]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('customers.data.0.ordersCount', 1)
+                ->where('customers.data.0.totalCents', 5000));
+    }
+
+    public function test_subscribers_and_guest_buyers_are_listed_with_their_origin(): void
+    {
+        User::factory()->create(['name' => 'Ana Marques', 'email' => 'ana@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'rui@exemplo.pt']);
+        Order::factory()->paid()->create([
+            'email' => 'marta@exemplo.pt',
+            'customer_name' => 'Marta Lopes',
+            'total_cents' => 2490,
+            'status' => 'shipped',
+        ]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/clientes/index')
+                ->has('customers.data', 3)
+                ->where('customers.data.0.email', 'marta@exemplo.pt')
+                ->where('customers.data.0.origin', 'bought')
+                ->where('customers.data.0.name', 'Marta Lopes')
+                ->where('customers.data.0.ordersCount', 1)
+                ->where('customers.data.0.totalCents', 2490)
+                ->where('customers.data.1.origin', 'record')
+                ->where('customers.data.1.userId', fn ($id) => is_int($id))
+                ->where('customers.data.2.email', 'rui@exemplo.pt')
+                ->where('customers.data.2.origin', 'newsletter')
+                ->where('customers.data.2.subscribed', true)
+                ->where('customers.data.2.userId', null));
+    }
+
+    public function test_origin_chips_and_filters(): void
+    {
+        User::factory()->count(2)->create();
+        NewsletterSubscription::factory()->count(3)->create();
+        Order::factory()->paid()->create(['email' => 'marta@exemplo.pt', 'status' => 'shipped']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['origem' => 'newsletter']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('customers.data', 3)
+                ->where('filters.origem', 'newsletter')
+                // As chips contam sem o filtro da propria origem.
+                ->where('originCounts', ['record' => 2, 'bought' => 1, 'newsletter' => 3]));
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['origem' => 'com-ficha']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('customers.data', 2));
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['origem' => 'comprou']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('customers.data', 1)
+                ->where('customers.data.0.email', 'marta@exemplo.pt'));
+
+        // Os outros filtros mexem nas chips.
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['newsletter' => '1']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('customers.data', 3)
+                ->where('originCounts', ['record' => 0, 'bought' => 0, 'newsletter' => 3]));
+    }
+
+    public function test_the_order_can_be_by_name(): void
+    {
+        User::factory()->create(['name' => 'Zita Costa', 'email' => 'zita@exemplo.pt']);
+        User::factory()->create(['name' => 'Ana Marques', 'email' => 'ana@exemplo.pt']);
+        Order::factory()->paid()->create(['user_id' => User::query()->where('email', 'zita@exemplo.pt')->value('id'), 'status' => 'shipped']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('customers.data.0.name', 'Zita Costa'));
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['ordem' => 'nome']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.ordem', 'nome')
+                ->where('customers.data.0.name', 'Ana Marques'));
+    }
+
+    public function test_bad_query_strings_are_ignored(): void
+    {
+        User::factory()->create(['email' => 'ana@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'rui@exemplo.pt']);
+
+        foreach ([
+            '?origem=talvez',
+            '?newsletter=talvez&base=2&suprimido[]=1',
+            '?search[]=x&tag[]=y&ordem=lixo',
+            '?customer_type=lixo&sales_channel[]=x&page=abc',
+            '?page[]=1&editar=abc&outro=1',
+        ] as $query) {
+            $this->actingAs($this->admin)
+                ->get('/admin/clientes'.$query)
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->has('customers.data', 2)
+                    ->where('filters.origem', '')
+                    ->where('filters.newsletter', '')
+                    ->where('filters.base', '')
+                    ->where('filters.suprimido', '')
+                    ->where('filters.search', '')
+                    ->where('filters.customer_type', '')
+                    ->where('filters.sales_channel', '')
+                    ->where('filters.tag', '')
+                    ->where('filters.ordem', 'recente'));
+        }
+    }
+
+    public function test_the_contact_flags_filter_the_list(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => 'ana@exemplo.pt']);
+        NewsletterSubscription::factory()->unsubscribed()->create(['email' => 'rui@exemplo.pt']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['newsletter' => '1']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('customers.data', 1)
+                ->where('customers.data.0.email', 'ana@exemplo.pt')
+                ->where('filters.newsletter', '1'));
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index', ['newsletter' => '0']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('customers.data', 1)
+                ->where('customers.data.0.email', 'rui@exemplo.pt'));
+    }
+
+    public function test_hrefs_never_contain_the_email(): void
+    {
+        $customer = User::factory()->create(['email' => 'joaquim.ferreira@exemplo.pt']);
+        NewsletterSubscription::factory()->create(['email' => 'rui.mendes@exemplo.pt']);
+        Order::factory()->paid()->create(['email' => 'marta+loja@exemplo.pt', 'status' => 'shipped']);
+
+        $response = $this->actingAs($this->admin)->get(route('admin.clientes.index'))->assertOk();
+
+        /** @var list<array{href: string, email: string, userId: int|null}> $rows */
+        $rows = $response->viewData('page')['props']['customers']['data'];
+
+        $this->assertCount(3, $rows);
+
+        foreach ($rows as $row) {
+            $local = strstr($row['email'], '@', true);
+
+            $this->assertStringNotContainsString($local, $row['href']);
+            $this->assertStringNotContainsString(urlencode($row['email']), $row['href']);
+            $this->assertStringNotContainsString('@', rawurldecode($row['href']));
+
+            if ($row['userId'] === null) {
+                $this->assertStringStartsWith('/admin/marketing/contactos/', $row['href']);
+            } else {
+                $this->assertSame('/admin/clientes?editar='.$customer->id, $row['href']);
+            }
+        }
+    }
+
+    public function test_staff_never_show_up_even_when_subscribed(): void
+    {
+        NewsletterSubscription::factory()->create(['email' => $this->admin->email]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.clientes.index'))
+            ->assertInertia(fn (Assert $page) => $page->has('customers.data', 0));
     }
 }
