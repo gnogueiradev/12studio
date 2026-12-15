@@ -1,3 +1,5 @@
+import type { Tone } from '@/components/admin/status-badge';
+
 /**
  * Particular ou empresa. Muda o label do nome no formulário e torna o NIF
  * obrigatório — não há faturação a empresa sem ele.
@@ -7,21 +9,52 @@ export const CUSTOMER_TYPES = [
     { value: 'empresa', label: 'Empresa' },
 ] as const;
 
-/** De onde vem uma pessoa da lista; uma só, por esta ordem. */
-export type PersonOrigin = 'record' | 'bought' | 'newsletter';
+/**
+ * De onde vem uma pessoa da lista; uma só, por esta ordem. `account` e
+ * `record` têm os dois ficha: a diferença é a conta na loja (email
+ * confirmado: registo, Google ou link).
+ */
+export type PersonOrigin = 'account' | 'record' | 'bought' | 'newsletter';
 
 /**
  * As origens, com o texto e o valor que vai no URL (`?origem=`). Na ordem das
- * chips.
+ * chips; `hint` explica a origem no `title` da chip e da etiqueta.
  */
 export const PERSON_ORIGINS: {
     value: PersonOrigin;
     param: string;
     label: string;
+    hint: string;
+    tone: Tone;
 }[] = [
-    { value: 'record', param: 'com-ficha', label: 'Com ficha' },
-    { value: 'newsletter', param: 'newsletter', label: 'Só newsletter' },
-    { value: 'bought', param: 'comprou', label: 'Comprou sem conta' },
+    {
+        value: 'account',
+        param: 'com-conta',
+        label: 'Com conta',
+        hint: 'Tem ficha e conta na loja: confirmou o email (registo, Google ou link) e pode entrar.',
+        tone: 'success',
+    },
+    {
+        value: 'record',
+        param: 'so-ficha',
+        label: 'Só ficha',
+        hint: 'Tem ficha, mas não entra na loja: nasceu numa compra ou foi criada no backoffice.',
+        tone: 'info',
+    },
+    {
+        value: 'bought',
+        param: 'comprou',
+        label: 'Comprou sem conta',
+        hint: 'Sem ficha: comprou como visitante.',
+        tone: 'neutral',
+    },
+    {
+        value: 'newsletter',
+        param: 'newsletter',
+        label: 'Só newsletter',
+        hint: 'Sem ficha: só se inscreveu na newsletter.',
+        tone: 'neutral',
+    },
 ];
 
 /** Uma pessoa da lista de Clientes (`App\Customers\PersonRow`). */
@@ -48,12 +81,19 @@ export type PersonRow = {
     lastOrderAt: string | null;
     /** "09 ago", já formatado em PT pelo servidor. */
     lastOrderAtShort: string | null;
+    /** Quando a ficha nasceu ("2026-12-15 10:30", Lisboa); null sem ficha. */
+    createdAt: string | null;
+    /** "15 dez", ou "15 dez 2025" noutro ano; null sem ficha. */
+    createdAtShort: string | null;
     /** Para onde leva a linha; nunca leva o email. */
     href: string;
 };
 
 /** A pessoa na ficha (`admin/clientes/show`): a linha da lista e mais. */
-export type PersonDetail = Omit<PersonRow, 'href'> & {
+export type PersonDetail = Omit<
+    PersonRow,
+    'href' | 'createdAt' | 'createdAtShort'
+> & {
     /** A chave das rotas por email (notas, exportar, apagar); null sem email. */
     contactKey: string | null;
     /** A língua guardada (a da inscrição, senão a da conta); null para quem existia antes das línguas. */

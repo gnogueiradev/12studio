@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Customers\NewCustomers;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Order;
@@ -49,6 +50,8 @@ class DashboardController extends Controller
             'storeOpen' => $store->isOpen(),
             'todo' => $this->todo(),
             'kpis' => $this->kpis($now),
+            // Fichas de cliente novas hoje e este mes (em Lisboa) e o total.
+            'customers' => NewCustomers::counts($now),
             'statusCounts' => $this->statusCounts(),
             'weeklySales' => $this->weeklySales($now),
             'recentOrders' => $this->recentOrders(),

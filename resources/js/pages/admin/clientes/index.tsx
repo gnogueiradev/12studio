@@ -48,7 +48,7 @@ type Filters = {
     sales_channel: string;
     /** Slug da etiqueta, ou '' sem filtro. */
     tag: string;
-    ordem: 'recente' | 'nome';
+    ordem: 'recente' | 'nome' | 'criacao';
 };
 
 type Props = {
@@ -219,11 +219,35 @@ export default function CustomersIndex({
         {
             key: 'origin',
             header: 'Origem',
-            cell: (person) => (
-                <span className="whitespace-nowrap">
-                    {label(PERSON_ORIGINS, person.origin)}
-                </span>
-            ),
+            cell: (person) => {
+                const origin = PERSON_ORIGINS.find(
+                    (option) => option.value === person.origin,
+                );
+
+                return (
+                    <span title={origin?.hint}>
+                        <StatusBadge
+                            value={person.origin}
+                            label={origin?.label ?? person.origin}
+                            tone={origin?.tone ?? 'neutral'}
+                            className="whitespace-nowrap"
+                        />
+                    </span>
+                );
+            },
+        },
+        {
+            key: 'created',
+            header: 'Ficha criada',
+            className: 'text-muted-foreground tabular-nums whitespace-nowrap',
+            cell: (person) =>
+                person.createdAtShort === null ? (
+                    DASH
+                ) : (
+                    <span title={person.createdAt ?? undefined}>
+                        {person.createdAtShort}
+                    </span>
+                ),
         },
         {
             key: 'newsletter',
@@ -410,6 +434,9 @@ export default function CustomersIndex({
                                 Mais recentes
                             </SelectItem>
                             <SelectItem value="nome">Nome</SelectItem>
+                            <SelectItem value="criacao">
+                                Fichas mais novas
+                            </SelectItem>
                         </SelectContent>
                     </Select>
 
@@ -430,6 +457,7 @@ export default function CustomersIndex({
                         <FilterChip
                             key={origin.value}
                             text={origin.label}
+                            title={origin.hint}
                             count={originCounts[origin.value]}
                             active={filters.origem === origin.param}
                             onClick={() =>

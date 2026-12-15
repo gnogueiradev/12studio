@@ -5,6 +5,8 @@ type Props = {
     count: number;
     active: boolean;
     onClick: () => void;
+    /** O que a chip filtra, quando o rótulo não chega. */
+    title?: string;
 };
 
 /**
@@ -13,11 +15,12 @@ type Props = {
  * A contagem vem sempre do servidor calculada SEM este filtro — senão todas as
  * chips exceto a ativa mostrariam zero e deixavam de servir para navegar.
  */
-export function FilterChip({ text, count, active, onClick }: Props) {
+export function FilterChip({ text, count, active, onClick, title }: Props) {
     return (
         <button
             type="button"
             onClick={onClick}
+            title={title}
             aria-pressed={active}
             className={cn(
                 'rounded-full border border-border px-3.5 py-1.5 text-xs transition-colors',
