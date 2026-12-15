@@ -472,4 +472,25 @@ class AbandonedCartsTest extends TestCase
         $this->assertCount(1, $row->lines);
         $this->assertNotNull($row->valueCents);
     }
+
+    public function test_carts_changed_in_the_last_hour_are_running_live_and_then_abandoned(): void
+    {
+        $user = User::factory()->create(['email' => 'rui@x.pt']);
+        $live = $this->cartFor($user, 1500, 10);
+        $visitor = Cart::factory()->create();
+        CartItem::factory()->for($visitor)->create();
+        $visitor->forceFill(['updated_at' => $this->now->subMinutes(5)])->saveQuietly();
+
+        $running = AbandonedCarts::rows('running', 30, $this->now);
+
+        // Os dois ao vivo, com o que levam agora; nenhum nos abandonados.
+        $this->assertSame([[$visitor->id, null], [$live->id, 'rui@x.pt']], $running->map(fn ($row) => [$row->id, $row->email])->all());
+        $this->assertSame(1500, $running->last()->lines[0]['lineCents']);
+        $this->assertSame([], AbandonedCarts::rows('abandoned', 30, $this->now)->all());
+
+        // Uma hora parados: passam a abandonados.
+        $later = $this->now->addMinutes(61);
+        $this->assertSame([], AbandonedCarts::rows('running', 30, $later)->all());
+        $this->assertCount(2, AbandonedCarts::rows('abandoned', 30, $later));
+    }
 }
