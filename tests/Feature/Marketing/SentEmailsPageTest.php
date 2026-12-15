@@ -221,10 +221,20 @@ class SentEmailsPageTest extends TestCase
     public function test_detail_of_an_internal_or_staff_email_is_empty(): void
     {
         $internal = $this->email(['family' => EmailFamily::INTERNAL]);
+        User::factory()->production()->create(['email' => 'Oficina@Exemplo.pt']);
+        $staff = $this->email(['email' => 'oficina@exemplo.pt', 'family' => EmailFamily::CUSTOMER]);
+        $admin = $this->admin();
 
-        $this->actingAs($this->admin())
+        $this->actingAs($admin)
             ->get(route('admin.marketing.emails.index', ['ver' => $internal->id]))
             ->assertInertia(fn (Assert $page) => $page->where('detail', null));
+
+        $this->actingAs($admin)
+            ->get(route('admin.marketing.emails.index', ['ver' => $staff->id]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('emails.data', 0)
+                ->where('detail', null));
     }
 
     public function test_bad_query_strings_are_ignored(): void

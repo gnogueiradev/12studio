@@ -235,6 +235,7 @@ class CustomerIndexTest extends TestCase
             '?search[]=x&tag[]=y&ordem=lixo',
             '?customer_type=lixo&sales_channel[]=x&page=abc',
             '?page[]=1&editar=abc&outro=1',
+            '?editar[]=1',
         ] as $query) {
             $this->actingAs($this->admin)
                 ->get('/admin/clientes'.$query)

@@ -177,7 +177,8 @@ class CustomerController extends Controller
     {
         $id = $request->query('editar');
 
-        if ($id === null || ! ctype_digit((string) $id)) {
+        // `?editar[]=1` chega como array: ignora-se, como um id invalido.
+        if (! is_string($id) || ! ctype_digit($id)) {
             return null;
         }
 
@@ -197,12 +198,7 @@ class CustomerController extends Controller
         // (fica onde estava, a ver o cliente novo na tabela) ou 'order' (a
         // checkbox "Criar encomenda a seguir" — a encomenda manual tem o seu
         // proprio seletor de cliente). Sem indicacao nenhuma, reabre o modal no
-        // cliente acabado de criar, para lhe acabar a ficha. Da ficha
-        // (`from=ficha`) volta-se a ela.
-        if ($this->fromProfile($request)) {
-            return back();
-        }
-
+        // cliente acabado de criar, para lhe acabar a ficha.
         return match (QueryText::input($request, 'after')) {
             'order' => to_route('admin.encomendas.create'),
             'list' => to_route('admin.clientes.index'),
@@ -219,7 +215,9 @@ class CustomerController extends Controller
         $this->toast('Cliente atualizado.');
 
         // Editado na ficha (`from=ficha`): fica-se nela.
-        return $this->fromProfile($request) ? back() : to_route('admin.clientes.index');
+        return $this->fromProfile($request)
+            ? to_route('admin.clientes.show', $customer)
+            : to_route('admin.clientes.index');
     }
 
     /** O modal foi aberto na ficha da pessoa, e nao na lista. */

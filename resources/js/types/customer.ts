@@ -192,16 +192,6 @@ export function isCustomerFormReady(data: CustomerFormData): boolean {
     );
 }
 
-/** "Ana Marques" → "AM". Duas iniciais chegam para distinguir um avatar. */
-export function initials(name: string): string {
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase() ?? '')
-        .join('');
-}
-
 /** Cliente escolhível numa encomenda manual. */
 export type CustomerOption = {
     id: number;
