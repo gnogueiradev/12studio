@@ -103,6 +103,7 @@ final class AbandonedCarts
         $checkouts = self::latestCheckouts($since, $staff);
         $carts = self::latestCarts($since, $now, $checkouts);
 
+        $enabled = self::reminderSwitches();
         $reminders = self::reminders($checkouts, $carts);
 
         /** @var list<array{source: string, model: Checkout|Cart, email: ?string, userId: ?int, startedAt: CarbonImmutable}> $subjects */
@@ -123,7 +124,7 @@ final class AbandonedCarts
         foreach ($subjects as $i => $s) {
             $model = $s['model'];
             $recovery = $recoveries[$i];
-            $reminder = self::reminderOf($reminders[$s['source'].':'.$model->id] ?? null, $s['source']);
+            $reminder = self::reminderOf($reminders[$s['source'].':'.$model->id] ?? null, $s['source'], $enabled);
 
             if ($model instanceof Checkout) {
                 $lines = [];
@@ -210,7 +211,6 @@ final class AbandonedCarts
             ->limit(self::LIMIT)
             ->get()
             ->filter(fn (AutomationRun $run): bool => ! isset($staff[PromoCode::normalizeEmail($run->email)]))
-            ->unique(fn (AutomationRun $run): string => PromoCode::normalizeEmail($run->email))
             ->values();
 
         $carts = Cart::query()->with('user')->whereIn('id', $runs->pluck('subject_id'))->get()->keyBy('id');
@@ -226,6 +226,7 @@ final class AbandonedCarts
         }
 
         $recoveries = self::recoveriesFor($subjects);
+        $enabled = self::reminderSwitches();
         $reminders = self::indexRuns($runs->load('outboundEmail'));
 
         foreach ($runs as $i => $run) {
@@ -250,7 +251,7 @@ final class AbandonedCarts
                 promoCode: null,
                 multibanco: false,
                 paymentFailed: false,
-                reminder: self::reminderOf($reminders['cart:'.$run->subject_id] ?? null, 'cart'),
+                reminder: self::reminderOf($reminders['cart:'.$run->subject_id] ?? null, 'cart', $enabled),
                 recovery: $recoveries[$i],
                 expiresAt: null,
             ));
@@ -260,9 +261,8 @@ final class AbandonedCarts
     }
 
     /**
-     * O checkout mais recente de cada email (nunca da equipa) que continua
-     * aberto: um checkout mais novo do mesmo email, de qualquer estado, tira
-     * os anteriores.
+     * O checkout aberto mais recente de cada email (nunca da equipa): so os
+     * abertos se tiram uns aos outros, como na automacao do pagamento.
      *
      * @param  array<string, true>  $staff
      * @return array<string, Checkout> pelo email normalizado
@@ -288,19 +288,7 @@ final class AbandonedCarts
             }
         }
 
-        if ($found === []) {
-            return [];
-        }
-
-        // O id mais alto de qualquer estado, por email: uma consulta.
-        $newest = Checkout::query()
-            ->whereNotNull('customer')
-            ->whereIn(DB::raw("lower(trim(json_extract(customer, '$.email')))"), array_keys($found))
-            ->selectRaw("lower(trim(json_extract(customer, '$.email'))) as email, max(id) as newest")
-            ->groupBy('email')
-            ->pluck('newest', 'email');
-
-        return array_filter($found, fn (Checkout $checkout, string $email): bool => (int) ($newest[$email] ?? $checkout->id) <= $checkout->id, ARRAY_FILTER_USE_BOTH);
+        return $found;
     }
 
     /**
@@ -387,15 +375,29 @@ final class AbandonedCarts
     }
 
     /**
+     * Se as duas automacoes dos lembretes estao ligadas, lido uma vez por chamada.
+     *
+     * @return array{checkout: bool, cart: bool}
+     */
+    private static function reminderSwitches(): array
+    {
+        $automations = app(Automations::class);
+
+        return [
+            'checkout' => $automations->enabled(AbandonedPaymentAutomation::KEY),
+            'cart' => $automations->enabled(AbandonedCartAutomation::KEY),
+        ];
+    }
+
+    /**
      * @param  array{run: AutomationRun, runId: int}|null  $found
+     * @param  array{checkout: bool, cart: bool}  $enabled
      * @return array{status: 'sent'|'queued'|'skipped'|'none'|'off', at: ?CarbonImmutable, reason: ?string}
      */
-    private static function reminderOf(?array $found, string $source): array
+    private static function reminderOf(?array $found, string $source, array $enabled): array
     {
         if ($found === null) {
-            $key = $source === 'checkout' ? AbandonedPaymentAutomation::KEY : AbandonedCartAutomation::KEY;
-
-            return ['status' => app(Automations::class)->enabled($key) ? 'none' : 'off', 'at' => null, 'reason' => null];
+            return ['status' => $enabled[$source] ? 'none' : 'off', 'at' => null, 'reason' => null];
         }
 
         $email = $found['run']->outboundEmail;

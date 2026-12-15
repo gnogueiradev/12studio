@@ -18,6 +18,7 @@ use App\Shop\AbandonedCarts;
 use App\Shop\CartQuoter;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -183,17 +184,85 @@ class AbandonedCartsTest extends TestCase
 
     public function test_a_cart_that_became_a_checkout_shows_only_as_the_checkout(): void
     {
+        // O checkout ligado nao e candidato (substituido) e nao tem o email do dono:
+        // so a regra "checkout deste carrinho depois da ultima mudanca" tira o carrinho.
         $user = User::factory()->create(['email' => 'rui@x.pt']);
         $cart = $this->cartFor($user);
-        $this->checkout('rui@x.pt', ['cart_id' => $cart->id, 'created_at' => $this->now->subMinutes(100)]);
-        // Outro carrinho do mesmo dono, sem ligação ao checkout.
+        $this->checkout('outro@x.pt', ['cart_id' => $cart->id, 'status' => 'expired', 'created_at' => $this->now->subMinutes(100)]);
+
+        $this->assertSame([], AbandonedCarts::rows('abandoned', 30, $this->now)->all());
+
+        // Um checkout candidato do mesmo dono tira o carrinho, e fica so o checkout.
         $other = User::factory()->create(['email' => 'eva@x.pt']);
         $this->cartFor($other);
         $this->checkout('eva@x.pt', ['user_id' => $other->id]);
 
-        $rows = AbandonedCarts::rows('abandoned', 30, $this->now);
+        $this->assertSame(['checkout'], AbandonedCarts::rows('abandoned', 30, $this->now)->pluck('source')->all());
+    }
 
-        $this->assertSame(['checkout', 'checkout'], $rows->pluck('source')->all());
+    public function test_an_open_checkout_followed_by_a_paid_one_from_another_cart_is_recovered(): void
+    {
+        $first = $this->checkout('ana@x.pt', ['cart_id' => Cart::factory()->create()->id, 'created_at' => $this->now->subDays(3)]);
+        $order = $this->order('ana@x.pt', $this->now->subDays(2));
+        $this->checkout('ana@x.pt', [
+            'cart_id' => Cart::factory()->create()->id, 'status' => 'completed', 'order_id' => $order->id,
+            'created_at' => $this->now->subDays(2), 'expires_at' => $this->now->subDays(2)->addHour(),
+        ]);
+
+        $this->assertSame([], $this->emails('abandoned'));
+        $rows = AbandonedCarts::rows('recovered', 30, $this->now);
+        $this->assertSame([$first->id], $rows->pluck('id')->all());
+        $this->assertSame($order->id, $rows->first()->recovery['orderId']);
+    }
+
+    public function test_a_recovered_run_never_repeats_an_email_already_recovered_as_a_checkout(): void
+    {
+        $this->checkout('rui@x.pt', ['created_at' => $this->now->subDays(3)]);
+        AutomationRun::factory()->create([
+            'automation' => AbandonedCartAutomation::KEY, 'subject_type' => 'cart', 'subject_id' => 555,
+            'email' => 'rui@x.pt', 'created_at' => $this->now->subDays(3),
+        ]);
+        $this->order('rui@x.pt', $this->now->subDay());
+
+        $rows = AbandonedCarts::rows('recovered', 30, $this->now);
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('checkout', $rows->first()->source);
+    }
+
+    public function test_an_old_recovered_run_is_not_hidden_by_a_newer_run_without_purchase(): void
+    {
+        $old = AutomationRun::factory()->create([
+            'automation' => AbandonedCartAutomation::KEY, 'subject_type' => 'cart', 'subject_id' => 1,
+            'email' => 'rui@x.pt', 'created_at' => $this->now->subDays(10),
+        ]);
+        AutomationRun::factory()->create([
+            'automation' => AbandonedCartAutomation::KEY, 'subject_type' => 'cart', 'subject_id' => 2,
+            'email' => 'rui@x.pt', 'created_at' => $this->now->subDays(2),
+        ]);
+        $this->order('rui@x.pt', $this->now->subDays(8));
+
+        $rows = AbandonedCarts::rows('recovered', 30, $this->now);
+
+        $this->assertSame([$old->subject_id], $rows->pluck('id')->all());
+    }
+
+    public function test_the_reminder_switch_is_read_once_not_per_row(): void
+    {
+        foreach (['a', 'b', 'c', 'd', 'e'] as $i => $name) {
+            $this->checkout($name.'@x.pt', ['created_at' => $this->now->subDays($i + 1)]);
+        }
+
+        $queries = 0;
+        DB::listen(function ($query) use (&$queries): void {
+            if (str_contains($query->sql, '"automations"')) {
+                $queries++;
+            }
+        });
+
+        AbandonedCarts::rows('abandoned', 30, $this->now);
+
+        $this->assertLessThanOrEqual(2, $queries);
     }
 
     public function test_recovered_by_a_paid_order_within_seven_days_and_not_after(): void
