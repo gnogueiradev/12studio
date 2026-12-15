@@ -2,6 +2,7 @@
 
 namespace App\Stats;
 
+use App\Models\SiteDailyCount;
 use App\Models\SiteVisitHit;
 use App\Store\CookieConsent;
 use Carbon\CarbonInterface;
@@ -20,6 +21,11 @@ use Throwable;
  */
 final class VisitRecorder
 {
+    /** Caminhos distintos por dia nos contadores; os seguintes contam em `/outras`. */
+    public const MAX_PATHS_PER_DAY = 500;
+
+    public const OTHER_PATH = '/outras';
+
     public function __construct(
         private readonly VisitStats $stats,
         private readonly VisitClassifier $classifier,
@@ -30,6 +36,19 @@ final class VisitRecorder
      * @param  array{k: string, path: string, entry?: bool, ref?: ?string, utm?: ?string, tab: string, visit?: ?string}  $beacon
      */
     public function record(Request $request, array $beacon): void
+    {
+        try {
+            $this->decide($request, $beacon);
+        } catch (Throwable $exception) {
+            // A excecao original pode trazer dados (a BD).
+            report(new RuntimeException('Visita por registar: '.class_basename($exception)));
+        }
+    }
+
+    /**
+     * @param  array{k: string, path: string, entry?: bool, ref?: ?string, utm?: ?string, tab: string, visit?: ?string}  $beacon
+     */
+    private function decide(Request $request, array $beacon): void
     {
         if ($request->isMethod('HEAD')
             || ! $this->stats->countingEnabled()
@@ -73,6 +92,7 @@ final class VisitRecorder
     {
         try {
             $product = $page['kind'] === 'product';
+            $page['path'] = $this->boundedPath($page['path'], $at);
 
             if ($view) {
                 DailyCounter::bump(DailyCounter::PAGE_VIEW, 'path', $page['path'], $at);
@@ -120,5 +140,26 @@ final class VisitRecorder
             // A excecao original pode trazer dados (a BD).
             report(new RuntimeException('Visita por registar: '.class_basename($exception)));
         }
+    }
+
+    /**
+     * Um caminho novo so entra nos contadores do dia enquanto houver lugar:
+     * passado o teto, o resto soma em `/outras` (sem isto, caminhos lixo
+     * enchiam a tabela).
+     */
+    private function boundedPath(string $path, CarbonInterface $at): string
+    {
+        $base = SiteDailyCount::query()
+            ->where('day', $at->toDateString())
+            ->where('metric', DailyCounter::PAGE_VIEW)
+            ->where('dimension', 'path');
+
+        if ((clone $base)->where('value', $path)->exists()) {
+            return $path;
+        }
+
+        $max = (int) config('stats.max_paths_per_day', self::MAX_PATHS_PER_DAY);
+
+        return $base->count() >= $max ? self::OTHER_PATH : $path;
     }
 }

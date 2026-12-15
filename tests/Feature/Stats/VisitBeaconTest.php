@@ -4,14 +4,18 @@ namespace Tests\Feature\Stats;
 
 use App\Models\SiteDailyCount;
 use App\Models\SiteVisitHit;
+use App\Services\SettingService;
 use App\Stats\OnlineNow;
 use App\Stats\VisitStats;
 use App\Store\CookieConsent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -286,5 +290,98 @@ class VisitBeaconTest extends TestCase
         $this->send($this->beacon())->assertNoContent();
 
         $this->assertSame(1, $this->counted('entry'));
+    }
+
+    public function test_um_pedido_de_outro_site_nao_conta(): void
+    {
+        app(VisitStats::class)->enableCounting();
+
+        $this->withHeader('Sec-Fetch-Site', 'cross-site')->send($this->beacon())->assertNoContent();
+        $this->withHeader('Origin', 'https://outro-site.example')->send($this->beacon())->assertNoContent();
+
+        $this->assertSame(0, SiteDailyCount::query()->count());
+        $this->assertSame(0, OnlineNow::count()['total']);
+    }
+
+    public function test_um_pedido_do_proprio_site_conta(): void
+    {
+        app(VisitStats::class)->enableCounting();
+
+        $this->withHeaders(['Sec-Fetch-Site' => 'same-origin', 'Origin' => 'https://12studio.test'])
+            ->send($this->beacon())->assertNoContent();
+
+        $this->assertSame(1, $this->counted('entry'));
+    }
+
+    public function test_o_json_como_text_plain_do_send_beacon_conta(): void
+    {
+        app(VisitStats::class)->enableCounting();
+
+        $this->call('POST', '/v', [], [], [], ['CONTENT_TYPE' => 'text/plain;charset=UTF-8', 'HTTP_USER_AGENT' => self::CHROME], (string) json_encode($this->beacon()))
+            ->assertNoContent();
+
+        $this->assertSame(1, $this->counted('entry'));
+    }
+
+    public function test_um_corpo_grande_demais_nao_conta(): void
+    {
+        app(VisitStats::class)->enableCounting();
+
+        $this->send($this->beacon(['ref' => str_repeat('a', 5000)]))->assertNoContent();
+
+        $this->assertSame(0, SiteDailyCount::query()->count());
+    }
+
+    public function test_caminhos_com_caracteres_fora_do_ascii_imprimivel_nao_contam(): void
+    {
+        app(VisitStats::class)->enableCounting();
+
+        $this->send($this->beacon(['path' => '/produtos/a b']))->assertNoContent();
+        $this->send($this->beacon(['path' => "/produtos/caf\u{e9}"]))->assertNoContent();
+
+        $this->assertSame(0, SiteDailyCount::query()->count());
+    }
+
+    public function test_um_visit_de_32_caracteres_serve_e_de_37_nao(): void
+    {
+        $stats = app(VisitStats::class);
+        $stats->enableCounting();
+        $stats->enableJourneys();
+
+        $this->acceptStatistics()->send($this->beacon(['visit' => str_repeat('v', 32)]))->assertNoContent();
+        $this->acceptStatistics()->send($this->beacon(['visit' => str_repeat('w', 37)]))->assertNoContent();
+
+        $this->assertSame(1, SiteVisitHit::query()->count());
+        $this->assertSame(str_repeat('v', 32), SiteVisitHit::query()->firstOrFail()->visit_id);
+    }
+
+    public function test_passado_o_teto_de_caminhos_do_dia_soma_em_outras(): void
+    {
+        $stats = app(VisitStats::class);
+        $stats->enableCounting();
+        $stats->enableJourneys();
+        config(['stats.max_paths_per_day' => 2]);
+
+        foreach (['/a', '/b', '/c', '/d', '/a'] as $path) {
+            $this->acceptStatistics()->send($this->beacon(['path' => $path, 'entry' => false]))->assertNoContent();
+        }
+
+        $this->assertSame(2, $this->counted('page_view', 'path', '/a'));
+        $this->assertSame(1, $this->counted('page_view', 'path', '/b'));
+        $this->assertSame(0, $this->counted('page_view', 'path', '/c'));
+        $this->assertSame(2, $this->counted('page_view', 'path', '/outras'));
+        $this->assertSame(2, SiteVisitHit::query()->where('path', '/outras')->count());
+    }
+
+    public function test_uma_falha_na_decisao_responde_204_e_so_reporta_a_classe(): void
+    {
+        Exceptions::fake();
+        $this->mock(SettingService::class, function ($mock): void {
+            $mock->shouldReceive('get')->andThrow(new LogicException('segredo da bd'));
+        });
+
+        $this->send($this->beacon())->assertNoContent();
+
+        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'Visita por registar: LogicException');
     }
 }
