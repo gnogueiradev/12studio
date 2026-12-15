@@ -172,7 +172,7 @@ class CustomerRegistrations
             $this->directory->rememberLocale($owner, $locale ?? $registration->locale);
 
             // Conta confirmada: um degrau do funil (contado ja, nao consultado depois).
-            DailyCounter::bump(DailyCounter::ACCOUNT);
+            DailyCounter::bumpFunnel(DailyCounter::ACCOUNT);
 
             return [$owner, $this->directory->proveEmail($owner)];
         });

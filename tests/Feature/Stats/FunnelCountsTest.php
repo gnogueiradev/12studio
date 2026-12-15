@@ -93,6 +93,36 @@ class FunnelCountsTest extends TestCase
         $this->assertSame(1, $this->counted(DailyCounter::CART));
     }
 
+    public function test_a_equipa_a_por_no_carrinho_nao_conta(): void
+    {
+        app(VisitStats::class)->enableCounting();
+        $this->actingAs(User::factory()->admin()->create(), 'web');
+
+        app(CartService::class)->add(null, Variant::factory()->create(), 1, []);
+
+        $this->assertSame(0, $this->counted(DailyCounter::CART));
+    }
+
+    public function test_a_producao_a_pagar_nao_conta(): void
+    {
+        app(VisitStats::class)->enableCounting();
+        $this->actingAs(User::factory()->production()->create(), 'web');
+
+        $this->pay($this->cartWith())->assertSessionHasNoErrors();
+
+        $this->assertSame(0, $this->counted(DailyCounter::CHECKOUT));
+    }
+
+    public function test_um_cliente_com_sessao_continua_a_contar(): void
+    {
+        app(VisitStats::class)->enableCounting();
+        $this->actingAs(User::factory()->create(), 'customer');
+
+        app(CartService::class)->add(null, Variant::factory()->create(), 1, []);
+
+        $this->assertSame(1, $this->counted(DailyCounter::CART));
+    }
+
     public function test_so_o_primeiro_checkout_do_carrinho_conta(): void
     {
         app(VisitStats::class)->enableCounting();

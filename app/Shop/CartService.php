@@ -75,7 +75,7 @@ class CartService
                 $cart->save();
 
                 // O carrinho nasce aqui: conta uma vez, nao a cada linha.
-                DailyCounter::bump(DailyCounter::CART);
+                DailyCounter::bumpFunnel(DailyCounter::CART);
             }
 
             try {

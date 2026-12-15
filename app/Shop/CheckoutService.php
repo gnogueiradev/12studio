@@ -363,7 +363,7 @@ class CheckoutService
         ]);
 
         if ($firstOfCart) {
-            DailyCounter::bump(DailyCounter::CHECKOUT);
+            DailyCounter::bumpFunnel(DailyCounter::CHECKOUT);
         }
 
         return $checkout;

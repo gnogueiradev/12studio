@@ -96,7 +96,7 @@ class GoogleSignIn
                 'locale' => MailLocale::storable($locale),
             ]);
 
-            DailyCounter::bump(DailyCounter::ACCOUNT);
+            DailyCounter::bumpFunnel(DailyCounter::ACCOUNT);
         }
 
         $this->directory->rememberLocale($user, $locale);
@@ -107,7 +107,7 @@ class GoogleSignIn
         // O cliente-sombra de uma compra sem conta, ligado ao Google pela
         // primeira vez: tambem e uma conta nova (como o confirm() do registo).
         if ($shadow && $firstProof) {
-            DailyCounter::bump(DailyCounter::ACCOUNT);
+            DailyCounter::bumpFunnel(DailyCounter::ACCOUNT);
         }
 
         return [$user, $firstProof];

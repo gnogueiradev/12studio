@@ -4,6 +4,7 @@ namespace App\Stats;
 
 use App\Models\SiteDailyCount;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
@@ -60,5 +61,27 @@ final class DailyCounter
                 report(new RuntimeException('Contador por somar: '.class_basename($exception)));
             }
         });
+    }
+
+    /**
+     * Um degrau do funil (carrinho, checkout, conta, encomenda). Como o
+     * `bump`, mas a equipa (`web` guard, `isStaff()`) nao conta: o beacon das
+     * visitas ja a deixa de fora (ShareStorefront), e sem isto os degraus de
+     * baixo contavam a equipa e os de cima nao. Sem sessao (o aviso do Stripe,
+     * a consola) nao ha ninguem para excluir e conta.
+     */
+    public static function bumpFunnel(string $metric): void
+    {
+        try {
+            if (Auth::guard('web')->user()?->isStaff() === true) {
+                return;
+            }
+        } catch (Throwable $exception) {
+            report(new RuntimeException('Contador por somar: '.class_basename($exception)));
+
+            return;
+        }
+
+        self::bump($metric);
     }
 }

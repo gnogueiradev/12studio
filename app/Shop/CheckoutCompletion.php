@@ -187,7 +187,10 @@ class CheckoutCompletion
         // So aqui, onde a encomenda nasce e fica: o aviso e a pagina de retorno
         // chamam `orderFor` ambos, e o segundo so le a que ja existe. A que
         // nasce cancelada (o pagamento falhou antes) nao conta no funil.
-        DailyCounter::bump(DailyCounter::ORDER);
+        // A equipa nao conta (bumpFunnel), mas so quando ha sessao: a
+        // encomenda criada pelo aviso do Stripe (webhook, sem sessao) nao sabe
+        // quem pagou e conta sempre, mesmo que tenha sido alguem da equipa.
+        DailyCounter::bumpFunnel(DailyCounter::ORDER);
 
         // Queued e afterCommit: sai so se a encomenda ficar, uma vez.
         if (filled($order->email) && ! $muted) {
