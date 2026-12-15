@@ -211,6 +211,16 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
         Route::post('marketing/visitas', [Admin\Marketing\DashboardController::class, 'viewTracking'])
             ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
             ->name('marketing.view-tracking');
+        // As visitas da loja (App\Stats\VisitReport): qualquer admin ve a
+        // pagina; so o dono liga ou desliga a contagem e o percurso.
+        Route::get('marketing/estatisticas', [Admin\Marketing\VisitsController::class, 'index'])
+            ->name('marketing.stats');
+        Route::post('marketing/estatisticas/contagem', [Admin\Marketing\VisitsController::class, 'counting'])
+            ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
+            ->name('marketing.stats.counting');
+        Route::post('marketing/estatisticas/percurso', [Admin\Marketing\VisitsController::class, 'journeys'])
+            ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
+            ->name('marketing.stats.journeys');
         Route::post('marketing/regras-de-envio', [Admin\Marketing\DashboardController::class, 'rules'])
             ->middleware(['owner', 'password.confirm', 'throttle:10,1'])
             ->name('marketing.rules');

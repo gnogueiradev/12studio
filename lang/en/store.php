@@ -200,6 +200,10 @@ return [
                 'title' => 'Suggestions based on what you view',
                 'text' => 'When you are signed in, we record the pieces you view so we can remind you of them and suggest others by email.',
             ],
+            'statistics' => [
+                'title' => 'Statistics',
+                'text' => 'We follow the path of this visit through the site (the pages you go through and where you leave) so we can see what works. It stays with us and is deleted after 90 days.',
+            ],
             'marketing' => [
                 'title' => 'Advertising (Meta)',
                 'text' => 'Turns on the Meta Pixel: Facebook and Instagram learn that you visited the shop and whether you bought, so we can measure our ads and show them to people who are interested. Meta may combine this with what it already knows about you.',
@@ -219,6 +223,7 @@ return [
             'fbp' => 'Identifies this browser to Meta (Pixel).',
             'fbc' => 'Keeps the click on a Meta ad that brought you here.',
             'meta' => 'Meta’s own cookies and records on Facebook and Instagram.',
+            'visit' => 'Identifies this visit while the tab is open.',
         ],
         'lasts' => [
             '2h' => '2 hours',
@@ -228,6 +233,7 @@ return [
             '1y' => '1 year',
             '6m' => '6 months',
             'third' => 'Set by the service',
+            'tab' => 'until you close the tab',
         ],
     ],
 

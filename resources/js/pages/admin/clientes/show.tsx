@@ -111,7 +111,7 @@ export default function PersonShow({
                                 label(PERSON_ORIGINS, person.origin),
                                 person.createdAt === null
                                     ? null
-                                    : `Com conta desde ${person.createdAt}`,
+                                    : `Ficha criada a ${person.createdAt}`,
                             ]
                                 .filter((part) => part !== null)
                                 .join(' · ')}

@@ -5,6 +5,7 @@ namespace App\Customers;
 use App\Email\Locale\MailLocale;
 use App\Models\PromoCode;
 use App\Models\User;
+use App\Stats\DailyCounter;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -85,17 +86,31 @@ class GoogleSignIn
             return [null, false];
         }
 
-        $user ??= User::query()->create([
-            'name' => $this->name($name, $email),
-            'email' => $email,
-            'password' => Hash::make(Str::password(32)),
-            'locale' => MailLocale::storable($locale),
-        ]);
+        $shadow = $user !== null;
+
+        if ($user === null) {
+            $user = User::query()->create([
+                'name' => $this->name($name, $email),
+                'email' => $email,
+                'password' => Hash::make(Str::password(32)),
+                'locale' => MailLocale::storable($locale),
+            ]);
+
+            DailyCounter::bumpFunnel(DailyCounter::ACCOUNT);
+        }
 
         $this->directory->rememberLocale($user, $locale);
         $user->forceFill(['google_id' => $googleId])->save();
 
-        return [$user, $this->directory->proveEmail($user)];
+        $firstProof = $this->directory->proveEmail($user);
+
+        // O cliente-sombra de uma compra sem conta, ligado ao Google pela
+        // primeira vez: tambem e uma conta nova (como o confirm() do registo).
+        if ($shadow && $firstProof) {
+            DailyCounter::bumpFunnel(DailyCounter::ACCOUNT);
+        }
+
+        return [$user, $firstProof];
     }
 
     private function name(?string $name, string $email): string

@@ -263,6 +263,15 @@ class AppServiceProvider extends ServiceProvider
         // middleware `throttle`: acima do limite redireciona sem contar.
         RateLimiter::for('email-links', fn (Request $request): Limit => Limit::perMinute(60)->by('email-links:'.ClientIp::key($request)));
 
+        // O beacon das visitas (`POST /v`): uma pagina vista e um ping a cada
+        // 45 s. 120 por minuto e 3 000 por dia por IP; acima dele a resposta
+        // e 429 e a visita nao conta.
+        RateLimiter::for('visit-beacon', fn (Request $request): array => [
+            Limit::perMinute(120)->by('visit-beacon:'.ClientIp::key($request)),
+            Limit::perDay(3000)->by('visit-beacon:day:'.ClientIp::key($request)),
+            ...$this->wide($request, 'visit-beacon', perMinute: 480, perDay: 12000),
+        ]);
+
         // O carrinho: 60 escritas por minuto por IP (um duplo clique nao chega
         // la, um robo sim), e 600 por dia, para um robo lento tambem parar
         // (cada carrinho novo e uma linha na BD).

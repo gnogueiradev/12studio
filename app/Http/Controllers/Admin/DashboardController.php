@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Customers\NewCustomers;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Order;
@@ -10,6 +11,7 @@ use App\Models\ShippingSwitchOffer;
 use App\Models\Variant;
 use App\Services\OrderOperations;
 use App\Services\StoreSettings;
+use App\Stats\VisitReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -41,21 +43,29 @@ class DashboardController extends Controller
      */
     private ?Collection $lowStock = null;
 
-    public function __invoke(StoreSettings $store, OrderOperations $operations): Response
+    public function __invoke(StoreSettings $store, OrderOperations $operations, VisitReport $visits): Response
     {
         $now = CarbonImmutable::now();
 
+        // Tudo em closures: os cartoes das visitas recarregam-se sozinhos
+        // (usePoll, so `visits`) e o Inertia so corre as closures pedidas. Com
+        // valores ja calculados, cada recarga refazia o painel inteiro.
         return Inertia::render('admin/dashboard', [
-            'today' => $this->today($now),
-            'deadlineWarnings' => $operations->warningCount(),
-            'storeOpen' => $store->isOpen(),
-            'todo' => $this->todo(),
-            'kpis' => $this->kpis($now),
-            'statusCounts' => $this->statusCounts(),
-            'weeklySales' => $this->weeklySales($now),
-            'recentOrders' => $this->recentOrders(),
-            'production' => $this->production(),
-            'alerts' => $this->alerts($now),
+            'today' => fn (): string => $this->today($now),
+            'deadlineWarnings' => fn (): int => $operations->warningCount(),
+            'storeOpen' => fn (): bool => $store->isOpen(),
+            'todo' => fn (): array => $this->todo(),
+            'kpis' => fn (): array => $this->kpis($now),
+            // Fichas de cliente novas hoje e este mes (em Lisboa) e o total.
+            'customers' => fn (): array => NewCustomers::counts($now),
+            'statusCounts' => fn (): array => $this->statusCounts(),
+            'weeklySales' => fn (): array => $this->weeklySales($now),
+            'recentOrders' => fn (): array => $this->recentOrders(),
+            'production' => fn (): array => $this->production(),
+            'alerts' => fn (): array => $this->alerts($now),
+            // Os dois cartoes das visitas (online agora e entradas de hoje).
+            // A hora e a do pedido: numa recarga tem de ser a de agora.
+            'visits' => fn (): array => $visits->live(CarbonImmutable::now()),
         ]);
     }
 

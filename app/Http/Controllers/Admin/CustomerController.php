@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Customers\AccountErasure;
 use App\Customers\CustomerEditing;
+use App\Customers\NewCustomers;
 use App\Customers\People;
 use App\Customers\PersonRow;
 use App\Http\Controllers\Controller;
@@ -16,9 +17,9 @@ use App\Models\Tag;
 use App\Models\User;
 use App\Services\CustomerService;
 use App\Services\TagService;
+use App\Support\LisbonTime;
 use App\Support\QueryText;
 use App\Support\ShortDate;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -35,11 +36,14 @@ class CustomerController extends Controller
 {
     public const PER_PAGE = 25;
 
-    /** A origem do URL (`?origem=`) e a do `People`. */
-    private const ORIGINS = ['com-ficha' => 'record', 'comprou' => 'bought', 'newsletter' => 'newsletter'];
+    /**
+     * A origem do URL (`?origem=`) e a do `People`. O `com-ficha` de antes
+     * juntava as duas primeiras; um endereco guardado com ele ignora-se.
+     */
+    private const ORIGINS = ['com-conta' => 'account', 'so-ficha' => 'record', 'comprou' => 'bought', 'newsletter' => 'newsletter'];
 
     /** A ordem do URL (`?ordem=`) e a do `People`. */
-    private const SORTS = ['recente' => 'recent', 'nome' => 'name'];
+    private const SORTS = ['recente' => 'recent', 'nome' => 'name', 'criacao' => 'created'];
 
     public function __construct(
         private CustomerService $customerService,
@@ -146,6 +150,9 @@ class CustomerController extends Controller
             'totalCents' => $row->totalCents,
             'lastOrderAt' => $row->lastOrderAt?->format('Y-m-d H:i'),
             'lastOrderAtShort' => ShortDate::of($row->lastOrderAt),
+            // Quando a ficha nasceu, em Lisboa; null sem ficha.
+            'createdAt' => LisbonTime::format($row->createdAt),
+            'createdAtShort' => ShortDate::ofDay($row->createdAt),
             'href' => $row->userId === null
                 ? route('admin.clientes.contact', ContactKey::encode($row->key), false)
                 : $this->recordHref($row->userId),
@@ -287,7 +294,8 @@ class CustomerController extends Controller
             'total' => $customers()->count(),
             // Recorrente = comprou mais do que uma vez.
             'recurring' => $customers()->has('orders', '>=', 2)->count(),
-            'newThisMonth' => $customers()->where('created_at', '>=', CarbonImmutable::now()->startOfMonth())->count(),
+            // O mes de Lisboa, como o cartao do painel.
+            'newThisMonth' => NewCustomers::counts()['month'],
             'averagePaidCents' => $paidTotals->isEmpty() ? 0 : (int) round($paidTotals->avg()),
         ];
     }

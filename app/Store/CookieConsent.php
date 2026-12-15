@@ -5,6 +5,7 @@ namespace App\Store;
 use App\Marketing\MetaPixel;
 use App\Marketing\ViewTracking;
 use App\Models\CookieConsentLog;
+use App\Stats\VisitStats;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -24,6 +25,10 @@ use Symfony\Component\HttpFoundation\Cookie;
  *   personalization — o registo das pecas que um cliente com sessao ve (o
  *                     "Viu e nao comprou"). So e oferecida com o interruptor
  *                     ViewTracking ligado; sem ela nada se regista.
+ *   statistics      — o percurso de cada visita no site (as paginas por onde
+ *                     passa e onde sai), 90 dias. So e oferecida com o
+ *                     "Percurso das visitas" ligado (App\Stats\VisitStats);
+ *                     sem ela a visita so conta nos totais diarios, anonimos.
  *
  * A escolha vive num cookie encriptado, so do servidor, que dura DAYS dias.
  * Fica sem efeito (volta o aviso) quando o cookie expira, quando a VERSION
@@ -47,10 +52,12 @@ final class CookieConsent
 
     public const MARKETING = 'marketing';
 
+    public const STATISTICS = 'statistics';
+
     /** De onde veio a escolha: o aviso, o painel ou o botao de um video. */
     public const ACTIONS = ['accept_all', 'reject_all', 'custom', 'video'];
 
-    public function __construct(private readonly ViewTracking $tracking) {}
+    public function __construct(private readonly ViewTracking $tracking, private readonly VisitStats $stats) {}
 
     /**
      * As categorias opcionais que a loja tem hoje. Uma categoria sem nada por
@@ -70,6 +77,10 @@ final class CookieConsent
         // tinha escolhido (prop()): nao e preciso subir a VERSION.
         if (MetaPixel::enabled()) {
             $offered[] = self::MARKETING;
+        }
+
+        if ($this->stats->journeysEnabled()) {
+            $offered[] = self::STATISTICS;
         }
 
         return $offered;
@@ -184,7 +195,7 @@ final class CookieConsent
      */
     private static function clean(array $values): array
     {
-        $known = [self::MEDIA, self::PERSONALIZATION, self::MARKETING];
+        $known = [self::MEDIA, self::PERSONALIZATION, self::MARKETING, self::STATISTICS];
 
         return array_values(array_unique(array_filter(
             $values,

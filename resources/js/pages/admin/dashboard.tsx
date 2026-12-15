@@ -1,12 +1,17 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { AdminTable } from '@/components/admin/admin-table';
 import type { Column } from '@/components/admin/admin-table';
+import { NewCustomersCard } from '@/components/admin/new-customers-card';
 import { PageHeader } from '@/components/admin/page-header';
 import { Panel } from '@/components/admin/panel';
 import { StatCard } from '@/components/admin/stat-card';
 import { StatusBadge } from '@/components/admin/status-badge';
 import { StatusDistribution } from '@/components/admin/status-distribution';
 import { TodayTasks } from '@/components/admin/today-tasks';
+import {
+    VisitNowCards,
+    useLiveVisits,
+} from '@/components/admin/visit-now-cards';
 import { WeeklySalesChart } from '@/components/admin/weekly-sales-chart';
 import { Button } from '@/components/ui/button';
 import { formatCents } from '@/lib/money';
@@ -23,8 +28,10 @@ import {
 import { create as novoProduto } from '@/routes/admin/produtos';
 import type {
     DashboardAlert,
+    DashboardCustomers,
     DashboardKpis,
     DashboardTodo,
+    DashboardVisits,
     ProductionSnapshot,
     RecentOrder,
     StatusCount,
@@ -38,11 +45,13 @@ type Props = {
     storeOpen: boolean;
     todo: DashboardTodo;
     kpis: DashboardKpis;
+    customers: DashboardCustomers;
     statusCounts: StatusCount[];
     weeklySales: WeekBucket[];
     recentOrders: RecentOrder[];
     production: ProductionSnapshot;
     alerts: DashboardAlert[];
+    visits: DashboardVisits;
 };
 
 export default function AdminDashboard({
@@ -51,13 +60,17 @@ export default function AdminDashboard({
     storeOpen,
     todo,
     kpis,
+    customers,
     statusCounts,
     weeklySales,
     recentOrders,
     production,
     alerts,
+    visits,
 }: Props) {
     const { brand } = usePage().props;
+    // Os cartões das visitas atualizam-se sozinhos; o resto do painel não.
+    useLiveVisits('visits', visits.enabled);
     const openOrders = statusCounts.reduce(
         (sum, entry) => sum + entry.count,
         0,
@@ -152,11 +165,12 @@ export default function AdminDashboard({
                     alerts={alerts}
                 />
 
-                {/* Quatro métricas e não seis: o stock baixo passou para o
-                    "Para tratar hoje", e a receita de 30 dias vive agora na
-                    linha de contexto do valor médio, que é calculado a
-                    partir dela. */}
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {/* Quatro métricas e os clientes novos: o stock baixo passou
+                    para o "Para tratar hoje", e a receita de 30 dias vive
+                    agora na linha de contexto do valor médio, que é calculado
+                    a partir dela. Os clientes ocupam duas colunas até haver
+                    largura para cinco lado a lado: são três números. */}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
                     <StatCard
                         label={`Faturação · ${kpis.month}`}
                         value={formatCents(kpis.revenueMonthCents)}
@@ -211,7 +225,14 @@ export default function AdminDashboard({
                             </>
                         }
                     />
+                    <NewCustomersCard
+                        customers={customers}
+                        month={kpis.month}
+                        className="sm:col-span-2 2xl:col-span-1"
+                    />
                 </div>
+
+                <VisitNowCards visits={visits} />
 
                 <div className="grid gap-4 lg:grid-cols-2">
                     <Panel

@@ -200,6 +200,10 @@ return [
                 'title' => 'Sugerencias según lo que ves',
                 'text' => 'Con la sesión iniciada, registramos las piezas que ves para recordártelas y sugerirte otras por email.',
             ],
+            'statistics' => [
+                'title' => 'Estadísticas',
+                'text' => 'Seguimos el recorrido de esta visita por el sitio (las páginas por las que pasas y por dónde sales) para entender qué funciona. Se queda solo con nosotros y se borra al cabo de 90 días.',
+            ],
             'marketing' => [
                 'title' => 'Publicidad (Meta)',
                 'text' => 'Activa el Píxel de Meta: Facebook e Instagram saben que visitaste la tienda y si compraste, para que podamos medir nuestros anuncios y mostrarlos a quien le interesen. Meta puede combinarlo con lo que ya sabe de ti.',
@@ -219,6 +223,7 @@ return [
             'fbp' => 'Identifica este navegador ante Meta (Píxel).',
             'fbc' => 'Guarda el clic en un anuncio de Meta que te trajo aquí.',
             'meta' => 'Cookies y registros propios de Meta en Facebook e Instagram.',
+            'visit' => 'Identifica esta visita mientras la pestaña esté abierta.',
         ],
         'lasts' => [
             '2h' => '2 horas',
@@ -228,6 +233,7 @@ return [
             '1y' => '1 año',
             '6m' => '6 meses',
             'third' => 'La define el servicio',
+            'tab' => 'hasta que cierres la pestaña',
         ],
     ],
 
