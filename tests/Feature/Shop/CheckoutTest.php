@@ -1135,6 +1135,18 @@ class CheckoutTest extends TestCase
         $this->assertSame('whatsapp', $checkout->customer['contact_preference']);
         $session = array_values($this->stripe['sessions'])[0];
         $this->assertArrayNotHasKey('shipping_options', $session['request']);
+        $this->assertSame(1000, $session['amount_total']);
+    }
+
+    public function test_a_post_total_with_hand_chosen_is_refused(): void
+    {
+        $this->handDeliveryOn();
+        $cart = $this->cartWith(1000, 1);
+
+        $this->pay($cart, $this->handCustomer(['expected_total_cents' => 1450]))
+            ->assertSessionHasErrors(['cart' => trans('store.checkout.errors.total_changed')]);
+
+        $this->assertSame(0, Checkout::query()->count());
     }
 
     public function test_a_badly_written_gaia_code_is_refused_not_charged(): void
@@ -1210,7 +1222,7 @@ class CheckoutTest extends TestCase
         $this->pay($cart, $this->customer(1450))->assertSessionHasNoErrors();
 
         $checkout = Checkout::query()->sole();
-        $this->assertContains($checkout->delivery_method, [null, 'post']);
+        $this->assertSame('post', $checkout->delivery_method);
         $this->assertSame(450, $checkout->shipping_cents);
     }
 

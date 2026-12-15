@@ -93,7 +93,11 @@ class CheckoutWebhookTest extends TestCase
         ]);
     }
 
-    /** O "Pagar" a serio: o retrato e a sessao sao os que a producao escreve. */
+    /**
+     * O "Pagar" a serio: o retrato e a sessao sao os que a producao escreve.
+     *
+     * @param  array<string, mixed>  $extra
+     */
     private function pay(Cart $cart, int $expectedTotalCents, array $extra = []): Checkout
     {
         $this->withCookie((string) config('shop.cart.cookie'), $cart->token)
@@ -234,10 +238,12 @@ class CheckoutWebhookTest extends TestCase
     public function test_a_hand_delivery_purchase_becomes_a_hand_delivery_order(): void
     {
         app(SettingService::class)->set(StoreSettings::KEY_HAND_DELIVERY, ['enabled' => true, 'postal_codes' => ['4400']]);
-        $cart = $this->cartWith();
+        // Abaixo dos 25 €: nos CTT teria portes, por isso o 0 prova a entrega em mao.
+        $cart = Cart::factory()->create();
+        $this->addTo($cart, Product::factory()->create(['name' => 'Vaso']), 1500, 1);
         $this->stripePaymentIntent('pi_123', ['latest_charge' => ['payment_method_details' => ['type' => 'card']]]);
 
-        $checkout = $this->pay($cart, 3000, [
+        $checkout = $this->pay($cart, 1500, [
             'postal_code' => '4400-123',
             'city' => 'Vila Nova de Gaia',
             'delivery' => 'hand',
@@ -250,8 +256,8 @@ class CheckoutWebhookTest extends TestCase
         $this->assertSame('hand', $order->delivery_method);
         $this->assertSame('whatsapp', $order->contact_preference);
         $this->assertSame(0, $order->shipping_cents);
-        $this->assertSame('Entrega em mão — Gaia', $order->shipping_method_name);
-        $this->assertSame(3000, $order->total_cents);
+        $this->assertSame(Order::HAND_DELIVERY_METHOD_NAME, $order->shipping_method_name);
+        $this->assertSame(1500, $order->total_cents);
     }
 
     public function test_the_order_follows_the_frozen_purchase_not_the_cart(): void

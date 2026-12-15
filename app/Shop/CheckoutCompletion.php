@@ -129,7 +129,7 @@ class CheckoutCompletion
             'shipping_cents' => $checkout->shipping_cents,
             'delivery_method' => $checkout->delivery_method,
             'contact_preference' => $customer['contact_preference'] ?? null,
-            'shipping_method_name' => $checkout->delivery_method === Order::DELIVERY_HAND ? 'Entrega em mão — Gaia' : null,
+            'shipping_method_name' => $checkout->delivery_method === Order::DELIVERY_HAND ? Order::HAND_DELIVERY_METHOD_NAME : null,
             'discount_cents' => $checkout->discount_cents,
             'promo_code_id' => $checkout->promo_code_id,
             'promo_code' => $checkout->promo_code,

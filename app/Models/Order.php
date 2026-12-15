@@ -132,6 +132,9 @@ class Order extends Model
 
     public const DELIVERY_HAND = 'hand';
 
+    /** O que a encomenda diz no campo do envio quando e entregue em mao. */
+    public const HAND_DELIVERY_METHOD_NAME = 'Entrega em mão — Gaia';
+
     public const CONTACT_PREFERENCES = ['phone', 'whatsapp', 'email'];
 
     public const SALES_CHANNELS = ['website', 'vinted', 'instagram', 'etsy', 'manual'];
