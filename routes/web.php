@@ -114,6 +114,9 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
         Route::delete('encomendas/rascunhos/{draft}/orcamento', [Admin\OrderDraftController::class, 'revokeQuote'])
             ->name('encomendas.rascunhos.orcamento.cancelar');
 
+        // Carrinhos abandonados (App\Shop\AbandonedCarts): so leitura.
+        Route::get('carrinhos', [Admin\AbandonedCartController::class, 'index'])->name('carrinhos.index');
+
         Route::get('encomendas/prazos', [Admin\OrderOperationsController::class, 'deadlines'])->name('encomendas.prazos');
         Route::get('encomendas/expedicao', [Admin\BatchDispatchController::class, 'index'])->name('encomendas.expedicao.index');
         Route::get('encomendas/expedicao/etiquetas', [Admin\BatchDispatchController::class, 'labels'])->name('encomendas.expedicao.etiquetas');

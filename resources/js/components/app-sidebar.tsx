@@ -19,6 +19,7 @@ import {
     Send,
     Settings,
     ShoppingBag,
+    ShoppingBasket,
     ShoppingCart,
     Star,
     Store,
@@ -79,6 +80,12 @@ const backofficeNavGroups: NavGroup[] = [
                 href: '/admin/encomendas',
                 match: '/admin/encomendas',
                 icon: ShoppingCart,
+            },
+            {
+                title: 'Carrinhos abandonados',
+                href: '/admin/carrinhos',
+                match: '/admin/carrinhos',
+                icon: ShoppingBasket,
             },
             productionNavItem,
             {
