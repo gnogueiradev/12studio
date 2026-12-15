@@ -8,6 +8,10 @@ import { StatCard } from '@/components/admin/stat-card';
 import { StatusBadge } from '@/components/admin/status-badge';
 import { StatusDistribution } from '@/components/admin/status-distribution';
 import { TodayTasks } from '@/components/admin/today-tasks';
+import {
+    VisitNowCards,
+    useLiveVisits,
+} from '@/components/admin/visit-now-cards';
 import { WeeklySalesChart } from '@/components/admin/weekly-sales-chart';
 import { Button } from '@/components/ui/button';
 import { formatCents } from '@/lib/money';
@@ -21,7 +25,6 @@ import {
     prazos,
     show as showOrder,
 } from '@/routes/admin/encomendas';
-import { stats as visitsPage } from '@/routes/admin/marketing';
 import { create as novoProduto } from '@/routes/admin/produtos';
 import type {
     DashboardAlert,
@@ -35,7 +38,6 @@ import type {
     WeekBucket,
 } from '@/types/dashboard';
 import { ORDER_STATUSES } from '@/types/order';
-import { longDate } from '@/types/visits';
 
 type Props = {
     today: string;
@@ -67,6 +69,8 @@ export default function AdminDashboard({
     visits,
 }: Props) {
     const { brand } = usePage().props;
+    // Os cartões das visitas atualizam-se sozinhos; o resto do painel não.
+    useLiveVisits('visits', visits.enabled);
     const openOrders = statusCounts.reduce(
         (sum, entry) => sum + entry.count,
         0,
@@ -228,7 +232,7 @@ export default function AdminDashboard({
                     />
                 </div>
 
-                <VisitCards visits={visits} />
+                <VisitNowCards visits={visits} />
 
                 <div className="grid gap-4 lg:grid-cols-2">
                     <Panel
@@ -352,79 +356,3 @@ AdminDashboard.layout = {
         },
     ],
 };
-
-/**
- * Os dois cartões das visitas: quem está na loja agora e as entradas de hoje
- * (contra ontem à mesma hora). Cada um liga à página "Visitas". Com a
- * contagem desligada dizem-no, em vez de mostrarem zeros que enganam.
- */
-function VisitCards({ visits }: { visits: DashboardVisits }) {
-    if (!visits.enabled) {
-        return (
-            <div className="grid gap-4 sm:grid-cols-2">
-                <Link href={visitsPage()} className="block">
-                    <StatCard
-                        label="Online agora"
-                        value="—"
-                        hint="A contagem está desligada"
-                    />
-                </Link>
-                <Link href={visitsPage()} className="block">
-                    <StatCard
-                        label="Entradas hoje"
-                        value="—"
-                        hint={
-                            visits.since
-                                ? `A contagem está desligada · histórico desde ${longDate(visits.since)}`
-                                : 'A contagem está desligada'
-                        }
-                    />
-                </Link>
-            </div>
-        );
-    }
-
-    const delta = visits.entriesToday - visits.entriesYesterdaySameHour;
-
-    return (
-        <div className="grid gap-4 sm:grid-cols-2">
-            <Link href={visitsPage()} className="block">
-                <StatCard
-                    label="Online agora"
-                    value={String(visits.online.total)}
-                    hint={
-                        visits.online.product === 1
-                            ? '1 numa página de produto'
-                            : `${visits.online.product} em páginas de produto`
-                    }
-                />
-            </Link>
-            <Link href={visitsPage()} className="block">
-                <StatCard
-                    label="Entradas hoje"
-                    value={String(visits.entriesToday)}
-                    hint={
-                        <>
-                            <span>
-                                Ontem à mesma hora:{' '}
-                                {visits.entriesYesterdaySameHour}
-                            </span>
-                            {delta !== 0 && (
-                                <span
-                                    className={
-                                        delta > 0
-                                            ? 'text-success'
-                                            : 'text-destructive'
-                                    }
-                                >
-                                    {delta > 0 && '+'}
-                                    {delta}
-                                </span>
-                            )}
-                        </>
-                    }
-                />
-            </Link>
-        </div>
-    );
-}
