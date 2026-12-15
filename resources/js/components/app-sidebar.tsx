@@ -1,6 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
-    BookUser,
     Boxes,
     Calculator,
     ExternalLink,
@@ -16,8 +15,10 @@ import {
     Package,
     Palette,
     Printer,
+    Send,
     Settings,
     ShoppingBag,
+    ShoppingBasket,
     ShoppingCart,
     Star,
     Store,
@@ -79,6 +80,12 @@ const backofficeNavGroups: NavGroup[] = [
                 match: '/admin/encomendas',
                 icon: ShoppingCart,
             },
+            {
+                title: 'Carrinhos abandonados',
+                href: '/admin/carrinhos',
+                match: '/admin/carrinhos',
+                icon: ShoppingBasket,
+            },
             productionNavItem,
             {
                 // As mensagens da montra (contacto, interesse, peça personalizada).
@@ -88,7 +95,7 @@ const backofficeNavGroups: NavGroup[] = [
                 icon: MessagesSquare,
             },
             {
-                // A ficha de quem compra; os Contactos (Marketing) são toda a gente com email.
+                // Toda a gente que a loja conhece: com ficha, que só compraram ou só newsletter.
                 title: 'Clientes',
                 href: '/admin/clientes',
                 match: '/admin/clientes',
@@ -155,10 +162,17 @@ const backofficeNavGroups: NavGroup[] = [
             {
                 // O mês em números, o que está agendado e a medição de
                 // cliques. Sem `match`: as outras páginas de /admin/marketing
-                // (Contactos, Automações, Templates) têm item próprio.
+                // (Automações, Templates) têm item próprio.
                 title: 'Painel',
                 href: '/admin/marketing',
                 icon: Megaphone,
+            },
+            {
+                // Tudo o que a loja mandou, família a família.
+                title: 'Emails enviados',
+                href: '/admin/marketing/emails',
+                match: '/admin/marketing/emails',
+                icon: Send,
             },
             {
                 // A newsletter e os outros tipos de campanha (o caminho ficou).
@@ -166,13 +180,6 @@ const backofficeNavGroups: NavGroup[] = [
                 href: '/admin/newsletter',
                 match: '/admin/newsletter',
                 icon: Mail,
-            },
-            {
-                // Uma pessoa por email: clientes, inscritos e quem comprou.
-                title: 'Contactos',
-                href: '/admin/marketing/contactos',
-                match: '/admin/marketing/contactos',
-                icon: BookUser,
             },
             {
                 // Os emails que a loja manda sozinha; nascem desligados.
@@ -310,7 +317,7 @@ export function AppSidebar() {
                 </SidebarMenu>
             </SidebarHeader>
 
-            <SidebarContent>
+            <SidebarContent className="scrollbar-subtle">
                 <NavMain groups={groups} />
             </SidebarContent>
 

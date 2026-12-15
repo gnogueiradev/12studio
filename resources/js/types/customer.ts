@@ -7,23 +7,99 @@ export const CUSTOMER_TYPES = [
     { value: 'empresa', label: 'Empresa' },
 ] as const;
 
-export type CustomerRow = {
-    id: number;
-    name: string;
-    /** Vazio quando o cliente foi criado só com o nome. */
+/** De onde vem uma pessoa da lista; uma só, por esta ordem. */
+export type PersonOrigin = 'record' | 'bought' | 'newsletter';
+
+/**
+ * As origens, com o texto e o valor que vai no URL (`?origem=`). Na ordem das
+ * chips.
+ */
+export const PERSON_ORIGINS: {
+    value: PersonOrigin;
+    param: string;
+    label: string;
+}[] = [
+    { value: 'record', param: 'com-ficha', label: 'Com ficha' },
+    { value: 'newsletter', param: 'newsletter', label: 'Só newsletter' },
+    { value: 'bought', param: 'comprou', label: 'Comprou sem conta' },
+];
+
+/** Uma pessoa da lista de Clientes (`App\Customers\PersonRow`). */
+export type PersonRow = {
+    /** O email normalizado, ou `#<id>` para um cliente sem email. */
+    key: string;
+    userId: number | null;
     email: string | null;
-    customerType: string;
-    nif: string | null;
+    name: string | null;
+    origin: PersonOrigin;
+    /** Inscrição na newsletter confirmada. */
+    subscribed: boolean;
+    /** Na base do "cliente" (`App\Customers\CustomerBase`). */
+    inCustomerBase: boolean;
+    /** O motivo mais forte da supressão, ou null. */
+    suppression: string | null;
+    /** Só para quem tem ficha. */
+    customerType: string | null;
+    /** Nomes das etiquetas da ficha. */
     tags: string[];
-    /** Canal mais frequente nas encomendas; null sem histórico. */
-    habitualChannel: string | null;
+    /** Só as encomendas válidas (pagas, nem canceladas nem reembolsadas). */
     ordersCount: number;
-    /** Só encomendas com payment_status = paid. */
-    paidTotalCents: number;
+    totalCents: number;
     lastOrderAt: string | null;
     /** "09 ago", já formatado em PT pelo servidor. */
     lastOrderAtShort: string | null;
+    /** Para onde leva a linha; nunca leva o email. */
+    href: string;
+};
+
+/** A pessoa na ficha (`admin/clientes/show`): a linha da lista e mais. */
+export type PersonDetail = Omit<PersonRow, 'href'> & {
+    /** A chave das rotas por email (notas, exportar, apagar); null sem email. */
+    contactKey: string | null;
+    /** A língua guardada (a da inscrição, senão a da conta); null para quem existia antes das línguas. */
+    locale: string | null;
+    /** O dia em que a conta nasceu; null sem ficha. */
     createdAt: string | null;
+    /** O canal mais frequente nas encomendas (qualquer estado); null sem encomendas. */
+    usualChannel: string | null;
+};
+
+/** A ficha (`users`) por trás da pessoa, só com ficha. */
+export type PersonAccount = {
+    id: number;
+    name: string;
+    phone: string | null;
+    nif: string | null;
+    adminNote: string | null;
+    address: {
+        line1: string;
+        line2: string | null;
+        postalCode: string;
+        city: string;
+        country: string;
+    } | null;
+};
+
+/**
+ * Sem ficha: a conta (com outro email) onde as encomendas deste email foram
+ * feitas, para o cabeçalho a ligar.
+ */
+export type PersonOrdersAccount = {
+    id: number;
+    name: string;
+};
+
+/** Uma encomenda da pessoa, de qualquer estado. */
+export type PersonOrder = {
+    id: number;
+    orderNumber: string;
+    status: string;
+    paymentStatus: string;
+    salesChannel: string;
+    totalCents: number;
+    createdAt: string | null;
+    /** A campanha ou automação de onde veio a compra. */
+    attribution: string | null;
 };
 
 export type CustomerDetail = {
@@ -114,16 +190,6 @@ export function isCustomerFormReady(data: CustomerFormData): boolean {
         (data.customer_type !== 'empresa' ||
             data.nif.replace(/\D/g, '').length === 9)
     );
-}
-
-/** "Ana Marques" → "AM". Duas iniciais chegam para distinguir um avatar. */
-export function initials(name: string): string {
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase() ?? '')
-        .join('');
 }
 
 /** Cliente escolhível numa encomenda manual. */

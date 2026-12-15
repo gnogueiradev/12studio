@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin\Marketing;
 
+use App\Http\Controllers\Admin\PersonController;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
 use App\Http\Requests\Marketing\StoreContactNoteRequest;
@@ -11,8 +12,8 @@ use App\Models\ContactNote;
 use Illuminate\Http\RedirectResponse;
 
 /**
- * As notas da equipa na ficha de um contacto. Presas ao email (o contacto nao
- * tem tabela), que sai sempre da chave da rota.
+ * As notas da equipa na ficha de uma pessoa. Presas ao email (o contacto nao
+ * tem tabela), que sai sempre da chave da rota; voltam a ficha da pessoa.
  */
 class ContactNoteController extends Controller
 {
@@ -34,21 +35,23 @@ class ContactNoteController extends Controller
 
         $this->toast('Nota adicionada.');
 
-        return to_route('admin.marketing.contacts.show', $key);
+        return redirect()->to(PersonController::urlForEmail($email));
     }
 
     /**
-     * Qualquer admin apaga qualquer nota, mas so pela ficha do contacto a que
+     * Qualquer admin apaga qualquer nota, mas so pela chave do email a que
      * pertence: uma nota de outro email e um 404.
      */
     public function destroy(AdminActionRequest $request, string $key, ContactNote $note): RedirectResponse
     {
-        abort_if($note->email !== ContactKey::decode($key), 404);
+        $email = ContactKey::decode($key);
+
+        abort_if($note->email !== $email, 404);
 
         $note->delete();
 
         $this->toast('Nota apagada.');
 
-        return to_route('admin.marketing.contacts.show', $key);
+        return redirect()->to(PersonController::urlForEmail($email));
     }
 }

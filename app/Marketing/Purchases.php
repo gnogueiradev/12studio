@@ -20,10 +20,22 @@ final class Purchases
      */
     public static function validOrders(): Builder
     {
+        return self::validOrdersAllowingNoEmail()->whereNotNull('email');
+    }
+
+    /**
+     * As mesmas encomendas validas, tambem as sem email: uma encomenda manual
+     * de um cliente criado a mao sem email conta pelo `user_id` (a lista de
+     * pessoas, `App\Customers\People`). Quem junta por email usa o
+     * `validOrders`.
+     *
+     * @return Builder<Order>
+     */
+    public static function validOrdersAllowingNoEmail(): Builder
+    {
         return Order::query()
             ->where('payment_status', 'paid')
-            ->whereNotIn('status', ['cancelled', 'refunded'])
-            ->whereNotNull('email');
+            ->whereNotIn('status', ['cancelled', 'refunded']);
     }
 
     /**

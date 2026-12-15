@@ -48,8 +48,12 @@ class Contacts
      * Uma conta nascida num checkout de convidado leva por nome o que vem
      * antes do @ (`User::givenName()`), que nao e um nome: conta como nenhum.
      * A comparacao e a mesma, exata e sem trim, para as duas nao divergirem.
+     *
+     * Publica para a lista de pessoas (`App\Customers\People`) usar a mesma
+     * regra: pede os aliases `account_users` (a conta) e `latest` (a
+     * encomenda valida mais recente, com `customer_name`).
      */
-    private const NAME = "coalesce(nullif(account_users.name, substr(account_users.email, 1, instr(account_users.email, '@') - 1)), latest.customer_name)";
+    public const NAME = "coalesce(nullif(account_users.name, substr(account_users.email, 1, instr(account_users.email, '@') - 1)), latest.customer_name)";
 
     public function __construct(private readonly Suppressions $suppressions) {}
 
@@ -130,7 +134,7 @@ class Contacts
                 ->first(),
             orders: Order::query()
                 ->whereRaw('lower(trim(email)) = ?', [$email])
-                ->select(['id', 'order_number', 'created_at', 'total_cents', 'status', 'payment_status', 'attribution_source_type', 'attribution_source_id'])
+                ->select(ContactProfile::ORDER_COLUMNS)
                 ->orderByDesc('created_at')
                 ->orderByDesc('id')
                 ->get(),
@@ -151,6 +155,43 @@ class Contacts
                 ->orderByDesc('id')
                 ->get(),
         );
+    }
+
+    /**
+     * Dos emails recebidos (ja normalizados), os que estao na uniao dos
+     * contactos, sem a equipa. Uma so consulta.
+     *
+     * @param  list<string>  $emails
+     * @return list<string>
+     */
+    public function known(array $emails): array
+    {
+        return array_keys($this->knownNames($emails));
+    }
+
+    /**
+     * O mesmo que `known`, com o nome de cada um (null sem nome), pelo email.
+     * Uma so consulta.
+     *
+     * @param  list<string>  $emails
+     * @return array<string, string|null>
+     */
+    public function knownNames(array $emails): array
+    {
+        $emails = array_values(array_unique($emails));
+
+        if ($emails === []) {
+            return [];
+        }
+
+        $names = [];
+
+        foreach ($this->query()->whereIn('contacts.email', $emails)->get() as $record) {
+            $name = data_get($record, 'name');
+            $names[(string) data_get($record, 'email')] = is_string($name) ? $name : null;
+        }
+
+        return $names;
     }
 
     /**

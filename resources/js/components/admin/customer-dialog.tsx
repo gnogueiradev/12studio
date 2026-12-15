@@ -1,5 +1,6 @@
 import { Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
+import { AccountEraseDialog } from '@/components/admin/account-erase-dialog';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import { CustomerFields } from '@/components/admin/customer-fields';
 import { FormTab } from '@/components/admin/form-tab';
@@ -19,7 +20,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList } from '@/components/ui/tabs';
 import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
-import { destroy, erase, store, update } from '@/routes/admin/clientes';
+import { destroy, store, update } from '@/routes/admin/clientes';
 import { show } from '@/routes/admin/encomendas';
 import type {
     CustomerEditing,
@@ -35,6 +36,8 @@ type Props = {
     /** Null cria; um cliente edita. */
     editing: CustomerEditing | null;
     tagSuggestions: string[];
+    /** Aberto na ficha: o servidor volta a ela em vez de ir para a lista. */
+    from?: 'ficha';
 };
 
 /**
@@ -55,13 +58,15 @@ export function CustomerDialog({
     onOpenChange,
     editing,
     tagSuggestions,
+    from,
 }: Props) {
     /*
      * `after` diz ao servidor para onde ir depois de gravar. Viaja no próprio
      * formulário, e não em estado à parte, porque é isso que o `useForm`
      * submete — um `useState` paralelo teria de ser costurado ao payload na
      * submissão, e é aí que estas coisas se dessincronizam. A editar não
-     * existe: aí grava-se e fica-se na listagem.
+     * existe: aí grava-se e fica-se na listagem — ou na ficha, quando o
+     * `from` o diz (viaja no formulário pela mesma razão).
      */
     const {
         data,
@@ -72,9 +77,9 @@ export function CustomerDialog({
         errors,
         reset,
         clearErrors,
-    } = useForm<CustomerFormData & { after: string }>(
+    } = useForm<CustomerFormData & { after: string; from: string }>(
         editing === null
-            ? { ...EMPTY_CUSTOMER_FORM, after: 'list' }
+            ? { ...EMPTY_CUSTOMER_FORM, after: 'list', from: from ?? '' }
             : {
                   name: editing.customer.name,
                   email: editing.customer.email ?? '',
@@ -89,12 +94,12 @@ export function CustomerDialog({
                   city: editing.customer.city ?? '',
                   country: editing.customer.country,
                   after: 'list',
+                  from: from ?? '',
               },
     );
 
     const [confirmingDelete, setConfirmingDelete] = useState(false);
     const [confirmingErase, setConfirmingErase] = useState(false);
-    const [erasing, setErasing] = useState(false);
 
     const close = () => {
         onOpenChange(false);
@@ -270,42 +275,11 @@ export function CustomerDialog({
             )}
 
             {editing !== null && editing.customer.canErase && (
-                <ConfirmDialog
+                <AccountEraseDialog
                     open={confirmingErase}
                     onOpenChange={setConfirmingErase}
-                    title="Apagar a conta a pedido do cliente"
-                    description={
-                        <>
-                            <p>
-                                A conta de{' '}
-                                <strong>{editing.customer.name}</strong> é
-                                apagada com as moradas, o carrinho, as visitas,
-                                os dados de marketing (newsletter, notas,
-                                histórico de emails), as conversas sem encomenda
-                                (com os anexos) e os rascunhos de encomenda com
-                                este email. O endereço não volta a receber
-                                emails de marketing.
-                            </p>
-                            <p className="mt-2">
-                                As encomendas ficam, sem ligação à conta: são
-                                registo fiscal e perdem os dados pessoais aos 10
-                                anos. As conversas que deram encomenda ficam até
-                                ao prazo delas. Não se pode desfazer.
-                            </p>
-                        </>
-                    }
-                    confirmLabel="Apagar conta"
-                    destructive
-                    processing={erasing}
-                    onConfirm={() => {
-                        router.delete(erase(editing.customer.id).url, {
-                            onStart: () => setErasing(true),
-                            onFinish: () => {
-                                setErasing(false);
-                                setConfirmingErase(false);
-                            },
-                        });
-                    }}
+                    customerId={editing.customer.id}
+                    name={editing.customer.name}
                 />
             )}
         </Dialog>

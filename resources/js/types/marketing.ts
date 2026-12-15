@@ -1,44 +1,3 @@
-/**
- * Uma linha da lista de contactos (`App\Marketing\ContactRow`). A `key` é a
- * chave cifrada da ficha: o email nunca vai num URL.
- */
-export type ContactRow = {
-    key: string;
-    email: string;
-    /** O da conta; sem conta, o da encomenda paga mais recente. */
-    name: string | null;
-    /** Inscrição na newsletter confirmada. */
-    subscribed: boolean;
-    /** Na base do "cliente" (`App\Customers\CustomerBase`). */
-    inCustomerBase: boolean;
-    /** O motivo mais forte da supressão, ou null. */
-    suppression: string | null;
-    /** Só as pagas, nem canceladas nem reembolsadas. */
-    ordersCount: number;
-    /** Idem: o total das encomendas pagas. */
-    totalCents: number;
-    lastOrderAt: string | null;
-    /** "09 ago", já formatado pelo servidor. */
-    lastOrderAtShort: string | null;
-};
-
-/** `''` sem filtro; `'1'` só os que sim; `'0'` só os que não. */
-export type ContactFlagFilter = '' | '1' | '0';
-
-export type ContactFilters = {
-    q: string;
-    subscribed: ContactFlagFilter;
-    in_customer_base: ContactFlagFilter;
-    suppressed: ContactFlagFilter;
-};
-
-export type ContactDetail = ContactRow & {
-    /** A língua guardada (a da inscrição, senão a da conta); null para quem existia antes das línguas. */
-    locale: string | null;
-    /** A conta de cliente com este email, se houver. */
-    account: { id: number; name: string; createdAt: string | null } | null;
-};
-
 /** A inscrição na newsletter, com a prova do consentimento. */
 export type ContactSubscription = {
     status: string;
@@ -49,18 +8,6 @@ export type ContactSubscription = {
     confirmedAt: string | null;
     unsubscribedAt: string | null;
     createdAt: string | null;
-};
-
-/** Uma encomenda do email, de qualquer estado. */
-export type ContactOrder = {
-    id: number;
-    orderNumber: string;
-    status: string;
-    paymentStatus: string;
-    totalCents: number;
-    createdAt: string | null;
-    /** A campanha ou automação de onde veio a compra. */
-    attribution: string | null;
 };
 
 /** Uma linha da caixa de saída (`outbound_emails`). */
@@ -194,7 +141,7 @@ export const NEWSLETTER_TOPICS = [
 ] as const;
 
 export const EMAIL_FAMILIES = [
-    { value: 'transactional', label: 'Transacional' },
+    { value: 'transactional', label: 'Encomenda' },
     { value: 'request', label: 'Pedido' },
     { value: 'customer', label: 'Cliente' },
     { value: 'marketing', label: 'Marketing' },
@@ -338,4 +285,59 @@ export type MarketingCalendar = {
     catalogue: CalendarCatalogueDate[];
     own: CalendarOwnDate[];
     limits: { lead_days: number };
+};
+
+/** Uma linha da página dos emails enviados (`SentEmailController::index`). */
+export type SentEmailRow = {
+    id: number;
+    email: string;
+    /** A chave da ficha; null para quem não é contacto. */
+    contactKey: string | null;
+    name: string | null;
+    family: string;
+    kind: string;
+    /** O assunto da newsletter ou a automação (com o passo); null num email directo. */
+    sourceLabel: string | null;
+    status: string;
+    skipReason: string | null;
+    /** O aviso da Brevo (`SUPPRESSION_REASONS`). */
+    problem: string | null;
+    /** "2026-12-15 10:00", hora de Lisboa. */
+    nextAttemptAt: string | null;
+    sentAt: string | null;
+    createdAt: string | null;
+    /** Cliques somados; null com a medição desligada. */
+    clicks: number | null;
+};
+
+/** A query string da página, com `''` onde não há filtro. */
+export type SentEmailFilters = {
+    q: string;
+    familia: string;
+    estado: string;
+    tipo: string;
+    origem: string;
+    /** `AAAA-MM-DD`, em Lisboa. */
+    de: string;
+    ate: string;
+    /** A `ContactKey` da pessoa. */
+    pessoa: string;
+};
+
+export type SentEmailSources = {
+    automations: { value: string; label: string }[];
+    newsletters: { value: string; label: string }[];
+};
+
+/** O detalhe de um email, carregado com `?ver={id}`. */
+export type SentEmailDetail = {
+    id: number;
+    attempts: number;
+    providerMessageId: string | null;
+    templateVersion: number | null;
+    locale: string | null;
+    variant: string | null;
+    links: { url: string; clicks: number; firstClickedAt: string | null }[];
+    /** A pré-visualização do template do tipo, se houver um. */
+    templatePreviewUrl: string | null;
 };

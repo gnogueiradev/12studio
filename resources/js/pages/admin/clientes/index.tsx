@@ -1,4 +1,4 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AdminTable } from '@/components/admin/admin-table';
@@ -20,29 +20,42 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { Spinner } from '@/components/ui/spinner';
 import { formatCents } from '@/lib/money';
 import { label } from '@/lib/options';
 import type { Option } from '@/lib/options';
 import { index } from '@/routes/admin/clientes';
-import type { CustomerEditing, CustomerRow } from '@/types/customer';
-import { CUSTOMER_TYPES, initials } from '@/types/customer';
+import type {
+    CustomerEditing,
+    PersonOrigin,
+    PersonRow,
+} from '@/types/customer';
+import { CUSTOMER_TYPES, PERSON_ORIGINS } from '@/types/customer';
+import { SUPPRESSION_REASONS } from '@/types/marketing';
 import { SALES_CHANNELS } from '@/types/order';
 import type { Paginated } from '@/types/pagination';
 
+/** `''` sem filtro; `'1'` só os que sim; `'0'` só os que não. */
+type Flag = '' | '1' | '0';
+
 type Filters = {
     search: string;
+    /** O valor de `?origem=`, ou '' sem filtro. */
+    origem: string;
+    newsletter: Flag;
+    base: Flag;
+    suprimido: Flag;
     customer_type: string;
     sales_channel: string;
     /** Slug da etiqueta, ou '' sem filtro. */
     tag: string;
+    ordem: 'recente' | 'nome';
 };
 
 type Props = {
-    customers: Paginated<CustomerRow>;
+    customers: Paginated<PersonRow>;
     filters: Filters;
-    /** Contagem por tipo, já sem o filtro de tipo aplicado. */
-    typeCounts: Record<string, number>;
+    /** Pessoas por origem, já sem o filtro da origem aplicado. */
+    originCounts: Record<PersonOrigin, number>;
     stats: {
         total: number;
         recurring: number;
@@ -58,18 +71,51 @@ type Props = {
     editing: CustomerEditing | null;
 };
 
+type FlagName = 'newsletter' | 'base' | 'suprimido';
+
 // O Radix Select não aceita value="" — sentinela para "sem filtro".
 const ALL = 'all';
 
 /** Tempo de silêncio antes de a pesquisa ir ao servidor. */
 const SEARCH_DEBOUNCE_MS = 350;
 
-/** Filtros vazios saem da query string em vez de irem como `?search=`. */
+const FLAG_FILTERS: {
+    name: FlagName;
+    label: string;
+    yes: string;
+    no: string;
+}[] = [
+    {
+        name: 'newsletter',
+        label: 'Newsletter',
+        yes: 'Inscritos',
+        no: 'Não inscritos',
+    },
+    {
+        name: 'base',
+        label: 'Base de clientes',
+        yes: 'Na base',
+        no: 'Fora da base',
+    },
+    {
+        name: 'suprimido',
+        label: 'Supressão',
+        yes: 'Suprimidos',
+        no: 'Não suprimidos',
+    },
+];
+
+const DASH = <span className="text-muted-foreground">—</span>;
+
+/** Filtros vazios (e a ordem por omissão) saem da query string. */
 function visit(filters: Filters) {
     router.get(
         index().url,
         Object.fromEntries(
-            Object.entries(filters).filter(([, value]) => value !== ''),
+            Object.entries(filters).filter(
+                ([name, value]) =>
+                    value !== '' && !(name === 'ordem' && value === 'recente'),
+            ),
         ),
         { preserveState: true, replace: true },
     );
@@ -78,7 +124,7 @@ function visit(filters: Filters) {
 export default function CustomersIndex({
     customers,
     filters,
-    typeCounts,
+    originCounts,
     stats,
     tagSuggestions,
     tagOptions,
@@ -88,36 +134,29 @@ export default function CustomersIndex({
     const [creating, setCreating] = useState(false);
 
     /*
-     * `?editar={id}` põe o modal de edição no URL, e é isso que o faz reabrir no
-     * cliente certo depois de gravar e sobreviver a uma recarga da página.
-     * Lido do `usePage().url` e não do `window.location` para o SSR não ir
-     * abaixo à procura de um `window` que lá não existe.
+     * `?editar={id}` põe o modal de edição no URL (as linhas levam à ficha,
+     * `admin.clientes.show`, mas o servidor ainda pode voltar aqui com ele),
+     * e é isso que o faz reabrir no cliente certo depois de gravar e
+     * sobreviver a uma recarga.
      *
      * O id é estado local e o cliente é uma prop: separá-los é o que impede o
-     * modal de abrir com os dados do cliente anterior enquanto o recarregamento
-     * parcial do novo ainda vem a caminho.
+     * modal de abrir com os dados do cliente anterior. O efeito abre o modal
+     * quando chega um `editing` novo (a visita à linha), sem reabrir quando o
+     * admin o fecha.
      */
-    const { url } = usePage();
     const [editingId, setEditingId] = useState<number | null>(
-        () => Number(url.match(/[?&]editar=(\d+)/)?.[1]) || null,
+        editing?.customer.id ?? null,
     );
-    const [loadingId, setLoadingId] = useState<number | null>(null);
 
-    const openEdit = (id: number) => {
-        if (editing?.customer.id === id) {
-            setEditingId(id);
+    const [seenEditing, setSeenEditing] = useState(editing);
 
-            return;
+    if (editing !== seenEditing) {
+        setSeenEditing(editing);
+
+        if (editing !== null) {
+            setEditingId(editing.customer.id);
         }
-
-        setLoadingId(id);
-        router.reload({
-            only: ['editing'],
-            data: { editar: id },
-            onSuccess: () => setEditingId(id),
-            onFinish: () => setLoadingId(null),
-        });
-    };
+    }
 
     const applyFilters = (changes: Partial<Filters>) =>
         visit({ ...filters, search, ...changes });
@@ -142,101 +181,92 @@ export default function CustomersIndex({
         return () => clearTimeout(timer);
     }, [search, filters]);
 
-    const totalCustomers = Object.values(typeCounts).reduce(
+    const totalPeople = Object.values(originCounts).reduce(
         (sum, count) => sum + count,
         0,
     );
 
-    const columns: Column<CustomerRow>[] = [
+    const columns: Column<PersonRow>[] = [
         {
             key: 'name',
-            header: 'Cliente',
-            cell: (customer) => (
-                <div className="flex items-center gap-3">
-                    <span
-                        aria-hidden
-                        className="grid size-8 flex-none place-items-center rounded-full bg-secondary text-xs font-semibold text-gold"
+            header: 'Nome / email',
+            cell: (person) => (
+                <div>
+                    <Link
+                        href={person.href}
+                        className="font-medium break-all hover:underline"
                     >
-                        {initials(customer.name)}
-                    </span>
-                    <div>
-                        <button
-                            type="button"
-                            onClick={() => openEdit(customer.id)}
-                            className="text-left font-medium hover:underline"
-                        >
-                            {customer.name}
-                        </button>
-                        <div className="text-xs text-muted-foreground">
-                            {customer.email ?? 'Sem email'}
+                        {person.name ?? person.email ?? 'Sem nome'}
+                    </Link>
+                    {person.name !== null || person.email === null ? (
+                        <div className="text-xs break-all text-muted-foreground">
+                            {person.email ?? 'Sem email'}
                         </div>
-                        <TagChips tags={customer.tags} />
-                    </div>
+                    ) : null}
+                    {person.suppression !== null && (
+                        <StatusBadge
+                            value={person.suppression}
+                            label={label(
+                                SUPPRESSION_REASONS,
+                                person.suppression,
+                            )}
+                            tone="danger"
+                        />
+                    )}
                 </div>
             ),
         },
         {
-            key: 'type',
-            header: 'Tipo',
-            cell: (customer) => (
-                <StatusBadge
-                    value={customer.customerType}
-                    label={label(CUSTOMER_TYPES, customer.customerType)}
-                />
+            key: 'origin',
+            header: 'Origem',
+            cell: (person) => (
+                <span className="whitespace-nowrap">
+                    {label(PERSON_ORIGINS, person.origin)}
+                </span>
             ),
         },
         {
-            key: 'nif',
-            header: 'NIF',
-            className: 'text-muted-foreground tabular-nums',
-            cell: (customer) => customer.nif ?? '—',
-        },
-        {
-            key: 'channel',
-            header: 'Canal habitual',
-            className: 'text-muted-foreground',
-            cell: (customer) =>
-                customer.habitualChannel === null
-                    ? '—'
-                    : label(SALES_CHANNELS, customer.habitualChannel),
+            key: 'newsletter',
+            header: 'Newsletter',
+            cell: (person) =>
+                person.subscribed ? (
+                    <StatusBadge
+                        value="subscribed"
+                        label="Inscrito"
+                        tone="success"
+                    />
+                ) : (
+                    DASH
+                ),
         },
         {
             key: 'orders',
             header: 'Encomendas',
             className: 'text-right tabular-nums',
-            cell: (customer) => customer.ordersCount,
+            cell: (person) =>
+                person.ordersCount > 0 ? person.ordersCount : DASH,
+        },
+        {
+            key: 'total',
+            header: 'Total',
+            className: 'text-right tabular-nums',
+            cell: (person) =>
+                person.ordersCount > 0 ? formatCents(person.totalCents) : DASH,
         },
         {
             key: 'last',
-            header: 'Última compra',
+            header: 'Última',
             className: 'text-muted-foreground tabular-nums',
-            cell: (customer) => (
-                <span title={customer.lastOrderAt ?? undefined}>
-                    {customer.lastOrderAtShort ?? '—'}
+            cell: (person) => (
+                <span title={person.lastOrderAt ?? undefined}>
+                    {person.lastOrderAtShort ?? '—'}
                 </span>
             ),
         },
         {
-            key: 'total',
-            header: 'Total gasto',
-            className: 'text-right tabular-nums',
-            cell: (customer) => formatCents(customer.paidTotalCents),
-        },
-        {
-            key: 'actions',
-            header: '',
-            className: 'text-right',
-            cell: (customer) => (
-                <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={loadingId === customer.id}
-                    onClick={() => openEdit(customer.id)}
-                >
-                    {loadingId === customer.id && <Spinner />}
-                    Editar
-                </Button>
-            ),
+            key: 'tags',
+            header: 'Etiquetas',
+            cell: (person) => <TagChips tags={person.tags} />,
         },
     ];
 
@@ -246,7 +276,7 @@ export default function CustomersIndex({
             <div className="flex h-full w-full max-w-[1400px] flex-1 flex-col gap-4 p-6 pb-10">
                 <PageHeader
                     title="Clientes"
-                    description="A ficha de quem compra, na loja e nos outros canais. Para chegar a toda a gente com email (inscritos, quem comprou), usa os Contactos."
+                    description="Toda a gente que a loja conhece: quem tem ficha, quem comprou sem conta e quem só se inscreveu na newsletter. Encomendas e total contam só as pagas."
                 >
                     <Button
                         className="rounded-full"
@@ -287,6 +317,55 @@ export default function CustomersIndex({
                         />
                     </div>
 
+                    {FLAG_FILTERS.map((flag) => (
+                        <Select
+                            key={flag.name}
+                            value={filters[flag.name] || ALL}
+                            onValueChange={(value) =>
+                                applyFilters({
+                                    [flag.name]: (value === ALL
+                                        ? ''
+                                        : value) as Flag,
+                                })
+                            }
+                        >
+                            <SelectTrigger
+                                className="w-44"
+                                aria-label={flag.label}
+                            >
+                                <SelectValue placeholder={flag.label} />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value={ALL}>
+                                    {flag.label}: todos
+                                </SelectItem>
+                                <SelectItem value="1">{flag.yes}</SelectItem>
+                                <SelectItem value="0">{flag.no}</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    ))}
+
+                    <Select
+                        value={filters.customer_type || ALL}
+                        onValueChange={(value) =>
+                            applyFilters({
+                                customer_type: value === ALL ? '' : value,
+                            })
+                        }
+                    >
+                        <SelectTrigger className="w-40" aria-label="Tipo">
+                            <SelectValue placeholder="Tipo" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={ALL}>Tipo: todos</SelectItem>
+                            {CUSTOMER_TYPES.map((type) => (
+                                <SelectItem key={type.value} value={type.value}>
+                                    {type.label}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+
                     <Select
                         value={filters.sales_channel || ALL}
                         onValueChange={(value) =>
@@ -295,7 +374,7 @@ export default function CustomersIndex({
                             })
                         }
                     >
-                        <SelectTrigger className="w-44">
+                        <SelectTrigger className="w-44" aria-label="Canal">
                             <SelectValue placeholder="Canal" />
                         </SelectTrigger>
                         <SelectContent>
@@ -317,31 +396,44 @@ export default function CustomersIndex({
                         onChange={(tag) => applyFilters({ tag })}
                     />
 
+                    <Select
+                        value={filters.ordem}
+                        onValueChange={(value) =>
+                            applyFilters({ ordem: value as Filters['ordem'] })
+                        }
+                    >
+                        <SelectTrigger className="w-44" aria-label="Ordem">
+                            <SelectValue placeholder="Ordem" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="recente">
+                                Mais recentes
+                            </SelectItem>
+                            <SelectItem value="nome">Nome</SelectItem>
+                        </SelectContent>
+                    </Select>
+
                     <span className="ml-auto text-xs text-muted-foreground">
                         {customers.total}{' '}
-                        {customers.total === 1 ? 'cliente' : 'clientes'}
+                        {customers.total === 1 ? 'pessoa' : 'pessoas'}
                     </span>
                 </div>
 
                 <div className="flex flex-wrap gap-2 border-b border-border/60 pb-3.5">
                     <FilterChip
                         text="Todos"
-                        count={totalCustomers}
-                        active={filters.customer_type === ''}
-                        onClick={() => applyFilters({ customer_type: '' })}
+                        count={totalPeople}
+                        active={filters.origem === ''}
+                        onClick={() => applyFilters({ origem: '' })}
                     />
-                    {CUSTOMER_TYPES.map((type) => (
+                    {PERSON_ORIGINS.map((origin) => (
                         <FilterChip
-                            key={type.value}
-                            text={
-                                type.value === 'empresa'
-                                    ? 'Empresas'
-                                    : 'Particulares'
-                            }
-                            count={typeCounts[type.value] ?? 0}
-                            active={filters.customer_type === type.value}
+                            key={origin.value}
+                            text={origin.label}
+                            count={originCounts[origin.value]}
+                            active={filters.origem === origin.param}
                             onClick={() =>
-                                applyFilters({ customer_type: type.value })
+                                applyFilters({ origem: origin.param })
                             }
                         />
                     ))}
@@ -350,11 +442,12 @@ export default function CustomersIndex({
                 <AdminTable
                     columns={columns}
                     rows={customers.data}
-                    rowKey={(customer) => customer.id}
-                    empty="Nenhum cliente com estes filtros."
+                    rowKey={(person) => person.key}
+                    rowHref={(person) => person.href}
+                    empty="Ninguém com estes filtros."
                 />
 
-                <Pagination page={customers} noun="clientes" />
+                <Pagination page={customers} noun="pessoas" />
             </div>
 
             {/*

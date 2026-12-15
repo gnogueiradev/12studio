@@ -114,6 +114,9 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
         Route::delete('encomendas/rascunhos/{draft}/orcamento', [Admin\OrderDraftController::class, 'revokeQuote'])
             ->name('encomendas.rascunhos.orcamento.cancelar');
 
+        // Carrinhos abandonados (App\Shop\AbandonedCarts): so leitura.
+        Route::get('carrinhos', [Admin\AbandonedCartController::class, 'index'])->name('carrinhos.index');
+
         Route::get('encomendas/prazos', [Admin\OrderOperationsController::class, 'deadlines'])->name('encomendas.prazos');
         Route::get('encomendas/expedicao', [Admin\BatchDispatchController::class, 'index'])->name('encomendas.expedicao.index');
         Route::get('encomendas/expedicao/etiquetas', [Admin\BatchDispatchController::class, 'labels'])->name('encomendas.expedicao.etiquetas');
@@ -216,7 +219,14 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
             ->where('date', '[0-9]{1,18}')
             ->name('marketing.dates.destroy');
 
-        // Os contactos (App\Marketing\Contacts). A ficha abre por uma chave
+        // Os emails enviados (App\Email\SentEmails): so leitura, para qualquer
+        // admin. A pessoa filtra-se por uma `ContactKey` (`pessoa`), nunca
+        // pelo email no URL.
+        Route::get('marketing/emails', [Admin\Marketing\SentEmailController::class, 'index'])
+            ->name('marketing.emails.index');
+
+        // Os enderecos antigos dos Contactos: a lista e a ficha seguem (301)
+        // para os Clientes. Exportar, apagar e as notas ficam aqui, pela chave
         // cifrada (App\Marketing\ContactKey): o email nunca vai no URL.
         Route::get('marketing/contactos', [Admin\Marketing\ContactController::class, 'index'])
             ->name('marketing.contacts.index');
@@ -320,9 +330,18 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
             ->middleware('throttle:10,1')
             ->name('marketing.templates.test');
 
+        // A ficha unica de uma pessoa (Admin\PersonController): com ficha pelo
+        // id; sem ficha pela chave cifrada (App\Marketing\ContactKey), nunca
+        // pelo email. Antes do `resource`, que nao tem `show`.
+        Route::get('clientes/{customer}', [Admin\PersonController::class, 'show'])
+            ->where('customer', '[0-9]{1,18}')
+            ->name('clientes.show');
+        Route::get('clientes/contacto/{key}', [Admin\PersonController::class, 'showContact'])
+            ->where('key', '[A-Za-z0-9_-]+')
+            ->name('clientes.contact');
+
         // Cliente = User::scopeCustomers(). Sem `create` nem `edit`: os dois
-        // acontecem no modal da listagem, que chega ao cliente certo por
-        // `?editar={id}` — como nos produtos.
+        // acontecem no modal (`CustomerDialog`), na listagem ou na ficha.
         Route::resource('clientes', Admin\CustomerController::class)
             ->parameters(['clientes' => 'customer'])
             ->except(['show', 'create', 'edit']);

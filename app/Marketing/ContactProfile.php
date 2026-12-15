@@ -15,8 +15,11 @@ use Illuminate\Support\Collection;
  */
 final readonly class ContactProfile
 {
+    /** As colunas das encomendas da ficha (as da lista e as da atribuicao). */
+    public const ORDER_COLUMNS = ['id', 'order_number', 'created_at', 'total_cents', 'status', 'payment_status', 'sales_channel', 'attribution_source_type', 'attribution_source_id'];
+
     /**
-     * @param  Collection<int, Order>  $orders  todas as do email, a mais recente primeiro (numero, data, total, estado)
+     * @param  Collection<int, Order>  $orders  todas as do email, a mais recente primeiro (as `ORDER_COLUMNS`)
      * @param  Collection<int, OutboundEmail>  $emails  as ultimas 100 da caixa de saida
      * @param  Collection<int, ContactNote>  $notes  com o autor, a mais recente primeiro
      */
