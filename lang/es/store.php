@@ -601,6 +601,7 @@ return [
         'save_account_text' => 'Recibes un enlace en el email de la compra para elegir tu contraseña. En tu cuenta ves tus pedidos y puedes guardar la dirección para la próxima.',
         'save_account_button' => 'Enviarme el enlace',
         'save_account_sent' => 'Hemos enviado un enlace al email de la compra.',
+        'download_invoice' => 'Descargar factura',
     ],
     'account' => [
         'login_title' => 'Entra en tu cuenta',
@@ -693,6 +694,7 @@ return [
         'offers_on' => 'Volverás a recibir ofertas.',
         'offers_off' => 'No recibirás más ofertas.',
         'reorder' => 'Comprar otra vez',
+        'download_invoice' => 'Descargar factura',
         'reorder_skipped' => 'Ya no se pueden comprar y se han dejado fuera: :names.',
         'reorder_nothing' => 'Ninguna de estas piezas se puede comprar ahora.',
     ],

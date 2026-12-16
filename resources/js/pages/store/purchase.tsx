@@ -4,6 +4,7 @@ import {
     CircleCheck,
     Clock,
     ExternalLink,
+    FileDown,
     Mail,
     TimerOff,
 } from 'lucide-react';
@@ -392,6 +393,15 @@ export default function PurchasePage({ purchase }: { purchase: PurchaseData }) {
                             </p>
                         )}
                     </section>
+                )}
+
+                {purchase.invoiceUrl && (
+                    <Button className="self-start" variant="outline" asChild>
+                        <a href={purchase.invoiceUrl}>
+                            <FileDown aria-hidden="true" />
+                            {t('purchase.download_invoice')}
+                        </a>
+                    </Button>
                 )}
 
                 {withOrder && purchase.canSaveAccount && (

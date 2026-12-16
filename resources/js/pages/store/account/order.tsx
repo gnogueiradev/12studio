@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { ArrowLeft, FileDown, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { OrderStatus } from '@/components/store/order-status';
 import { Button } from '@/components/ui/button';
@@ -100,6 +100,15 @@ export default function AccountOrderPage({ order }: { order: AccountOrder }) {
                             </>
                         )}
                     </p>
+                )}
+
+                {order.invoiceUrl && (
+                    <Button className="self-start" variant="outline" asChild>
+                        <a href={order.invoiceUrl}>
+                            <FileDown aria-hidden="true" />
+                            {t('account.download_invoice')}
+                        </a>
+                    </Button>
                 )}
 
                 <ul className="divide-y divide-border rounded-lg border border-border">

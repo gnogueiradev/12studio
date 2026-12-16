@@ -105,6 +105,8 @@ export type PurchaseData = {
     } | null;
     /** Paga, com email válido e sem estar inscrito na newsletter. */
     canJoinNewsletter: boolean;
+    /** O PDF da fatura (`/fatura/{token}`), quando já foi carregado. */
+    invoiceUrl: string | null;
 };
 
 /**
@@ -216,4 +218,6 @@ export type AccountOrder = {
     totalCents: number;
     canReorder: boolean;
     reviewUrl: string | null;
+    /** O PDF da fatura (`/fatura/{token}`), quando já foi carregado. */
+    invoiceUrl: string | null;
 };

@@ -3,6 +3,7 @@
 use App\Alerts\AlertChannel;
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\InvoiceDownloadController;
 use App\Http\Controllers\LoginGateController;
 use App\Http\Controllers\NotifyController;
 use App\Http\Controllers\PaymentLinkController;
@@ -37,6 +38,14 @@ Route::post('pagar/{token}', [PaymentLinkController::class, 'pay'])
     ->where('token', '[A-Za-z0-9]{64}')
     ->middleware('throttle:payment-link')
     ->name('payment-link.pay');
+
+// O PDF da fatura (ver InvoiceDownloadController): o mesmo token do /pagar.
+// Vai no email "Fatura disponivel", na conta e na pagina da compra; serve
+// mesmo com a montra fechada.
+Route::get('fatura/{token}', InvoiceDownloadController::class)
+    ->where('token', '[A-Za-z0-9]{64}')
+    ->middleware('throttle:30,1')
+    ->name('invoice.download');
 
 Route::middleware(['signed:relative', 'throttle:30,1', 'inertia.encrypt'])->group(function (): void {
     Route::get('orcamento/{quote:public_id}', [OrderQuoteController::class, 'show'])->name('order-quotes.show');
@@ -124,6 +133,8 @@ Route::middleware(['auth', 'verified', 'inertia.encrypt'])->group(function (): v
         Route::patch('encomendas/{order}/operacao', [Admin\OrderOperationsController::class, 'update'])->name('encomendas.operacao');
         Route::patch('encomendas/{order}/faturacao', [Admin\OrderOperationsController::class, 'invoice'])->name('encomendas.faturacao');
         Route::get('encomendas/{order}/faturacao/dados', [Admin\OrderOperationsController::class, 'invoiceData'])->name('encomendas.dados-faturacao');
+        Route::get('encomendas/{order}/faturacao/pdf', [Admin\OrderOperationsController::class, 'invoicePdf'])->name('encomendas.fatura-pdf.show');
+        Route::delete('encomendas/{order}/faturacao/pdf', [Admin\OrderOperationsController::class, 'destroyInvoicePdf'])->name('encomendas.fatura-pdf.destroy');
 
         Route::get('encomendas/reconciliacao-stripe', [Admin\StripeReconciliationController::class, 'index'])
             ->name('encomendas.reconciliacao.show');

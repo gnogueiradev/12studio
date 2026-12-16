@@ -601,6 +601,7 @@ return [
         'save_account_text' => 'We email a link to the address used for this purchase so you can choose your password. In your account you can see your orders and save your address for next time.',
         'save_account_button' => 'Email me the link',
         'save_account_sent' => 'We have sent a link to the email used for this purchase.',
+        'download_invoice' => 'Download invoice',
     ],
     'account' => [
         'login_title' => 'Sign in to your account',
@@ -693,6 +694,7 @@ return [
         'offers_on' => 'You will receive offers again.',
         'offers_off' => 'You will not receive any more offers.',
         'reorder' => 'Buy again',
+        'download_invoice' => 'Download invoice',
         'reorder_skipped' => 'These can no longer be bought and were left out: :names.',
         'reorder_nothing' => 'None of these items can be bought right now.',
     ],

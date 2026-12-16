@@ -2,17 +2,26 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Email\Locale\MailLocale;
 use App\Http\Controllers\Controller;
+use App\Mail\InvoiceAvailableMail;
 use App\Models\Order;
 use App\Services\OrderOperations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class OrderOperationsController extends Controller
 {
@@ -54,26 +63,94 @@ class OrderOperationsController extends Controller
             'invoice_external_id' => ['nullable', 'string', 'max:100'],
             'invoice_url' => ['nullable', 'url:https', 'max:255'],
             'invoiced_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'invoice_pdf' => ['nullable', 'file', 'mimes:pdf', 'mimetypes:application/pdf', 'max:5120'],
+            'notify_customer' => ['sometimes', 'boolean'],
         ]);
 
-        DB::transaction(function () use ($order, $data): void {
-            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
-            if ($order->invoice_number === null && $order->paid_at === null && ! $order->isPaid()) {
-                throw ValidationException::withMessages(['invoice_number' => 'A encomenda precisa de um pagamento registado.']);
+        // O PDF vai para o disco privado com um nome gerado (nunca o original).
+        // Fora da transacao; se ela falhar, sai outra vez.
+        $file = $request->file('invoice_pdf');
+        $newPath = $file instanceof UploadedFile
+            ? $file->storeAs('invoices/'.$order->id, Str::random(40).'.pdf', 'local')
+            : null;
+        if ($newPath === false) {
+            throw ValidationException::withMessages(['invoice_pdf' => 'Não foi possível guardar o PDF.']);
+        }
+
+        try {
+            $oldPath = DB::transaction(function () use ($order, $data, $newPath): ?string {
+                $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+                if ($order->invoice_number === null && $order->paid_at === null && ! $order->isPaid()) {
+                    throw ValidationException::withMessages(['invoice_number' => 'A encomenda precisa de um pagamento registado.']);
+                }
+
+                $oldPath = $order->invoice_path;
+
+                // Guarda a referência de um documento efetivamente emitido fora do 12studio.
+                $order->update([
+                    'invoice_provider' => $data['invoice_provider'],
+                    'invoice_number' => $data['invoice_number'],
+                    'invoice_external_id' => $data['invoice_external_id'] ?? null,
+                    'invoice_url' => $data['invoice_url'] ?? null,
+                    'invoiced_at' => $data['invoiced_on'],
+                    ...($newPath === null ? [] : ['invoice_path' => $newPath]),
+                ]);
+
+                return $newPath === null ? null : $oldPath;
+            });
+        } catch (Throwable $exception) {
+            if ($newPath !== null) {
+                Storage::disk('local')->delete($newPath);
             }
 
-            // Guarda a referência de um documento efetivamente emitido fora do 12studio.
-            $order->update([
-                'invoice_provider' => $data['invoice_provider'],
-                'invoice_number' => $data['invoice_number'],
-                'invoice_external_id' => $data['invoice_external_id'] ?? null,
-                'invoice_url' => $data['invoice_url'] ?? null,
-                'invoiced_at' => $data['invoiced_on'],
-            ]);
+            throw $exception;
+        }
+
+        // O antigo so se apaga depois do commit: ate la a encomenda aponta-lhe.
+        if ($oldPath !== null && $oldPath !== $newPath) {
+            Storage::disk('local')->delete($oldPath);
+        }
+
+        Log::info('Referência de faturação guardada.', ['order_id' => $order->id, 'user_id' => $request->user()?->getKey(), 'pdf' => $newPath !== null]);
+
+        $order->refresh();
+        $emailed = $request->boolean('notify_customer') && $this->emailInvoice($order);
+        $this->toast($emailed ? 'Fatura guardada e enviada ao cliente.' : 'Referência da fatura guardada.');
+
+        return back();
+    }
+
+    /** O PDF carregado, para o backoffice o ver (inline, nunca em cache). */
+    public function invoicePdf(Request $request, Order $order): StreamedResponse
+    {
+        $path = $order->invoice_path;
+        abort_if($path === null || ! Storage::disk('local')->exists($path), 404);
+
+        Log::info('PDF da fatura aberto no backoffice.', ['order_id' => $order->id, 'user_id' => $request->user()?->getKey()]);
+
+        return Storage::disk('local')->response($path, 'fatura-'.$order->order_number.'.pdf', [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'no-store, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function destroyInvoicePdf(Request $request, Order $order): RedirectResponse
+    {
+        $path = DB::transaction(function () use ($order): ?string {
+            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+            $path = $order->invoice_path;
+            $order->update(['invoice_path' => null]);
+
+            return $path;
         });
 
-        Log::info('Referência de faturação guardada.', ['order_id' => $order->id, 'user_id' => $request->user()?->getKey()]);
-        $this->toast('Referência da fatura guardada.');
+        if ($path !== null) {
+            Storage::disk('local')->delete($path);
+        }
+
+        Log::info('PDF da fatura removido.', ['order_id' => $order->id, 'user_id' => $request->user()?->getKey()]);
+        $this->toast('PDF da fatura removido.');
 
         return back();
     }
@@ -96,5 +173,30 @@ class OrderOperationsController extends Controller
             'total_cents' => $order->total_cents,
         ])->header('Cache-Control', 'no-store, private')
             ->header('Content-Disposition', 'attachment; filename="dados-faturacao-'.$order->id.'.json"');
+    }
+
+    /**
+     * O email "Fatura disponivel", so com PDF, com email e fora da Etsy (quem
+     * fala com o comprador da Etsy e ela). Como o aviso de expedicao: uma
+     * falha vai ao relatorio de erros, so com o id e a classe.
+     */
+    private function emailInvoice(Order $order): bool
+    {
+        if ($order->invoice_path === null || blank($order->email) || $order->sales_channel === 'etsy') {
+            return false;
+        }
+
+        try {
+            Mail::to($order->email)->locale(MailLocale::effective(MailLocale::forOrder($order)))->send(new InvoiceAvailableMail($order));
+        } catch (Throwable $exception) {
+            report(new RuntimeException("A fatura da encomenda #{$order->id} nao seguiu por email: ".class_basename($exception)));
+
+            return false;
+        }
+
+        $order->update(['invoice_emailed_at' => now()]);
+        Log::info('Fatura enviada ao cliente por email.', ['order_id' => $order->id]);
+
+        return true;
     }
 }
