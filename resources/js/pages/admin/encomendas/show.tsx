@@ -35,6 +35,7 @@ import {
 } from '@/lib/money';
 import { label } from '@/lib/options';
 import { postJson } from '@/lib/post-json';
+import { shippingMethodLabel } from '@/lib/shipping-method-label';
 import { cn } from '@/lib/utils';
 import {
     ajuste,
@@ -1294,7 +1295,7 @@ export default function OrdersShow({
                                 <div className="flex flex-col gap-2.5">
                                     <dl className="flex flex-col gap-2">
                                         <Row term="Método">
-                                            {order.shippingMethodName ?? '—'}
+                                            {shippingMethodLabel(order) ?? '—'}
                                         </Row>
                                         {order.deliveryMethod !== 'hand' && (
                                             <Row term="Seguimento">
