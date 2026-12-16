@@ -179,7 +179,8 @@ class CheckoutTest extends TestCase
                 'city' => 'Porto',
             ])
             ->where('account', ['email' => 'rita@example.com'])
-            ->where('marketing_opt_out', false));
+            // A caixa de ofertas do passo 3 saiu com a prop.
+            ->missing('marketing_opt_out'));
 
         $this->assertSame(0, Checkout::query()->count());
     }
@@ -194,21 +195,6 @@ class CheckoutTest extends TestCase
         $this->pay($cart, $this->customer(3000, ['email' => 'outra@example.com']))->assertSessionHasNoErrors();
 
         $this->assertSame('rita@example.com', Checkout::query()->sole()->customer['email']);
-    }
-
-    public function test_the_opt_out_box_starts_ticked_for_an_opted_out_account(): void
-    {
-        $cart = $this->cartWith();
-
-        $this->actingAs(User::factory()->create(['marketing_opt_out_at' => now()]), 'customer');
-        $this->holding($cart)->get('/finalizar')->assertInertia(fn (Assert $page) => $page
-            ->where('marketing_opt_out', true));
-
-        // Sem sessao, a caixa vem desmarcada e nao ha conta.
-        $this->app['auth']->guard('customer')->logout();
-        $this->holding($cart)->get('/finalizar')->assertInertia(fn (Assert $page) => $page
-            ->where('marketing_opt_out', false)
-            ->where('account', null));
     }
 
     public function test_an_open_checkout_past_its_session_life_does_not_fill_the_form(): void

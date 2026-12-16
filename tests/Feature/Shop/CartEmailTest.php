@@ -59,7 +59,8 @@ class CartEmailTest extends TestCase
         $rows = CartReminderConsent::query()->get();
         $this->assertCount(1, $rows);
         $this->assertSame(CartReminderConsent::ACTION_GRANTED, $rows[0]->action);
-        $this->assertSame(1, $rows[0]->text_version);
+        $this->assertSame(2, $rows[0]->text_version);
+        $this->assertSame(CartReminderConsent::SOURCE_CHECKOUT, $rows[0]->source);
         $this->assertSame('pt', $rows[0]->locale);
         $this->assertSame($rows[0]->id, $cart->fresh()->reminder_consent_id);
     }
@@ -103,20 +104,25 @@ class CartEmailTest extends TestCase
         $this->assertNotNull($this->service()->consentFor($cart->fresh(), 'ana@x.pt'));
     }
 
-    public function test_refuse_grava_a_recusa_uma_vez(): void
+    public function test_refused_le_as_recusas_antigas_da_rota_b(): void
     {
+        // A rota (b) saiu, mas as recusas que gravou (uma linha `withdrawn`
+        // sem `granted` antes, da versao 1 e sem origem) continuam a contar.
         $cart = $this->cart();
         $this->service()->remember($cart, 'ana@x.pt', false, 'pt');
+        CartReminderConsent::query()->create([
+            'cart_id' => $cart->id, 'email' => 'ana@x.pt', 'text_version' => 1, 'locale' => 'pt',
+            'action' => CartReminderConsent::ACTION_WITHDRAWN, 'created_at' => now(),
+        ]);
 
-        $this->service()->refuse($cart, 'ana@x.pt', 'pt');
-        $this->service()->refuse($cart, 'ana@x.pt', 'pt');
-
-        $this->assertSame(1, CartReminderConsent::query()->where('action', CartReminderConsent::ACTION_WITHDRAWN)->count());
         $this->assertTrue($this->service()->refused($cart, 'ana@x.pt'));
+        $this->assertNull($this->service()->consentFor($cart->fresh(), 'ana@x.pt'));
 
+        // Marcar a caixa outra vez e um consentimento novo.
         $this->service()->remember($cart->fresh(), 'ana@x.pt', true, 'pt');
 
         $this->assertFalse($this->service()->refused($cart, 'ana@x.pt'));
+        $this->assertNotNull($this->service()->consentFor($cart->fresh(), 'ana@x.pt'));
     }
 
     public function test_o_sexto_email_diferente_nao_grava(): void
@@ -212,19 +218,6 @@ class CartEmailTest extends TestCase
         $this->assertNull($cart->fresh()->reminder_consent_id);
     }
 
-    public function test_recusar_o_email_do_carrinho_desliga_o_consentimento(): void
-    {
-        $cart = $this->cart();
-        $this->service()->remember($cart, 'a@x.pt', true, 'pt');
-
-        $this->service()->refuse($cart->fresh(), 'a@x.pt', 'pt');
-
-        $fresh = $cart->fresh();
-        $this->assertNull($fresh->reminder_consent_id);
-        $this->assertNull($this->service()->consentFor($fresh, 'a@x.pt'));
-        $this->assertTrue($this->service()->refused($fresh, 'a@x.pt'));
-    }
-
     public function test_gravar_o_email_nao_mexe_em_updated_at(): void
     {
         $cart = $this->cart();
@@ -232,9 +225,22 @@ class CartEmailTest extends TestCase
         Cart::query()->whereKey($cart->id)->toBase()->update(['updated_at' => $before]);
 
         $this->service()->remember($cart->fresh(), 'a@x.pt', true, 'pt');
-        $this->service()->remember($cart->fresh(), 'b@x.pt', false, 'pt');
-        $this->service()->refuse($cart->fresh(), 'b@x.pt', 'pt');
+        $this->service()->remember($cart->fresh(), 'b@x.pt', true, 'pt');
+        $this->service()->abandon($cart->fresh(), 'c@x.pt', 'pt');
 
+        $this->assertNull($cart->fresh()->reminder_consent_id);
+        $this->assertTrue($cart->fresh()->updated_at->equalTo($before));
+    }
+
+    public function test_gravar_limpa_o_reminder_mode_antigo_sem_mexer_em_updated_at(): void
+    {
+        $cart = $this->cart();
+        $before = now()->subDays(3)->startOfSecond();
+        Cart::query()->whereKey($cart->id)->toBase()->update(['reminder_mode' => 'opt_out', 'updated_at' => $before]);
+
+        $this->service()->remember($cart->fresh(), 'a@x.pt', false, 'pt');
+
+        $this->assertNull($cart->fresh()->reminder_mode);
         $this->assertTrue($cart->fresh()->updated_at->equalTo($before));
     }
 
@@ -273,10 +279,11 @@ class CartEmailTest extends TestCase
     public function test_expire_limpa_email_aos_30_dias(): void
     {
         $cart = $this->cart();
-        $this->service()->remember($cart, 'ana@x.pt', true, 'pt', mode: 'opt_in');
-        $this->assertSame('opt_in', $cart->fresh()->reminder_mode);
+        $this->service()->remember($cart, 'ana@x.pt', true, 'pt');
+        // A coluna da rota (b) ja nao se grava, mas os carrinhos antigos tem-na.
+        Cart::query()->whereKey($cart->id)->toBase()->update(['reminder_mode' => 'opt_out']);
         $fresh = $this->cart();
-        $this->service()->remember($fresh, 'rui@x.pt', true, 'pt', mode: 'opt_in');
+        $this->service()->remember($fresh, 'rui@x.pt', true, 'pt');
         $before = now()->subDays(40)->startOfSecond();
         Cart::query()->whereKey($cart->id)->toBase()->update(['email_at' => now()->subDays(31), 'updated_at' => $before]);
 
@@ -339,56 +346,18 @@ class CartEmailTest extends TestCase
         $this->assertSame('40 4 * * *', $event->expression);
     }
 
-    public function test_unrefuse_fecha_a_recusa_sem_consentimento_nem_levantar_o_opt_out(): void
-    {
-        ReminderOptOut::add('ana@x.pt');
-        $cart = $this->cart();
-        $this->service()->remember($cart, 'ana@x.pt', false, 'pt', true);
-        $this->service()->refuse($cart, 'ana@x.pt', 'pt');
-        $this->assertTrue($this->service()->refused($cart, 'ana@x.pt'));
-
-        $this->service()->unrefuse($cart, 'ana@x.pt', 'pt');
-
-        $this->assertFalse($this->service()->refused($cart, 'ana@x.pt'));
-        $this->assertSame(0, CartReminderConsent::query()->where('action', CartReminderConsent::ACTION_GRANTED)->count());
-        $this->assertSame(CartReminderConsent::ACTION_UNREFUSED, CartReminderConsent::query()->latest('id')->first()->action);
-        $this->assertNull($cart->fresh()->reminder_consent_id);
-        $this->assertNull($this->service()->consentFor($cart->fresh(), 'ana@x.pt'));
-        $this->assertTrue(ReminderOptOut::blocks('ana@x.pt'));
-    }
-
-    public function test_unrefuse_sem_recusa_nao_escreve_nada(): void
-    {
-        $cart = $this->cart();
-        $this->service()->remember($cart, 'ana@x.pt', false, 'pt');
-
-        $this->service()->unrefuse($cart, 'ana@x.pt', 'pt');
-
-        $this->assertSame(0, CartReminderConsent::query()->count());
-    }
-
-    public function test_recusar_depois_de_desfazer_volta_a_recusar(): void
-    {
-        $cart = $this->cart();
-        $this->service()->refuse($cart, 'ana@x.pt', 'pt');
-        $this->service()->unrefuse($cart, 'ana@x.pt', 'pt');
-        $this->service()->refuse($cart, 'ana@x.pt', 'pt');
-
-        $this->assertTrue($this->service()->refused($cart, 'ana@x.pt'));
-    }
-
     public function test_abandon_com_outro_email_retira_o_consentimento_do_carrinho(): void
     {
         $cart = $this->cart();
-        $this->service()->remember($cart, 'ana@x.pt', true, 'pt', mode: 'opt_in');
+        $this->service()->remember($cart, 'ana@x.pt', true, 'pt');
         $updatedAt = $cart->fresh()->updated_at;
         $this->travel(1)->hours();
 
         // O mesmo email (normalizado): nada muda.
-        $this->service()->abandon($cart, ' Ana@X.pt ', 'pt', false);
+        $this->service()->abandon($cart, ' Ana@X.pt ', 'pt');
         $this->assertNotNull($cart->fresh()->reminder_consent_id);
 
-        $this->service()->abandon($cart, 'rui@x.pt', 'pt', false);
+        $this->service()->abandon($cart, 'rui@x.pt', 'pt');
 
         $cart->refresh();
         $this->assertSame('ana@x.pt', $cart->email);
@@ -401,23 +370,11 @@ class CartEmailTest extends TestCase
         $this->assertTrue($cart->updated_at->equalTo($updatedAt));
     }
 
-    public function test_abandon_em_opt_out_recusa_o_email_do_carrinho_uma_vez(): void
-    {
-        $cart = $this->cart();
-        $this->service()->remember($cart, 'ana@x.pt', false, 'pt', mode: 'opt_out');
-
-        $this->service()->abandon($cart, 'rui@x.pt', 'pt', true);
-        $this->service()->abandon($cart, 'eva@x.pt', 'pt', true);
-
-        $this->assertTrue($this->service()->refused($cart->fresh(), 'ana@x.pt'));
-        $this->assertSame(1, CartReminderConsent::query()->count());
-    }
-
     public function test_abandon_sem_email_no_carrinho_nao_escreve(): void
     {
         $cart = $this->cart();
 
-        $this->service()->abandon($cart, 'rui@x.pt', 'pt', true);
+        $this->service()->abandon($cart, 'rui@x.pt', 'pt');
 
         $this->assertSame(0, CartReminderConsent::query()->count());
     }

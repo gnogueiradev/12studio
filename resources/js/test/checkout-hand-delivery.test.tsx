@@ -128,8 +128,7 @@ function renderCheckout({
             }
             account={null}
             email_given="ana@example.test"
-            reminder={{ offered: false, mode: 'opt_in', checked: false }}
-            marketing_opt_out={false}
+            reminder={{ offered: false, checked: false }}
             multibanco_notice={null}
             countries={[]}
             handDelivery={handDelivery}

@@ -7,7 +7,6 @@ use App\Email\SendingRules;
 use App\Email\Tracking\ClickTracking;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminActionRequest;
-use App\Marketing\CartReminderSwitch;
 use App\Marketing\MarketingStats;
 use App\Marketing\SeasonalCalendar;
 use App\Marketing\ViewTracking;
@@ -33,7 +32,7 @@ class DashboardController extends Controller
 {
     public function __construct(private readonly Automations $automations) {}
 
-    public function index(AdminActionRequest $request, ClickTracking $tracking, ViewTracking $viewTracking, CartReminderSwitch $cartReminder, SendingRules $rules, SeasonalCalendar $calendar): Response
+    public function index(AdminActionRequest $request, ClickTracking $tracking, ViewTracking $viewTracking, SendingRules $rules, SeasonalCalendar $calendar): Response
     {
         $now = CarbonImmutable::now();
         $thisMonth = $now->setTimezone((string) config('email.timezone'))->startOfMonth();
@@ -92,7 +91,6 @@ class DashboardController extends Controller
             'statsDays' => AutomationController::STATS_DAYS,
             'clickTracking' => $tracking->enabled(),
             'viewTracking' => $viewTracking->enabled(),
-            'cartReminderWithoutConsent' => $cartReminder->enabled(),
             'canToggle' => $request->user()?->isOwner() === true,
             'sendingRules' => [
                 ...$rules->toArray(),
@@ -152,25 +150,6 @@ class DashboardController extends Controller
         } else {
             $tracking->disable();
             $this->toast('Registo de visitas a produtos desligado.');
-        }
-
-        return to_route('admin.marketing.dashboard');
-    }
-
-    /**
-     * Liga ou desliga o lembrete do carrinho a quem nao recusou. Ligado, a
-     * caixa do finalizar passa a ser de recusa. Mexer nele nao apaga nada.
-     */
-    public function cartReminder(AdminActionRequest $request, CartReminderSwitch $switch): RedirectResponse
-    {
-        $enabled = $request->validate(['enabled' => ['required', 'boolean']])['enabled'];
-
-        if ($enabled) {
-            $switch->enable();
-            $this->toast('Lembrete a quem não recusou ligado.');
-        } else {
-            $switch->disable();
-            $this->toast('Lembrete a quem não recusou desligado.');
         }
 
         return to_route('admin.marketing.dashboard');

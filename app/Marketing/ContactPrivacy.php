@@ -79,7 +79,7 @@ class ContactPrivacy
      *     automation_runs: array<int, array<string, mixed>>,
      *     stock_alerts: array<int, array<string, mixed>>,
      *     carts: array<int, array{email_at: string|null, reminder_mode: string|null, lines: array<int, array<string, mixed>>, consent: string}>,
-     *     reminder_consents: array<int, array{action: string, text_version: int, locale: string, verified: bool, created_at: string|null}>,
+     *     reminder_consents: array<int, array{action: string, text_version: int, locale: string, verified: bool, source: string|null, created_at: string|null}>,
      *     reminder_opt_out: bool,
      *     product_views: array<int, array<string, mixed>>,
      *     notes: array<int, array<string, mixed>>,
@@ -259,7 +259,8 @@ class ContactPrivacy
                 ->get()
                 ->map(fn (Cart $cart): array => [
                     'email_at' => $this->date($cart->email_at),
-                    // A caixa que viu ao dar o email (opt_in, opt_out ou nenhuma).
+                    // A caixa que viu ao dar o email (opt_in, opt_out ou
+                    // nenhuma); so nos carrinhos antigos, a coluna ja nao se grava.
                     'reminder_mode' => $cart->reminder_mode,
                     'lines' => $cart->items->map(fn (CartItem $item): array => [
                         'product' => data_get($item, 'variant.product.name') ?? '#'.$item->variant_id,
@@ -279,6 +280,8 @@ class ContactPrivacy
                     'locale' => $consent->locale,
                     // Dado por um cliente com sessao, com o email da conta.
                     'verified' => $consent->verified,
+                    // De onde veio (`checkout`); nula nas provas antigas.
+                    'source' => $consent->source,
                     'created_at' => $this->date($consent->created_at),
                 ])->values()->all(),
             // Pediu "nao quero mais lembretes" (guarda-se so o hash).

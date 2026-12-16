@@ -478,14 +478,8 @@ return [
         'address' => 'Morada de envio',
         'name' => 'Nome',
         'email' => 'Email',
-        'email_help' => 'Enviamos para aqui a confirmação da compra.',
-        // O 1.o passo, com a caixa do lembrete: (a) pede-se, (b) recusa-se.
-        'email_help_opt_in' => 'Enviamos para aqui a confirmação da compra e, se marcares a caixa, um lembrete desta compra.',
-        'email_help_opt_out' => 'Enviamos para aqui a confirmação da compra e um lembrete se não a terminares.',
         'reminder' => [
-            'opt_in' => 'Se eu não terminar, enviem-me este carrinho por email.',
-            'opt_in_note' => 'Um único email, só sobre esta compra. Não entras em nenhuma lista.',
-            'opt_out' => 'Não quero um lembrete desta compra por email.',
+            'opt_in' => 'Enviem-me novidades, ofertas e lembretes de compra por e-mail.',
         ],
         'steps' => [
             'label' => 'Passos da compra',
@@ -545,7 +539,6 @@ return [
         'privacy_middle' => ', e tomei conhecimento da ',
         'privacy_link' => 'política de privacidade',
         'terms_after' => '.',
-        'marketing_opt_out' => 'Não quero receber ofertas da 12studio por email',
         'not_you' => 'Não és tu?',
         'sign_out' => 'Sair',
         'new_tab' => '(abre noutro separador)',

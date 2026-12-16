@@ -9,6 +9,7 @@ use App\Models\Checkout;
 use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\User;
+use App\Newsletter\CheckoutSignup;
 use App\Stats\DailyCounter;
 use App\Stripe\StripeCheckout;
 use App\Stripe\StripeClient;
@@ -73,6 +74,7 @@ class CheckoutService
         private MultibancoPolicy $multibanco,
         private WelcomeHousehold $welcome,
         private HandDelivery $handDelivery,
+        private CheckoutSignup $signup,
     ) {}
 
     /**
@@ -87,7 +89,7 @@ class CheckoutService
      * @throws ValidationException quando o carrinho nao deixa pagar, o codigo nao vale ou o total mudou
      * @throws StripeException
      */
-    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?bool $marketingOptOut = null, ?string $ip = null, ?string $wideIp = null, ?int $expectedGiftVariantId = null, ?array $campaignOrigin = null, ?array $metaSignals = null, string $delivery = Order::DELIVERY_POST, ?string $contactPreference = null): string
+    public function start(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account = null, ?string $ip = null, ?string $wideIp = null, ?int $expectedGiftVariantId = null, ?array $campaignOrigin = null, ?array $metaSignals = null, string $delivery = Order::DELIVERY_POST, ?string $contactPreference = null, ?bool $newsletter = null): string
     {
         // Dois cliques (ou duas abas) ao mesmo tempo liam a mesma sessao
         // anterior e abriam duas novas, ambas pagaveis. Um de cada vez.
@@ -98,7 +100,7 @@ class CheckoutService
         }
 
         try {
-            return $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, self::ipHash($ip), self::ipHash($wideIp), $expectedGiftVariantId, $campaignOrigin, $metaSignals, $delivery, $contactPreference);
+            return $this->startLocked($cart, $customer, $address, $locale, $expectedTotalCents, $account, self::ipHash($ip), self::ipHash($wideIp), $expectedGiftVariantId, $campaignOrigin, $metaSignals, $delivery, $contactPreference, $newsletter);
         } finally {
             $lock->release();
         }
@@ -197,7 +199,7 @@ class CheckoutService
      * @param  array<string, mixed>|null  $campaignOrigin
      * @param  array<string, mixed>|null  $metaSignals
      */
-    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash = null, ?string $wideHash = null, ?int $expectedGiftVariantId = null, ?array $campaignOrigin = null, ?array $metaSignals = null, string $delivery = Order::DELIVERY_POST, ?string $contactPreference = null): string
+    private function startLocked(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?string $ipHash = null, ?string $wideHash = null, ?int $expectedGiftVariantId = null, ?array $campaignOrigin = null, ?array $metaSignals = null, string $delivery = Order::DELIVERY_POST, ?string $contactPreference = null, ?bool $newsletter = null): string
     {
         // Ja pago vem primeiro: quem pagou (ou gerou a referencia) e voltou
         // atras vai ver essa compra, mesmo que um preco tenha mudado entretanto.
@@ -207,7 +209,7 @@ class CheckoutService
             return url(LocalizedUrl::path("/compra/{$paid->token}", $locale));
         }
 
-        $checkout = $this->withPromoLock($cart, fn (): Checkout => $this->reserve($cart, $customer, $address, $locale, $expectedTotalCents, $account, $marketingOptOut, $ipHash, $wideHash, $expectedGiftVariantId, $campaignOrigin, $metaSignals, $delivery, $contactPreference));
+        $checkout = $this->withPromoLock($cart, fn (): Checkout => $this->reserve($cart, $customer, $address, $locale, $expectedTotalCents, $account, $ipHash, $wideHash, $expectedGiftVariantId, $campaignOrigin, $metaSignals, $delivery, $contactPreference, $newsletter));
 
         // A compra nova ja existe (e segura o codigo): se a anterior nao se
         // deixar expirar, ou afinal foi paga, a nova nao chega a abrir.
@@ -258,7 +260,7 @@ class CheckoutService
      * @param  array<string, mixed>|null  $campaignOrigin
      * @param  array<string, mixed>|null  $metaSignals
      */
-    private function reserve(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?bool $marketingOptOut, ?string $ipHash, ?string $wideHash, ?int $expectedGiftVariantId, ?array $campaignOrigin = null, ?array $metaSignals = null, string $delivery = Order::DELIVERY_POST, ?string $contactPreference = null): Checkout
+    private function reserve(Cart $cart, array $customer, array $address, string $locale, int $expectedTotalCents, ?User $account, ?string $ipHash, ?string $wideHash, ?int $expectedGiftVariantId, ?array $campaignOrigin = null, ?array $metaSignals = null, string $delivery = Order::DELIVERY_POST, ?string $contactPreference = null, ?bool $newsletter = null): Checkout
     {
         // A entrega em mao so vale com a opcao ligada e a morada nos codigos
         // do dono: a pagina pode ser de antes de ele a desligar.
@@ -335,9 +337,18 @@ class CheckoutService
         // nao e outra pessoa a comecar).
         $firstOfCart = ! Checkout::query()->where('cart_id', $cart->id)->exists();
 
+        // A caixa do passo 1 (CheckoutSignup): marcada para o email da compra,
+        // inscreve depois de pagar e poe-no na base de clientes (`false`). Por
+        // marcar fica `null`: nao escolheu e nao entra. `true` (a recusa do
+        // antigo passo 3) ja nao nasce. O estado da caixa que o "Pagar" traz
+        // so estreita: um desmarcar que nao chegou a gravar (um 429, um 5xx,
+        // a rede) ganha ao tique gravado; marcada, sem o tique gravado, nada.
+        $optedIn = $this->signup->optedIn($cart, $customer['email']) && $newsletter !== false;
+
         $checkout = Checkout::query()->create([
             'user_id' => $account?->id,
-            'marketing_opt_out' => $marketingOptOut,
+            'newsletter_opt_in' => $optedIn ? true : null,
+            'marketing_opt_out' => $optedIn ? false : null,
             'token' => Str::random(64),
             'cart_id' => $cart->id,
             'items_snapshot' => $lines,

@@ -7,7 +7,6 @@ use App\Email\GateDecision;
 use App\Email\OutboxGate;
 use App\Email\SendingRules;
 use App\Email\Suppressions;
-use App\Marketing\CartReminderSwitch;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\Checkout;
@@ -443,12 +442,10 @@ class OutboxGateTest extends TestCase
      *
      * @return array{0: Cart, 1: OutboundEmail}
      */
-    private function reminderFor(string $email, bool $wantsReminder, bool $verified = false, ?string $mode = null): array
+    private function reminderFor(string $email, bool $wantsReminder, bool $verified = false): array
     {
         $cart = Cart::factory()->create();
-        // O modo que a pagina mostrou (R15): a caixa marcada so concede em
-        // `opt_in`; sem a marcar, por omissao, a caixa de recusa (rota b).
-        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt', $verified, $mode ?? ($wantsReminder ? 'opt_in' : 'opt_out'));
+        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt', $verified);
 
         return [$cart, $this->reminderRow($cart, $email)];
     }
@@ -540,71 +537,9 @@ class OutboxGateTest extends TestCase
 
         $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
 
-        // Tambem com o interruptor ligado.
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
-
         // So os lembretes: um `customer` ao mesmo endereco passa.
         $this->customer('ana@exemplo.pt');
         $this->assertSame(GateDecision::SEND, $this->gate()->check($this->row(EmailFamily::CUSTOMER), $now)->action);
-    }
-
-    public function test_reminder_com_interruptor_e_sem_recusa_sai(): void
-    {
-        $now = $this->at('2026-12-02 10:00:00');
-        [, $row] = $this->reminderFor('ana@exemplo.pt', false);
-
-        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
-
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, $now)->action);
-    }
-
-    public function test_reminder_com_interruptor_ignora_o_carrinho_dado_em_opt_in(): void
-    {
-        // R15: quem deu o email com a caixa de pedido por marcar nunca viu a
-        // de recusa; ligar o interruptor depois nao o mete na rota (b).
-        $now = $this->at('2026-12-02 10:00:00');
-        [, $row] = $this->reminderFor('ana@exemplo.pt', false, mode: 'opt_in');
-
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
-
-        // Nem um carrinho sem modo (a caixa nao estava a mostra).
-        $cart = Cart::factory()->create();
-        app(CartEmail::class)->remember($cart, 'rui@exemplo.pt', false, 'pt');
-        $this->assertNull($cart->fresh()->reminder_mode);
-        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($this->reminderRow($cart, 'rui@exemplo.pt'), $now)->reason);
-    }
-
-    public function test_reminder_com_interruptor_aplica_se_ao_carrinho_dado_em_opt_out(): void
-    {
-        $now = $this->at('2026-12-02 10:00:00');
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-        [$cart, $row] = $this->reminderFor('ana@exemplo.pt', false, mode: 'opt_out');
-
-        $this->assertSame('opt_out', $cart->fresh()->reminder_mode);
-        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, $now)->action);
-    }
-
-    public function test_reminder_com_interruptor_e_recusa_salta(): void
-    {
-        $now = $this->at('2026-12-02 10:00:00');
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-        [$cart, $row] = $this->reminderFor('ana@exemplo.pt', false);
-        $cartEmail = app(CartEmail::class);
-
-        $cartEmail->refuse($cart, 'ana@exemplo.pt', 'pt');
-        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
-
-        // Desfazer a recusa (`unrefused`) nao e um consentimento, mas a recusa
-        // deixa de existir: a rota (b) volta a deixar sair.
-        $cartEmail->unrefuse($cart, 'ana@exemplo.pt', 'pt');
-        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, $now)->action);
-
-        // Com o interruptor desligado, um `unrefused` nunca e consentimento.
-        app(SettingService::class)->set(CartReminderSwitch::KEY, false);
-        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
     }
 
     public function test_reminder_apagado_volta_so_com_consentimento_provado_posterior(): void
@@ -613,11 +548,9 @@ class OutboxGateTest extends TestCase
         [, $before] = $this->reminderFor('ana@exemplo.pt', true, true);
         $this->assertSame(GateDecision::SEND, $this->gate()->check($before, $now)->action);
 
-        // A pessoa e apagada (RGPD): o consentimento de antes nao conta, e
-        // a rota (b) nunca se aplica, nem com o interruptor ligado.
+        // A pessoa e apagada (RGPD): o consentimento de antes nao conta.
         $this->travel(1)->hours();
         app(Suppressions::class)->suppress('ana@exemplo.pt', EmailSuppression::REASON_ERASURE);
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
         $now = $now->addHour();
 
         $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($before, $now)->reason);
@@ -650,24 +583,6 @@ class OutboxGateTest extends TestCase
         }
     }
 
-    public function test_reminder_com_interruptor_so_sai_para_o_email_atual_do_carrinho(): void
-    {
-        $now = $this->at('2026-12-02 10:00:00');
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-
-        // O email atual do carrinho, sem recusa: sai.
-        [$cart, $row] = $this->reminderFor('ana@exemplo.pt', false);
-        $this->assertSame(GateDecision::SEND, $this->gate()->check($row, $now)->action);
-
-        // A pessoa corrigiu o email depois da corrida: o antigo pode ser de um estranho.
-        $cart->forceFill(['email' => 'rui@exemplo.pt'])->save();
-        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
-
-        // O email do carrinho expirou (CartEmail::expire).
-        $cart->forceFill(['email' => null, 'email_at' => null])->save();
-        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
-    }
-
     public function test_reminder_apagado_de_novo_exige_consentimento_posterior_ao_ultimo_apagamento(): void
     {
         $now = $this->at('2026-12-02 10:00:00');
@@ -693,14 +608,45 @@ class OutboxGateTest extends TestCase
     {
         $now = $this->at('2026-12-02 10:00:00');
         $suppressions = app(Suppressions::class);
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+
+        // Um consentimento provado ANTES do apagamento.
+        [, $before] = $this->reminderFor('ana@exemplo.pt', true, true);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($before, $now)->action);
+
+        // O apagamento, uma hora depois, sem `updated_at`: conta o `created_at`.
+        $this->travel(1)->hours();
+        $now = $now->addHour();
         $suppressions->suppress('ana@exemplo.pt', EmailSuppression::REASON_ERASURE);
         EmailSuppression::query()->where('reason', EmailSuppression::REASON_ERASURE)->toBase()->update(['updated_at' => null]);
+        $this->assertTrue($suppressions->erasedAt('ana@exemplo.pt')?->equalTo($now));
 
-        $this->assertNotNull($suppressions->erasedAt('ana@exemplo.pt'));
+        // O provado de antes ja nao conta.
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($before, $now)->reason);
 
-        // A rota (b) nunca se aplica a um endereco apagado.
-        [, $row] = $this->reminderFor('ana@exemplo.pt', false);
+        // Um provado DEPOIS do apagamento sai.
+        $this->travel(1)->hours();
+        $now = $now->addHour();
+        [, $after] = $this->reminderFor('ana@exemplo.pt', true, true);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($after, $now)->action);
+    }
+
+    public function test_um_carrinho_de_visitante_sem_consentimento_nao_recebe_lembrete_mesmo_com_o_antigo_interruptor_ligado(): void
+    {
+        // A rota (b) saiu: o Setting antigo pode ter ficado gravado, e um
+        // carrinho antigo pode ter `reminder_mode` = `opt_out`. Nada disso
+        // vale como consentimento.
+        $now = $this->at('2026-12-02 10:00:00');
+        app(SettingService::class)->set('marketing.cart_reminder_without_consent', 1);
+        [$cart, $row] = $this->reminderFor('ana@exemplo.pt', false);
+        Cart::query()->whereKey($cart->id)->toBase()->update(['reminder_mode' => 'opt_out']);
+
+        $this->assertSame('ana@exemplo.pt', $cart->fresh()->email);
         $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($row, $now)->reason);
+
+        // Uma recusa antiga (`withdrawn`) no carrinho continua a valer.
+        [$refused, $refusedRow] = $this->reminderFor('rui@exemplo.pt', true);
+        $this->assertSame(GateDecision::SEND, $this->gate()->check($refusedRow, $now)->action);
+        app(CartEmail::class)->remember($refused, 'rui@exemplo.pt', false, 'pt');
+        $this->assertSame(GateDecision::REASON_NO_CONSENT, $this->gate()->check($refusedRow, $now)->reason);
     }
 }

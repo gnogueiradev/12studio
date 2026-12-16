@@ -40,7 +40,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $promo_code
  * @property int $total_cents
  * @property string|null $locale
- * @property bool|null $marketing_opt_out
+ * @property bool|null $marketing_opt_out false: marcou a caixa do passo 1; null: nao marcou; true: so nos checkouts antigos (a recusa do passo 3)
+ * @property bool|null $newsletter_opt_in true: marcou a caixa do passo 1 (texto v2), inscreve depois de pagar (CheckoutSignup)
  * @property string|null $stripe_session_id
  * @property string $status
  * @property string|null $ip_hash
@@ -58,7 +59,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'user_id', 'token', 'cart_id', 'order_id', 'items_snapshot', 'customer', 'shipping_address',
     'subtotal_cents', 'shipping_cents', 'discount_cents', 'promo_code_id', 'promo_code', 'total_cents',
     'locale', 'marketing_opt_out', 'stripe_session_id', 'status', 'expires_at', 'ip_hash', 'attribution', 'campaign_origin', 'meta_signals',
-    'ip_wide_hash', 'multibanco', 'payment_failed_at', 'delivery_method',
+    'ip_wide_hash', 'multibanco', 'payment_failed_at', 'delivery_method', 'newsletter_opt_in',
 ])]
 class Checkout extends Model
 {
@@ -88,6 +89,7 @@ class Checkout extends Model
             'discount_cents' => 'integer',
             'total_cents' => 'integer',
             'marketing_opt_out' => 'boolean',
+            'newsletter_opt_in' => 'boolean',
             'expires_at' => 'datetime',
             'multibanco' => 'boolean',
             'payment_failed_at' => 'datetime',

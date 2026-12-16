@@ -388,7 +388,7 @@ class DirectMailTest extends TestCase
         app(Automations::class)->enable(AbandonedCartAutomation::KEY, null);
         $cart = Cart::factory()->create();
         CartItem::factory()->for($cart)->create();
-        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', true, 'pt', mode: 'opt_in');
+        app(CartEmail::class)->remember($cart, 'ana@exemplo.pt', true, 'pt');
         DB::table('carts')->where('id', $cart->id)->update(['updated_at' => now()->subHours(30), 'email_at' => now()->subHours(30)]);
 
         $this->assertSame(1, app(Automations::class)->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));

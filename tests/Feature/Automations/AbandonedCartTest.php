@@ -11,7 +11,6 @@ use App\Email\GateDecision;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Templates\TemplatePreview;
 use App\Mail\AbandonedCartMail;
-use App\Marketing\CartReminderSwitch;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\CartItem;
@@ -568,11 +567,10 @@ class AbandonedCartTest extends TestCase
      * `$hoursAgo` horas, a que se deu o email ha `$emailHoursAgo` (por
      * omissao, no mesmo momento), com a caixa marcada ou nao.
      */
-    private function guestCart(string $email = 'ana@exemplo.pt', bool $wantsReminder = true, float $hoursAgo = 30, ?float $emailHoursAgo = null, ?string $mode = null): Cart
+    private function guestCart(string $email = 'ana@exemplo.pt', bool $wantsReminder = true, float $hoursAgo = 30, ?float $emailHoursAgo = null): Cart
     {
         $cart = $this->cart(null, $hoursAgo);
-        // O modo que a pagina mostrou (R15); por omissao, a caixa de pedido.
-        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt', mode: $mode ?? 'opt_in');
+        app(CartEmail::class)->remember($cart, $email, $wantsReminder, 'pt');
 
         // O remember grava `email_at` agora; recua-o (nao toca em `updated_at`).
         DB::table('carts')->where('id', $cart->id)->update([
@@ -646,35 +644,15 @@ class AbandonedCartTest extends TestCase
         $this->assertSame(EmailFamily::CUSTOMER, $this->runOf($account)->family);
     }
 
-    public function test_visitante_sem_caixa_com_interruptor_recebe(): void
+    public function test_visitante_sem_caixa_nao_recebe_mesmo_com_o_antigo_interruptor_gravado(): void
     {
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false, mode: 'opt_out');
-
-        $this->assertSame(1, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
-        $this->assertSame(EmailFamily::REMINDER, $this->runOf($cart)->family);
-
-        $this->deliver();
-        Mail::assertSent(AbandonedCartMail::class, fn (AbandonedCartMail $sent): bool => $sent->hasTo('ana@exemplo.pt') && str_contains($sent->render(), 'lembretes/sair/'));
-    }
-
-    public function test_visitante_que_deu_o_email_em_opt_in_nao_entra_na_rota_b(): void
-    {
-        // R15: a caixa que viu era a de pedido, e nao a marcou.
-        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false, mode: 'opt_in');
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
+        // A rota (b) saiu: o Setting antigo e o `reminder_mode` de um
+        // carrinho antigo ja nao valem nada.
+        app(SettingService::class)->set('marketing.cart_reminder_without_consent', true);
+        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false);
+        DB::table('carts')->where('id', $cart->id)->update(['reminder_mode' => 'opt_out']);
 
         $this->assertSame([], $this->dueIds());
-        $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
-        $this->assertNoRunFor($cart);
-    }
-
-    public function test_visitante_que_recusou_com_interruptor_nao_recebe(): void
-    {
-        app(SettingService::class)->set(CartReminderSwitch::KEY, true);
-        $cart = $this->guestCart('ana@exemplo.pt', wantsReminder: false, mode: 'opt_out');
-        app(CartEmail::class)->refuse($cart, 'ana@exemplo.pt', 'pt');
-
         $this->assertSame(0, $this->automations()->scanOne(AbandonedCartAutomation::KEY, CarbonImmutable::now()));
         $this->assertNoRunFor($cart);
         $this->deliver();
@@ -763,7 +741,7 @@ class AbandonedCartTest extends TestCase
         Mail::assertSent(AbandonedCartMail::class, function (AbandonedCartMail $sent): bool {
             $html = $sent->render();
 
-            return str_contains($html, 'deixaste este endereço ao finalizar uma compra na loja')
+            return str_contains($html, 'ao finalizar uma compra na loja, marcaste a caixa para receberes lembretes de compra')
                 && str_contains($html, 'É o único lembrete desta compra')
                 && str_contains($html, 'Não quero mais lembretes')
                 && str_contains($html, 'lembretes/sair/')

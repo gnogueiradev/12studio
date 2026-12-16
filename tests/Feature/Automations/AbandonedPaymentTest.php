@@ -482,7 +482,7 @@ class AbandonedPaymentTest extends TestCase
         Mail::assertSent(AbandonedPaymentMail::class, function (AbandonedPaymentMail $mail): bool {
             $html = $mail->render();
 
-            return str_contains($html, 'deixaste este endereço ao finalizar uma compra na loja')
+            return str_contains($html, 'ao finalizar uma compra na loja, marcaste a caixa para receberes lembretes de compra')
                 && str_contains($html, 'Não quero mais lembretes')
                 && str_contains($html, 'lembretes/sair/')
                 && ! str_contains($html, 'compraste');

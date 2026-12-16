@@ -69,6 +69,9 @@ class NewsletterSubscription extends Model
     /** O centro de preferencias, quem volta a escolher temas depois de sair. */
     public const SOURCE_PREFERENCES = 'preferences';
 
+    /** A caixa de novidades, ofertas e lembretes do finalizar, depois de pagar (CheckoutSignup). */
+    public const SOURCE_CHECKOUT = 'checkout';
+
     /**
      * A versao do texto da caixa que a pessoa viu ao aceitar. A 1 prometia
      * novidades e promocoes, 1 por mes; a 2 fala dos temas e grava-os.

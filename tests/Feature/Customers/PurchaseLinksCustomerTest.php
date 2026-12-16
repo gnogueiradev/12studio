@@ -26,7 +26,9 @@ use Tests\TestCase;
 /**
  * Cada compra paga fica ligada a um cliente: o que ja existe volta como esta,
  * o que nao existe nasce com os dados da compra, e a equipa nunca entra aqui.
- * A recusa de marketing so se desfaz por quem entrou na conta.
+ * A recusa de marketing de um checkout antigo (a caixa do passo 3, que saiu)
+ * passa para a conta; so se desfaz por quem entrou na conta e marcou a caixa
+ * do passo 1 (CheckoutSignup).
  */
 class PurchaseLinksCustomerTest extends TestCase
 {
@@ -92,6 +94,30 @@ class PurchaseLinksCustomerTest extends TestCase
     private function buy(array $overrides = [], ?User $as = null): Order
     {
         return $this->complete($this->pay($this->cartWith(), $overrides, $as));
+    }
+
+    /** O passo 1 com a caixa de novidades, ofertas e lembretes marcada. */
+    private function tick(Cart $cart, ?User $as = null): Cart
+    {
+        if ($as !== null) {
+            $this->actingAs($as, 'customer');
+        }
+
+        $this->withCookie((string) config('shop.cart.cookie'), $cart->token)
+            ->from('/finalizar')
+            ->post('/finalizar/email', ['email' => 'ana@exemplo.pt', 'reminder' => true])
+            ->assertSessionHasNoErrors();
+
+        return $cart;
+    }
+
+    /** Um checkout de antes do deploy, com a caixa do passo 3 marcada (recusa). */
+    private function buyRefusingTheOldWay(?User $as = null): Order
+    {
+        $checkout = $this->pay($this->cartWith(), [], $as);
+        $checkout->forceFill(['marketing_opt_out' => true])->save();
+
+        return $this->complete($checkout);
     }
 
     /** O Stripe avisa que este checkout foi pago. */
@@ -164,12 +190,13 @@ class PurchaseLinksCustomerTest extends TestCase
 
     public function test_a_guest_can_opt_out_but_never_opt_back_in(): void
     {
-        $this->buy(['marketing_opt_out' => '1']);
+        $this->buyRefusingTheOldWay();
 
         $customer = User::query()->where('email', 'ana@exemplo.pt')->sole();
         $this->assertNotNull($customer->marketing_opt_out_at);
 
-        $this->buy(['marketing_opt_out' => '0']);
+        // A caixa do passo 1 sem sessao: o email nao esta provado.
+        $this->complete($this->pay($this->tick($this->cartWith())));
 
         $this->assertNotNull($customer->refresh()->marketing_opt_out_at);
     }
@@ -179,7 +206,7 @@ class PurchaseLinksCustomerTest extends TestCase
         $customer = User::factory()->create(['email' => 'ana@exemplo.pt', 'name' => 'Nome Antigo', 'marketing_opt_out_at' => now()->subDay()]);
         Address::factory()->for($customer)->create(['is_default' => true, 'line1' => 'Rua Antiga 1']);
 
-        $order = $this->buy(['marketing_opt_out' => '0'], $customer);
+        $order = $this->complete($this->pay($this->tick($this->cartWith(), $customer)));
 
         $customer->refresh();
         $this->assertSame($customer->id, $order->user_id);
@@ -188,11 +215,11 @@ class PurchaseLinksCustomerTest extends TestCase
         $this->assertNull($customer->marketing_opt_out_at);
     }
 
-    public function test_a_signed_in_purchase_can_opt_out(): void
+    public function test_an_old_signed_in_checkout_still_opts_out(): void
     {
         $customer = User::factory()->create(['email' => 'ana@exemplo.pt']);
 
-        $this->buy(['marketing_opt_out' => '1'], $customer);
+        $this->buyRefusingTheOldWay($customer);
 
         $this->assertNotNull($customer->refresh()->marketing_opt_out_at);
     }
@@ -202,7 +229,7 @@ class PurchaseLinksCustomerTest extends TestCase
         $refusedAt = now()->subMonth()->startOfSecond();
         $customer = User::factory()->create(['email' => 'ana@exemplo.pt', 'marketing_opt_out_at' => $refusedAt]);
 
-        $this->buy(['marketing_opt_out' => '1'], $customer);
+        $this->buyRefusingTheOldWay($customer);
 
         $this->assertTrue($customer->refresh()->marketing_opt_out_at?->equalTo($refusedAt));
     }
@@ -210,7 +237,7 @@ class PurchaseLinksCustomerTest extends TestCase
     public function test_a_refusal_made_after_paying_survives_the_purchase(): void
     {
         $customer = User::factory()->create(['email' => 'ana@exemplo.pt']);
-        $checkout = $this->pay($this->cartWith(), ['marketing_opt_out' => '0'], $customer);
+        $checkout = $this->pay($this->tick($this->cartWith(), $customer));
 
         // Entre o "Pagar" e o aviso do Stripe (um Multibanco pago dias
         // depois), recusou pelo link de um email.
@@ -240,11 +267,12 @@ class PurchaseLinksCustomerTest extends TestCase
 
     public function test_the_checkout_records_the_choice(): void
     {
-        $this->assertFalse($this->pay($this->cartWith(), ['marketing_opt_out' => '0'])->marketing_opt_out);
+        $this->assertFalse($this->pay($this->tick($this->cartWith()))->marketing_opt_out);
 
         Checkout::query()->delete();
 
-        $this->assertTrue($this->pay($this->cartWith(), ['marketing_opt_out' => '1'])->marketing_opt_out);
+        // A caixa do passo 3 saiu: o campo de uma pagina antiga e ignorado.
+        $this->assertNull($this->pay($this->cartWith(), ['marketing_opt_out' => '1'])->marketing_opt_out);
     }
 
     public function test_a_purchase_with_a_staff_email_links_nobody(): void
