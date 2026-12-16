@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Newsletter\Subscriptions;
 use App\Shop\CartCookie;
 use App\Shop\CartService;
+use App\Shop\Personalization\PersonalizationDisplay;
 use App\Shop\Reorder;
 use App\Shop\ShippingSwitchOffers;
 use App\Store\Seo;
@@ -104,11 +105,7 @@ class CustomerAccountController extends Controller
                     'qty' => $item->qty,
                     'lineCents' => $item->line_total_cents,
                     'isGift' => $item->isGift(),
-                    'personalization' => collect($item->personalization ?? [])
-                        ->map(fn (mixed $value, string|int $key): array => [
-                            'label' => Str::headline((string) $key),
-                            'value' => (string) $value,
-                        ])->values()->all(),
+                    'personalization' => PersonalizationDisplay::pairs($item->variant?->product, $item->personalization ?? [], app()->getLocale()),
                 ])->all(),
                 'address' => $this->addressLines($order),
                 'subtotalCents' => $order->subtotal_cents,
@@ -268,7 +265,7 @@ class CustomerAccountController extends Controller
     private function owned(string $number): Order
     {
         return Order::query()
-            ->with('items')
+            ->with('items.variant.product')
             ->where('user_id', $this->user()->id)
             ->where('order_number', $number)
             ->firstOrFail();

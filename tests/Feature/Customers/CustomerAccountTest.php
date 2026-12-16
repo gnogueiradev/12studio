@@ -4,6 +4,9 @@ namespace Tests\Feature\Customers;
 
 use App\Models\Address;
 use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Product;
+use App\Models\Variant;
 use App\Models\User;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
@@ -103,6 +106,26 @@ class CustomerAccountTest extends TestCase
         $this->get('/conta/encomendas/'.$order->order_number)->assertInertia(fn (Assert $page) => $page
             ->where('order.delivery', 'hand')
             ->where('order.contactPreference', 'whatsapp'));
+    }
+
+    public function test_the_order_page_shows_personalization_translated_in_the_visitors_language(): void
+    {
+        $user = $this->signIn();
+        $product = Product::factory()->create(['personalization_fields' => [
+            ['key' => 'nome', 'label' => 'Nome a gravar', 'label_i18n' => ['en' => 'Name to engrave'], 'type' => 'text', 'required' => false, 'maxLength' => 20],
+            ['key' => 'letra', 'label' => 'Letra', 'type' => 'choice', 'required' => false, 'options' => [['value' => 'Redonda', 'label_i18n' => ['en' => 'Rounded']], ['value' => 'Reta']]],
+        ]]);
+        $variant = Variant::factory()->for($product)->create();
+        $order = Order::factory()->paid()->create(['user_id' => $user->id, 'order_number' => '2026-0022']);
+        OrderItem::factory()->for($order)->create([
+            'variant_id' => $variant->id,
+            'personalization' => ['nome' => 'Mariana', 'letra' => 'Redonda'],
+        ]);
+
+        $this->get('/en/conta/encomendas/'.$order->order_number)->assertInertia(fn (Assert $page) => $page
+            ->where('order.lines.0.personalization.0.label', 'Name to engrave')
+            ->where('order.lines.0.personalization.0.value', 'Mariana')
+            ->where('order.lines.0.personalization.1.value', 'Rounded'));
     }
 
     public function test_a_posted_order_is_not_flagged_as_hand_delivery(): void
