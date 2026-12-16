@@ -154,6 +154,15 @@ class ProductService
         $data['personalization_fields'] = $fields;
 
         $charged = array_filter($fields, fn (array $field): bool => $field['type'] !== 'note') !== [];
+
+        // So os campos a mudar (MCP): a sobretaxa gravada fica, desde que ainda
+        // haja um campo que a justifique. Enviada, null ou vazia tira-a.
+        if (! $hasSurcharge && $product !== null) {
+            $data['personalization_surcharge_cents'] = $charged ? $product->personalization_surcharge_cents : null;
+
+            return $data;
+        }
+
         $data['personalization_surcharge_cents'] = $this->surchargeCents($charged, $surcharge);
 
         return $data;

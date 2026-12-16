@@ -119,6 +119,12 @@ class ProductUpdateTool extends WriteTool
             default => $key,
         }, array_keys($data));
 
+        // Mudar so os campos pode mexer na sobretaxa (fica, ou sai se ja nao
+        // ha campo que a justifique): o registo tem de a mostrar.
+        if (array_key_exists('personalization_fields', $data) && ! in_array('personalization_surcharge_cents', $columns, true)) {
+            $columns[] = 'personalization_surcharge_cents';
+        }
+
         $before = Arr::only($product->toArray(), $columns);
         $before['tags'] = $product->tags->pluck('name')->all();
 

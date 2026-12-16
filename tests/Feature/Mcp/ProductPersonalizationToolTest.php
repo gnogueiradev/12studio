@@ -142,6 +142,40 @@ class ProductPersonalizationToolTest extends TestCase
         $this->assertSame('nome', $product->personalization_fields[0]['key']);
     }
 
+    public function test_updating_only_the_fields_keeps_the_surcharge(): void
+    {
+        $product = Product::factory()->create([
+            'personalization_fields' => [['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'required' => false, 'maxLength' => 40]],
+            'personalization_surcharge_cents' => 300,
+        ]);
+
+        $this->writer()->tool(ProductUpdateTool::class, [
+            'id' => $product->id,
+            'personalization_fields' => [['label' => 'Nome', 'type' => 'text', 'maxLength' => 40]],
+        ])->assertOk();
+
+        $this->assertSame(300, $product->refresh()->personalization_surcharge_cents);
+    }
+
+    public function test_updating_only_to_note_fields_clears_the_surcharge_and_logs_it(): void
+    {
+        $product = Product::factory()->create([
+            'personalization_fields' => [['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'required' => false, 'maxLength' => 40]],
+            'personalization_surcharge_cents' => 300,
+        ]);
+
+        $this->writer()->tool(ProductUpdateTool::class, [
+            'id' => $product->id,
+            'personalization_fields' => [['label' => 'Nota', 'type' => 'note']],
+        ])->assertOk();
+
+        $this->assertNull($product->refresh()->personalization_surcharge_cents);
+
+        $changes = McpActivity::query()->where('tool', 'product_update')->sole()->changes;
+        $this->assertSame(300, $changes['before']['personalization_surcharge_cents']);
+        $this->assertNull($changes['after']['personalization_surcharge_cents']);
+    }
+
     public function test_a_lone_surcharge_without_fields_is_an_error(): void
     {
         $product = Product::factory()->create();
