@@ -46,7 +46,7 @@ class ConversationToOrderDraftTool extends WriteTool
             $draft = $this->conversations->toOrderDraft($conversation, $user);
         } catch (HttpExceptionInterface) {
             // O servico so abre o rascunho a quem o criou (abort 404).
-            return Response::error("O rascunho desta conversa foi criado por outra pessoa da equipa. Abre-o no backoffice (Encomendas → Rascunhos).");
+            return Response::error('O rascunho desta conversa foi criado por outra pessoa da equipa. Abre-o no backoffice (Encomendas → Rascunhos).');
         }
 
         $this->changes = ['conversation_id' => $conversation->id, 'after' => ['order_draft_id' => $draft->id]];

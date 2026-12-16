@@ -2,10 +2,10 @@
 
 namespace Tests\Feature\Mcp;
 
+use App\Mail\ConversationRepliedMail;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\ConversationGetTool;
 use App\Mcp\Tools\Read\ConversationsListTool;
-use App\Mail\ConversationRepliedMail;
 use App\Mcp\Tools\Write\Conversations\ConversationCloseTool;
 use App\Mcp\Tools\Write\Conversations\ConversationMarkReadTool;
 use App\Mcp\Tools\Write\Conversations\ConversationNoteTool;
