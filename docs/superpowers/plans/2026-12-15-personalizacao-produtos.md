@@ -19,7 +19,7 @@
 - A sobretaxa é em euros com IVA, entre 0 e 50, e grava-se em cêntimos. Só se aceita com pelo menos um campo que não seja `note`. Sem campos desses, grava-se `null`.
 - A `key` é gerada do rótulo (`Str::slug($label, '_')`, única no produto com sufixo `_2`, `_3`…) e nunca muda depois de criada.
 - Substituir a lista de campos mantém as `label_i18n` dos campos (por chave) e das opções (por `value`) quando o pedido não as traz.
-- As linhas do carrinho não voltam a ser validadas no checkout, na recuperação nem no "voltar a encomendar".
+- As linhas do carrinho não voltam a ser validadas no checkout. O "voltar a encomendar" e a recuperação do carrinho passam por `CartService::add` e revalidam pelo `personalizationFor`: uma opção removida faz a linha cair em `skipped`.
 - Texto para o cliente em `lang/{pt,es,en,fr}`. O texto do backoffice e do MCP fica em português, escrito no próprio código, como no resto.
 - PHP corre só no PowerShell (Herd). `composer test` estoura o tempo limite, por isso corre-se por partes: `php artisan test <ficheiro>`, `npm run types:check`, `npm run lint:check`.
 

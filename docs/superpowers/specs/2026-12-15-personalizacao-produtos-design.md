@@ -13,7 +13,7 @@ Do lado do cliente, o caminho quase todo já existe. A página do produto mostra
 1. O dono configura a personalização de um produto no backoffice, no formulário do produto.
 2. O mesmo se configura pelo MCP (`product_create`, `product_update`) e lê-se em `product_get`, com as mesmas regras.
 3. Há quatro tipos de campo: texto curto, número, escolha de uma lista e nota livre.
-4. O cliente revê o que escreveu antes de pagar e volta a vê-lo no email de confirmação. O dono vê-o no alerta de encomenda nova.
+4. O cliente revê o que escreveu antes de pagar e volta a vê-lo no email de confirmação. O dono vê-o na encomenda no backoffice. O alerta de encomenda nova no Discord só leva os rótulos e as escolhas (opções definidas pelo dono); o texto e as notas do cliente não saem do backoffice, pela regra do dono de que nenhum texto de cliente vai para o Discord (`OrderAlerts`).
 
 ## Fora de âmbito
 
@@ -88,7 +88,7 @@ A tradução dos rótulos continua no bloco de traduções que já existe, e pas
 
 - `product_create` e `product_update` aceitam `personalization_fields` e `personalization_surcharge` (texto em euros, como os outros preços). Mandar `personalization_fields` substitui a lista inteira, como acontece com `tags`. Uma lista vazia tira a personalização.
 - No `product_update`, um campo enviado sem `key` mas com o mesmo rótulo de um campo existente mantém a chave antiga. A descrição da ferramenta explica isto.
-- Substituir a lista não apaga traduções. Quando a lista chega sem `label_i18n`, cada campo herda as traduções do campo com a mesma chave, e cada opção as da opção com o mesmo `value`. Uma `label_i18n` enviada ganha. Isto vale também para gravar o formulário do backoffice.
+- Substituir a lista não apaga traduções. Quando a lista chega sem `label_i18n`, cada campo herda as traduções do campo com a mesma chave, e cada opção as da opção com o mesmo `value`. Uma `label_i18n` enviada dentro de `personalization_fields` é ignorada e as traduções gravadas mantêm-se; as traduções definem-se com `product_translation_set` ou no bloco Traduções do formulário. Isto vale também para gravar o formulário do backoffice.
 - O `product_get` já devolve os campos. Passa a devolver também a sobretaxa em euros e em cêntimos.
 - O `product_translation_set` passa a aceitar também traduções das opções.
 - As alterações ficam no registo de alterações, como as outras do `product_update`.
@@ -103,7 +103,7 @@ A tradução dos rótulos continua no bloco de traduções que já existe, e pas
 
 ### Quando a configuração muda com linhas já no carrinho
 
-A validação acontece só quando o artigo entra no carrinho, como hoje. O checkout, a recuperação do carrinho e o "voltar a encomendar" não validam outra vez. Uma linha que era válida quando o cliente a escolheu é feita tal como está, mesmo que entretanto uma opção tenha sido removida ou um campo novo tenha passado a obrigatório.
+A validação acontece só quando o artigo entra no carrinho, como hoje. O checkout não valida outra vez: uma linha que já está no carrinho é feita tal como está. O "voltar a encomendar" e a recuperação do carrinho passam por `CartService::add`, que volta a validar pelo `personalizationFor`: uma opção entretanto removida, ou um campo novo obrigatório, faz a linha cair em `skipped` em vez de entrar no carrinho.
 
 - No editor, o `value` de uma opção já gravada não se edita, tal como a chave do campo. Para "renomear" remove-se a opção e acrescenta-se outra. Assim a opção guardada nas linhas antigas continua a ser uma identidade estável e as traduções seguem-na.
 - Na sobretaxa, só contam valores cuja chave corresponde a um campo atual do produto que não seja `note`. Um valor de um campo apagado ou que passou a nota não cobra.
