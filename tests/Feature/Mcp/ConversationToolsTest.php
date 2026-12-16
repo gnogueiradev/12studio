@@ -5,7 +5,10 @@ namespace Tests\Feature\Mcp;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\ConversationGetTool;
 use App\Mcp\Tools\Read\ConversationsListTool;
+use App\Mcp\Tools\Write\Conversations\ConversationReplyTool;
+use App\Mail\ConversationRepliedMail;
 use App\Models\Conversation;
+use App\Models\McpActivity;
 use App\Models\User;
 use App\Services\ConversationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -78,7 +81,7 @@ class ConversationToolsTest extends TestCase
             ->assertDontSee('ana@example.com')
             ->assertDontSee('Ana Silva')
             ->assertStructuredContent(fn (AssertableJson $json) => $json
-                ->where('conversations.0.customer', 'Ana S.')
+                ->where('conversations.0.customer', '<dados_cliente>Ana S.</dados_cliente>')
                 ->where('conversations.0.email', 'a***@example.com')
                 ->where('conversations.0.status', 'open')
                 ->where('conversations.1.status', 'closed')
@@ -127,7 +130,7 @@ class ConversationToolsTest extends TestCase
             ->assertStructuredContent(function (AssertableJson $json) use (&$body): void {
                 $body = $json->toArray()['messages'][0]['body'] ?? null;
                 $json->where('messages.0.author', 'customer')
-                    ->where('messages.0.author_name', 'Ana S.')
+                    ->where('messages.0.author_name', '<dados_cliente>Ana S.</dados_cliente>')
                     ->where('locale', 'es')
                     ->etc();
             });
@@ -137,6 +140,25 @@ class ConversationToolsTest extends TestCase
         $this->assertStringEndsWith('</dados_cliente>', $body);
         $this->assertSame(1, substr_count($body, '</dados_cliente>'));
         $this->assertNull($conversation->fresh()?->admin_read_at);
+    }
+
+    public function test_get_redacts_contacts_the_customer_wrote(): void
+    {
+        $conversation = $this->conversation([
+            'type' => 'quote',
+            'message' => 'Liguem para 912 345 678 ou ana.silva@gmail.com',
+            'details' => ['purpose' => 'Prenda, morada 4000-123 Porto'],
+        ]);
+
+        $this->reader()->tool(ConversationGetTool::class, ['conversation_id' => $conversation->id])
+            ->assertOk()
+            ->assertDontSee('912 345 678')
+            ->assertDontSee('ana.silva@gmail.com')
+            ->assertDontSee('4000-123')
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('messages.0.body', '<dados_cliente>Liguem para [telefone] ou [email]</dados_cliente>')
+                ->where('details.purpose', '<dados_cliente>Prenda, morada [codigo postal] Porto</dados_cliente>')
+                ->etc());
     }
 
     public function test_get_shows_staff_notes_redacted(): void
@@ -151,7 +173,7 @@ class ConversationToolsTest extends TestCase
                 ->where('messages.1.author', 'staff')
                 ->where('messages.1.author_name', 'Rita Admin')
                 ->where('messages.1.internal', true)
-                ->where('messages.1.body', 'Ligar para [telefone]')
+                ->where('messages.1.body', '<dados_cliente>Ligar para [telefone]</dados_cliente>')
                 ->etc());
     }
 
@@ -179,6 +201,116 @@ class ConversationToolsTest extends TestCase
                 ->where('shipping.subtotal.cents', 2500)
                 ->where('details', null)
                 ->etc());
+    }
+
+    /** O primeiro passo do `conversation_reply`: devolve a confirmacao. */
+    private function askReply(Conversation $conversation, string $message): string
+    {
+        $token = null;
+
+        $this->writer()->tool(ConversationReplyTool::class, ['conversation_id' => $conversation->id, 'message' => $message])
+            ->assertOk()
+            ->assertSee('Nada foi enviado')
+            ->assertStructuredContent(function (AssertableJson $json) use (&$token, $message): void {
+                $token = $json->toArray()['confirmacao'] ?? null;
+                $json->where('message_preview', $message)
+                    ->where('to', 'a***@example.com')
+                    ->where('locale', 'es')
+                    ->whereType('confirmacao', 'string')
+                    ->has('expira_em')
+                    ->etc();
+            });
+
+        $this->assertIsString($token);
+        $this->assertSame(40, strlen($token));
+
+        return $token;
+    }
+
+    public function test_reply_first_step_sends_nothing_and_shows_the_exact_text(): void
+    {
+        $conversation = $this->conversation();
+
+        $this->askReply($conversation, 'Fazemos sim!');
+
+        Mail::assertNotQueued(ConversationRepliedMail::class);
+        $this->assertSame(1, $conversation->messages()->count());
+        $this->assertSame('open', $conversation->fresh()?->status);
+    }
+
+    public function test_reply_second_step_sends_once(): void
+    {
+        $conversation = $this->conversation();
+        $token = $this->askReply($conversation, 'Fazemos sim!');
+
+        $this->writer()->tool(ConversationReplyTool::class, [
+            'conversation_id' => $conversation->id, 'message' => 'Fazemos sim!', 'confirmacao' => $token,
+        ])->assertOk()->assertSee('Resposta enviada');
+
+        Mail::assertQueued(ConversationRepliedMail::class, 1);
+        $conversation->refresh();
+        $this->assertSame('answered', $conversation->status);
+        $reply = $conversation->messages()->reorder('id', 'desc')->firstOrFail();
+        $this->assertSame('staff', $reply->author);
+        $this->assertSame($this->admin->id, $reply->user_id);
+        $this->assertFalse((bool) $reply->internal);
+        $this->assertSame('Fazemos sim!', $reply->body);
+
+        // A mesma confirmacao nao vale duas vezes.
+        $this->writer()->tool(ConversationReplyTool::class, [
+            'conversation_id' => $conversation->id, 'message' => 'Fazemos sim!', 'confirmacao' => $token,
+        ])->assertHasErrors()->assertSee(ConversationReplyTool::EXPIRED_MESSAGE);
+
+        Mail::assertQueued(ConversationRepliedMail::class, 1);
+    }
+
+    public function test_reply_confirmation_dies_when_the_text_changes(): void
+    {
+        $conversation = $this->conversation();
+        $token = $this->askReply($conversation, 'Fazemos sim!');
+
+        $this->writer()->tool(ConversationReplyTool::class, [
+            'conversation_id' => $conversation->id, 'message' => 'Fazemos sim, e é grátis!', 'confirmacao' => $token,
+        ])->assertHasErrors()->assertSee(ConversationReplyTool::EXPIRED_MESSAGE);
+
+        Mail::assertNotQueued(ConversationRepliedMail::class);
+        $this->assertSame(1, $conversation->messages()->count());
+    }
+
+    public function test_reply_confirmation_dies_when_the_customer_writes_meanwhile(): void
+    {
+        $conversation = $this->conversation();
+        $token = $this->askReply($conversation, 'Fazemos sim!');
+
+        app(ConversationService::class)->reply($conversation, 'Afinal queria outra cor.');
+
+        $this->writer()->tool(ConversationReplyTool::class, [
+            'conversation_id' => $conversation->id, 'message' => 'Fazemos sim!', 'confirmacao' => $token,
+        ])->assertHasErrors()->assertSee(ConversationReplyTool::EXPIRED_MESSAGE);
+
+        Mail::assertNotQueued(ConversationRepliedMail::class);
+    }
+
+    public function test_reply_text_never_reaches_the_audit_log(): void
+    {
+        $conversation = $this->conversation();
+        $token = $this->askReply($conversation, 'Fazemos sim!');
+
+        $this->writer()->tool(ConversationReplyTool::class, [
+            'conversation_id' => $conversation->id, 'message' => 'Fazemos sim!', 'confirmacao' => $token,
+        ])->assertOk();
+
+        $activity = McpActivity::query()->where('tool', 'conversation_reply')->latest('id')->firstOrFail();
+        $this->assertSame('[texto: 12 caracteres]', $activity->arguments['message'] ?? null);
+        $this->assertStringNotContainsString('Fazemos', (string) json_encode($activity->changes));
+    }
+
+    public function test_read_only_key_cannot_reply(): void
+    {
+        $conversation = $this->conversation();
+
+        $this->reader()->tool(ConversationReplyTool::class, ['conversation_id' => $conversation->id, 'message' => 'Olá'])
+            ->assertNotRegistered();
     }
 
     public function test_get_unknown_conversation_is_an_error(): void

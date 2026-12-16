@@ -30,7 +30,8 @@ final class ConversationPresenter
             'type' => $conversation->type,
             'status' => $conversation->status,
             'subject' => $conversation->subject,
-            'customer' => McpFormat::shortName($conversation->name),
+            // O nome e escrito pelo cliente: embrulhado, como no OrderPresenter.
+            'customer' => McpFormat::untrusted(McpFormat::shortName($conversation->name)),
             'email' => McpFormat::mask($conversation->email),
             'locale' => $conversation->locale,
             'unread' => $conversation->isUnread(),
@@ -55,7 +56,7 @@ final class ConversationPresenter
             ->reverse()
             ->values();
 
-        $customer = McpFormat::shortName($conversation->name);
+        $customer = McpFormat::untrusted(McpFormat::shortName($conversation->name));
 
         return self::summary($conversation) + [
             'product' => $conversation->product === null ? null : [
@@ -75,12 +76,12 @@ final class ConversationPresenter
                 'author' => $message->author,
                 'author_name' => $message->author === 'customer' ? $customer : ($message->user->name ?? 'Loja'),
                 'internal' => (bool) $message->internal,
-                'body' => $message->author === 'customer'
-                    ? McpFormat::untrusted($message->body)
-                    : McpFormat::redact($message->body),
+                // Tambem o da equipa: uma resposta copia muitas vezes o que o
+                // cliente escreveu (como as notas no ContactPresenter).
+                'body' => self::text($message->body),
                 'created_at' => $message->created_at?->toIso8601String(),
                 'attachments' => $message->attachments->map(fn (ConversationAttachment $attachment): array => [
-                    'name' => McpFormat::untrusted($attachment->original_name),
+                    'name' => self::text($attachment->original_name),
                     'size' => $attachment->size,
                 ])->all(),
             ])->all(),
@@ -128,10 +129,16 @@ final class ConversationPresenter
 
         foreach ($values as $key => $value) {
             if (is_scalar($value)) {
-                $clean[(string) $key] = McpFormat::untrusted((string) $value);
+                $clean[(string) $key] = self::text((string) $value);
             }
         }
 
         return $clean === [] ? null : $clean;
+    }
+
+    /** Texto livre: sem contactos nem codigos postais, e embrulhado. */
+    private static function text(?string $text): ?string
+    {
+        return McpFormat::untrusted(McpFormat::redact($text));
     }
 }

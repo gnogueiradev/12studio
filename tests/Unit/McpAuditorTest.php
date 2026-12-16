@@ -21,6 +21,17 @@ class McpAuditorTest extends TestCase
     }
 
     /**
+     * O texto de uma resposta a um cliente pode trazer dados dele, e este
+     * rasto vai para o #seguranca do Discord: fica so o tamanho.
+     */
+    public function test_conversation_text_leaves_only_its_size(): void
+    {
+        $clean = (new McpAuditor)->sanitize(['conversation_id' => 7, 'message' => 'Olá Ana']);
+
+        $this->assertSame(['conversation_id' => 7, 'message' => '[texto: 7 caracteres]'], $clean);
+    }
+
+    /**
      * Os bytes de uma fotografia nao sao rasto, e um URL pode trazer um token
      * na query string: este rasto vai para o #seguranca do Discord.
      */

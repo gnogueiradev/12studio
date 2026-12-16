@@ -82,6 +82,7 @@ use App\Mcp\Tools\Write\Catalog\ColorUpdateTool;
 use App\Mcp\Tools\Write\Catalog\MaterialCreateTool;
 use App\Mcp\Tools\Write\Catalog\MaterialUpdateTool;
 use App\Mcp\Tools\Write\Catalog\TagCreateTool;
+use App\Mcp\Tools\Write\Conversations\ConversationReplyTool;
 use App\Mcp\Tools\Write\EmailAppearanceSaveTool;
 use App\Mcp\Tools\Write\GiftCampaignSaveTool;
 use App\Mcp\Tools\Write\GiftCampaignSetActiveTool;
@@ -312,6 +313,8 @@ TXT;
         CampaignCancelTool::class,
         GiftCampaignSaveTool::class,
         GiftCampaignSetActiveTool::class,
+        // Conversas da montra — escrita (responder e em dois passos)
+        ConversationReplyTool::class,
     ];
 
     /**
