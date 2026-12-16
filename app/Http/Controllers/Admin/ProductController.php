@@ -207,13 +207,13 @@ class ProductController extends Controller
                     'key' => $field['key'],
                     'label' => (string) ($field['label'] ?? $field['key']),
                     // O texto em portugues de cada opcao: e a chave da traducao.
-                    'options' => array_values(array_map(
+                    'options' => array_map(
                         fn (array $option): string => $option['value'],
                         array_values(array_filter(
                             is_array($field['options'] ?? null) ? $field['options'] : [],
                             fn (mixed $option): bool => is_array($option) && is_string($option['value'] ?? null),
                         )),
-                    )),
+                    ),
                 ],
                 $product->personalizationFieldList(),
             ),

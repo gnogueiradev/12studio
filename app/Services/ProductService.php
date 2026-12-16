@@ -149,7 +149,7 @@ class ProductService
 
         $fields = PersonalizationSchema::normalize(
             (array) $data['personalization_fields'],
-            $product?->personalization_fields ?? [],
+            $product->personalization_fields ?? [],
         );
         $data['personalization_fields'] = $fields;
 
