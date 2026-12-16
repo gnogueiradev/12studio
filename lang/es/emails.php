@@ -77,6 +77,10 @@ return [
             'tracking_number' => 'Número de seguimiento: **:number**',
             'track' => 'Seguir el pedido',
         ],
+        'invoice_available' => [
+            'title' => 'Tu factura está lista',
+            'button' => 'Descargar factura',
+        ],
         'shipping_switch' => [
             'subject' => 'Pedido :number: recíbelo por CTT',
             'title' => 'Recibe tu pedido por CTT',
@@ -234,6 +238,11 @@ return [
         'order_shipped' => [
             'subject' => 'Tu pedido {{encomenda}} ya está en camino',
             'intro' => 'Hola, {{nome}}. El pedido **{{encomenda}}** ya ha salido de nuestro taller.',
+            'outro' => "Gracias,\n{{marca}}",
+        ],
+        'invoice_available' => [
+            'subject' => 'La factura del pedido {{encomenda}}',
+            'intro' => 'Hola, {{nome}}. La factura del pedido **{{encomenda}}** ya está lista.',
             'outro' => "Gracias,\n{{marca}}",
         ],
         'order_in_production' => [

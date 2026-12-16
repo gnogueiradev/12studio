@@ -81,6 +81,19 @@ final class TemplateCatalog
                     'outro' => "Obrigado,\n{{marca}}",
                 ],
             ),
+            // O link para descarregar o PDF da fatura, carregado no backoffice.
+            new TemplateDefinition(
+                key: 'invoice_available',
+                family: EmailFamily::TRANSACTIONAL,
+                label: 'Fatura disponível',
+                fields: self::layeredFields(),
+                variables: $customer + $order,
+                defaults: [
+                    'subject' => 'A fatura da encomenda {{encomenda}}',
+                    'intro' => 'Olá {{nome}}, a fatura da encomenda **{{encomenda}}** já está pronta.',
+                    'outro' => "Obrigado,\n{{marca}}",
+                ],
+            ),
             // Os avisos das automacoes dos eventos da encomenda, com o nome
             // como no pagamento recebido. Sem promocao nenhuma.
             new TemplateDefinition(

@@ -77,6 +77,10 @@ return [
             'tracking_number' => 'Tracking number: **:number**',
             'track' => 'Track your order',
         ],
+        'invoice_available' => [
+            'title' => 'Your invoice is ready',
+            'button' => 'Download invoice',
+        ],
         'shipping_switch' => [
             'subject' => 'Order :number: get it by CTT',
             'title' => 'Get your order by CTT',
@@ -234,6 +238,11 @@ return [
         'order_shipped' => [
             'subject' => 'Your order {{encomenda}} is on its way',
             'intro' => 'Hi {{nome}}, order **{{encomenda}}** has left our workshop.',
+            'outro' => "Thank you,\n{{marca}}",
+        ],
+        'invoice_available' => [
+            'subject' => 'Invoice for order {{encomenda}}',
+            'intro' => 'Hi {{nome}}, the invoice for order **{{encomenda}}** is ready.',
             'outro' => "Thank you,\n{{marca}}",
         ],
         'order_in_production' => [
