@@ -112,9 +112,9 @@ export default function AccountOrderPage({ order }: { order: AccountOrder }) {
                                         {line.label}
                                     </p>
                                 )}
-                                {line.personalization.map((field) => (
+                                {line.personalization.map((field, index) => (
                                     <p
-                                        key={field.label}
+                                        key={`${index}-${field.label}`}
                                         className="break-words text-muted-foreground"
                                     >
                                         {field.label}:{' '}

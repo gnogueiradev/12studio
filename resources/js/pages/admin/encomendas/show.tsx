@@ -704,11 +704,9 @@ export default function OrdersShow({
                                                 0 && (
                                                 <dl className="mt-1 flex flex-wrap gap-x-4 text-xs">
                                                     {item.personalization.map(
-                                                        (field) => (
+                                                        (field, index) => (
                                                             <div
-                                                                key={
-                                                                    field.label
-                                                                }
+                                                                key={`${index}-${field.label}`}
                                                                 className="flex gap-1"
                                                             >
                                                                 <dt className="text-muted-foreground">

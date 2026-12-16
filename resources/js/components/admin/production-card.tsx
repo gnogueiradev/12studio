@@ -155,8 +155,11 @@ export function ProductionCard({
             )}
             {card.personalization.length > 0 && (
                 <dl className="flex flex-col gap-0.5 rounded-md bg-muted/60 p-2 text-xs">
-                    {card.personalization.map((field) => (
-                        <div key={field.label} className="flex gap-1">
+                    {card.personalization.map((field, index) => (
+                        <div
+                            key={`${index}-${field.label}`}
+                            className="flex gap-1"
+                        >
                             <dt className="text-muted-foreground">
                                 {field.label}:
                             </dt>

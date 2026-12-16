@@ -205,9 +205,9 @@ function CartLineRow({
                         )}
                         {line.personalization.length > 0 && (
                             <dl className="mt-1 text-muted-foreground">
-                                {line.personalization.map((field) => (
+                                {line.personalization.map((field, index) => (
                                     <div
-                                        key={field.label}
+                                        key={`${index}-${field.label}`}
                                         className="flex gap-1"
                                     >
                                         <dt>{field.label}:</dt>
