@@ -46,7 +46,12 @@ class ConversationNoteTool extends WriteTool
 
         $data = $request->validate(['message' => ['required', 'string', 'max:5000']]);
 
+        // No backoffice, escrever uma nota marca a conversa lida (o dono esta
+        // a olhar para ela). Aqui nao: uma nota do Claude nao pode tirar uma
+        // mensagem do cliente do "por ler".
+        $readAt = $conversation->admin_read_at;
         $this->conversations->reply($conversation, $data['message'], $user, internal: true);
+        $conversation->forceFill(['admin_read_at' => $readAt])->saveQuietly();
         $this->changes = ['conversation_id' => $conversation->id, 'after' => ['internal_note' => true]];
 
         return Response::structured([

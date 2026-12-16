@@ -85,29 +85,10 @@ final class ContactPresenter
         ];
     }
 
-    /**
-     * Nome curto e embrulhado. Um nome que e so um email (acontece) sai
-     * mascarado como email, nunca como "primeiro nome". O resto passa pela
-     * limpeza das notas antes de encurtar: varios emails ou um telefone como
-     * primeira palavra nunca chegam ao modelo.
-     */
+    /** Nome curto e embrulhado (as regras estao em McpFormat::customerName). */
     private static function name(?string $name): ?string
     {
-        $trimmed = trim((string) $name);
-
-        if (preg_match('/^[^\s@]+@[^\s@]+$/u', $trimmed) === 1) {
-            return McpFormat::untrusted(McpFormat::mask($trimmed));
-        }
-
-        $clean = McpFormat::redact($name);
-
-        // Sobrou um endereco que o redact nao apanha (sem dominio de topo):
-        // mascarado palavra a palavra, para nenhum sair inteiro.
-        if ($clean !== null && str_contains($clean, '@')) {
-            $clean = preg_replace_callback('/\S*@\S*/u', fn (array $match): string => (string) McpFormat::mask($match[0]), $clean) ?? '';
-        }
-
-        return McpFormat::untrusted(McpFormat::shortName($clean));
+        return McpFormat::customerName($name);
     }
 
     /**

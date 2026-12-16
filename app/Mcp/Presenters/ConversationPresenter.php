@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\ConversationAttachment;
 use App\Models\ConversationMessage;
 use App\Services\ConversationService;
+use Illuminate\Support\Arr;
 
 /**
  * Uma conversa da montra para o Claude. O que o cliente escreveu (mensagens,
@@ -19,6 +20,12 @@ final class ConversationPresenter
     /** Mensagens mostradas de cada vez (as mais recentes). */
     public const MAX_MESSAGES = 50;
 
+    /** O maximo de uma mensagem (ReplyConversationRequest e o formulario). */
+    private const MAX_BODY = 5000;
+
+    /** As especificacoes de uma peca, como em ConversationService::quoteSpecifications. */
+    private const DETAIL_KEYS = ['purpose', 'dimensions', 'quantity', 'color', 'material', 'deadline'];
+
     /**
      * @return array<string, mixed>
      */
@@ -30,8 +37,8 @@ final class ConversationPresenter
             'type' => $conversation->type,
             'status' => $conversation->status,
             'subject' => $conversation->subject,
-            // O nome e escrito pelo cliente: embrulhado, como no OrderPresenter.
-            'customer' => McpFormat::untrusted(McpFormat::shortName($conversation->name)),
+            // O nome e escrito pelo cliente: pode ser um email ou um telefone.
+            'customer' => McpFormat::customerName($conversation->name),
             'email' => McpFormat::mask($conversation->email),
             'locale' => $conversation->locale,
             'unread' => $conversation->isUnread(),
@@ -56,7 +63,7 @@ final class ConversationPresenter
             ->reverse()
             ->values();
 
-        $customer = McpFormat::untrusted(McpFormat::shortName($conversation->name));
+        $customer = McpFormat::customerName($conversation->name);
 
         return self::summary($conversation) + [
             'product' => $conversation->product === null ? null : [
@@ -66,7 +73,11 @@ final class ConversationPresenter
             ],
             'quantity' => $conversation->quantity,
             'personalization' => self::untrustedValues($conversation->personalization),
-            'details' => $conversation->type === 'shipping' ? null : self::untrustedValues($conversation->details),
+            // So as chaves que o formulario conhece: o pedido guarda o array
+            // inteiro, e uma chave inventada chegava ao Claude sem embrulho.
+            'details' => $conversation->type === 'shipping'
+                ? null
+                : self::untrustedValues(Arr::only((array) $conversation->details, self::DETAIL_KEYS)),
             'shipping' => self::shipping($conversation),
             'order_draft_id' => $conversation->order_draft_id,
             'order_id' => $conversation->order_id,
@@ -78,7 +89,9 @@ final class ConversationPresenter
                 'internal' => (bool) $message->internal,
                 // Tambem o da equipa: uma resposta copia muitas vezes o que o
                 // cliente escreveu (como as notas no ContactPresenter).
-                'body' => self::text($message->body),
+                // Inteiro (ate 5000, o maximo do formulario): uma resposta
+                // nao se escreve sobre meio pedido.
+                'body' => self::text($message->body, self::MAX_BODY),
                 'created_at' => $message->created_at?->toIso8601String(),
                 'attachments' => $message->attachments->map(fn (ConversationAttachment $attachment): array => [
                     'name' => self::text($attachment->original_name),
@@ -137,8 +150,8 @@ final class ConversationPresenter
     }
 
     /** Texto livre: sem contactos nem codigos postais, e embrulhado. */
-    private static function text(?string $text): ?string
+    private static function text(?string $text, int $limit = 1000): ?string
     {
-        return McpFormat::untrusted(McpFormat::redact($text));
+        return McpFormat::untrusted(McpFormat::redact($text), $limit);
     }
 }
