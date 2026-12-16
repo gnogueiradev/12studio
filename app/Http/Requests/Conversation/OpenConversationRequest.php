@@ -79,7 +79,7 @@ class OpenConversationRequest extends FormRequest
             'variant_id' => ['nullable', 'integer', 'min:1'],
             'quantity' => ['nullable', 'integer', 'min:1', 'max:999'],
             'personalization' => ['nullable', 'array', 'max:10'],
-            'personalization.*' => ['nullable', 'string', 'max:100'],
+            'personalization.*' => ['nullable', 'string', 'max:200'],
             'details' => ['nullable', 'array'],
             'details.purpose' => ['nullable', 'string', 'max:300'],
             'details.dimensions' => ['nullable', 'string', 'max:200'],

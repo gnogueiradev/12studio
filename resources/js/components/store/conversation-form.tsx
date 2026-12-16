@@ -2,6 +2,7 @@ import { Link, useForm, usePage } from '@inertiajs/react';
 import { CheckCircle2, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
 import InputError from '@/components/input-error';
+import { PersonalizationInputs } from '@/components/store/personalization-inputs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import type { PersonalizationField } from '@/types/shop';
 
 export type ConversationFormProps = {
     /** "question" é uma pergunta sobre um produto: abre como contacto. */
@@ -16,7 +18,7 @@ export type ConversationFormProps = {
     product?: { id: number; name: string } | null;
     variantId?: number | null;
     /** Os campos de personalização do produto (só no "Tenho interesse"). */
-    personalization?: { key: string; label: string }[];
+    personalization?: PersonalizationField[];
     /** Um prefixo para os ids (o mesmo formulário pode estar duas vezes). */
     idPrefix: string;
     className?: string;
@@ -178,30 +180,15 @@ export function ConversationForm({
                 </div>
             )}
 
-            {kind === 'interest' &&
-                personalization.map((field) => (
-                    <div key={field.key} className="grid gap-1.5">
-                        <Label htmlFor={id(`p-${field.key}`)}>
-                            {field.label}
-                        </Label>
-                        <Input
-                            id={id(`p-${field.key}`)}
-                            maxLength={100}
-                            value={data.personalization[field.key] ?? ''}
-                            onChange={(event) =>
-                                setData('personalization', {
-                                    ...data.personalization,
-                                    [field.key]: event.target.value,
-                                })
-                            }
-                        />
-                        <InputError
-                            message={
-                                fieldErrors[`personalization.${field.key}`]
-                            }
-                        />
-                    </div>
-                ))}
+            {kind === 'interest' && (
+                <PersonalizationInputs
+                    fields={personalization}
+                    values={data.personalization}
+                    onChange={(values) => setData('personalization', values)}
+                    errors={fieldErrors as Record<string, string>}
+                    idPrefix={`${idPrefix}-p`}
+                />
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
                 <div className="grid gap-1.5">

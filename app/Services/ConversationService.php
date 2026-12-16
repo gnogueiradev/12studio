@@ -15,7 +15,9 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
 use App\Rules\ConversationFile;
+use App\Shop\CartService;
 use App\Shop\Countries;
+use App\Shop\Personalization\PersonalizationSchema;
 use App\Support\Money;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -503,7 +505,9 @@ class ConversationService
     }
 
     /**
-     * So os campos que o produto pede, e so texto curto.
+     * So os campos que o produto pede. Aqui a conversa e um contacto, nao uma
+     * compra: o que nao serve sai em silencio (uma escolha fora das opcoes) ou
+     * corta-se (o texto ao maxLength do campo, com teto de 200).
      *
      * @param  array<mixed>|null  $values
      * @return array<string, string>|null
@@ -514,23 +518,28 @@ class ConversationService
             return null;
         }
 
-        // O JSON vem da BD: um item que nao seja um campo valido sai.
-        /** @var array<int, mixed> $fields */
-        $fields = (array) $product->personalization_fields;
-
-        $keys = collect($fields)
-            ->map(fn (mixed $field): mixed => is_array($field) ? ($field['key'] ?? null) : null)
-            ->filter(fn (mixed $key): bool => is_string($key))
-            ->all();
-
         $clean = [];
 
-        foreach ($keys as $key) {
-            $value = $values[$key] ?? null;
+        foreach (PersonalizationSchema::fields($product) as $field) {
+            $value = $values[$field['key']] ?? null;
 
-            if (is_scalar($value) && trim((string) $value) !== '') {
-                $clean[$key] = mb_substr(trim((string) $value), 0, 100);
+            if (! is_scalar($value) || trim((string) $value) === '') {
+                continue;
             }
+
+            $text = trim((string) $value);
+
+            if ($field['type'] === 'choice') {
+                if (in_array($text, array_column($field['options'], 'value'), true)) {
+                    $clean[$field['key']] = $text;
+                }
+
+                continue;
+            }
+
+            // Como no carrinho: sem maxLength gravado, vale o teto.
+            $limit = min($field['maxLength'] ?? CartService::MAX_PERSONALIZATION_LENGTH, CartService::MAX_PERSONALIZATION_LENGTH);
+            $clean[$field['key']] = mb_substr($text, 0, $limit);
         }
 
         return $clean === [] ? null : $clean;

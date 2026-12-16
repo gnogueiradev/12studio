@@ -250,6 +250,54 @@ class PublicConversationTest extends TestCase
         $this->assertStringContainsString('Vaso Onda', $conversation->subject);
     }
 
+    public function test_interest_keeps_a_150_character_note(): void
+    {
+        $product = Product::factory()->create(['personalization_fields' => [
+            ['key' => 'nota', 'label' => 'Nota', 'type' => 'note', 'maxLength' => 200],
+        ]]);
+        Variant::factory()->for($product)->isDefault()->create();
+        $note = str_repeat('a', 150);
+
+        $this->open(['type' => 'interest', 'product_id' => $product->id, 'personalization' => ['nota' => $note]])
+            ->assertRedirect();
+
+        $this->assertSame(['nota' => $note], Conversation::query()->firstOrFail()->personalization);
+    }
+
+    public function test_interest_drops_a_choice_outside_the_options(): void
+    {
+        $product = Product::factory()->create(['personalization_fields' => [
+            ['key' => 'cor', 'label' => 'Cor', 'type' => 'choice', 'options' => [['value' => 'Azul'], ['value' => 'Verde']]],
+            ['key' => 'nome', 'label' => 'Nome', 'type' => 'text'],
+        ]]);
+        Variant::factory()->for($product)->isDefault()->create();
+
+        $this->open(['type' => 'interest', 'product_id' => $product->id, 'personalization' => ['cor' => 'Roxo', 'nome' => 'Rita']])
+            ->assertRedirect();
+
+        $this->assertSame(['nome' => 'Rita'], Conversation::query()->firstOrFail()->personalization);
+
+        Conversation::query()->delete();
+
+        $this->open(['type' => 'interest', 'product_id' => $product->id, 'personalization' => ['cor' => 'Azul']])
+            ->assertRedirect();
+
+        $this->assertSame(['cor' => 'Azul'], Conversation::query()->firstOrFail()->personalization);
+    }
+
+    public function test_interest_cuts_text_to_the_field_max_length(): void
+    {
+        $product = Product::factory()->create(['personalization_fields' => [
+            ['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'maxLength' => 10],
+        ]]);
+        Variant::factory()->for($product)->isDefault()->create();
+
+        $this->open(['type' => 'interest', 'product_id' => $product->id, 'personalization' => ['nome' => str_repeat('b', 50)]])
+            ->assertRedirect();
+
+        $this->assertSame(['nome' => str_repeat('b', 10)], Conversation::query()->firstOrFail()->personalization);
+    }
+
     public function test_a_variant_of_another_product_is_refused(): void
     {
         $a = Product::factory()->create();
