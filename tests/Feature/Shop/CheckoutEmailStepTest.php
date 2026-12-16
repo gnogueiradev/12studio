@@ -292,14 +292,14 @@ class CheckoutEmailStepTest extends TestCase
 
     public function test_um_pedido_com_reminder_mode_de_uma_pagina_antiga_grava_a_prova_da_versao_1(): void
     {
-        // Uma pagina aberta antes do deploy ainda manda `reminder_mode` (o
-        // valor nao importa): mostrou a caixa da versao 1, so o lembrete do
-        // carrinho. Marcada, a prova e um `granted` da versao 1, nunca um
-        // consentimento de marketing (a Task 2 so inscreve com a 2).
+        // Uma pagina aberta antes do deploy ainda manda `reminder_mode`:
+        // mostrou a caixa da versao 1, so o lembrete do carrinho. Marcada (a
+        // caixa de pedido, `opt_in`), a prova e um `granted` da versao 1,
+        // nunca um consentimento de marketing (a Task 2 so inscreve com a 2).
         $cart = $this->cartWith();
         Cart::query()->whereKey($cart->id)->toBase()->update(['reminder_mode' => 'opt_in']);
 
-        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_out'])
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in'])
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
@@ -322,13 +322,70 @@ class CheckoutEmailStepTest extends TestCase
         );
     }
 
+    public function test_o_tique_da_rota_b_antiga_e_uma_recusa_e_nunca_um_consentimento(): void
+    {
+        // Na caixa de recusa da rota (b) (`reminder_mode` opt_out), marcada
+        // queria dizer "Nao quero um lembrete": vale como desmarcar.
+        $cart = $this->cartWith();
+
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_out'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('ana@example.com', $cart->fresh()->email);
+        $this->assertSame(0, CartReminderConsent::query()->count());
+        $this->assertNull(app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com'));
+
+        // Com um consentimento de antes, retira-o.
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true]);
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_out'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull(app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com'));
+        $this->assertSame(
+            [CartReminderConsent::ACTION_GRANTED, CartReminderConsent::ACTION_WITHDRAWN],
+            CartReminderConsent::query()->orderBy('id')->pluck('action')->all(),
+        );
+    }
+
+    public function test_um_tique_da_versao_1_mostra_a_caixa_nova_por_marcar(): void
+    {
+        // A caixa da versao 1 era so o lembrete: a nova (novidades, ofertas
+        // e lembretes) nao vem marcada por ela.
+        $cart = $this->cartWith();
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
+
+        $this->assertSame(1, app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com')?->text_version);
+        $this->holding($cart)->get('/finalizar')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('email_given', 'ana@example.com')
+                ->where('reminder', ['offered' => true, 'checked' => false]));
+    }
+
+    public function test_um_tique_da_versao_2_mostra_a_caixa_marcada(): void
+    {
+        $cart = $this->cartWith();
+        $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true]);
+
+        $this->assertSame(2, app(CartEmail::class)->consentFor($cart->fresh(), 'ana@example.com')?->text_version);
+        $this->holding($cart)->get('/finalizar')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('email_given', 'ana@example.com')
+                ->where('reminder', ['offered' => true, 'checked' => true]));
+    }
+
     public function test_marcar_a_caixa_nova_depois_da_antiga_grava_a_prova_da_versao_2(): void
     {
         $cart = $this->cartWith();
         $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true, 'reminder_mode' => 'opt_in']);
 
-        // A pagina nova (sem `reminder_mode`) com a caixa marcada: a pessoa
-        // viu o texto da versao 2.
+        // A pagina nova mostra a caixa nova por marcar: o tique da versao 1
+        // nao conta para ela.
+        $this->holding($cart)->get('/finalizar')
+            ->assertInertia(fn (Assert $page) => $page->where('reminder.checked', false));
+
+        // A pessoa marca-a (a pagina nova nao manda `reminder_mode`): viu o
+        // texto da versao 2.
         $this->holding($cart)->post('/finalizar/email', ['email' => 'ana@example.com', 'reminder' => true])
             ->assertSessionHasNoErrors();
 

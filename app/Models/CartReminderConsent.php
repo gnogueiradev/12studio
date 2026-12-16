@@ -46,7 +46,11 @@ class CartReminderConsent extends Model
 
     /**
      * A versao do texto da caixa que o cliente viu: 1 era so o lembrete do
-     * carrinho; 2 e "novidades, ofertas e lembretes de compra".
+     * carrinho; 2 e "novidades, ofertas e lembretes de compra". A caixa so
+     * volta marcada com um tique desta versao (ReminderOffer). A partir de
+     * que versao o tique inscreve na newsletter e outra constante,
+     * CheckoutSignup::MARKETING_TEXT_VERSION: subir esta obriga a rever a
+     * outra.
      */
     public const TEXT_VERSION = 2;
 

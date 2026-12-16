@@ -5,6 +5,7 @@ namespace Tests\Feature\Newsletter;
 use App\Mail\NewsletterConfirmationMail;
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\CartReminderConsent;
 use App\Models\Checkout;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -354,6 +355,147 @@ class CheckoutSignupTest extends TestCase
 
         $this->assertNull($checkout->newsletter_opt_in);
         $this->assertNull($checkout->marketing_opt_out);
+    }
+
+    public function test_a_caixa_desmarcada_no_pagar_estreita_o_tique_que_ficou_gravado(): void
+    {
+        // O desmarcar do passo 1 nao chegou a gravar (um 429, um 5xx, a rede):
+        // o "Pagar" leva o estado da caixa e ganha.
+        $cart = $this->cartWith();
+        $this->step1($cart, true);
+
+        $checkout = $this->pay($cart, overrides: ['newsletter' => false]);
+        $this->assertNull($checkout->newsletter_opt_in);
+        $this->assertNull($checkout->marketing_opt_out);
+
+        // O desmarcar fica tambem na prova, e o lembrete do carrinho perde o
+        // consentimento.
+        $this->assertNull(app(CartEmail::class)->consentFor($cart->fresh(), 'ana@exemplo.pt'));
+        $this->assertSame(
+            [CartReminderConsent::ACTION_GRANTED, CartReminderConsent::ACTION_WITHDRAWN],
+            CartReminderConsent::query()->orderBy('id')->pluck('action')->all(),
+        );
+
+        $this->complete($checkout);
+
+        $this->assertSame(0, NewsletterSubscription::query()->count());
+        Mail::assertNotQueued(NewsletterConfirmationMail::class);
+    }
+
+    public function test_a_caixa_no_pagar_nunca_concede_sem_o_tique_gravado(): void
+    {
+        $unticked = $this->cartWith();
+        $this->step1($unticked, false);
+        $checkout = $this->pay($unticked, overrides: ['newsletter' => true]);
+
+        $this->assertNull($checkout->newsletter_opt_in);
+        $this->assertNull($checkout->marketing_opt_out);
+        $this->assertSame(0, CartReminderConsent::query()->where('action', CartReminderConsent::ACTION_GRANTED)->count());
+
+        // Um tique de uma pagina antiga (versao 1) tambem nao chega.
+        $old = $this->cartWith();
+        $this->step1($old, true, 'rui@exemplo.pt', ['reminder_mode' => 'opt_in']);
+        $checkout = $this->pay($old, 'rui@exemplo.pt', ['newsletter' => true]);
+
+        $this->assertNull($checkout->newsletter_opt_in);
+        $this->assertNull($checkout->marketing_opt_out);
+    }
+
+    public function test_sem_a_caixa_no_pagar_o_tique_gravado_vale(): void
+    {
+        // Uma pagina de antes desta mudanca nao manda `newsletter`: nada estreita.
+        $cart = $this->cartWith();
+        $this->step1($cart, true);
+        $checkout = $this->pay($cart);
+
+        $this->assertTrue($checkout->newsletter_opt_in);
+        $this->assertFalse($checkout->marketing_opt_out);
+
+        $marked = $this->cartWith();
+        $this->step1($marked, true, 'rui@exemplo.pt');
+        $checkout = $this->pay($marked, 'rui@exemplo.pt', ['newsletter' => true]);
+
+        $this->assertTrue($checkout->newsletter_opt_in);
+        $this->assertFalse($checkout->marketing_opt_out);
+    }
+
+    public function test_a_recusa_de_ofertas_de_uma_pagina_antiga_com_sessao_passa_para_a_conta(): void
+    {
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt', 'marketing_opt_out_at' => null]);
+        $this->actingAs($customer, 'customer');
+
+        // A pagina de antes do deploy: o passo 1 com `reminder_mode` e a
+        // caixa "nao quero ofertas" do passo 3 marcada.
+        $cart = $this->cartWith();
+        $this->step1($cart, true, extra: ['reminder_mode' => 'opt_in']);
+        $checkout = $this->pay($cart, overrides: ['marketing_opt_out' => '1']);
+
+        $this->assertNull($checkout->newsletter_opt_in);
+        $this->assertNull($checkout->marketing_opt_out);
+        $refusedAt = $customer->refresh()->marketing_opt_out_at;
+        $this->assertNotNull($refusedAt);
+
+        $this->complete($checkout);
+
+        $this->assertTrue($customer->refresh()->marketing_opt_out_at?->equalTo($refusedAt));
+        $this->assertSame(0, NewsletterSubscription::query()->count());
+    }
+
+    public function test_a_recusa_de_uma_pagina_antiga_ganha_ao_tique_novo_e_nao_muda_uma_recusa_antiga(): void
+    {
+        // O tique novo noutro separador, e o "Pagar" pela pagina antiga com a
+        // recusa: a recusa e o ultimo ato e estreita a caixa.
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt', 'marketing_opt_out_at' => null]);
+        $this->actingAs($customer, 'customer');
+
+        $cart = $this->cartWith();
+        $this->step1($cart, true);
+        $checkout = $this->pay($cart, overrides: ['marketing_opt_out' => '1']);
+
+        $this->assertNull($checkout->newsletter_opt_in);
+        $this->complete($checkout);
+        $this->assertNotNull($customer->refresh()->marketing_opt_out_at);
+        $this->assertSame(0, NewsletterSubscription::query()->count());
+
+        // Uma recusa que ja havia guarda a data dela; `0` nao faz nada.
+        $refusedAt = now()->subMonth()->startOfSecond();
+        $customer->forceFill(['marketing_opt_out_at' => $refusedAt])->save();
+        $this->pay($this->cartWith(), overrides: ['marketing_opt_out' => '1']);
+        $this->assertTrue($customer->refresh()->marketing_opt_out_at?->equalTo($refusedAt));
+
+        $customer->forceFill(['marketing_opt_out_at' => null])->save();
+        $this->pay($this->cartWith(), overrides: ['marketing_opt_out' => '0']);
+        $this->assertNull($customer->refresh()->marketing_opt_out_at);
+    }
+
+    public function test_a_recusa_de_uma_pagina_antiga_sem_sessao_nao_toca_em_nenhuma_conta(): void
+    {
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt', 'marketing_opt_out_at' => null]);
+
+        $this->pay($this->cartWith(), overrides: ['marketing_opt_out' => '1']);
+
+        $this->assertNull($customer->refresh()->marketing_opt_out_at);
+    }
+
+    public function test_quem_recusa_so_as_ofertas_depois_do_pagar_nao_fica_inscrito(): void
+    {
+        $customer = User::factory()->create(['email' => 'ana@exemplo.pt', 'marketing_opt_out_at' => null]);
+        $this->actingAs($customer, 'customer');
+
+        $cart = $this->cartWith();
+        $this->step1($cart, true);
+        $checkout = $this->pay($cart);
+
+        // Entre o "Pagar" e o pagamento recusou so as ofertas, na conta.
+        $this->travel(2)->days();
+        $refusedAt = now()->startOfSecond();
+        $customer->forceFill(['marketing_opt_out_at' => $refusedAt])->save();
+
+        $this->complete($checkout);
+
+        $this->assertSame(0, NewsletterSubscription::query()->count());
+        Mail::assertNotQueued(NewsletterConfirmationMail::class);
+        $this->assertTrue($customer->refresh()->marketing_opt_out_at?->equalTo($refusedAt));
     }
 
     public function test_o_tique_de_outro_email_nao_vale_para_o_email_do_pagar(): void

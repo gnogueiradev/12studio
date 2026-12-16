@@ -153,6 +153,37 @@ class CartEmail
     }
 
     /**
+     * O "Pagar" trouxe a caixa do passo 1 desmarcada, mas o carrinho ainda
+     * tem um `granted` deste email: o desmarcar nao chegou a gravar (um 429,
+     * um 5xx, a rede). Retira-o, como o passo 1 teria feito. A equipa nunca
+     * grava; sem consentimento em vigor deste email, nada.
+     */
+    public function withdraw(Cart $cart, string $email, string $locale): void
+    {
+        if (Auth::guard('web')->user()?->isStaff() === true) {
+            return;
+        }
+
+        $cart->refresh();
+
+        if ($this->consentFor($cart, $email) === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($cart, $locale): void {
+            $consent = $cart->reminderConsent;
+
+            if ($consent !== null) {
+                $this->record($cart, $consent->email, CartReminderConsent::ACTION_WITHDRAWN, $locale);
+            }
+
+            $cart->reminder_consent_id = null;
+            $this->persist($cart);
+            $cart->unsetRelation('reminderConsent');
+        });
+    }
+
+    /**
      * O consentimento em vigor, se for um `granted` deste email e o carrinho
      * ainda tiver este email.
      */

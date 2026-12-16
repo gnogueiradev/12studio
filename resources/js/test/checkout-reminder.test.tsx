@@ -78,7 +78,12 @@ type Sent = { url: string; data: Record<string, unknown> };
 function renderCheckout({
     emailGiven = null,
     signedIn = false,
-}: { emailGiven?: string | null; signedIn?: boolean } = {}) {
+    reminder = { offered: true, checked: false },
+}: {
+    emailGiven?: string | null;
+    signedIn?: boolean;
+    reminder?: { offered: boolean; checked: boolean };
+} = {}) {
     const sent: Sent[] = [];
     vi.spyOn(router, 'post').mockImplementation(((
         url: string,
@@ -111,7 +116,7 @@ function renderCheckout({
                 signedIn && emailGiven !== null ? { email: emailGiven } : null
             }
             email_given={emailGiven}
-            reminder={{ offered: true, checked: false }}
+            reminder={reminder}
             multibanco_notice={null}
             countries={[]}
             handDelivery={null}
@@ -196,7 +201,39 @@ describe('checkout: the news, offers and reminders box', () => {
         expect(sent).toHaveLength(1);
         expect(sent[0].url).toContain('/finalizar/pagar');
         expect(sent[0].data).not.toHaveProperty('marketing_opt_out');
+        // O "Pagar" leva o estado da caixa do 1.º passo: por marcar.
+        expect(sent[0].data).toHaveProperty('newsletter', false);
     });
+
+    it('sends the ticked box with Pay', async () => {
+        const { sent, user } = renderCheckout({
+            emailGiven: 'ana@example.test',
+            reminder: { offered: true, checked: true },
+        });
+
+        await user.click(continueButton());
+        await user.click(screen.getByRole('checkbox'));
+        await user.click(screen.getAllByRole('button', { name: /^Pagar/ })[0]);
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0].url).toContain('/finalizar/pagar');
+        expect(sent[0].data).toHaveProperty('newsletter', true);
+    });
+
+    it('sends newsletter false with Pay when the box is not offered', async () => {
+        const { sent, user } = renderCheckout({
+            emailGiven: 'ana@example.test',
+            reminder: { offered: false, checked: true },
+        });
+
+        await user.click(continueButton());
+        await user.click(screen.getByRole('checkbox'));
+        await user.click(screen.getAllByRole('button', { name: /^Pagar/ })[0]);
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0].data).toHaveProperty('newsletter', false);
+    });
+
     it('opens on step 1 for a signed-in customer, with the box unticked', async () => {
         const { sent, user } = renderCheckout({
             emailGiven: 'ana@example.test',

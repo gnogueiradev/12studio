@@ -35,6 +35,11 @@ class CheckoutSignup
      * A primeira versao do texto da caixa que pede novidades e ofertas. A 1
      * (uma pagina aberta antes do deploy) so autorizava o lembrete do
      * carrinho e nunca inscreve.
+     *
+     * Nao e CartReminderConsent::TEXT_VERSION (a versao do texto de agora, a
+     * que a pagina mostra e com que a caixa volta marcada): hoje sao iguais,
+     * mas um texto novo (3) sobe a outra e esta fica, porque um tique da 2
+     * continua a pedir novidades e ofertas. Mudar uma obriga a rever a outra.
      */
     public const MARKETING_TEXT_VERSION = 2;
 
@@ -75,9 +80,10 @@ class CheckoutSignup
         $account = $checkout->user_id === null ? null : User::query()->find($checkout->user_id);
         $verified = $account !== null && ! $account->isStaff() && PromoCode::normalizeEmail($account->email) === $email;
 
-        // Uma recusa depois do "Pagar", seja qual for, e a mais recente e
-        // ganha: nem a newsletter nem as ofertas da conta.
-        if ($this->leftSince($email, $checkout)) {
+        // Uma recusa depois do "Pagar", seja qual for (sair da newsletter, ou
+        // recusar as ofertas na conta), e a mais recente e ganha: nem a
+        // newsletter nem as ofertas da conta.
+        if ($this->leftSince($email, $checkout) || $this->refusedSince($account, $checkout)) {
             return;
         }
 
@@ -92,6 +98,18 @@ class CheckoutSignup
         if ($verified && $account->marketing_opt_out_at?->lessThanOrEqualTo($checkout->created_at) === true) {
             $account->forceFill(['marketing_opt_out_at' => null])->save();
         }
+    }
+
+    /**
+     * A conta de cliente com sessao no "Pagar" recusou as ofertas depois
+     * dele: essa escolha e a mais recente. A conta da equipa nao conta.
+     */
+    private function refusedSince(?User $account, Checkout $checkout): bool
+    {
+        return $account !== null
+            && ! $account->isStaff()
+            && $checkout->created_at !== null
+            && $account->marketing_opt_out_at?->isAfter($checkout->created_at) === true;
     }
 
     /** Saiu da newsletter depois do "Pagar": essa escolha e a mais recente. */

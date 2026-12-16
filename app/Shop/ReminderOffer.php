@@ -3,6 +3,7 @@
 namespace App\Shop;
 
 use App\Models\Cart;
+use App\Models\CartReminderConsent;
 use App\Models\User;
 
 /**
@@ -13,7 +14,8 @@ use App\Models\User;
  * sessao, mesmo a quem ja esta inscrito ou recusou ofertas: e uma escolha
  * nova, e nao depende de a automacao do lembrete estar ligada. Nasce por
  * marcar; so volta marcada se a propria pessoa a marcou neste carrinho, com
- * este email.
+ * este email e com o texto de agora: um tique da versao 1 (so o lembrete, de
+ * uma pagina de antes do deploy) nao marca a caixa nova.
  */
 class ReminderOffer
 {
@@ -24,9 +26,11 @@ class ReminderOffer
      */
     public function for(?Cart $cart, ?User $account, ?string $emailGiven = null): array
     {
+        $consent = $cart === null || $emailGiven === null ? null : $this->emails->consentFor($cart, $emailGiven);
+
         return [
             'offered' => $cart !== null,
-            'checked' => $cart !== null && $emailGiven !== null && $this->emails->consentFor($cart, $emailGiven) !== null,
+            'checked' => $consent !== null && $consent->text_version >= CartReminderConsent::TEXT_VERSION,
         ];
     }
 }

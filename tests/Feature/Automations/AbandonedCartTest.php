@@ -741,7 +741,7 @@ class AbandonedCartTest extends TestCase
         Mail::assertSent(AbandonedCartMail::class, function (AbandonedCartMail $sent): bool {
             $html = $sent->render();
 
-            return str_contains($html, 'ao finalizar uma compra na loja, pediste novidades, ofertas e lembretes de compra')
+            return str_contains($html, 'ao finalizar uma compra na loja, marcaste a caixa para receberes lembretes de compra')
                 && str_contains($html, 'É o único lembrete desta compra')
                 && str_contains($html, 'Não quero mais lembretes')
                 && str_contains($html, 'lembretes/sair/')

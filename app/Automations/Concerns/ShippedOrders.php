@@ -17,8 +17,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * A consulta comum das automacoes depois do envio (cuidados com a peca,
  * pedido de opiniao): encomendas pagas, nem canceladas nem reembolsadas, da
- * loja (`website` ou `manual`), com email, nascidas de um checkout com a
- * caixa "nao quero ofertas" por marcar, de um cliente da `CustomerBase`, e
+ * loja (`website` ou `manual`), com email, nascidas de um checkout com
+ * `marketing_opt_out` a `false` (a caixa do passo 1 marcada; num checkout
+ * antigo, a "nao quero ofertas" por marcar), de um cliente da `CustomerBase`, e
  * enviadas numa janela. A janela impede que ligar a automacao mande emails
  * de encomendas antigas.
  *

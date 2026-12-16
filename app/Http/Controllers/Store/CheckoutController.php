@@ -130,10 +130,10 @@ class CheckoutController extends Controller
     /**
      * O 1.o passo: grava o email no carrinho e o estado da caixa de
      * novidades, ofertas e lembretes (marcada concede, por marcar retira o
-     * que houver). So `reminder` conta; o `reminder_mode` de uma pagina
-     * antiga so diz que a caixa que viu era a da versao 1. A resposta e a mesma seja quem for o email, e
-     * passado qualquer teto o passo continua sem gravar e sem erro: nao diz
-     * se o email e conhecido.
+     * que houver). O `reminder_mode` de uma pagina antiga diz que a caixa
+     * que viu era a da versao 1 (e, com `opt_out`, que era a de recusa). A
+     * resposta e a mesma seja quem for o email, e passado qualquer teto o
+     * passo continua sem gravar e sem erro: nao diz se o email e conhecido.
      */
     public function email(SaveCheckoutEmailRequest $request): RedirectResponse
     {
@@ -149,8 +149,12 @@ class CheckoutController extends Controller
             if ($cart->promo_code === null || $this->probes->allow($request, $cart->id, $email)) {
                 // So a pagina antiga (aberta antes do deploy) manda
                 // `reminder_mode`: mostrou a caixa da versao 1, so o lembrete.
+                // Na caixa de recusa da rota (b) (`opt_out`), marcada queria
+                // dizer "Nao quero um lembrete": nunca e um consentimento, e
+                // vale como desmarcar (retira o que houver).
                 $textVersion = $request->has('reminder_mode') ? 1 : CartReminderConsent::TEXT_VERSION;
-                $saved = $this->emails->remember($cart, $email, $request->boolean('reminder'), app()->getLocale(), $account !== null, $textVersion);
+                $wants = $request->input('reminder_mode') !== 'opt_out' && $request->boolean('reminder');
+                $saved = $this->emails->remember($cart, $email, $wants, app()->getLocale(), $account !== null, $textVersion);
             }
         }
 
@@ -272,6 +276,21 @@ class CheckoutController extends Controller
             $customer['email'] = $account->email;
         }
 
+        // A recusa de ofertas do antigo passo 3, de uma pagina aberta antes
+        // do deploy: uma recusa explicita respeita-se, e passa logo para a
+        // conta de cliente com sessao (nunca a da equipa). Guarda a data da
+        // primeira recusa. forceFill: a recusa nao esta no #[Fillable].
+        if ($request->refusesOffers() && $account !== null && ! $account->isStaff() && $account->marketing_opt_out_at === null) {
+            $account->forceFill(['marketing_opt_out_at' => now()])->save();
+        }
+
+        // A caixa do passo 1 desmarcada no "Pagar": se o desmarcar nao chegou
+        // a gravar, o consentimento ainda em vigor sai agora (e o lembrete do
+        // carrinho deixa de o ter). A inscricao estreita no CheckoutService.
+        if ($request->untickedAtPay()) {
+            $this->emails->withdraw($cart, (string) $customer['email'], app()->getLocale());
+        }
+
         // Com codigo de desconto, o "Pagar" tambem diz se o email ja o usou:
         // conta para o mesmo teto de emails do /finalizar/codigo.
         if ($cart->promo_code !== null && ! $this->probes->allow($request, $cart->id, (string) $customer['email'])) {
@@ -293,6 +312,7 @@ class CheckoutController extends Controller
                 MetaPixel::signals($request),
                 $request->delivery(),
                 $request->contactPreference(),
+                $request->newsletter(),
             );
         } catch (ValidationException $exception) {
             // As contas mudaram (um preco, o stock, ou um codigo pessoal que

@@ -21,11 +21,13 @@ use Illuminate\Support\Str;
  * pessoal de desconto, e um lembrete antes de ele expirar.
  *
  * A base legal e a do cliente (Lei 41/2004, art. 13.º-A): so se manda a quem
- * comprou no checkout da loja depois de a caixa "nao quero ofertas" existir e
- * a deixou por marcar. Uma encomenda sem esse checkout — feita no backoffice,
- * paga por link, de uma conversa, ou da loja de antes — nunca da oferta. Quem
- * recusou (no checkout, na conta ou pelo link do email) nunca recebe, e cada
- * email leva a recusa de um clique.
+ * comprou no checkout da loja e marcou a caixa de novidades, ofertas e
+ * lembretes do passo 1 (ou, numa compra de antes dela, nao marcou a antiga
+ * caixa "nao quero ofertas" do passo 3): `checkouts.marketing_opt_out` a
+ * `false`, como na CustomerBase. Uma encomenda sem esse checkout — feita no
+ * backoffice, paga por link, de uma conversa, ou da loja de antes — nunca da
+ * oferta. Quem recusou (na conta, pelo link do email, ou no antigo passo 3)
+ * nunca recebe, e cada email leva a recusa de um clique.
  *
  * Os emails saem pelo motor das automacoes (App\Automations\RepeatOfferAutomation):
  * aqui ficam as consultas, o codigo e as regras.
@@ -55,8 +57,10 @@ class RepeatOffers
             ->whereNotIn('status', ['cancelled', 'refunded'])
             ->whereBetween('shipped_at', [$now->copy()->subDays($days + self::WINDOW_DAYS), $now->copy()->subDays($days)])
             ->whereNotNull('email')
-            // So o checkout da loja, com a caixa por marcar. Um `null` e um
-            // checkout de antes da caixa: nao conta.
+            // So o checkout da loja com `marketing_opt_out` a `false`: hoje,
+            // a caixa do passo 1 marcada; num checkout antigo, a caixa "nao
+            // quero ofertas" do passo 3 por marcar. Um `null` nao conta
+            // (CustomerBase).
             ->whereExists(fn (QueryBuilder $query) => $query->select(DB::raw(1))
                 ->from('checkouts')
                 ->whereColumn('checkouts.order_id', 'orders.id')

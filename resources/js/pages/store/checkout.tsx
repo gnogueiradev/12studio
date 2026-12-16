@@ -926,6 +926,10 @@ export default function CheckoutPage({
             contact_preference: hand ? form.contact_preference : '',
             expected_total_cents: quote(shown).totalCents,
             expected_gift_variant_id: shown.gift?.line?.variantId ?? 0,
+            // O estado da caixa do 1.º passo: se o desmarcar não chegou a
+            // gravar (um 429, um 5xx, a rede), o servidor fica a sabê-lo
+            // aqui. Só estreita: marcada, sem o tique gravado, não inscreve.
+            newsletter: reminder.offered && reminderTicked,
         }));
         post(url('/finalizar/pagar'), {
             preserveScroll: true,

@@ -12,8 +12,11 @@ use Illuminate\Foundation\Http\FormRequest;
  * daqui — o `expected_total_cents` e so o que o cliente viu, para o servidor
  * recusar cobrar outro.
  *
- * A caixa de ofertas do passo 3 saiu: o `marketing_opt_out` de uma pagina
- * antiga e ignorado. A escolha vem da caixa do passo 1 (CheckoutSignup).
+ * A escolha de novidades e ofertas vem da caixa do passo 1 (CheckoutSignup).
+ * O `newsletter` e o estado dessa caixa no "Pagar": so estreita (um desmarcar
+ * que nao chegou a gravar), nunca concede. A caixa de ofertas do passo 3
+ * saiu; o `marketing_opt_out` de uma pagina antiga so conta marcado, como
+ * recusa.
  */
 class StartCheckoutRequest extends FormRequest
 {
@@ -59,6 +62,10 @@ class StartCheckoutRequest extends FormRequest
             // A forma de entrega que o cliente viu; sem ela (pagina antiga) e CTT.
             'delivery' => ['nullable', 'in:post,hand'],
             'contact_preference' => ['required_if:delivery,hand', 'nullable', 'in:phone,whatsapp,email'],
+            // A caixa do passo 1 como esta agora; sem ela (pagina antiga), nada estreita.
+            'newsletter' => ['sometimes', 'boolean'],
+            // A caixa "nao quero ofertas" do antigo passo 3 (pagina antiga).
+            'marketing_opt_out' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -162,6 +169,31 @@ class StartCheckoutRequest extends FormRequest
         return $this->delivery() === Order::DELIVERY_HAND && $this->filled('contact_preference')
             ? (string) $this->validated('contact_preference')
             : null;
+    }
+
+    /**
+     * O estado da caixa do passo 1 no "Pagar": null quando o pedido nao o
+     * traz. A recusa de ofertas de uma pagina antiga conta como desmarcada.
+     */
+    public function newsletter(): ?bool
+    {
+        if ($this->refusesOffers()) {
+            return false;
+        }
+
+        return $this->has('newsletter') ? $this->boolean('newsletter') : null;
+    }
+
+    /** O "Pagar" trouxe a caixa do passo 1 desmarcada (so a pagina nova a manda). */
+    public function untickedAtPay(): bool
+    {
+        return $this->has('newsletter') && ! $this->boolean('newsletter');
+    }
+
+    /** A caixa "nao quero ofertas" de uma pagina antiga veio marcada. */
+    public function refusesOffers(): bool
+    {
+        return $this->has('marketing_opt_out') && $this->boolean('marketing_opt_out');
     }
 
     /** O brinde que o cliente viu: null quando o pedido nao o traz. */
