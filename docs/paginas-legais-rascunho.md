@@ -41,9 +41,11 @@ Usa-se um código por encomenda. Cada código tem as suas condições (validade,
 valor mínimo, número de usos), e um código pessoal só funciona com o email a que
 foi atribuído. Os códigos não se trocam por dinheiro.
 
-Depois de uma compra, podemos enviar-te um código pessoal para a próxima, com a
-validade indicada no email. Podes recusar estes emails no checkout, na tua conta
-ou no link que vem em cada um.
+Depois de uma compra, se marcaste no checkout a caixa "Enviem-me novidades,
+ofertas e lembretes de compra por e-mail" (ou, numa compra anterior a esta
+caixa, se não recusaste), podemos enviar-te um código pessoal para a próxima,
+com a validade indicada no email. Podes deixar de os receber na tua conta ou no
+link que vem em cada um.
 
 ### Prazos de produção
 

@@ -31,7 +31,7 @@ O que já existe chega quase todo:
   1. o lembrete deste carrinho fica autorizado logo (rota a, como hoje);
   2. **depois de pagar**, o email da encomenda entra na newsletter com todos os temas:
      - se a sessão estava iniciada e o email da conta é o da compra, fica confirmado logo (`subscribeVerified`) e levanta o `marketing_opt_out_at` da conta;
-     - senão, sai o email de confirmação (`request`), e as novidades e ofertas só começam depois de a pessoa confirmar.
+     - senão, sai o email de confirmação (`request`), e a newsletter (com as novidades e as ofertas dela) só começa depois de a pessoa confirmar. A oferta pessoal para voltar a comprar pode chegar sem essa confirmação: assenta no tique explícito mais a compra (Lei n.º 41/2004, art. 13.º-A n.º 3, produtos semelhantes), e cada email leva o link de recusa.
 
   A fonte da inscrição é `checkout`. O que conta é o estado da caixa no último passo 1, para que desmarcar depois de marcar seja respeitado.
 - **Caixa por marcar:** não muda nada do que a pessoa já tinha (subscrição, temas, `marketing_opt_out_at` da conta). Esta compra não a põe na base de clientes para ofertas.

@@ -53,7 +53,7 @@ Um email de pagamento abandonado a um checkout de visitante, cujo email escrito 
 - Fazer uma compra de teste com a caixa marcada, deixar o carrinho por terminar e confirmar que chega um só lembrete, com o rodapé e o link de recusa a funcionar.
 - Confirmar no backoffice que o carrinho aparece com o email e o estado do lembrete.
 
-Nota para quem já correu a migração `2026_12_16_000010` numa BD local antes do R15: a coluna `carts.reminder_mode` só existe se a migração voltar atrás e correr de novo. Em produção a migração ainda não correu.
+Nota para quem já correu a migração `2026_12_16_000010` numa BD local antes do R15: a coluna `carts.reminder_mode` só existe se a migração voltar atrás e correr de novo. Em produção a migração já correu e não volta a correr; a coluna `carts.reminder_mode` fica lá, sem uso (ver a secção seguinte).
 
 ## Caixa de novidades, ofertas e lembretes (ramo `feat/caixa-newsletter`)
 
@@ -65,7 +65,7 @@ Desenho: `docs/superpowers/specs/2026-12-15-caixa-newsletter-checkout-design.md`
 - **Caixa marcada:**
   - o lembrete desse carrinho fica autorizado logo;
   - depois de pagar, o email da encomenda entra na newsletter com todos os temas, com a fonte `checkout`;
-  - com a sessão iniciada e o email da conta igual ao da encomenda, a inscrição fica confirmada logo e a recusa de ofertas da conta levanta-se, a menos que a pessoa tenha voltado a recusar depois do "Pagar";
+  - com a sessão iniciada e o email da conta igual ao da encomenda, a inscrição fica confirmada logo e a recusa de ofertas da conta levanta-se. Se a pessoa recusou as ofertas ou saiu da newsletter depois do "Pagar", essa escolha ganha: não se inscreve nem se levanta nada;
   - nos outros casos sai um email de confirmação depois do pagamento, e a newsletter só começa quando a pessoa confirmar.
 - **Caixa por marcar:** não muda nada do que a pessoa já tinha.
 - Sai a caixa «Não quero receber ofertas» do 3.º passo.
@@ -75,17 +75,18 @@ Desenho: `docs/superpowers/specs/2026-12-15-caixa-newsletter-checkout-design.md`
 
 1. **Deploy do código e `php artisan migrate`.** A migração `2026_12_16_000020_add_consent_source_and_newsletter_opt_in` só acrescenta duas colunas nulas, `cart_reminder_consents.source` e `checkouts.newsletter_opt_in`. Não toca em dados existentes. A `2026_12_16_000010` já correu em produção e não volta a correr.
 2. **Logo a seguir, atualizar a página de Privacidade** em Montra → Páginas, nas 4 línguas, e publicá-la. O texto novo está em `docs/paginas-legais/legal-{pt,es,en,fr}.json`, e o pt pronto a colar em `docs/paginas-legais-para-colar.html`. Pode deixar-se o rascunho preparado antes do deploy, mas só se publica depois: até lá, a página publicada diz «Não te inscreve em nenhuma lista nem em newsletters», que deixa de ser verdade com o deploy. Encurtar este intervalo.
-3. **Rever os Termos** (fora deste ramo). Em «Códigos de desconto» ainda dizem «Podes recusar estes emails no checkout», mas a caixa de recusa saiu. O rascunho e os JSON dos Termos não foram mexidos.
+3. **Ao mesmo tempo, atualizar os Termos** em Montra → Páginas, nas 4 línguas, e publicá-los. Só muda o segundo parágrafo de «Códigos de desconto»: a página publicada ainda diz «Podes recusar estes emails no checkout», e a caixa de recusa saiu. O texto novo está nos mesmos `docs/paginas-legais/legal-{pt,es,en,fr}.json` e, o pt, em `docs/paginas-legais-para-colar.html`.
 
 ### Notas
 
 - **`carts.reminder_mode`** fica na BD, sem uso. Nada de migrações destrutivas. O código já não o lê, e o 1.º passo grava-o a `null`.
 - **Setting `marketing.cart_reminder_without_consent`:** se existir na BD (o antigo interruptor da rota b), é ignorado, porque nada o lê. Não é preciso apagá-lo.
 - **Recusas antigas** continuam a valer: a ação `withdrawn`, os `reminder_opt_outs` («Não quero mais lembretes», só em hash) e os `checkouts.marketing_opt_out = true` (a caixa antiga do 3.º passo).
-- **Versão do texto:** `CartReminderConsent::TEXT_VERSION` passa a 2, e cada prova nova leva `source = 'checkout'`. Um visto vindo de uma página aberta antes do deploy (que ainda manda `reminder_mode`) grava a versão 1. A versão 1 só autoriza o lembrete do carrinho e nunca inscreve na newsletter. Se o texto da caixa mudar, subir a versão.
+- **Versão do texto:** `CartReminderConsent::TEXT_VERSION` passa a 2, e cada prova nova leva `source = 'checkout'`. Um visto vindo de uma página aberta antes do deploy (que ainda manda `reminder_mode`) grava a versão 1. A versão 1 só autoriza o lembrete do carrinho, nunca inscreve na newsletter e não faz a caixa nova aparecer marcada. Um visto na caixa de recusa da rota (b) (`reminder_mode = opt_out`) queria dizer «Não quero um lembrete»: conta como desmarcar e não grava consentimento. Se o texto da caixa mudar, subir a versão e rever `CheckoutSignup::MARKETING_TEXT_VERSION`.
+- **Páginas antigas no «Pagar»:** o «Pagar» novo manda o estado da caixa (`newsletter`), que só pode estreitar o que ficou gravado no 1.º passo. Uma página antiga não o manda e nada estreita. Se uma página antiga ainda mandar a caixa «Não quero receber ofertas» marcada, com a sessão de cliente iniciada, a recusa passa para a conta (`marketing_opt_out_at`) e a compra não inscreve.
 - **Checkouts antigos:** um checkout começado antes do deploy e pago depois (por exemplo, Multibanco) não inscreve ninguém, porque o seu `newsletter_opt_in` é `null`.
 - **Base de clientes para ofertas:** quem marca a caixa fica com `checkouts.marketing_opt_out = false` e entra na base de clientes (oferta para voltar a comprar) quando a encomenda é paga, mesmo antes de confirmar a newsletter. Quem não marca não entra. A política descreve-o assim.
-- **Rodapé do lembrete** (`emails.opt_out.reminder`, 4 línguas): passa a dizer que a pessoa pediu novidades, ofertas e lembretes ao finalizar uma compra, e mantém o link «Não quero mais lembretes». Um lembrete que ainda saia com uma prova da versão 1 já leva o rodapé novo.
+- **Rodapé do lembrete** (`emails.opt_out.reminder`, 4 línguas): passa a dizer que a pessoa, ao finalizar uma compra, marcou a caixa para receber lembretes de compra, e mantém o link «Não quero mais lembretes». É verdade tanto para uma prova da versão 1 (a caixa antiga, só do lembrete) como da 2.
 - **Prazos iguais:** o email no carrinho fica 30 dias, a prova 3 anos, e o «Não quero mais lembretes» fica em hash.
 
 ### Depois do deploy
