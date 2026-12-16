@@ -35,6 +35,13 @@ class McpAuditor
     // onde foi a encomenda. E este rasto vai para o #seguranca do Discord.
     private const PERSONAL_KEYS = ['email', 'phone', 'nif', 'line1', 'line2', 'postal_code', 'address', 'tracking_number', 'tracking_url'];
 
+    /**
+     * Texto que vai para um cliente (a resposta numa conversa) ou fica com
+     * ele (uma nota): pode trazer dados dele, e o rasto vai para o Discord.
+     * Fica so o tamanho.
+     */
+    private const TEXT_KEYS = ['message'];
+
     /** Tamanho maximo de cada valor de texto guardado. */
     private const MAX_STRING = 300;
 
@@ -95,6 +102,7 @@ class McpAuditor
             $clean[$key] = match (true) {
                 is_array($value) => $this->sanitize($value),
                 in_array($name, self::PERSONAL_KEYS, true) => $this->mask($value),
+                in_array($name, self::TEXT_KEYS, true) && is_string($value) => '[texto: '.mb_strlen($value).' caracteres]',
                 in_array($name, self::HOST_ONLY_KEYS, true) => is_string($value) ? parse_url($value, PHP_URL_HOST) : null,
                 is_string($value) => Str::limit($value, self::MAX_STRING),
                 default => $value,

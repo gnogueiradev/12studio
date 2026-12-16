@@ -56,7 +56,7 @@ final class McpFormat
      * Texto vindo de fora, embrulhado. Qualquer tentativa de fechar a
      * etiqueta por dentro (para "sair" dos dados) e neutralizada antes.
      */
-    public static function untrusted(?string $text): ?string
+    public static function untrusted(?string $text, int $limit = 1000): ?string
     {
         if ($text === null || trim($text) === '') {
             return null;
@@ -79,7 +79,32 @@ final class McpFormat
         // ainda ninguem pensou. Ficam os parecidos, para o texto se ler.
         $clean = strtr($clean, ['<' => '‹', '>' => '›']);
 
-        return "<{$tag}>".Str::limit(trim($clean), 1000)."</{$tag}>";
+        return "<{$tag}>".Str::limit(trim($clean), $limit)."</{$tag}>";
+    }
+
+    /**
+     * O nome de um cliente: curto e embrulhado. Um nome que e so um email
+     * (acontece) sai mascarado como email, nunca como "primeiro nome". O resto
+     * passa pela limpeza das notas antes de encurtar: varios emails ou um
+     * telefone como primeira palavra nunca chegam ao modelo.
+     */
+    public static function customerName(?string $name): ?string
+    {
+        $trimmed = trim((string) $name);
+
+        if (preg_match('/^[^\s@]+@[^\s@]+$/u', $trimmed) === 1) {
+            return self::untrusted(self::mask($trimmed));
+        }
+
+        $clean = self::redact($name);
+
+        // Sobrou um endereco que o redact nao apanha (sem dominio de topo):
+        // mascarado palavra a palavra, para nenhum sair inteiro.
+        if ($clean !== null && str_contains($clean, '@')) {
+            $clean = preg_replace_callback('/\S*@\S*/u', fn (array $match): string => (string) self::mask($match[0]), $clean) ?? '';
+        }
+
+        return self::untrusted(self::shortName($clean));
     }
 
     /**

@@ -107,6 +107,7 @@ class McpSecurityTest extends TestCase
             'materials_list', 'printers_list', 'orders_list', 'order_get',
             'pages_list', 'page_get', 'translations_missing',
             'contacts_list', 'contact_get', 'marketing_overview', 'marketing_calendar',
+            'conversations_list', 'conversation_get',
             'templates_list', 'template_get', 'template_preview',
             'email_appearance_get',
             'automations_list',
@@ -130,7 +131,10 @@ class McpSecurityTest extends TestCase
 
         $tools = collect($this->mcp($token, $this->listTools())->assertOk()->json('result.tools'))->keyBy('name');
 
-        $this->assertCount(108, $tools);
+        $this->assertCount(116, $tools);
+        // Responder a um cliente manda um email: nunca marcado como leitura.
+        $this->assertFalse($tools['conversation_reply']['annotations']['readOnlyHint'] ?? false);
+        $this->assertTrue($tools['conversation_get']['annotations']['readOnlyHint'] ?? false);
         // Mexer numa campanha de brinde nao apaga nada: so liga, desliga ou grava.
         $this->assertFalse($tools['gift_campaign_set_active']['annotations']['destructiveHint'] ?? true);
         $this->assertFalse($tools['variant_update']['annotations']['readOnlyHint'] ?? false);
