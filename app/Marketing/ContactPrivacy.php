@@ -141,7 +141,7 @@ class ContactPrivacy
                 ])->values()->all(),
             'customer_base' => CustomerBase::includes($email),
             'orders' => $this->byEmail(Order::query(), $email)
-                ->with(['items', 'etsyReceipt'])
+                ->with(['items.variant.product', 'etsyReceipt'])
                 ->orderBy('created_at')
                 ->orderBy('id')
                 ->get()

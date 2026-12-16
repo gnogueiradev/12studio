@@ -24,7 +24,7 @@ class ProductionBoardController extends Controller
             ->with([
                 'order.approvedQuote.attachments',
                 // A variante so entra pelo tempo de impressao estimado.
-                'variant',
+                'variant.product',
                 // Sem limit(): um cartao entra em `printing` uma mao-cheia de
                 // vezes, e o limite por pai em eager loads e fragil.
                 'statusHistories' => fn ($query) => $query->where('to_status', 'printing')->latest('id'),
