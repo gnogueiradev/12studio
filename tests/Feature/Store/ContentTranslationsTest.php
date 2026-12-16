@@ -147,6 +147,41 @@ class ContentTranslationsTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_it_shows_choice_options_in_the_translations_block(): void
+    {
+        $this->product->update(['personalization_fields' => [[
+            'key' => 'letra', 'label' => 'Letra', 'type' => 'choice',
+            'options' => [['value' => 'Redonda', 'label_i18n' => ['en' => 'Rounded']], ['value' => 'Cursiva']],
+        ]]]);
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->get(route('admin.produtos.edit', $this->product))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('personalizationFields.0.options', ['Redonda', 'Cursiva'])
+                ->where('translations.en.personalization_options.letra.Redonda', 'Rounded')
+                ->where('translations.en.personalization_options.letra.Cursiva', '')
+                ->where('translations.fr.personalization_options.letra.Redonda', ''));
+
+        $this->actingAs($admin)
+            ->put(route('admin.produtos.traducoes', [$this->product, 'en']), [
+                'name' => 'Wave Vase',
+                'personalization_options' => ['letra' => ['Redonda' => '', 'Cursiva' => 'Script']],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $options = $this->product->fresh()->personalization_fields[0]['options'];
+        $this->assertArrayNotHasKey('en', $options[0]['label_i18n']);
+        $this->assertSame('Script', $options[1]['label_i18n']['en']);
+
+        $this->actingAs($admin)
+            ->put(route('admin.produtos.traducoes', [$this->product, 'en']), [
+                'personalization_options' => ['letra' => ['Redonda' => str_repeat('a', 61)]],
+            ])
+            ->assertSessionHasErrors('personalization_options');
+    }
+
     public function test_the_admin_edits_category_translations(): void
     {
         $admin = User::factory()->admin()->create();

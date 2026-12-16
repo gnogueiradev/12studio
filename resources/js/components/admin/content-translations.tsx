@@ -20,6 +20,8 @@ export type ContentTranslation = {
     seo_title?: string;
     seo_description?: string;
     personalization?: Record<string, string>;
+    /** Campo de escolha => (texto em português da opção => tradução). */
+    personalization_options?: Record<string, Record<string, string>>;
 };
 
 const LOCALE_NAMES: Record<string, string> = {
@@ -43,7 +45,11 @@ type Props = {
     /** Produtos: SEO e rótulos de personalização; categorias: só nome e descrição. */
     withSeo?: boolean;
     descriptionAsRichText?: boolean;
-    personalizationFields?: { key: string; label: string }[];
+    personalizationFields?: {
+        key: string;
+        label: string;
+        options?: string[];
+    }[];
 };
 
 /**
@@ -122,7 +128,7 @@ function TranslationForm({
     original: Props['original'];
     withSeo: boolean;
     descriptionAsRichText: boolean;
-    personalizationFields: { key: string; label: string }[];
+    personalizationFields: { key: string; label: string; options?: string[] }[];
 }) {
     const form = useForm({
         name: translation.name,
@@ -130,6 +136,9 @@ function TranslationForm({
         seo_title: translation.seo_title ?? '',
         seo_description: translation.seo_description ?? '',
         personalization: { ...(translation.personalization ?? {}) },
+        personalization_options: {
+            ...(translation.personalization_options ?? {}),
+        },
     });
     const id = (field: string) => `translation-${locale}-${field}`;
     const status = STATUS[translation.status];
@@ -234,29 +243,68 @@ function TranslationForm({
                         Campos de personalização
                     </legend>
                     {personalizationFields.map((field) => (
-                        <div
-                            key={field.key}
-                            className="grid gap-1 sm:grid-cols-[10rem_1fr] sm:items-center"
-                        >
-                            <Label
-                                htmlFor={id(`p-${field.key}`)}
-                                className="text-muted-foreground"
-                            >
-                                {field.label}
-                            </Label>
-                            <Input
-                                id={id(`p-${field.key}`)}
-                                value={
-                                    form.data.personalization[field.key] ?? ''
-                                }
-                                maxLength={60}
-                                onChange={(event) =>
-                                    form.setData('personalization', {
-                                        ...form.data.personalization,
-                                        [field.key]: event.target.value,
-                                    })
-                                }
-                            />
+                        <div key={field.key} className="grid gap-2">
+                            <div className="grid gap-1 sm:grid-cols-[10rem_1fr] sm:items-center">
+                                <Label
+                                    htmlFor={id(`p-${field.key}`)}
+                                    className="text-muted-foreground"
+                                >
+                                    {field.label}
+                                </Label>
+                                <Input
+                                    id={id(`p-${field.key}`)}
+                                    value={
+                                        form.data.personalization[field.key] ??
+                                        ''
+                                    }
+                                    maxLength={60}
+                                    onChange={(event) =>
+                                        form.setData('personalization', {
+                                            ...form.data.personalization,
+                                            [field.key]: event.target.value,
+                                        })
+                                    }
+                                />
+                            </div>
+                            {(field.options ?? []).map((option, index) => (
+                                <div
+                                    key={option}
+                                    className="grid gap-1 sm:grid-cols-[10rem_1fr] sm:items-center sm:pl-4"
+                                >
+                                    <Label
+                                        htmlFor={id(`o-${field.key}-${index}`)}
+                                        className="text-muted-foreground"
+                                    >
+                                        {option}
+                                    </Label>
+                                    <Input
+                                        id={id(`o-${field.key}-${index}`)}
+                                        value={
+                                            form.data.personalization_options[
+                                                field.key
+                                            ]?.[option] ?? ''
+                                        }
+                                        maxLength={60}
+                                        onChange={(event) =>
+                                            form.setData(
+                                                'personalization_options',
+                                                {
+                                                    ...form.data
+                                                        .personalization_options,
+                                                    [field.key]: {
+                                                        ...form.data
+                                                            .personalization_options[
+                                                            field.key
+                                                        ],
+                                                        [option]:
+                                                            event.target.value,
+                                                    },
+                                                },
+                                            )
+                                        }
+                                    />
+                                </div>
+                            ))}
                         </div>
                     ))}
                 </fieldset>

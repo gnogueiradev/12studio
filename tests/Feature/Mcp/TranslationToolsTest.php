@@ -74,6 +74,36 @@ class TranslationToolsTest extends TestCase
         $this->assertSame('Name', $product->fresh()->personalization_fields[0]['label_i18n']['en']);
     }
 
+    public function test_it_translates_choice_options_via_mcp(): void
+    {
+        $product = Product::factory()->create(['personalization_fields' => [[
+            'key' => 'letra', 'label' => 'Letra', 'type' => 'choice',
+            'options' => [['value' => 'Redonda', 'label_i18n' => ['fr' => 'Ronde']], ['value' => 'Cursiva']],
+        ]]]);
+
+        $this->writer()->tool(ProductTranslationSetTool::class, [
+            'id' => $product->id,
+            'locale' => 'en',
+            'personalization_option_labels' => ['letra' => ['Redonda' => 'Rounded', 'Cursiva' => 'Script', 'Inexistente' => 'X']],
+        ])->assertOk();
+
+        $options = $product->fresh()->personalization_fields[0]['options'];
+        $this->assertSame('Rounded', $options[0]['label_i18n']['en']);
+        $this->assertSame('Ronde', $options[0]['label_i18n']['fr']);
+        $this->assertSame('Script', $options[1]['label_i18n']['en']);
+
+        $this->writer()->tool(ProductTranslationSetTool::class, [
+            'id' => $product->id,
+            'locale' => 'en',
+            'personalization_option_labels' => ['letra' => ['Redonda' => '']],
+        ])->assertOk();
+
+        $options = $product->fresh()->personalization_fields[0]['options'];
+        $this->assertArrayNotHasKey('en', $options[0]['label_i18n']);
+        $this->assertSame('Ronde', $options[0]['label_i18n']['fr']);
+        $this->assertSame('Script', $options[1]['label_i18n']['en']);
+    }
+
     public function test_the_default_language_and_unknown_languages_are_refused(): void
     {
         $product = Product::factory()->create();

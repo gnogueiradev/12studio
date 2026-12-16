@@ -40,6 +40,7 @@ class ProductTranslationSetTool extends WriteTool
             'seo_title' => $schema->string()->max(TranslationService::LIMITS['seo_title']),
             'seo_description' => $schema->string()->max(TranslationService::LIMITS['seo_description']),
             'personalization_labels' => $schema->object()->description('Chave do campo de personalização => rótulo traduzido (ver product_get).'),
+            'personalization_option_labels' => $schema->object()->description('Chave do campo de escolha => {texto da opção em português => tradução} (ver product_get). Vazio remove a tradução.'),
         ];
     }
 
@@ -57,6 +58,12 @@ class ProductTranslationSetTool extends WriteTool
 
         if (is_array($labels)) {
             $fields['personalization'] = $labels;
+        }
+
+        $optionLabels = $request->get('personalization_option_labels');
+
+        if (is_array($optionLabels)) {
+            $fields['personalization_options'] = $optionLabels;
         }
 
         if ($fields === []) {

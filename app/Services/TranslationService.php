@@ -55,7 +55,7 @@ class TranslationService
     /**
      * Grava a traducao de um produto. So muda os campos enviados.
      *
-     * @param  array<string, mixed>  $fields  name, description, seo_title, seo_description, personalization (chave => rotulo)
+     * @param  array<string, mixed>  $fields  name, description, seo_title, seo_description, personalization (chave => rotulo), personalization_options (chave => [value => rotulo])
      */
     public function setProduct(Product $product, string $locale, array $fields): ProductTranslation
     {
@@ -63,8 +63,11 @@ class TranslationService
         $clean = $this->clean($fields, ['name', 'description', 'seo_title', 'seo_description']);
 
         return DB::transaction(function () use ($product, $locale, $clean, $fields): ProductTranslation {
-            if (array_key_exists('personalization', $fields) && is_array($fields['personalization'])) {
-                $this->setPersonalizationLabels($product, $locale, $fields['personalization']);
+            $labels = array_key_exists('personalization', $fields) && is_array($fields['personalization']) ? $fields['personalization'] : null;
+            $options = array_key_exists('personalization_options', $fields) && is_array($fields['personalization_options']) ? $fields['personalization_options'] : null;
+
+            if ($labels !== null || $options !== null) {
+                $this->setPersonalizationLabels($product, $locale, $labels ?? [], $options ?? []);
             }
 
             /** @var ProductTranslation $translation */
@@ -130,9 +133,14 @@ class TranslationService
         foreach ($this->targetLocales() as $locale) {
             $translation = $product->translations->firstWhere('locale', $locale);
             $labels = [];
+            $optionLabels = [];
 
             foreach ($product->personalizationFieldList() as $field) {
                 $labels[$field['key']] = (string) ($field['label_i18n'][$locale] ?? '');
+
+                foreach ($this->fieldOptions($field) as $option) {
+                    $optionLabels[$field['key']][$option['value']] = (string) ($option['label_i18n'][$locale] ?? '');
+                }
             }
 
             $form[$locale] = [
@@ -142,6 +150,7 @@ class TranslationService
                 'seo_title' => (string) $translation?->seo_title,
                 'seo_description' => (string) $translation?->seo_description,
                 'personalization' => (object) $labels,
+                'personalization_options' => (object) array_map(fn (array $values): object => (object) $values, $optionLabels),
                 'updatedAt' => $translation?->updated_at?->toIso8601String(),
             ];
         }
@@ -302,30 +311,53 @@ class TranslationService
     }
 
     /**
-     * @param  array<mixed>  $labels  chave do campo => rotulo
+     * As opcoes de um campo (so as que tem `value` em texto).
+     *
+     * @param  array<string, mixed>  $field
+     * @return array<int, array<string, mixed>>
      */
-    private function setPersonalizationLabels(Product $product, string $locale, array $labels): void
+    private function fieldOptions(array $field): array
+    {
+        return array_values(array_filter(
+            is_array($field['options'] ?? null) ? $field['options'] : [],
+            fn (mixed $option): bool => is_array($option) && is_string($option['value'] ?? null),
+        ));
+    }
+
+    /**
+     * @param  array<mixed>  $labels  chave do campo => rotulo
+     * @param  array<mixed>  $options  chave do campo => [value da opcao => rotulo]
+     */
+    private function setPersonalizationLabels(Product $product, string $locale, array $labels, array $options = []): void
     {
         /** @var array<int, mixed> $fields */
         $fields = (array) $product->personalization_fields;
         $changed = false;
 
         foreach ($fields as $i => $field) {
-            if (! is_array($field) || ! is_string($field['key'] ?? null) || ! array_key_exists($field['key'], $labels)) {
+            if (! is_array($field) || ! is_string($field['key'] ?? null)) {
                 continue;
             }
 
-            $label = is_scalar($labels[$field['key']]) ? mb_substr(trim((string) $labels[$field['key']]), 0, 60) : '';
-            $i18n = is_array($field['label_i18n'] ?? null) ? $field['label_i18n'] : [];
-
-            if ($label === '') {
-                unset($i18n[$locale]);
-            } else {
-                $i18n[$locale] = $label;
+            if (array_key_exists($field['key'], $labels)) {
+                $fields[$i]['label_i18n'] = $this->withLabel($field['label_i18n'] ?? null, $locale, $labels[$field['key']]);
+                $changed = true;
             }
 
-            $fields[$i]['label_i18n'] = $i18n;
-            $changed = true;
+            $wanted = $options[$field['key']] ?? null;
+
+            if (! is_array($wanted) || ! is_array($field['options'] ?? null)) {
+                continue;
+            }
+
+            foreach ($field['options'] as $j => $option) {
+                if (! is_array($option) || ! is_string($option['value'] ?? null) || ! array_key_exists($option['value'], $wanted)) {
+                    continue;
+                }
+
+                $fields[$i]['options'][$j]['label_i18n'] = $this->withLabel($option['label_i18n'] ?? null, $locale, $wanted[$option['value']]);
+                $changed = true;
+            }
         }
 
         if ($changed) {
@@ -334,6 +366,25 @@ class TranslationService
             $product->personalization_fields = $fields;
             $product->saveQuietly();
         }
+    }
+
+    /**
+     * As traducoes de um rotulo com um idioma posto, ou tirado se vier vazio.
+     *
+     * @return array<string, mixed>
+     */
+    private function withLabel(mixed $i18n, string $locale, mixed $value): array
+    {
+        $i18n = is_array($i18n) ? $i18n : [];
+        $label = is_scalar($value) ? mb_substr(trim((string) $value), 0, 60) : '';
+
+        if ($label === '') {
+            unset($i18n[$locale]);
+        } else {
+            $i18n[$locale] = $label;
+        }
+
+        return $i18n;
     }
 
     /**
