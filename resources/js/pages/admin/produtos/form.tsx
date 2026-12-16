@@ -41,6 +41,7 @@ import type {
     CategoryOption,
     ColorOption,
     MaterialOption,
+    PersonalizationFieldInput,
     ProductEditing,
     ProductFormData,
     VariantRow,
@@ -67,6 +68,26 @@ type Props = {
     personalizationFields?: { key: string; label: string }[];
     defaultActiveLaborMinutes: number;
 };
+
+/**
+ * Os campos gravados, no estado do formulário: com a chave (nunca muda) e as
+ * opções já gravadas trancadas.
+ */
+function seedPersonalization(
+    saved: ProductEditing['product']['personalizationFields'],
+): PersonalizationFieldInput[] {
+    return saved.map((field) => ({
+        key: field.key,
+        label: field.label,
+        type: field.type,
+        required: field.required,
+        maxLength: field.maxLength,
+        options: field.options.map((option) => ({
+            value: option.value,
+            locked: true,
+        })),
+    }));
+}
 
 // O Radix Select não aceita value="" — sentinela para "sem categoria".
 const NO_CATEGORY = 'none';
@@ -113,6 +134,7 @@ export default function ProductForm({
         post,
         patch,
         transform,
+        setDefaults,
         processing,
         errors,
         isDirty,
@@ -134,19 +156,9 @@ export default function ProductForm({
         seo_description: editing?.product.seoDescription ?? '',
         market_price: editing?.product.marketPrice ?? '',
         market_price_source: editing?.product.marketPriceSource ?? '',
-        personalization_fields: (
-            editing?.product.personalizationFields ?? []
-        ).map((field) => ({
-            key: field.key,
-            label: field.label,
-            type: field.type,
-            required: field.required,
-            maxLength: field.maxLength,
-            options: field.options.map((option) => ({
-                value: option.value,
-                locked: true,
-            })),
-        })),
+        personalization_fields: seedPersonalization(
+            editing?.product.personalizationFields ?? [],
+        ),
         personalization_surcharge:
             editing?.product.personalizationSurcharge ?? '',
         images: [],
@@ -233,7 +245,29 @@ export default function ProductForm({
         });
 
         if (editing !== null) {
-            patch(update(editing.product.id).url, { preserveScroll: true });
+            patch(update(editing.product.id).url, {
+                preserveScroll: true,
+                /*
+                 * O servidor gera as chaves dos campos novos. Sem as trazer de
+                 * volta, uma segunda gravação seguida mandava-os sem chave e,
+                 * se o rótulo tivesse mudado entretanto, nascia uma chave nova
+                 * e as linhas já feitas perdiam o campo.
+                 */
+                onSuccess: (page) => {
+                    const saved = (
+                        page.props as {
+                            editing?: ProductEditing | null;
+                        }
+                    ).editing?.product.personalizationFields;
+
+                    if (saved !== undefined) {
+                        const fresh = seedPersonalization(saved);
+
+                        setData('personalization_fields', fresh);
+                        setDefaults('personalization_fields', fresh);
+                    }
+                },
+            });
 
             return;
         }
