@@ -5,10 +5,16 @@ namespace Tests\Feature\Mcp;
 use App\Mcp\Servers\StudioServer;
 use App\Mcp\Tools\Read\ConversationGetTool;
 use App\Mcp\Tools\Read\ConversationsListTool;
-use App\Mcp\Tools\Write\Conversations\ConversationReplyTool;
 use App\Mail\ConversationRepliedMail;
+use App\Mcp\Tools\Write\Conversations\ConversationCloseTool;
+use App\Mcp\Tools\Write\Conversations\ConversationMarkReadTool;
+use App\Mcp\Tools\Write\Conversations\ConversationNoteTool;
+use App\Mcp\Tools\Write\Conversations\ConversationReopenTool;
+use App\Mcp\Tools\Write\Conversations\ConversationReplyTool;
+use App\Mcp\Tools\Write\Conversations\ConversationToOrderDraftTool;
 use App\Models\Conversation;
 use App\Models\McpActivity;
+use App\Models\OrderDraft;
 use App\Models\User;
 use App\Services\ConversationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -311,6 +317,96 @@ class ConversationToolsTest extends TestCase
 
         $this->reader()->tool(ConversationReplyTool::class, ['conversation_id' => $conversation->id, 'message' => 'Olá'])
             ->assertNotRegistered();
+    }
+
+    public function test_a_note_stays_inside(): void
+    {
+        $conversation = $this->conversation();
+
+        $this->writer()->tool(ConversationNoteTool::class, ['conversation_id' => $conversation->id, 'message' => 'Ver com a impressora 2'])
+            ->assertOk()
+            ->assertSee('Nota guardada');
+
+        Mail::assertNotQueued(ConversationRepliedMail::class);
+        $note = $conversation->messages()->reorder('id', 'desc')->firstOrFail();
+        $this->assertTrue((bool) $note->internal);
+        $this->assertSame('staff', $note->author);
+        $this->assertSame('open', $conversation->fresh()?->status);
+    }
+
+    public function test_close_and_reopen(): void
+    {
+        $conversation = $this->conversation();
+
+        $this->writer()->tool(ConversationCloseTool::class, ['conversation_id' => $conversation->id])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('conversation.status', 'closed')->etc());
+        $this->assertNotNull($conversation->fresh()?->closed_at);
+
+        $this->writer()->tool(ConversationCloseTool::class, ['conversation_id' => $conversation->id])
+            ->assertHasErrors()
+            ->assertSee('já está fechada');
+
+        $this->writer()->tool(ConversationReopenTool::class, ['conversation_id' => $conversation->id])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('conversation.status', 'open')->etc());
+        $this->assertNull($conversation->fresh()?->closed_at);
+
+        $this->writer()->tool(ConversationReopenTool::class, ['conversation_id' => $conversation->id])
+            ->assertHasErrors()
+            ->assertSee('não está fechada');
+    }
+
+    public function test_mark_read(): void
+    {
+        $conversation = $this->conversation();
+
+        $this->writer()->tool(ConversationMarkReadTool::class, ['conversation_id' => $conversation->id])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('conversation.unread', false)->etc());
+
+        $this->assertNotNull($conversation->fresh()?->admin_read_at);
+    }
+
+    public function test_order_draft_from_a_quote(): void
+    {
+        $conversation = $this->conversation(['type' => 'quote', 'details' => ['quantity' => 2]]);
+
+        $draftId = null;
+        $this->writer()->tool(ConversationToOrderDraftTool::class, ['conversation_id' => $conversation->id])
+            ->assertOk()
+            ->assertStructuredContent(function (AssertableJson $json) use (&$draftId): void {
+                $draftId = $json->toArray()['order_draft_id'] ?? null;
+                $json->whereType('order_draft_id', 'integer')->has('url')->etc();
+            });
+
+        $this->assertSame($conversation->fresh()?->order_draft_id, $draftId);
+
+        $this->writer()->tool(ConversationToOrderDraftTool::class, ['conversation_id' => $conversation->id])
+            ->assertOk()
+            ->assertSee('/encomendas/rascunhos/'.$draftId)
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('order_draft_id', $draftId)->etc());
+
+        $this->assertSame(1, OrderDraft::query()->count());
+    }
+
+    public function test_order_draft_of_another_staff_member_is_a_clear_error(): void
+    {
+        $conversation = $this->conversation(['type' => 'quote']);
+        app(ConversationService::class)->toOrderDraft($conversation, User::factory()->admin()->create());
+
+        $this->writer()->tool(ConversationToOrderDraftTool::class, ['conversation_id' => $conversation->id])
+            ->assertHasErrors()
+            ->assertSee('foi criado por outra pessoa da equipa');
+    }
+
+    public function test_write_tools_refuse_unknown_conversations(): void
+    {
+        foreach ([ConversationNoteTool::class, ConversationCloseTool::class, ConversationReopenTool::class, ConversationMarkReadTool::class, ConversationToOrderDraftTool::class, ConversationReplyTool::class] as $tool) {
+            $this->writer()->tool($tool, ['conversation_id' => 999, 'message' => 'Olá'])
+                ->assertHasErrors()
+                ->assertSee('Conversa não encontrada.');
+        }
     }
 
     public function test_get_unknown_conversation_is_an_error(): void

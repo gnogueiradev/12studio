@@ -82,7 +82,12 @@ use App\Mcp\Tools\Write\Catalog\ColorUpdateTool;
 use App\Mcp\Tools\Write\Catalog\MaterialCreateTool;
 use App\Mcp\Tools\Write\Catalog\MaterialUpdateTool;
 use App\Mcp\Tools\Write\Catalog\TagCreateTool;
+use App\Mcp\Tools\Write\Conversations\ConversationCloseTool;
+use App\Mcp\Tools\Write\Conversations\ConversationMarkReadTool;
+use App\Mcp\Tools\Write\Conversations\ConversationNoteTool;
+use App\Mcp\Tools\Write\Conversations\ConversationReopenTool;
 use App\Mcp\Tools\Write\Conversations\ConversationReplyTool;
+use App\Mcp\Tools\Write\Conversations\ConversationToOrderDraftTool;
 use App\Mcp\Tools\Write\EmailAppearanceSaveTool;
 use App\Mcp\Tools\Write\GiftCampaignSaveTool;
 use App\Mcp\Tools\Write\GiftCampaignSetActiveTool;
@@ -315,6 +320,11 @@ TXT;
         GiftCampaignSetActiveTool::class,
         // Conversas da montra — escrita (responder e em dois passos)
         ConversationReplyTool::class,
+        ConversationNoteTool::class,
+        ConversationCloseTool::class,
+        ConversationReopenTool::class,
+        ConversationMarkReadTool::class,
+        ConversationToOrderDraftTool::class,
     ];
 
     /**
