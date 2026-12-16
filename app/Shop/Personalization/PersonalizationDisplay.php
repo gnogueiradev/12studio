@@ -18,6 +18,22 @@ final class PersonalizationDisplay
      */
     public static function pairs(?Product $product, array $values, string $locale): array
     {
+        return array_map(
+            fn (array $pair): array => ['label' => $pair['label'], 'value' => $pair['value']],
+            self::typedPairs($product, $values, $locale),
+        );
+    }
+
+    /**
+     * Como pairs(), com o tipo do campo (null para chaves que o produto nao
+     * tem: Etsy, campos apagados). Serve a quem so pode mostrar o que o dono
+     * definiu — as opcoes — e nao o texto escrito pelo cliente.
+     *
+     * @param  array<array-key, mixed>  $values
+     * @return list<array{label: string, value: string, type: string|null}>
+     */
+    public static function typedPairs(?Product $product, array $values, string $locale): array
+    {
         $fields = [];
 
         foreach ($product !== null ? PersonalizationSchema::fields($product) : [] as $field) {
@@ -35,6 +51,7 @@ final class PersonalizationDisplay
             $pairs[] = [
                 'label' => $field === null ? self::formatKey((string) $key) : self::label($field, $locale),
                 'value' => $field !== null && $field['type'] === 'choice' ? self::option($field, $text, $locale) : $text,
+                'type' => $field['type'] ?? null,
             ];
         }
 

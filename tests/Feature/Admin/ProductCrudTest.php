@@ -851,6 +851,28 @@ class ProductCrudTest extends TestCase
                 ->where('editing.product.personalizationFields.1.options.1.value', 'B'));
     }
 
+    public function test_stale_options_and_max_length_of_another_type_do_not_block_or_stick(): void
+    {
+        $product = Product::factory()->create();
+
+        $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => [
+                ['label' => 'Nome', 'type' => 'text', 'maxLength' => 12, 'options' => [['value' => '']]],
+                ['label' => 'Idade', 'type' => 'number', 'maxLength' => 30, 'options' => [['value' => 'A'], ['value' => 'A']]],
+                ['label' => 'Letra', 'type' => 'choice', 'maxLength' => 30, 'options' => [['value' => 'A'], ['value' => 'B']]],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $saved = $product->refresh()->personalization_fields;
+        $this->assertArrayNotHasKey('options', $saved[0]);
+        $this->assertSame(12, $saved[0]['maxLength']);
+        $this->assertArrayNotHasKey('options', $saved[1]);
+        $this->assertNull($saved[1]['maxLength']);
+        $this->assertNull($saved[2]['maxLength']);
+        $this->assertCount(2, $saved[2]['options']);
+    }
+
     public function test_it_keeps_personalization_when_the_request_omits_it(): void
     {
         $product = Product::factory()->create();

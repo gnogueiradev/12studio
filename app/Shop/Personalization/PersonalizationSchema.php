@@ -37,8 +37,10 @@ final class PersonalizationSchema
             "{$field}.type" => ['required', 'string', 'in:'.implode(',', self::TYPES)],
             "{$field}.required" => ['nullable', 'boolean'],
             "{$field}.maxLength" => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_LENGTH],
-            "{$field}.options" => ["required_if:{$field}.type,choice", 'nullable', 'array', 'min:2', 'max:'.self::MAX_OPTIONS],
-            "{$field}.options.*.value" => ['required', 'string', 'min:1', 'max:'.self::MAX_LABEL],
+            // Opcoes e comprimento so contam no tipo a que pertencem: o que
+            // ficou de um tipo anterior nao pode travar a gravacao.
+            "{$field}.options" => ["exclude_unless:{$field}.type,choice", "required_if:{$field}.type,choice", 'nullable', 'array', 'min:2', 'max:'.self::MAX_OPTIONS],
+            "{$field}.options.*.value" => ["exclude_unless:{$field}.type,choice", 'required', 'string', 'min:1', 'max:'.self::MAX_LABEL],
             'personalization_surcharge' => ['nullable', 'numeric', 'min:0', 'max:50'],
         ];
     }
@@ -74,7 +76,7 @@ final class PersonalizationSchema
                 $seen[$key] = true;
             }
 
-            if (is_array($field['options'] ?? null)) {
+            if (($field['type'] ?? null) === 'choice' && is_array($field['options'] ?? null)) {
                 $values = [];
                 foreach ($field['options'] as $j => $option) {
                     $value = is_array($option) && is_string($option['value'] ?? null) ? $option['value'] : null;
@@ -252,7 +254,7 @@ final class PersonalizationSchema
 
     private static function maxLength(mixed $sent, string $type): ?int
     {
-        if ($type === 'choice') {
+        if ($type === 'choice' || $type === 'number') {
             return null;
         }
 

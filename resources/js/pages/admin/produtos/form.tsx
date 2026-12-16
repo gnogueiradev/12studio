@@ -201,9 +201,18 @@ export default function ProductForm({
                 personalization_fields: current.personalization_fields.map(
                     (field) => ({
                         ...field,
-                        options: field.options.map((option) => ({
-                            value: option.value,
-                        })),
+                        // O que ficou de outro tipo não segue: o servidor
+                        // validava-o e travava a gravação sem se ver porquê.
+                        options:
+                            field.type === 'choice'
+                                ? field.options.map((option) => ({
+                                      value: option.value,
+                                  }))
+                                : [],
+                        maxLength:
+                            field.type === 'choice' || field.type === 'number'
+                                ? null
+                                : field.maxLength,
                     }),
                 ),
             } as Partial<Record<keyof ProductFormData, unknown>>;
