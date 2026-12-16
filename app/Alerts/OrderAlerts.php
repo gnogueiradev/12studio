@@ -269,8 +269,14 @@ class OrderAlerts
             ->map(fn (OrderItem $item): string => collect([
                 "{$item->qty}× {$this->itemName($item)}",
                 ...array_map(
-                    fn (array $pair): string => '  ↳ '.DiscordMessage::plain($pair['label']).': '.DiscordMessage::plain(Str::limit((string) preg_replace('/\s+/u', ' ', $pair['value']), 100)),
-                    PersonalizationDisplay::pairs($item->variant?->product, $item->personalization ?? [], 'pt'),
+                    fn (array $pair): string => '  ↳ '.DiscordMessage::plain($pair['label']).': '.DiscordMessage::plain(
+                        // O que o cliente escreveu nao vai para o Discord (regra
+                        // acima): so as opcoes, que o dono definiu.
+                        $pair['type'] === 'choice'
+                            ? Str::limit((string) preg_replace('/\s+/u', ' ', $pair['value']), 100)
+                            : '(preenchido — ver no backoffice)',
+                    ),
+                    PersonalizationDisplay::typedPairs($item->variant?->product, $item->personalization ?? [], 'pt'),
                 ),
             ])->implode("\n"))
             ->implode("\n");

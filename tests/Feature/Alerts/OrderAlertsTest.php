@@ -81,29 +81,41 @@ class OrderAlertsTest extends TestCase
         $this->assertSame(route('admin.encomendas.show', $order), $embed['url']);
     }
 
-    public function test_it_lists_personalization_under_each_item(): void
+    public function test_it_lists_personalization_labels_but_never_what_the_customer_typed(): void
     {
         $product = Product::factory()->create(['personalization_fields' => [
             ['key' => 'nome', 'label' => 'Nome a gravar', 'type' => 'text', 'required' => false],
+            ['key' => 'nota', 'label' => 'Nota', 'type' => 'note', 'required' => false],
+            ['key' => 'letra', 'label' => 'Letra', 'type' => 'choice', 'required' => false, 'options' => [['value' => 'Dourada']]],
         ]]);
         $variant = Variant::factory()->for($product)->create();
         $order = $this->manualOrder();
-        $order->items()->update(['variant_id' => $variant->id, 'personalization' => json_encode(['nome' => 'Mariana', 'etsy_note' => str_repeat('x', 300)])]);
+        $order->items()->update(['variant_id' => $variant->id, 'personalization' => json_encode([
+            'nome' => 'Mariana', 'nota' => 'Para a minha avo Rosa', 'letra' => 'Dourada', 'etsy_note' => 'Segredo do cliente',
+        ])]);
         $this->fakeDiscord();
 
         app(OrderAlerts::class)->created($order->refresh(), null);
 
         $text = $this->embedText($this->alertEmbed(AlertChannel::ORDERS, "Nova encomenda {$order->order_number}"));
         $this->assertStringContainsString('2× Vaso Geo (M)', $text);
-        $this->assertStringContainsString('↳ Nome a gravar: Mariana', $text);
-        $this->assertStringContainsString('↳ Etsy note: '.str_repeat('x', 100).'...', $text);
-        $this->assertStringNotContainsString(str_repeat('x', 101), $text);
+        $this->assertStringContainsString('↳ Nome a gravar: \\(preenchido — ver no backoffice\\)', $text);
+        $this->assertStringContainsString('↳ Nota: \\(preenchido — ver no backoffice\\)', $text);
+        $this->assertStringContainsString('↳ Etsy note: \\(preenchido — ver no backoffice\\)', $text);
+        $this->assertStringContainsString('↳ Letra: Dourada', $text);
+        $this->assertStringNotContainsString('Mariana', $text);
+        $this->assertStringNotContainsString('avo Rosa', $text);
+        $this->assertStringNotContainsString('Segredo', $text);
     }
 
     public function test_personalization_in_the_alert_is_neutralised_for_discord(): void
     {
+        $product = Product::factory()->create(['personalization_fields' => [
+            ['key' => 'nome', 'label' => 'Nome', 'type' => 'choice', 'required' => false, 'options' => [['value' => "**x** [link](http://evil) @everyone `c`\nlinha 2"], ['value' => 'B']]],
+        ]]);
+        $variant = Variant::factory()->for($product)->create();
         $order = $this->manualOrder();
-        $order->items()->update(['personalization' => json_encode(['nome' => "**x** [link](http://evil) @everyone `c`\nlinha 2"])]);
+        $order->items()->update(['variant_id' => $variant->id, 'personalization' => json_encode(['nome' => "**x** [link](http://evil) @everyone `c`\nlinha 2"])]);
         $this->fakeDiscord();
 
         app(OrderAlerts::class)->created($order->refresh(), null);
