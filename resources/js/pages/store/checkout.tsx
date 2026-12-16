@@ -26,7 +26,6 @@ import type {
     CheckoutReminder,
     ContactPreference,
     HandDeliveryData,
-    ReminderMode,
 } from '@/types/shop';
 
 type Field = Exclude<
@@ -133,9 +132,6 @@ type CheckoutDraft = {
     data: CheckoutFormData;
     reached: CheckoutStep;
     reminderTicked: boolean;
-    // A caixa em que se marcou: outra caixa (o dono mudou o interruptor) não
-    // herda a marca, que lá quer dizer o contrário.
-    reminderMode: ReminderMode;
     confirmed: Confirmed | null;
 };
 
@@ -440,7 +436,6 @@ export default function CheckoutPage({
     cart,
     customer,
     account,
-    marketing_opt_out,
     email_given,
     reminder,
     multibanco_notice,
@@ -449,17 +444,12 @@ export default function CheckoutPage({
 }: {
     cart: CartData;
     /** Os dados da conta, ou do último "Pagar" ainda em aberto (voltou do Stripe), ou null. */
-    customer: Omit<
-        CheckoutFormData,
-        'terms' | 'expected_total_cents' | 'marketing_opt_out'
-    > | null;
+    customer: Omit<CheckoutFormData, 'terms' | 'expected_total_cents'> | null;
     /** Com sessão de cliente: o email é o da conta e não se edita. */
     account: { email: string } | null;
-    /** A recusa de ofertas da conta; sem conta, desmarcada. */
-    marketing_opt_out: boolean;
     /** O email da conta, ou o do carrinho se foi dado nesta sessão do browser, ou null. */
     email_given: string | null;
-    /** A caixa do lembrete do 1.º passo. */
+    /** A caixa de novidades, ofertas e lembretes do 1.º passo. */
     reminder: CheckoutReminder;
     /** Porque o Multibanco não vai aparecer no Stripe, ou null se aparece. */
     multibanco_notice: string | null;
@@ -482,8 +472,10 @@ export default function CheckoutPage({
     // O passo de entrada, pelo `?passo` do URL. Com rascunho, até onde já se
     // tinha chegado. Sem ele: sem email dado nesta sessão, o 1.º, diga o URL
     // o que disser; com ele, no máximo o 2.º (o que se escreveu no 2.º não
-    // se guarda no servidor); sem `?passo`, o 2.º, salvo com sessão iniciada
-    // e a caixa por marcar, para a caixa se ver.
+    // se guarda no servidor); sem `?passo`, o 2.º, salvo com sessão iniciada:
+    // o cliente abre no 1.º, para ver a caixa de novidades, ofertas e
+    // lembretes. O `!reminder.offered` é só defesa: com carrinho, a caixa
+    // vem sempre oferecida.
     const [firstStep] = useState<CheckoutStep>(() => {
         const asked = stepIn(
             typeof window === 'undefined' ? page.url : window.location.href,
@@ -505,12 +497,10 @@ export default function CheckoutPage({
     const reached = useRef<CheckoutStep>(restored?.reached ?? firstStep);
     // O passo já mostrado: montar a página não leva o foco ao título.
     const shownStep = useRef<CheckoutStep>(firstStep);
-    // A caixa do lembrete, como o servidor a diz: marcada só com uma escolha
-    // já feita nesta sessão (o consentimento dado, ou a recusa).
+    // A caixa, como o servidor a diz: marcada só com o consentimento já dado
+    // nesta sessão.
     const [reminderTicked, setReminderTicked] = useState(
-        restored !== null && restored.reminderMode === reminder.mode
-            ? restored.reminderTicked
-            : reminder.checked,
+        restored?.reminderTicked ?? reminder.checked,
     );
     const [savingEmail, setSavingEmail] = useState(false);
     // Um erro do 1.º passo que não é do email (a caixa, por exemplo).
@@ -627,7 +617,6 @@ export default function CheckoutPage({
                   line2: customer?.line2 ?? '',
                   postal_code: customer?.postal_code ?? '',
                   city: customer?.city ?? '',
-                  marketing_opt_out,
                   // Os termos aceitam-se de cada vez: nunca vêm marcados.
                   terms: false,
                   expected_total_cents: cart.totalCents,
@@ -653,10 +642,9 @@ export default function CheckoutPage({
             data,
             reached: reached.current,
             reminderTicked,
-            reminderMode: reminder.mode,
             confirmed,
         };
-    }, [key, data, step, reminderTicked, reminder.mode, confirmed]);
+    }, [key, data, step, reminderTicked, confirmed]);
 
     // A caminho do Stripe, a página sai: o rascunho não fica para depois.
     useEffect(
@@ -806,15 +794,11 @@ export default function CheckoutPage({
         clearErrors('email');
         setContactError(null);
 
-        // A caixa que se mostrou vai com o pedido: o servidor só lhe dá o
-        // sentido que tinha no ecrã.
-        const payload: CheckoutEmailPayload = reminder.offered
-            ? {
-                  email: asked,
-                  reminder: reminderTicked,
-                  reminder_mode: reminder.mode,
-              }
-            : { email: asked, reminder: false };
+        // Sem a caixa à vista, nunca vai marcada.
+        const payload: CheckoutEmailPayload = {
+            email: asked,
+            reminder: reminder.offered && reminderTicked,
+        };
 
         router.post(url('/finalizar/email'), payload, {
             preserveScroll: true,
@@ -947,6 +931,10 @@ export default function CheckoutPage({
             contact_preference: hand ? form.contact_preference : '',
             expected_total_cents: quote(shown).totalCents,
             expected_gift_variant_id: shown.gift?.line?.variantId ?? 0,
+            // O estado da caixa do 1.º passo: se o desmarcar não chegou a
+            // gravar (um 429, um 5xx, a rede), o servidor fica a sabê-lo
+            // aqui. Só estreita: marcada, sem o tique gravado, não inscreve.
+            newsletter: reminder.offered && reminderTicked,
         }));
         post(url('/finalizar/pagar'), {
             preserveScroll: true,
@@ -1036,13 +1024,6 @@ export default function CheckoutPage({
 
         pay(summary);
     };
-
-    // A ajuda do email diz para que serve, conforme a caixa do lembrete.
-    const emailHelp = !reminder.offered
-        ? t('checkout.email_help')
-        : reminder.mode === 'opt_in'
-          ? t('checkout.email_help_opt_in')
-          : t('checkout.email_help_opt_out');
 
     // Os erros que não são de um campo: o carrinho, o código, o Stripe.
     const otherErrors = errors as Record<string, string | undefined>;
@@ -1174,7 +1155,6 @@ export default function CheckoutPage({
                                     <TextField
                                         name="email"
                                         label={t('checkout.email')}
-                                        help={emailHelp}
                                         type="email"
                                         inputMode="email"
                                         autoComplete="email"
@@ -1204,7 +1184,7 @@ export default function CheckoutPage({
                                             </button>
                                         </p>
                                     )}
-                                    {/* Vem como o servidor a diz (ReminderOffer): marcada só com uma escolha já feita nesta sessão (o consentimento dado, ou a recusa). */}
+                                    {/* Opcional e por marcar: marcada só com o consentimento já dado nesta sessão (ReminderOffer). */}
                                     {reminder.offered && (
                                         <div className="flex items-start gap-3">
                                             <Checkbox
@@ -1215,37 +1195,14 @@ export default function CheckoutPage({
                                                         checked === true,
                                                     )
                                                 }
-                                                aria-describedby={
-                                                    reminder.mode === 'opt_in'
-                                                        ? `${REMINDER_ID}-note`
-                                                        : undefined
-                                                }
                                                 className="mt-0.5"
                                             />
-                                            <div className="grid gap-1">
-                                                <Label
-                                                    htmlFor={REMINDER_ID}
-                                                    className="text-sm leading-relaxed font-normal"
-                                                >
-                                                    {reminder.mode === 'opt_in'
-                                                        ? t(
-                                                              'checkout.reminder.opt_in',
-                                                          )
-                                                        : t(
-                                                              'checkout.reminder.opt_out',
-                                                          )}
-                                                </Label>
-                                                {reminder.mode === 'opt_in' && (
-                                                    <p
-                                                        id={`${REMINDER_ID}-note`}
-                                                        className="text-xs text-muted-foreground"
-                                                    >
-                                                        {t(
-                                                            'checkout.reminder.opt_in_note',
-                                                        )}
-                                                    </p>
-                                                )}
-                                            </div>
+                                            <Label
+                                                htmlFor={REMINDER_ID}
+                                                className="text-sm leading-relaxed font-normal"
+                                            >
+                                                {t('checkout.reminder.opt_in')}
+                                            </Label>
                                         </div>
                                     )}
                                     {/* Só sem sessão: volta-se aqui depois de entrar. */}
@@ -1602,29 +1559,9 @@ export default function CheckoutPage({
 
                         <CartTotals cart={quote(summary)} handDelivery={hand} />
 
-                        {/* As ofertas, os termos e o "Pagar": só no 3.º passo. */}
+                        {/* Os termos e o "Pagar": só no 3.º passo. */}
                         {step === 3 && (
                             <>
-                                <div className="flex items-start gap-3">
-                                    <Checkbox
-                                        id="checkout-marketing-opt-out"
-                                        checked={data.marketing_opt_out}
-                                        onCheckedChange={(checked) =>
-                                            setData(
-                                                'marketing_opt_out',
-                                                checked === true,
-                                            )
-                                        }
-                                        className="mt-0.5"
-                                    />
-                                    <Label
-                                        htmlFor="checkout-marketing-opt-out"
-                                        className="text-sm leading-relaxed font-normal"
-                                    >
-                                        {t('checkout.marketing_opt_out')}
-                                    </Label>
-                                </div>
-
                                 <div className="flex flex-col gap-1.5">
                                     <div className="flex items-start gap-3">
                                         <Checkbox

@@ -143,13 +143,16 @@ class PurchaseController extends Controller
     /**
      * So depois de pagar, com um email valido e que ainda nao recebe a
      * newsletter. Quem tem o link da compra fica a saber se esse email esta
-     * inscrito, tal como o `canSaveAccount` so mostra o que serve.
+     * inscrito, tal como o `canSaveAccount` so mostra o que serve. Nem a quem
+     * marcou a caixa do passo 1 nesta compra: a inscricao (ou o email de
+     * confirmacao) ja saiu com o pagamento (CheckoutSignup).
      */
     private function canJoinNewsletter(Checkout $checkout): bool
     {
         $email = PromoCode::normalizeEmail((string) $checkout->order?->email);
 
         return $email !== null
+            && $checkout->newsletter_opt_in !== true
             && $this->state($checkout) === 'paid'
             && ! $this->newsletter->isSubscribed($email);
     }

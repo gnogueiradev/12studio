@@ -2,7 +2,6 @@
 
 namespace App\Email;
 
-use App\Marketing\CartReminderSwitch;
 use App\Models\AutomationRun;
 use App\Models\Cart;
 use App\Models\Checkout;
@@ -10,33 +9,27 @@ use App\Models\OutboundEmail;
 use App\Models\PromoCode;
 use App\Models\ReminderOptOut;
 use App\Shop\CartEmail;
-use App\Shop\ReminderOffer;
 
 /**
  * O aval do lembrete unico do carrinho abandonado (`EmailFamily::REMINDER`):
  * a rede de seguranca legal do OutboxGate. Recusa sempre que o consentimento
  * nao esteja provado. Por esta ordem:
  *
- * 1. "nao quero mais lembretes" (`ReminderOptOut`): recusa, seja qual for a
- *    rota;
- * 2. rota (a), a caixa marcada: o carrinho tem um consentimento `granted`
- *    deste email em vigor (`CartEmail::consentFor`). Se o endereco foi
- *    apagado (RGPD, `Suppressions::erasedAt`), so conta um consentimento
- *    `verified` e posterior ao apagamento;
- * 3. rota (b), o interruptor `marketing.cart_reminder_without_consent`: ligado,
- *    o endereco nunca foi apagado e a pessoa nao recusou neste carrinho
- *    (`CartEmail::refused`), o endereco e o que o carrinho guarda agora
- *    (como na rota (a)) e foi dado com a caixa de recusa a mostra
- *    (`carts.reminder_mode` = `opt_out`, R15): quem o deu com a caixa de
- *    pedido, ou sem caixa, nunca teve onde recusar. Um `unrefused` nao e
- *    consentimento: so deixa de haver recusa.
+ * 1. "nao quero mais lembretes" (`ReminderOptOut`): recusa sempre;
+ * 2. a caixa marcada no passo 1: o carrinho tem um consentimento `granted`
+ *    deste email em vigor (`CartEmail::consentFor`; um `withdrawn` depois,
+ *    incluindo as recusas antigas, desliga-o). Se o endereco foi apagado
+ *    (RGPD, `Suppressions::erasedAt`), so conta um consentimento `verified` e
+ *    posterior ao apagamento.
+ *
+ * Nada mais conta: a rota (b) (lembrete a quem nao recusou) saiu, e o
+ * `carts.reminder_mode` e o Setting antigo do interruptor ja nao se leem.
  */
 class ReminderPermission
 {
     public function __construct(
         private CartEmail $carts,
         private Suppressions $suppressions,
-        private CartReminderSwitch $switch,
     ) {}
 
     /**
@@ -62,24 +55,15 @@ class ReminderPermission
             return false;
         }
 
-        $erasedAt = $this->suppressions->erasedAt($email);
         $consent = $this->carts->consentFor($cart, $email);
 
-        if ($consent !== null && ($erasedAt === null || ($consent->verified && $consent->created_at->greaterThan($erasedAt)))) {
-            return true;
+        if ($consent === null) {
+            return false;
         }
 
-        // Na rota (b) o endereco tem de ser o que o carrinho guarda agora: um
-        // email corrigido depois (ou expirado) pode ser o de um estranho. E
-        // tem de ter sido dado com a caixa de recusa a mostra (R15).
-        $normalized = PromoCode::normalizeEmail($email);
+        $erasedAt = $this->suppressions->erasedAt($email);
 
-        return $erasedAt === null
-            && $normalized !== null
-            && $cart->email === $normalized
-            && $cart->reminder_mode === ReminderOffer::OPT_OUT
-            && $this->switch->enabled()
-            && ! $this->carts->refused($cart, $email);
+        return $erasedAt === null || ($consent->verified && $consent->created_at->greaterThan($erasedAt));
     }
 
     /**

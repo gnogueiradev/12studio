@@ -13,9 +13,12 @@ use Illuminate\Support\Facades\DB;
  * A base do "cliente", a regra unica (Lei 41/2004, art. 13.º-A n.º 3): um
  * cliente com conta (nunca a equipa) que nao recusou ofertas e tem pelo menos
  * uma encomenda paga, nem cancelada nem reembolsada, nascida de um checkout da
- * loja com a caixa "nao quero ofertas" por marcar. Um `null` e um checkout de
- * antes da caixa, e uma encomenda sem checkout (backoffice, link de pagamento)
- * nunca conta. Esta regra nao se reescreve noutro sitio.
+ * loja com `marketing_opt_out` a `false`. Num checkout de hoje, `false` quer
+ * dizer que marcou a caixa de novidades, ofertas e lembretes do passo 1
+ * (App\Newsletter\CheckoutSignup); num checkout antigo, que nao marcou a
+ * antiga caixa "nao quero ofertas" do passo 3. Um `null` (por marcar hoje, ou
+ * de antes dessa caixa antiga) e uma encomenda sem checkout (backoffice, link
+ * de pagamento) nunca contam. Esta regra nao se reescreve noutro sitio.
  */
 class CustomerBase
 {

@@ -6,7 +6,6 @@ use App\Automations\Automations;
 use App\Email\Templates\EmailTemplates;
 use App\Email\Templates\TemplateCatalog;
 use App\Email\Tracking\ClickTracking;
-use App\Marketing\CartReminderSwitch;
 use App\Marketing\MarketingStats;
 use App\Mcp\Tools\StudioTool;
 use App\Models\Automation as AutomationState;
@@ -28,7 +27,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('automations_list')]
 #[Title('Listar automações de email')]
-#[Description('Os emails que a loja manda sozinha (automações): chave, nome, descrição, famílias (todas as que os emails podem usar: o carrinho e o pagamento abandonados saem como "customer" a clientes, como "marketing" a inscritos com os lembretes, ou como "reminder", o lembrete único de um carrinho a quem marcou a caixa no checkout ou, com o interruptor ligado, a quem deu o email e não recusou), se está ligada (e desde quando e por quem), os templates (chave, nome e versão; edita-os com template_get/template_save), os números dos últimos 30 dias (agendados, enviados, à espera e os que não saíram, por motivo), "results" (pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos, na mesma janela; "click_tracking" diz se a medição de cliques está ligada) e "due_count": quantos emails saem já se for ligada agora (null se a contagem falhou; nesse caso não a ligues). "external" quer dizer que o interruptor é o das definições da montra (as ofertas). "cart_reminder_without_consent" diz se o lembrete do carrinho vai a quem deu o email e não recusou (só o dono o muda, no backoffice). Para ligar usa automation_enable; para desligar, automation_disable.')]
+#[Description('Os emails que a loja manda sozinha (automações): chave, nome, descrição, famílias (todas as que os emails podem usar: o carrinho e o pagamento abandonados saem como "customer" a clientes, como "marketing" a inscritos com os lembretes, ou como "reminder", o lembrete único de um carrinho a um visitante, que só o recebe se marcou a caixa no checkout), se está ligada (e desde quando e por quem), os templates (chave, nome e versão; edita-os com template_get/template_save), os números dos últimos 30 dias (agendados, enviados, à espera e os que não saíram, por motivo), "results" (pessoas que clicaram, cliques, compras atribuídas e receita em cêntimos, na mesma janela; "click_tracking" diz se a medição de cliques está ligada) e "due_count": quantos emails saem já se for ligada agora (null se a contagem falhou; nesse caso não a ligues). "external" quer dizer que o interruptor é o das definições da montra (as ofertas). Para ligar usa automation_enable; para desligar, automation_disable.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class AutomationsListTool extends StudioTool
@@ -40,7 +39,6 @@ class AutomationsListTool extends StudioTool
         private Automations $automations,
         private EmailTemplates $templates,
         private ClickTracking $tracking,
-        private CartReminderSwitch $cartReminder,
     ) {}
 
     protected function run(Request $request, User $user): Response|ResponseFactory
@@ -96,8 +94,6 @@ class AutomationsListTool extends StudioTool
             'automations' => $rows,
             'stats_days' => self::STATS_DAYS,
             'click_tracking' => $this->tracking->enabled(),
-            // O lembrete do carrinho a quem nao recusou (so o dono o muda, no backoffice).
-            'cart_reminder_without_consent' => $this->cartReminder->enabled(),
         ]);
     }
 }

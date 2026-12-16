@@ -73,7 +73,7 @@ class AbandonedCartAutomation extends Automation
 
     public function description(): string
     {
-        return 'Um lembrete, entre 24 e 72 horas depois, a um cliente com sessão iniciada que deixou peças no carrinho sem chegar ao pagamento, com um link que volta a encher o carrinho. No máximo um a cada 14 dias a cada pessoa.';
+        return 'Um lembrete, entre 24 e 72 horas depois, a um cliente com sessão iniciada, ou a um visitante que marcou a caixa no finalizar, que deixou peças no carrinho sem chegar ao pagamento, com um link que volta a encher o carrinho. No máximo um a cada 14 dias a cada pessoa.';
     }
 
     public function templateKeys(): array

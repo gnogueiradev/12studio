@@ -474,14 +474,8 @@ return [
         'address' => 'Shipping address',
         'name' => 'Full name',
         'email' => 'Email',
-        'email_help' => 'We send the order confirmation here.',
-        // O 1.o passo, com a caixa do lembrete: (a) pede-se, (b) recusa-se.
-        'email_help_opt_in' => 'We send the order confirmation here and, if you tick the box, a reminder about this order.',
-        'email_help_opt_out' => 'We send the order confirmation here and a reminder if you don’t finish it.',
         'reminder' => [
-            'opt_in' => 'If I don’t finish, email me this cart.',
-            'opt_in_note' => 'A single email, only about this order. You won’t be added to any list.',
-            'opt_out' => 'I don’t want an email reminder about this order.',
+            'opt_in' => 'Email me news, offers and purchase reminders.',
         ],
         'steps' => [
             'label' => 'Checkout steps',
@@ -541,7 +535,6 @@ return [
         'privacy_middle' => ', and I acknowledge the ',
         'privacy_link' => 'privacy policy',
         'terms_after' => '.',
-        'marketing_opt_out' => 'I do not want to receive offers from 12studio by email',
         'not_you' => 'Not you?',
         'sign_out' => 'Sign out',
         'new_tab' => '(opens in a new tab)',

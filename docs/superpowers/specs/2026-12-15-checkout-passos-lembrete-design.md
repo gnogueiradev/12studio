@@ -362,3 +362,4 @@ versão. O construtor faz es/en/fr a partir do pt.
 - R16: um carrinho ou checkout de visitante sem família não gera corrida: o email não provado não fica em `automation_runs`.
 - R17: se o 1.º passo não grava e o email é outro, o do carrinho perde o consentimento (e, com a caixa de recusa, fica recusado).
 - R18: um erro que não é de validação no 1.º passo (429, 5xx, rede) segue para o 2.º passo sem gravar.
+- 2026-12-15, depois do deploy: a caixa do 1.º passo passou a ser de novidades, ofertas e lembretes, a rota (b) e a caixa de ofertas do 3.º passo saíram, e o `carts.reminder_mode` ficou sem uso. Ver `2026-12-15-caixa-newsletter-checkout-design.md`.

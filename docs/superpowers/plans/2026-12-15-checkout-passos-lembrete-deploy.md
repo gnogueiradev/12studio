@@ -2,6 +2,8 @@
 
 Ramo `feat/checkout-passos`. Desenho: `docs/superpowers/specs/2026-12-15-checkout-passos-lembrete-design.md`.
 
+> **Atualização (ramo `feat/caixa-newsletter`):** a rota (b) e o seu interruptor saíram, e a caixa do 1.º passo passou a ser de novidades, ofertas e lembretes. O que está abaixo sobre a rota (b), o texto provisório da caixa e o rodapé do lembrete ficou para trás. O deploy desse ramo está na secção «Caixa de novidades, ofertas e lembretes (ramo `feat/caixa-newsletter`)», no fim.
+
 ## Resumo
 
 Tudo nasce desligado. Nada é enviado por email até o dono ligar a automação do carrinho abandonado. O interruptor da rota (b) fica desligado.
@@ -51,13 +53,44 @@ Um email de pagamento abandonado a um checkout de visitante, cujo email escrito 
 - Fazer uma compra de teste com a caixa marcada, deixar o carrinho por terminar e confirmar que chega um só lembrete, com o rodapé e o link de recusa a funcionar.
 - Confirmar no backoffice que o carrinho aparece com o email e o estado do lembrete.
 
-## Antes de ligar o interruptor "Lembrete a quem não recusou" (rota b)
+Nota para quem já correu a migração `2026_12_16_000010` numa BD local antes do R15: a coluna `carts.reminder_mode` só existe se a migração voltar atrás e correr de novo. Em produção a migração já correu e não volta a correr; a coluna `carts.reminder_mode` fica lá, sem uso (ver a secção seguinte).
 
-Além do parecer jurídico, há quatro correções de código a fazer antes de ligar o interruptor. Nenhuma tem efeito com o interruptor desligado.
+## Caixa de novidades, ofertas e lembretes (ramo `feat/caixa-newsletter`)
 
-1. **Página do checkout** (`checkout.tsx`): quando o modo muda com a página aberta, repor o visto da caixa e gravar o modo no momento em que se marca. Hoje um "Não quero" marcado pode reaparecer marcado como "Quero".
-2. **Falha no passo 1 em modo de recusa:** com R18, um 429/5xx no passo 1 avança sem gravar. Em modo de recusa, a recusa marcada perde-se. É preciso guardá-la ou repetir o pedido.
-3. **Recusa recusada pelo limite de emails:** quando o limite de emails por carrinho recusa o próprio email do carrinho, `CartEmail::abandon` sai cedo e não grava a recusa. Gravar a recusa nesse caso também.
-4. **Textos:** a descrição da automação "Carrinho abandonado" (`AbandonedCartAutomation::description()`) ainda diz "cliente com sessão iniciada". A nota do backoffice deve dizer que a rota (b) só apanha emails dados com a caixa de recusa à vista (R15). Falta também um teste da rota (b) para pagamentos de visitantes.
+Desenho: `docs/superpowers/specs/2026-12-15-caixa-newsletter-checkout-design.md`. Plano: `docs/superpowers/plans/2026-12-15-caixa-newsletter-checkout.md`.
 
-Nota para quem já correu a migração `2026_12_16_000010` numa BD local antes do R15: a coluna `carts.reminder_mode` só existe se a migração voltar atrás e correr de novo. Em produção a migração ainda não correu.
+### O que muda
+
+- O 1.º passo do finalizar fica só com o email e uma caixa opcional, por marcar: «Enviem-me novidades, ofertas e lembretes de compra por e-mail.» Aparece a visitantes e a clientes com sessão, mesmo que a automação `abandoned_cart` esteja desligada, porque também é a inscrição na newsletter.
+- **Caixa marcada:**
+  - o lembrete desse carrinho fica autorizado logo;
+  - depois de pagar, o email da encomenda entra na newsletter com todos os temas, com a fonte `checkout`;
+  - com a sessão iniciada e o email da conta igual ao da encomenda, a inscrição fica confirmada logo e a recusa de ofertas da conta levanta-se. Se a pessoa recusou as ofertas ou saiu da newsletter depois do "Pagar", essa escolha ganha: não se inscreve nem se levanta nada;
+  - nos outros casos sai um email de confirmação depois do pagamento, e a newsletter só começa quando a pessoa confirmar.
+- **Caixa por marcar:** não muda nada do que a pessoa já tinha.
+- Sai a caixa «Não quero receber ofertas» do 3.º passo.
+- Sai a rota (b): o interruptor «Lembrete a quem não recusou», a sua rota, o painel e o campo do MCP.
+
+### Passos, por ordem
+
+1. **Deploy do código e `php artisan migrate`.** A migração `2026_12_16_000020_add_consent_source_and_newsletter_opt_in` só acrescenta duas colunas nulas, `cart_reminder_consents.source` e `checkouts.newsletter_opt_in`. Não toca em dados existentes. A `2026_12_16_000010` já correu em produção e não volta a correr.
+2. **Logo a seguir, atualizar a página de Privacidade** em Montra → Páginas, nas 4 línguas, e publicá-la. O texto novo está em `docs/paginas-legais/legal-{pt,es,en,fr}.json`, e o pt pronto a colar em `docs/paginas-legais-para-colar.html`. Pode deixar-se o rascunho preparado antes do deploy, mas só se publica depois: até lá, a página publicada diz «Não te inscreve em nenhuma lista nem em newsletters», que deixa de ser verdade com o deploy. Encurtar este intervalo.
+3. **Ao mesmo tempo, atualizar os Termos** em Montra → Páginas, nas 4 línguas, e publicá-los. Só muda o segundo parágrafo de «Códigos de desconto»: a página publicada ainda diz «Podes recusar estes emails no checkout», e a caixa de recusa saiu. O texto novo está nos mesmos `docs/paginas-legais/legal-{pt,es,en,fr}.json` e, o pt, em `docs/paginas-legais-para-colar.html`.
+
+### Notas
+
+- **`carts.reminder_mode`** fica na BD, sem uso. Nada de migrações destrutivas. O código já não o lê, e o 1.º passo grava-o a `null`.
+- **Setting `marketing.cart_reminder_without_consent`:** se existir na BD (o antigo interruptor da rota b), é ignorado, porque nada o lê. Não é preciso apagá-lo.
+- **Recusas antigas** continuam a valer: a ação `withdrawn`, os `reminder_opt_outs` («Não quero mais lembretes», só em hash) e os `checkouts.marketing_opt_out = true` (a caixa antiga do 3.º passo).
+- **Versão do texto:** `CartReminderConsent::TEXT_VERSION` passa a 2, e cada prova nova leva `source = 'checkout'`. Um visto vindo de uma página aberta antes do deploy (que ainda manda `reminder_mode`) grava a versão 1. A versão 1 só autoriza o lembrete do carrinho, nunca inscreve na newsletter e não faz a caixa nova aparecer marcada. Um visto na caixa de recusa da rota (b) (`reminder_mode = opt_out`) queria dizer «Não quero um lembrete»: conta como desmarcar e não grava consentimento. Se o texto da caixa mudar, subir a versão e rever `CheckoutSignup::MARKETING_TEXT_VERSION`.
+- **Páginas antigas no «Pagar»:** o «Pagar» novo manda o estado da caixa (`newsletter`), que só pode estreitar o que ficou gravado no 1.º passo. Uma página antiga não o manda e nada estreita. Se uma página antiga ainda mandar a caixa «Não quero receber ofertas» marcada, com a sessão de cliente iniciada, a recusa passa para a conta (`marketing_opt_out_at`) e a compra não inscreve.
+- **Checkouts antigos:** um checkout começado antes do deploy e pago depois (por exemplo, Multibanco) não inscreve ninguém, porque o seu `newsletter_opt_in` é `null`.
+- **Base de clientes para ofertas:** quem marca a caixa fica com `checkouts.marketing_opt_out = false` e entra na base de clientes (oferta para voltar a comprar) quando a encomenda é paga, mesmo antes de confirmar a newsletter. Quem não marca não entra. A política descreve-o assim.
+- **Rodapé do lembrete** (`emails.opt_out.reminder`, 4 línguas): passa a dizer que a pessoa, ao finalizar uma compra, marcou a caixa para receber lembretes de compra, e mantém o link «Não quero mais lembretes». É verdade tanto para uma prova da versão 1 (a caixa antiga, só do lembrete) como da 2.
+- **Prazos iguais:** o email no carrinho fica 30 dias, a prova 3 anos, e o «Não quero mais lembretes» fica em hash.
+
+### Depois do deploy
+
+- **Compra de teste sem sessão, com a caixa marcada:** depois de pagar chega o email de confirmação da newsletter. Ao confirmar, a subscrição fica `confirmed`, com a fonte `checkout` e todos os temas.
+- **Compra de teste com sessão e o email da conta, com a caixa marcada:** a subscrição fica confirmada logo, sem email de confirmação.
+- **Compra de teste com a caixa por marcar:** nada muda na subscrição nem na conta.

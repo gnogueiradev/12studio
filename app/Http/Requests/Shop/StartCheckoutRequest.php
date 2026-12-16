@@ -11,6 +11,12 @@ use Illuminate\Foundation\Http\FormRequest;
  * envia para Portugal (continente e ilhas). Os precos e o total nao vem
  * daqui — o `expected_total_cents` e so o que o cliente viu, para o servidor
  * recusar cobrar outro.
+ *
+ * A escolha de novidades e ofertas vem da caixa do passo 1 (CheckoutSignup).
+ * O `newsletter` e o estado dessa caixa no "Pagar": so estreita (um desmarcar
+ * que nao chegou a gravar), nunca concede. A caixa de ofertas do passo 3
+ * saiu; o `marketing_opt_out` de uma pagina antiga so conta marcado, como
+ * recusa.
  */
 class StartCheckoutRequest extends FormRequest
 {
@@ -50,13 +56,16 @@ class StartCheckoutRequest extends FormRequest
             'postal_code' => ['required', 'string', 'regex:/^\d{4}-\d{3}$/'],
             'city' => ['required', 'string', 'max:80'],
             'terms' => ['accepted'],
-            'marketing_opt_out' => ['boolean'],
             'expected_total_cents' => ['required', 'integer'],
             // O brinde que o resumo mostrava (0 = nenhum); sem ele, nao se confere.
             'expected_gift_variant_id' => ['nullable', 'integer', 'min:0'],
             // A forma de entrega que o cliente viu; sem ela (pagina antiga) e CTT.
             'delivery' => ['nullable', 'in:post,hand'],
             'contact_preference' => ['required_if:delivery,hand', 'nullable', 'in:phone,whatsapp,email'],
+            // A caixa do passo 1 como esta agora; sem ela (pagina antiga), nada estreita.
+            'newsletter' => ['sometimes', 'boolean'],
+            // A caixa "nao quero ofertas" do antigo passo 3 (pagina antiga).
+            'marketing_opt_out' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -136,16 +145,6 @@ class StartCheckoutRequest extends FormRequest
     }
 
     /**
-     * A caixa desmarcada e "nao recusa". Ausente (uma pagina de antes de um
-     * deploy, um pedido feito a mao) e `null`: nao se perguntou, e uma
-     * encomenda assim nunca da oferta.
-     */
-    public function marketingOptOut(): ?bool
-    {
-        return $this->has('marketing_opt_out') ? $this->boolean('marketing_opt_out') : null;
-    }
-
-    /**
      * @return array{line1: string, line2: string|null, postal_code: string, city: string}
      */
     public function address(): array
@@ -170,6 +169,31 @@ class StartCheckoutRequest extends FormRequest
         return $this->delivery() === Order::DELIVERY_HAND && $this->filled('contact_preference')
             ? (string) $this->validated('contact_preference')
             : null;
+    }
+
+    /**
+     * O estado da caixa do passo 1 no "Pagar": null quando o pedido nao o
+     * traz. A recusa de ofertas de uma pagina antiga conta como desmarcada.
+     */
+    public function newsletter(): ?bool
+    {
+        if ($this->refusesOffers()) {
+            return false;
+        }
+
+        return $this->has('newsletter') ? $this->boolean('newsletter') : null;
+    }
+
+    /** O "Pagar" trouxe a caixa do passo 1 desmarcada (so a pagina nova a manda). */
+    public function untickedAtPay(): bool
+    {
+        return $this->has('newsletter') && ! $this->boolean('newsletter');
+    }
+
+    /** A caixa "nao quero ofertas" de uma pagina antiga veio marcada. */
+    public function refusesOffers(): bool
+    {
+        return $this->has('marketing_opt_out') && $this->boolean('marketing_opt_out');
     }
 
     /** O brinde que o cliente viu: null quando o pedido nao o traz. */

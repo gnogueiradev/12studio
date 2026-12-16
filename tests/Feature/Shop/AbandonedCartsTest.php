@@ -514,9 +514,9 @@ class AbandonedCartsTest extends TestCase
     {
         $this->guestCart('com@x.pt');
 
-        $refused = $this->guestCart();
-        app(CartEmail::class)->refuse($refused, 'recusou@x.pt', 'pt');
-        Cart::query()->whereKey($refused->id)->toBase()->update(['email' => 'recusou@x.pt', 'email_at' => $this->now]);
+        // Uma recusa (o `withdrawn` de quem desmarcou a caixa, ou uma antiga da rota b).
+        $refused = $this->guestCart('recusou@x.pt');
+        app(CartEmail::class)->remember($refused, 'recusou@x.pt', false, 'pt');
 
         $none = $this->guestCart();
         Cart::query()->whereKey($none->id)->toBase()->update(['email' => 'sem@x.pt', 'email_at' => $this->now]);
