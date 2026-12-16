@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Customers\CustomerSession;
 use App\Models\User;
+use App\Shop\CartCookie;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -25,6 +26,7 @@ class EndStaleCustomerSession
 
             if ($user instanceof User && ! CustomerSession::isCurrent($request, $user)) {
                 $guard->logout();
+                CartCookie::forget($request);
             }
         }
 

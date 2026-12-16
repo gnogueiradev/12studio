@@ -419,6 +419,7 @@ return [
         'shipping_left' => 'Plus que :amount pour la livraison gratuite',
         'free_shipping' => 'Livraison gratuite',
         'hand_delivery_hint' => 'À Gaia ? La remise en main propre est gratuite — tu la choisis à l’étape suivante.',
+        'shipping_at_checkout' => 'Calculée à la commande',
         'gift' => [
             'title' => 'Votre cadeau',
             'missing' => 'Plus que :amount pour votre cadeau',

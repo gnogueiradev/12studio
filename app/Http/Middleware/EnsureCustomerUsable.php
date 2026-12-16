@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Shop\CartCookie;
 use App\Support\LocalizedUrl;
 use Closure;
 use Illuminate\Http\Request;
@@ -25,6 +26,7 @@ class EnsureCustomerUsable
         if ($user !== null && ($user->isDisabled() || $user->isStaff())) {
             Auth::guard('customer')->logout();
             $request->session()->regenerateToken();
+            CartCookie::forget($request);
 
             return redirect(LocalizedUrl::path('/entrar'));
         }

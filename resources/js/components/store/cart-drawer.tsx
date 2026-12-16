@@ -74,7 +74,7 @@ export function CartDrawer({
                         </div>
 
                         <div className="flex flex-col gap-4 border-t border-border/60 p-6">
-                            <CartTotals cart={cart} />
+                            <CartTotals cart={cart} shippingAtCheckout />
                             <div className="flex flex-col gap-2.5">
                                 <CheckoutReason
                                     cart={cart}

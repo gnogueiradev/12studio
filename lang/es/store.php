@@ -419,6 +419,7 @@ return [
         'shipping_left' => 'Te faltan :amount para el envío gratis',
         'free_shipping' => 'Envío gratis',
         'hand_delivery_hint' => '¿En Gaia? La entrega en mano es gratis — la eliges en el siguiente paso.',
+        'shipping_at_checkout' => 'Se calcula al finalizar',
         'gift' => [
             'title' => 'Tu regalo',
             'missing' => 'Te faltan :amount para tu regalo',

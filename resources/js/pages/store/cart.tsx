@@ -216,7 +216,7 @@ export default function CartPage({
                             {t('cart.summary')}
                         </h2>
                         <PromoCode cart={cart} />
-                        <CartTotals cart={cart} />
+                        <CartTotals cart={cart} shippingAtCheckout />
                         {handDeliveryOn && cart.shippingCents > 0 && (
                             <p className="text-sm text-muted-foreground">
                                 {t('cart.hand_delivery_hint')}

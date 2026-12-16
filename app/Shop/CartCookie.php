@@ -3,8 +3,10 @@
 namespace App\Shop;
 
 use App\Models\Cart;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie as CookieJar;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Cookie;
 
@@ -40,5 +42,44 @@ final class CartCookie
         Inertia::flash('cart', CartPresenter::make($cart));
 
         return back()->withCookie(self::make($request, $cart));
+    }
+
+    /**
+     * A sessao de cliente acabou: o browser larga o carrinho, que fica com a
+     * conta (e com o lembrete dela). O que se mexer depois nasce num carrinho
+     * novo, de visitante; num computador partilhado, quem vem a seguir nao ve
+     * nem mexe no da conta. Sai tambem deste pedido, que ainda pode escrever.
+     */
+    public static function forget(Request $request): void
+    {
+        $name = (string) config('shop.cart.cookie');
+
+        $request->cookies->remove($name);
+        CookieJar::queue(CookieJar::forget($name, '/'));
+    }
+
+    /**
+     * A entrada na conta: sem carrinho com artigos neste browser, volta o
+     * ultimo da conta. Um carrinho de visitante com artigos fica (passa a ser
+     * do cliente na proxima escrita), e um carrinho da equipa nunca tem dono.
+     */
+    public static function restore(Request $request, User $user): void
+    {
+        $current = app(CartService::class)->fromRequest($request);
+
+        if ($current !== null && $current->items()->exists()) {
+            return;
+        }
+
+        $cart = Cart::query()
+            ->where('user_id', $user->id)
+            ->whereHas('items')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($cart !== null) {
+            CookieJar::queue(self::make($request, $cart));
+        }
     }
 }

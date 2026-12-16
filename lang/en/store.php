@@ -419,6 +419,7 @@ return [
         'shipping_left' => ':amount away from free shipping',
         'free_shipping' => 'Free shipping',
         'hand_delivery_hint' => 'In Gaia? Hand delivery is free — you choose it in the next step.',
+        'shipping_at_checkout' => 'Calculated at checkout',
         'gift' => [
             'title' => 'Your free gift',
             'missing' => ':amount more for your free gift',

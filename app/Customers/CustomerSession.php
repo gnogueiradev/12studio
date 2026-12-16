@@ -3,6 +3,7 @@
 namespace App\Customers;
 
 use App\Models\User;
+use App\Shop\CartCookie;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -18,12 +19,16 @@ class CustomerSession
 {
     private const KEY = 'customer_password_mark';
 
-    /** Entra, muda o id da sessao e marca-a com a palavra-passe de agora. */
+    /**
+     * Entra, muda o id da sessao e marca-a com a palavra-passe de agora. Sem
+     * carrinho com artigos neste browser, volta o ultimo da conta.
+     */
     public static function start(Request $request, User $user, bool $remember): void
     {
         Auth::guard('customer')->login($user, $remember);
         $request->session()->regenerate();
         self::mark($request, $user);
+        CartCookie::restore($request, $user);
     }
 
     /** Depois de mudar a palavra-passe nesta sessao: esta continua. */
