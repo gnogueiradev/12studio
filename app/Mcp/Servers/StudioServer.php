@@ -44,6 +44,8 @@ use App\Mcp\Tools\Read\CategoriesListTool;
 use App\Mcp\Tools\Read\ColorsListTool;
 use App\Mcp\Tools\Read\ContactGetTool;
 use App\Mcp\Tools\Read\ContactsListTool;
+use App\Mcp\Tools\Read\ConversationGetTool;
+use App\Mcp\Tools\Read\ConversationsListTool;
 use App\Mcp\Tools\Read\EmailAppearanceGetTool;
 use App\Mcp\Tools\Read\GiftCampaignGetTool;
 use App\Mcp\Tools\Read\GiftCampaignsListTool;
@@ -219,6 +221,9 @@ TXT;
         CampaignGetTool::class,
         GiftCampaignsListTool::class,
         GiftCampaignGetTool::class,
+        // Conversas da montra — leitura
+        ConversationsListTool::class,
+        ConversationGetTool::class,
         // Etsy — leitura
         EtsyStatusTool::class,
         EtsyUserGetTool::class,
