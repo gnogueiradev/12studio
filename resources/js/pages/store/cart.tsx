@@ -209,7 +209,7 @@ export default function CartPage({ cart }: { cart: CartData }) {
                             {t('cart.summary')}
                         </h2>
                         <PromoCode cart={cart} />
-                        <CartTotals cart={cart} />
+                        <CartTotals cart={cart} shippingAtCheckout />
                         <div className="flex flex-col gap-3">
                             <CheckoutButton
                                 cart={cart}

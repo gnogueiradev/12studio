@@ -416,6 +416,7 @@ return [
         'total' => 'Total',
         'shipping_left' => ':amount away from free shipping',
         'free_shipping' => 'Free shipping',
+        'shipping_at_checkout' => 'Calculated at checkout',
         'gift' => [
             'title' => 'Your free gift',
             'missing' => ':amount more for your free gift',

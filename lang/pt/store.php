@@ -423,6 +423,7 @@ return [
         'total' => 'Total',
         'shipping_left' => 'Faltam :amount para portes grátis',
         'free_shipping' => 'Portes grátis',
+        'shipping_at_checkout' => 'Calculados ao finalizar',
         // O brinde de uma campanha (App\Gifts). Genérico: o nome da campanha é interno.
         'gift' => [
             'title' => 'O teu brinde',

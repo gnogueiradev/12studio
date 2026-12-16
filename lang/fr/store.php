@@ -416,6 +416,7 @@ return [
         'total' => 'Total',
         'shipping_left' => 'Plus que :amount pour la livraison gratuite',
         'free_shipping' => 'Livraison gratuite',
+        'shipping_at_checkout' => 'Calculée à la commande',
         'gift' => [
             'title' => 'Votre cadeau',
             'missing' => 'Plus que :amount pour votre cadeau',

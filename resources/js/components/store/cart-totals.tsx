@@ -92,16 +92,25 @@ export function CheckoutReason({
  * As contas do carrinho (painel e página) e o que falta para os portes
  * grátis — a razão para juntar mais uma peça. Anunciadas com calma a quem usa
  * leitor de ecrã: mudar uma quantidade lê o total novo.
+ *
+ * Com `shippingAtCheckout` (carrinho e painel) os portes ainda não têm valor:
+ * dependem da morada e da entrega, que só se escolhem ao finalizar. A linha
+ * diz isso e o total fica sem eles. O finalizar mostra o valor a sério.
  */
 export function CartTotals({
     cart,
+    shippingAtCheckout = false,
     className,
 }: {
     cart: CartData;
+    shippingAtCheckout?: boolean;
     className?: string;
 }) {
     const t = useT();
     const price = usePrice();
+    const total = shippingAtCheckout
+        ? cart.totalCents - cart.shippingCents
+        : cart.totalCents;
 
     // Os portes são grátis quando o subtotal (antes do desconto) chega ao
     // limite: o limite é o subtotal mais o que falta.
@@ -169,17 +178,21 @@ export function CartTotals({
                 )}
 
                 <dt className="text-muted-foreground">{t('cart.shipping')}</dt>
-                <dd className="text-right">
-                    {cart.shippingCents > 0
-                        ? price(cart.shippingCents)
-                        : t('cart.free')}
-                </dd>
+                {cart.shippingCents === 0 ? (
+                    <dd className="text-right">{t('cart.free')}</dd>
+                ) : shippingAtCheckout ? (
+                    <dd className="text-right text-muted-foreground">
+                        {t('cart.shipping_at_checkout')}
+                    </dd>
+                ) : (
+                    <dd className="text-right">{price(cart.shippingCents)}</dd>
+                )}
 
                 <dt className="border-t border-border pt-3 text-base font-semibold">
                     {t('cart.total')}
                 </dt>
                 <dd className="border-t border-border pt-3 text-right text-base font-semibold">
-                    {price(cart.totalCents)}
+                    {price(total)}
                 </dd>
             </dl>
         </div>
