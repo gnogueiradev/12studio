@@ -12,6 +12,7 @@ use App\Mail\BackInStockMail;
 use App\Mail\BrowseAbandonmentMail;
 use App\Mail\CareTipsMail;
 use App\Mail\FirstOrderAnniversaryMail;
+use App\Mail\InvoiceAvailableMail;
 use App\Mail\MultibancoExpiringMail;
 use App\Mail\NewsletterConfirmationMail;
 use App\Mail\NewsletterInviteMail;
@@ -57,7 +58,7 @@ use InvalidArgumentException;
  * (`@phpstan-import-type`) em vez de copiar a lista: com duas copias, um
  * Mailable novo no catalogo entrava so numa e o PHPStan partia na outra.
  *
- * @phpstan-type PreviewMail AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|BrowseAbandonmentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail|FirstOrderAnniversaryMail
+ * @phpstan-type PreviewMail AbandonedCartMail|AbandonedPaymentMail|BackInStockMail|BrowseAbandonmentMail|CareTipsMail|ReviewRequestMail|MultibancoExpiringMail|OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|InvoiceAvailableMail|OrderInProductionMail|OrderCancelledMail|OrderRefundedMail|RepeatOfferMail|RepeatOfferReminderMail|WelcomePromoCodeMail|NewsletterConfirmationMail|NewsletterInviteMail|NewsletterWelcomeMail|WinBackMail|FirstOrderAnniversaryMail
  * @phpstan-type PreviewResult array{mail: PreviewMail, sample: bool}
  */
 class TemplatePreview
@@ -136,6 +137,12 @@ class TemplatePreview
                     'tracking_number' => 'RR123456789PT',
                     'tracking_url' => $shop,
                 ]),
+            ),
+            // O link do PDF e inerte (`inertLinks`): nunca o token de alguem.
+            'invoice_available' => $this->orderMail(
+                $email,
+                fn (Order $order): InvoiceAvailableMail => new InvoiceAvailableMail($order),
+                $this->sampleOrder(['invoice_number' => 'FR 2026/42', 'invoiced_at' => now()]),
             ),
             'order_in_production' => $this->orderMail(
                 $email,
@@ -224,7 +231,7 @@ class TemplatePreview
     }
 
     /**
-     * @template TMail of OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|OrderInProductionMail|CareTipsMail|ReviewRequestMail
+     * @template TMail of OrderConfirmationMail|OrderPaymentReceivedMail|OrderShippedMail|InvoiceAvailableMail|OrderInProductionMail|CareTipsMail|ReviewRequestMail
      *
      * @param  callable(Order): TMail  $make
      * @return array{0: TMail, 1: bool}

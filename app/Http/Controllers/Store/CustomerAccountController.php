@@ -114,6 +114,8 @@ class CustomerAccountController extends Controller
                 'totalCents' => $order->total_cents,
                 'canReorder' => $order->items->contains(fn (OrderItem $item): bool => $item->variant_id !== null),
                 'reviewUrl' => VerifiedReviews::link($order, app()->getLocale()),
+                // O PDF da fatura, quando o backoffice o carregou.
+                'invoiceUrl' => $order->invoiceDownloadUrl(),
             ],
         ])->withViewData(['seo' => Seo::make(path: '/conta', title: trans('store.account.title'), index: false)])
             ->toResponse($request));

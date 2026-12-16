@@ -20,6 +20,7 @@ use Symfony\Component\Mime\Email;
  *   `ofertas/sair`, com ou sem o prefixo `/{xx}` da lingua), nem no corpo nem
  *   no `List-Unsubscribe` (os cabecalhos nao se tocam);
  * - o proprio `/e/`;
+ * - o PDF da fatura (`fatura/{id}/{assinatura}`), um link com segredo;
  * - as imagens e os outros atributos que nao sao `href`.
  *
  * Os links vem dos `href` do HTML, com as entidades descodificadas: o URL
@@ -33,7 +34,7 @@ final class TrackedLinks
     private const FAMILIES = [EmailFamily::MARKETING, EmailFamily::CUSTOMER, EmailFamily::REMINDER];
 
     /** O caminho (ja sem o do APP_URL) dos links que nunca mudam. */
-    private const KEPT_PATHS = '#^(?:/[a-z]{2})?/(?:newsletter/sair|email/preferencias|ofertas/sair|lembretes/sair|avaliar-compra|e)(?:/|$)#i';
+    private const KEPT_PATHS = '#^(?:/[a-z]{2})?/(?:newsletter/sair|email/preferencias|ofertas/sair|lembretes/sair|avaliar-compra|fatura/[0-9]+|e)(?:/|$)#i';
 
     /** O valor de cada `href`, entre aspas. */
     private const HREF = '/\bhref\s*=\s*(["\'])(.*?)\1/is';

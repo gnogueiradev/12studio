@@ -202,6 +202,24 @@ class TrackedLinksTest extends TestCase
         $this->assertSame('List-Unsubscribe=One-Click', $headers->get('List-Unsubscribe-Post')?->getBodyAsString());
     }
 
+    public function test_the_invoice_download_link_is_never_rewritten(): void
+    {
+        $this->tracking()->enable();
+        $row = $this->marketingRow();
+        $home = self::SHOP.'/';
+        // O link assinado do PDF da fatura: nunca vai para `email_links`.
+        $invoice = self::SHOP.'/fatura/42/'.str_repeat('ab', 32);
+
+        $this->deliver($row, $this->mail(
+            "<p><a href=\"{$home}\">Loja</a> <a href=\"{$invoice}\">Fatura</a></p>",
+            "Loja: {$home}\nFatura: {$invoice}\n",
+        ));
+
+        $this->assertStringContainsString("href=\"{$invoice}\"", $this->html());
+        $this->assertStringContainsString($invoice."\n", $this->text());
+        $this->assertSame([$home], EmailLink::query()->pluck('url')->all());
+    }
+
     public function test_external_and_mailto_links_are_kept(): void
     {
         $this->tracking()->enable();

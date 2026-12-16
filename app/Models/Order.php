@@ -64,6 +64,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $invoice_number
  * @property string|null $invoice_url
  * @property Carbon|null $invoiced_at
+ * @property string|null $invoice_path O PDF da fatura no disco privado `local`; nunca sai para o cliente
+ * @property Carbon|null $invoice_emailed_at Quando o link da fatura seguiu por email
  * @property int|null $attribution_link_id
  * @property string|null $attribution_source_type
  * @property int|null $attribution_source_id
@@ -80,13 +82,13 @@ use Illuminate\Support\Carbon;
     'shipping_method_name', 'tracking_number', 'tracking_url', 'paid_at',
     'shipped_at', 'delivered_at', 'cancelled_at', 'admin_note', 'stock_issue',
     'guest_access_token', 'invoice_provider', 'invoice_external_id',
-    'invoice_number', 'invoice_url', 'invoiced_at',
+    'invoice_number', 'invoice_url', 'invoiced_at', 'invoice_path', 'invoice_emailed_at',
     'attribution_link_id', 'attribution_source_type', 'attribution_source_id',
     'promised_ship_on', 'shipping_cost_cents', 'payment_fee_cents', 'other_cost_cents',
     'locale', 'delivery_method', 'contact_preference',
     'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'referrer_host',
 ])]
-#[Hidden(['guest_access_token'])]
+#[Hidden(['guest_access_token', 'invoice_path'])]
 class Order extends Model
 {
     /** @use HasFactory<OrderFactory> */
@@ -105,6 +107,36 @@ class Order extends Model
     public function isHandDelivery(): bool
     {
         return $this->delivery_method === self::DELIVERY_HAND;
+    }
+
+    /**
+     * O link do PDF da fatura (`/fatura/{id}/{assinatura}`), null sem PDF.
+     * Nunca o guest_access_token: esse e o do /pagar, que anda por DMs, e a
+     * fatura tem nome, NIF e morada. A assinatura leva o caminho do PDF, por
+     * isso o link morre quando o PDF e substituido ou removido.
+     */
+    public function invoiceDownloadUrl(): ?string
+    {
+        return $this->invoice_path === null
+            ? null
+            : route('invoice.download', ['order' => $this->id, 'signature' => $this->invoiceSignature()]);
+    }
+
+    /** Confere a assinatura do link da fatura (tempo constante). */
+    public function hasInvoiceSignature(string $signature): bool
+    {
+        return $this->invoice_path !== null && hash_equals($this->invoiceSignature(), $signature);
+    }
+
+    /** O email da fatura: com email e fora da Etsy (quem fala com o comprador e ela). */
+    public function canReceiveInvoiceEmail(): bool
+    {
+        return filled($this->email) && $this->sales_channel !== 'etsy';
+    }
+
+    private function invoiceSignature(): string
+    {
+        return hash_hmac('sha256', 'invoice:'.$this->id.':'.$this->invoice_path, (string) config('app.key'));
     }
 
     public function tagScope(): string
@@ -175,6 +207,7 @@ class Order extends Model
             'stock_issue' => 'boolean',
             'mail_muted' => 'boolean',
             'invoiced_at' => 'datetime',
+            'invoice_emailed_at' => 'datetime',
             'attribution_link_id' => 'integer',
             'attribution_source_id' => 'integer',
         ];

@@ -14,6 +14,7 @@ use App\Models\PromoCodeRedemption;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class AnonymizeOldOrdersCommandTest extends TestCase
@@ -130,6 +131,31 @@ class AnonymizeOldOrdersCommandTest extends TestCase
         $this->assertSame('Ana Silva', $recent->fresh()?->customer_name);
         $this->assertSame('Sou a Ana.', EtsyReceipt::query()->where('order_id', $recent->id)->sole()->buyer_message);
         $this->assertSame('ana@example.test', PromoCodeRedemption::query()->where('order_id', $recent->id)->sole()->email);
+    }
+
+    public function test_the_invoice_pdf_leaves_with_the_customer(): void
+    {
+        Storage::fake('local');
+        $old = $this->orderTouchedAt('2026-05-01 10:00');
+        $recent = $this->orderTouchedAt('2027-03-01 10:00');
+        foreach ([$old, $recent] as $order) {
+            $path = 'invoices/'.$order->id.'/'.str_repeat('a', 40).'.pdf';
+            Storage::disk('local')->put($path, '%PDF-1.4');
+            // O updated_at fica o da encomenda: e por ele que o prazo conta.
+            Order::query()->whereKey($order->id)->update(['invoice_path' => $path, 'invoice_emailed_at' => $order->updated_at, 'updated_at' => $order->updated_at]);
+        }
+
+        $this->travelTo(Carbon::parse('2037-01-01 04:55'));
+        $this->artisan('orders:anonymize')->assertExitCode(0);
+
+        $fresh = $old->fresh();
+        $this->assertNull($fresh?->invoice_path);
+        $this->assertNull($fresh?->invoice_emailed_at);
+        Storage::disk('local')->assertMissing('invoices/'.$old->id.'/'.str_repeat('a', 40).'.pdf');
+
+        // A de 2027 fica com a fatura.
+        $this->assertNotNull($recent->fresh()?->invoice_path);
+        Storage::disk('local')->assertExists('invoices/'.$recent->id.'/'.str_repeat('a', 40).'.pdf');
     }
 
     public function test_an_order_is_only_anonymized_once(): void

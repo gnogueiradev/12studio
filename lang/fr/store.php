@@ -693,6 +693,7 @@ return [
         'offers_on' => 'Vous recevrez de nouveau des offres.',
         'offers_off' => 'Vous ne recevrez plus d’offres.',
         'reorder' => 'Racheter',
+        'download_invoice' => 'Télécharger la facture',
         'reorder_skipped' => 'Ces articles ne sont plus disponibles et ont été laissés de côté : :names.',
         'reorder_nothing' => 'Aucun de ces articles ne peut être acheté pour le moment.',
     ],

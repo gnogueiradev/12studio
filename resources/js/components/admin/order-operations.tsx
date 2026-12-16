@@ -1,11 +1,15 @@
-import { useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
+import { useRef, useState } from 'react';
+import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import { Panel } from '@/components/admin/panel';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { centsToInput, formatCentsIn, inputToCents } from '@/lib/money';
 import { dadosFaturacao, faturacao, operacao } from '@/routes/admin/encomendas';
+import faturaPdf from '@/routes/admin/encomendas/fatura-pdf';
 
 const deadlineLabels: Record<string, string> = {
     none: 'Sem prazo',
@@ -35,6 +39,12 @@ export type OrderOperationsData = {
         externalId: string | null;
         url: string | null;
         date: string | null;
+        /** Há um PDF carregado (o caminho nunca vem). */
+        hasPdf: boolean;
+        /** DD/MM/AAAA em que o link seguiu por email. */
+        emailedAt: string | null;
+        /** Tem email e não é da Etsy. */
+        canNotify: boolean;
     };
 };
 
@@ -167,6 +177,11 @@ export function OrderOperations({
     );
 }
 
+const OTHER_PROVIDER_FIELDS = [
+    ['invoice_external_id', 'Referência externa', 100],
+    ['invoice_url', 'Link da fatura (HTTPS)', 255],
+] as const;
+
 function BillingPanel({
     id,
     billing,
@@ -174,64 +189,205 @@ function BillingPanel({
     id: number;
     billing: OrderOperationsData['billing'];
 }) {
-    const form = useForm({
-        invoice_provider: billing.provider ?? '',
+    const fileInput = useRef<HTMLInputElement>(null);
+    const form = useForm<{
+        invoice_provider: string;
+        invoice_number: string;
+        invoice_external_id: string;
+        invoice_url: string;
+        invoiced_on: string;
+        invoice_pdf: File | null;
+        notify_customer: boolean;
+    }>({
+        // As faturas emitem-se no Portal das Finanças: vem preenchido.
+        invoice_provider: billing.provider || 'Portal das Finanças',
         invoice_number: billing.number ?? '',
         invoice_external_id: billing.externalId ?? '',
         invoice_url: billing.url ?? '',
         invoiced_on: billing.date ?? '',
+        invoice_pdf: null,
+        notify_customer: false,
     });
-    const fields = [
-        ['invoice_provider', 'Fornecedor', 30],
-        ['invoice_number', 'Número do documento', 60],
-        ['invoice_external_id', 'Referência externa', 100],
-        ['invoice_url', 'Link da fatura (HTTPS)', 255],
-    ] as const;
+    const hasPdf = billing.hasPdf || form.data.invoice_pdf !== null;
+    const [confirmingRemoval, setConfirmingRemoval] = useState(false);
+    const [removing, setRemoving] = useState(false);
 
     return (
         <Panel
             title="Faturação"
-            description="Exporta os dados da encomenda ou regista uma fatura emitida no teu fornecedor."
+            description="Exporta os dados da encomenda ou regista a fatura emitida, com o PDF para o cliente descarregar."
         >
             {billing.available || billing.number ? (
                 <form
                     className="grid gap-3"
                     onSubmit={(event) => {
                         event.preventDefault();
-                        form.patch(faturacao(id).url, { preserveScroll: true });
+                        // Multipart só vai num POST: o Laravel lê o `_method`.
+                        form.transform((values) => ({
+                            ...values,
+                            _method: 'patch',
+                        }));
+                        form.post(faturacao(id).url, {
+                            forceFormData: true,
+                            preserveScroll: true,
+                            onSuccess: () => {
+                                form.setData((values) => ({
+                                    ...values,
+                                    invoice_pdf: null,
+                                    notify_customer: false,
+                                }));
+
+                                if (fileInput.current) {
+                                    fileInput.current.value = '';
+                                }
+                            },
+                        });
                     }}
                 >
                     <div className="grid gap-2 sm:grid-cols-2">
-                        {fields.map(([key, name, maxLength], i) => (
-                            <div className="grid gap-1" key={key}>
-                                <Label htmlFor={key}>{name}</Label>
-                                <Input
-                                    id={key}
-                                    type={
-                                        key === 'invoice_url' ? 'url' : 'text'
-                                    }
-                                    maxLength={maxLength}
-                                    value={form.data[key]}
-                                    required={i < 2}
-                                    onChange={(event) =>
-                                        form.setData(key, event.target.value)
-                                    }
-                                />
-                            </div>
-                        ))}
+                        <div className="grid gap-1">
+                            <Label htmlFor="invoice_provider">Fornecedor</Label>
+                            <Input
+                                id="invoice_provider"
+                                maxLength={30}
+                                value={form.data.invoice_provider}
+                                required
+                                onChange={(event) =>
+                                    form.setData(
+                                        'invoice_provider',
+                                        event.target.value,
+                                    )
+                                }
+                            />
+                        </div>
+                        <div className="grid gap-1">
+                            <Label htmlFor="invoice_number">
+                                Número do documento
+                            </Label>
+                            <Input
+                                id="invoice_number"
+                                maxLength={60}
+                                value={form.data.invoice_number}
+                                required
+                                onChange={(event) =>
+                                    form.setData(
+                                        'invoice_number',
+                                        event.target.value,
+                                    )
+                                }
+                            />
+                        </div>
+                        <div className="grid gap-1">
+                            <Label htmlFor="invoiced_on">Data da fatura</Label>
+                            <Input
+                                id="invoiced_on"
+                                type="date"
+                                value={form.data.invoiced_on}
+                                required
+                                onChange={(event) =>
+                                    form.setData(
+                                        'invoiced_on',
+                                        event.target.value,
+                                    )
+                                }
+                            />
+                        </div>
+                        <div className="grid gap-1">
+                            <Label htmlFor="invoice_pdf">PDF da fatura</Label>
+                            <Input
+                                id="invoice_pdf"
+                                ref={fileInput}
+                                type="file"
+                                accept="application/pdf"
+                                onChange={(event) => {
+                                    const file =
+                                        event.target.files?.[0] ?? null;
+                                    form.setData((values) => ({
+                                        ...values,
+                                        invoice_pdf: file,
+                                        // Marcada à primeira fatura enviada.
+                                        notify_customer:
+                                            file !== null &&
+                                            billing.emailedAt === null,
+                                    }));
+                                }}
+                            />
+                        </div>
                     </div>
-                    <div className="grid max-w-60 gap-1">
-                        <Label htmlFor="invoiced_on">Data da fatura</Label>
-                        <Input
-                            id="invoiced_on"
-                            type="date"
-                            value={form.data.invoiced_on}
-                            required
-                            onChange={(event) =>
-                                form.setData('invoiced_on', event.target.value)
-                            }
-                        />
-                    </div>
+                    {billing.hasPdf && (
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <Button asChild size="sm" variant="outline">
+                                <a
+                                    href={faturaPdf.show(id).url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    Ver PDF
+                                </a>
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setConfirmingRemoval(true)}
+                            >
+                                Remover PDF
+                            </Button>
+                            {billing.emailedAt && (
+                                <span className="text-muted-foreground">
+                                    Email da fatura pedido em{' '}
+                                    {billing.emailedAt}
+                                </span>
+                            )}
+                        </div>
+                    )}
+                    {billing.canNotify && hasPdf && (
+                        <Label className="flex items-center gap-2 font-normal">
+                            <Checkbox
+                                checked={form.data.notify_customer}
+                                onCheckedChange={(checked) =>
+                                    form.setData(
+                                        'notify_customer',
+                                        checked === true,
+                                    )
+                                }
+                            />
+                            Enviar o link ao cliente por email
+                        </Label>
+                    )}
+                    <details
+                        className="text-sm"
+                        open={Boolean(billing.externalId || billing.url)}
+                    >
+                        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                            Outro programa de faturação
+                        </summary>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                            {OTHER_PROVIDER_FIELDS.map(
+                                ([key, name, maxLength]) => (
+                                    <div className="grid gap-1" key={key}>
+                                        <Label htmlFor={key}>{name}</Label>
+                                        <Input
+                                            id={key}
+                                            type={
+                                                key === 'invoice_url'
+                                                    ? 'url'
+                                                    : 'text'
+                                            }
+                                            maxLength={maxLength}
+                                            value={form.data[key]}
+                                            onChange={(event) =>
+                                                form.setData(
+                                                    key,
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                ),
+                            )}
+                        </div>
+                    </details>
                     <InputError message={Object.values(form.errors)[0]} />
                     <div className="flex flex-wrap gap-2">
                         <Button
@@ -239,7 +395,7 @@ function BillingPanel({
                             className="rounded-full"
                             disabled={form.processing}
                         >
-                            Guardar referência
+                            Guardar fatura
                         </Button>
                         {billing.available && (
                             <Button asChild variant="outline">
@@ -266,6 +422,25 @@ function BillingPanel({
                     Disponível após o registo do pagamento.
                 </p>
             )}
+            <ConfirmDialog
+                open={confirmingRemoval}
+                onOpenChange={setConfirmingRemoval}
+                title="Remover o PDF da fatura"
+                description="O link que o cliente tem deixa de funcionar. A referência da fatura fica guardada."
+                confirmLabel="Remover PDF"
+                destructive
+                processing={removing}
+                onConfirm={() =>
+                    router.delete(faturaPdf.destroy(id).url, {
+                        preserveScroll: true,
+                        onStart: () => setRemoving(true),
+                        onFinish: () => {
+                            setRemoving(false);
+                            setConfirmingRemoval(false);
+                        },
+                    })
+                }
+            />
         </Panel>
     );
 }

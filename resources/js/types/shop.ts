@@ -216,4 +216,6 @@ export type AccountOrder = {
     totalCents: number;
     canReorder: boolean;
     reviewUrl: string | null;
+    /** O link assinado do PDF da fatura, quando já foi carregado. */
+    invoiceUrl: string | null;
 };

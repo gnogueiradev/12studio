@@ -248,6 +248,10 @@ class OrderController extends Controller
                     'externalId' => $order->invoice_external_id,
                     'url' => $order->invoice_url,
                     'date' => $order->invoiced_at?->format('Y-m-d'),
+                    // O caminho do PDF nunca sai: so se ha um.
+                    'hasPdf' => $order->invoice_path !== null,
+                    'emailedAt' => $order->invoice_emailed_at?->toImmutable()->setTimezone((string) config('email.timezone'))->format('d/m/Y'),
+                    'canNotify' => $order->canReceiveInvoiceEmail(),
                 ],
             ],
             'approvedQuote' => $quote === null ? null : [

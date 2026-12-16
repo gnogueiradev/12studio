@@ -702,6 +702,7 @@ return [
         'offers_on' => 'Vais voltar a receber ofertas.',
         'offers_off' => 'Não vais receber mais ofertas.',
         'reorder' => 'Comprar outra vez',
+        'download_invoice' => 'Descarregar fatura',
         'reorder_skipped' => 'Já não se podem comprar e ficaram de fora: :names.',
         'reorder_nothing' => 'Nenhuma destas peças se pode comprar agora.',
     ],

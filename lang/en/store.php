@@ -693,6 +693,7 @@ return [
         'offers_on' => 'You will receive offers again.',
         'offers_off' => 'You will not receive any more offers.',
         'reorder' => 'Buy again',
+        'download_invoice' => 'Download invoice',
         'reorder_skipped' => 'These can no longer be bought and were left out: :names.',
         'reorder_nothing' => 'None of these items can be bought right now.',
     ],

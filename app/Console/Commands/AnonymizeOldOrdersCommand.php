@@ -12,6 +12,8 @@ use App\Models\PromoCodeRedemption;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Tira os dados pessoais das encomendas que ja passaram o prazo fiscal. A lei
@@ -55,7 +57,10 @@ class AnonymizeOldOrdersCommand extends Command
             ->select('id')
             ->chunkById(200, function (Collection $orders) use (&$count): void {
                 $ids = $orders->modelKeys();
+                // Os PDFs das faturas: lidos antes, apagados so depois do commit.
+                $pdfs = Order::query()->whereKey($ids)->whereNotNull('invoice_path')->pluck('invoice_path', 'id')->all();
                 DB::transaction(fn () => $this->anonymize($ids));
+                $this->deletePdfs($pdfs);
                 $count += count($ids);
             });
 
@@ -81,6 +86,8 @@ class AnonymizeOldOrdersCommand extends Command
             'tracking_number' => null,
             'tracking_url' => null,
             'admin_note' => null,
+            'invoice_path' => null,
+            'invoice_emailed_at' => null,
         ]);
 
         $items = OrderItem::query()->whereIn('order_id', $ids);
@@ -101,5 +108,20 @@ class AnonymizeOldOrdersCommand extends Command
         // O checkout da encomenda guarda a copia dos dados de quem comprou, e
         // com encomenda nunca sai pelo prune.
         Checkout::query()->whereIn('order_id', $ids)->toBase()->update(['customer' => null, 'shipping_address' => null]);
+    }
+
+    /**
+     * O PDF da fatura tem nome, NIF e morada: sai do disco privado com o
+     * resto. Um que nao saia fica no log, so com o id da encomenda.
+     *
+     * @param  array<int|string, mixed>  $paths  id da encomenda => caminho
+     */
+    private function deletePdfs(array $paths): void
+    {
+        foreach ($paths as $orderId => $path) {
+            if (is_string($path) && ! Storage::disk('local')->delete($path)) {
+                Log::warning('O PDF da fatura nao saiu do disco.', ['order_id' => $orderId]);
+            }
+        }
     }
 }

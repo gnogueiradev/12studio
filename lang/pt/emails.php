@@ -84,6 +84,10 @@ return [
             'tracking_number' => 'Número de seguimento: **:number**',
             'track' => 'Seguir a encomenda',
         ],
+        'invoice_available' => [
+            'title' => 'A tua fatura está pronta',
+            'button' => 'Descarregar fatura',
+        ],
         'shipping_switch' => [
             'subject' => 'Encomenda :number: recebê-la pelos CTT',
             'title' => 'Recebe a tua encomenda pelos CTT',

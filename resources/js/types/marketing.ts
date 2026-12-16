@@ -53,6 +53,7 @@ export const EMAIL_KINDS = [
     { value: 'order_confirmation', label: 'Confirmação de encomenda' },
     { value: 'order_payment_received', label: 'Pagamento recebido' },
     { value: 'order_shipped', label: 'Encomenda enviada' },
+    { value: 'invoice_available', label: 'Fatura disponível' },
     { value: 'newsletter', label: 'Newsletter' },
     // As campanhas dos outros tipos (`CampaignType::kind`).
     { value: 'campaign_launch', label: 'Campanha: lançamento' },
