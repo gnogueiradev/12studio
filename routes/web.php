@@ -39,11 +39,12 @@ Route::post('pagar/{token}', [PaymentLinkController::class, 'pay'])
     ->middleware('throttle:payment-link')
     ->name('payment-link.pay');
 
-// O PDF da fatura (ver InvoiceDownloadController): o mesmo token do /pagar.
-// Vai no email "Fatura disponivel", na conta e na pagina da compra; serve
-// mesmo com a montra fechada.
-Route::get('fatura/{token}', InvoiceDownloadController::class)
-    ->where('token', '[A-Za-z0-9]{64}')
+// O PDF da fatura (ver InvoiceDownloadController): o id e uma assinatura
+// HMAC, nunca o token do /pagar. Vai no email "Fatura disponivel" e na conta;
+// serve mesmo com a montra fechada.
+Route::get('fatura/{order}/{signature}', InvoiceDownloadController::class)
+    ->where('order', '[0-9]{1,18}')
+    ->where('signature', '[a-f0-9]{64}')
     ->middleware('throttle:30,1')
     ->name('invoice.download');
 

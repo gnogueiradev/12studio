@@ -1,5 +1,6 @@
 import { router, useForm } from '@inertiajs/react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
+import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import { Panel } from '@/components/admin/panel';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -208,6 +209,8 @@ function BillingPanel({
         notify_customer: false,
     });
     const hasPdf = billing.hasPdf || form.data.invoice_pdf !== null;
+    const [confirmingRemoval, setConfirmingRemoval] = useState(false);
+    const [removing, setRemoving] = useState(false);
 
     return (
         <Panel
@@ -326,26 +329,14 @@ function BillingPanel({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                onClick={() => {
-                                    if (
-                                        confirm(
-                                            'Remover o PDF da fatura? O cliente deixa de o conseguir descarregar.',
-                                        )
-                                    ) {
-                                        router.delete(
-                                            faturaPdf.destroy(id).url,
-                                            {
-                                                preserveScroll: true,
-                                            },
-                                        );
-                                    }
-                                }}
+                                onClick={() => setConfirmingRemoval(true)}
                             >
                                 Remover PDF
                             </Button>
                             {billing.emailedAt && (
                                 <span className="text-muted-foreground">
-                                    Enviada ao cliente em {billing.emailedAt}
+                                    Email da fatura pedido em{' '}
+                                    {billing.emailedAt}
                                 </span>
                             )}
                         </div>
@@ -431,6 +422,25 @@ function BillingPanel({
                     Disponível após o registo do pagamento.
                 </p>
             )}
+            <ConfirmDialog
+                open={confirmingRemoval}
+                onOpenChange={setConfirmingRemoval}
+                title="Remover o PDF da fatura"
+                description="O link que o cliente tem deixa de funcionar. A referência da fatura fica guardada."
+                confirmLabel="Remover PDF"
+                destructive
+                processing={removing}
+                onConfirm={() =>
+                    router.delete(faturaPdf.destroy(id).url, {
+                        preserveScroll: true,
+                        onStart: () => setRemoving(true),
+                        onFinish: () => {
+                            setRemoving(false);
+                            setConfirmingRemoval(false);
+                        },
+                    })
+                }
+            />
         </Panel>
     );
 }

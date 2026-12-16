@@ -9,15 +9,18 @@ use App\Mail\Concerns\UsesEmailTemplate;
 use App\Models\Order;
 use App\Services\BrandSettings;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Mail\Factory as MailFactory;
+use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\SentMessage;
 use Illuminate\Queue\SerializesModels;
 
 /**
  * "A fatura esta pronta": o link para descarregar o PDF carregado no
- * backoffice. O link leva o guest_access_token (um segredo) e vai direto,
+ * backoffice. O link e assinado (`Order::invoiceDownloadUrl`) e vai direto,
  * nunca pelo seguimento de cliques; na pre-visualizacao e so a loja.
  */
 class InvoiceAvailableMail extends Mailable implements ShouldQueue
@@ -60,9 +63,32 @@ class InvoiceAvailableMail extends Mailable implements ShouldQueue
                 // Uma introducao sem o numero (ou apagada) nao o tira do email.
                 'showOrderNumber' => ! str_contains($prose['intro']->plain, $this->order->order_number),
                 // Na pre-visualizacao nem se monta o URL verdadeiro.
-                'downloadUrl' => $this->inertLinks ? $this->link('') : route('invoice.download', $this->order->guest_access_token),
+                'downloadUrl' => $this->inertLinks ? $this->link('') : (string) $this->order->invoiceDownloadUrl(),
             ],
         );
+    }
+
+    /**
+     * Na hora de sair (o worker, depois da fila): sem PDF nao ha email, e com
+     * um PDF trocado entretanto o link e o de agora. O Laravel nao tem
+     * `shouldSend` nos Mailables; a pre-visualizacao e o teste do backoffice
+     * (`inertLinks`) saem sempre.
+     *
+     * @param  MailFactory|Mailer  $mailer
+     */
+    public function send($mailer): ?SentMessage
+    {
+        if (! $this->inertLinks) {
+            $order = $this->order->fresh();
+
+            if ($order?->invoice_path === null) {
+                return null;
+            }
+
+            $this->order = $order;
+        }
+
+        return parent::send($mailer);
     }
 
     protected function templateKey(): string

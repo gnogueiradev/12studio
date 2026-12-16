@@ -109,6 +109,36 @@ class Order extends Model
         return $this->delivery_method === self::DELIVERY_HAND;
     }
 
+    /**
+     * O link do PDF da fatura (`/fatura/{id}/{assinatura}`), null sem PDF.
+     * Nunca o guest_access_token: esse e o do /pagar, que anda por DMs, e a
+     * fatura tem nome, NIF e morada. A assinatura leva o caminho do PDF, por
+     * isso o link morre quando o PDF e substituido ou removido.
+     */
+    public function invoiceDownloadUrl(): ?string
+    {
+        return $this->invoice_path === null
+            ? null
+            : route('invoice.download', ['order' => $this->id, 'signature' => $this->invoiceSignature()]);
+    }
+
+    /** Confere a assinatura do link da fatura (tempo constante). */
+    public function hasInvoiceSignature(string $signature): bool
+    {
+        return $this->invoice_path !== null && hash_equals($this->invoiceSignature(), $signature);
+    }
+
+    /** O email da fatura: com email e fora da Etsy (quem fala com o comprador e ela). */
+    public function canReceiveInvoiceEmail(): bool
+    {
+        return filled($this->email) && $this->sales_channel !== 'etsy';
+    }
+
+    private function invoiceSignature(): string
+    {
+        return hash_hmac('sha256', 'invoice:'.$this->id.':'.$this->invoice_path, (string) config('app.key'));
+    }
+
     public function tagScope(): string
     {
         return Tag::SCOPE_ORDER;

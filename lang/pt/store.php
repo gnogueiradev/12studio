@@ -610,7 +610,6 @@ return [
         'save_account_text' => 'Recebes um link no email da compra para escolheres a tua palavra-passe. Na conta vês as tuas encomendas e podes guardar a morada para a próxima.',
         'save_account_button' => 'Enviar-me o link',
         'save_account_sent' => 'Enviámos um link para o email da compra.',
-        'download_invoice' => 'Descarregar fatura',
     ],
     'account' => [
         'login_title' => 'Entrar na tua conta',

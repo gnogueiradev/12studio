@@ -74,10 +74,6 @@ class PurchaseController extends Controller
                 'contactPreference' => $hand ? $this->contactPreference($checkout) : null,
                 'multibanco' => $this->multibanco($checkout, $state),
                 'canJoinNewsletter' => $this->canJoinNewsletter($checkout),
-                // O PDF da fatura, quando o backoffice o carregou.
-                'invoiceUrl' => $checkout->order !== null && $checkout->order->invoice_path !== null
-                    ? route('invoice.download', $checkout->order->guest_access_token)
-                    : null,
             ],
         ])->withViewData(['seo' => Seo::make(
             path: '/compra/'.$token,

@@ -100,7 +100,7 @@ class OrderOperationsController extends Controller
             });
         } catch (Throwable $exception) {
             if ($newPath !== null) {
-                Storage::disk('local')->delete($newPath);
+                $this->deletePdf($order, $newPath);
             }
 
             throw $exception;
@@ -108,14 +108,19 @@ class OrderOperationsController extends Controller
 
         // O antigo so se apaga depois do commit: ate la a encomenda aponta-lhe.
         if ($oldPath !== null && $oldPath !== $newPath) {
-            Storage::disk('local')->delete($oldPath);
+            $this->deletePdf($order, $oldPath);
         }
 
         Log::info('Referência de faturação guardada.', ['order_id' => $order->id, 'user_id' => $request->user()?->getKey(), 'pdf' => $newPath !== null]);
 
         $order->refresh();
-        $emailed = $request->boolean('notify_customer') && $this->emailInvoice($order);
-        $this->toast($emailed ? 'Fatura guardada e enviada ao cliente.' : 'Referência da fatura guardada.');
+        $emailed = $request->boolean('notify_customer') ? $this->emailInvoice($order) : null;
+
+        match ($emailed) {
+            true => $this->toast('Fatura guardada e enviada ao cliente.'),
+            false => $this->toast('Fatura guardada, mas o email não seguiu — tenta outra vez.', 'error'),
+            null => $this->toast('Referência da fatura guardada.'),
+        };
 
         return back();
     }
@@ -140,15 +145,19 @@ class OrderOperationsController extends Controller
         $path = DB::transaction(function () use ($order): ?string {
             $order = Order::query()->lockForUpdate()->findOrFail($order->id);
             $path = $order->invoice_path;
-            $order->update(['invoice_path' => null]);
+            // Sem PDF, o envio volta a ser sugerido para a fatura seguinte.
+            $order->update(['invoice_path' => null, 'invoice_emailed_at' => null]);
 
             return $path;
         });
 
-        if ($path !== null) {
-            Storage::disk('local')->delete($path);
+        if ($path === null) {
+            $this->toast('Não havia PDF para remover.', 'info');
+
+            return back();
         }
 
+        $this->deletePdf($order, $path);
         Log::info('PDF da fatura removido.', ['order_id' => $order->id, 'user_id' => $request->user()?->getKey()]);
         $this->toast('PDF da fatura removido.');
 
@@ -176,14 +185,16 @@ class OrderOperationsController extends Controller
     }
 
     /**
-     * O email "Fatura disponivel", so com PDF, com email e fora da Etsy (quem
-     * fala com o comprador da Etsy e ela). Como o aviso de expedicao: uma
-     * falha vai ao relatorio de erros, so com o id e a classe.
+     * O email "Fatura disponivel", so com PDF e quando a encomenda o pode
+     * receber (`Order::canReceiveInvoiceEmail`). Null quando nao ha nada a
+     * enviar; false quando o envio falhou (a fatura fica guardada). Como o
+     * aviso de expedicao: a falha vai ao relatorio de erros, so com o id e a
+     * classe.
      */
-    private function emailInvoice(Order $order): bool
+    private function emailInvoice(Order $order): ?bool
     {
-        if ($order->invoice_path === null || blank($order->email) || $order->sales_channel === 'etsy') {
-            return false;
+        if ($order->invoice_path === null || ! $order->canReceiveInvoiceEmail()) {
+            return null;
         }
 
         try {
@@ -198,5 +209,13 @@ class OrderOperationsController extends Controller
         Log::info('Fatura enviada ao cliente por email.', ['order_id' => $order->id]);
 
         return true;
+    }
+
+    /** Apaga um PDF do disco privado; se nao sair, fica no log (so o id). */
+    private function deletePdf(Order $order, string $path): void
+    {
+        if (! Storage::disk('local')->delete($path)) {
+            Log::warning('O PDF da fatura nao saiu do disco.', ['order_id' => $order->id]);
+        }
     }
 }

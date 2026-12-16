@@ -251,8 +251,7 @@ class OrderController extends Controller
                     // O caminho do PDF nunca sai: so se ha um.
                     'hasPdf' => $order->invoice_path !== null,
                     'emailedAt' => $order->invoice_emailed_at?->toImmutable()->setTimezone((string) config('email.timezone'))->format('d/m/Y'),
-                    // A Etsy fala ela com o comprador; sem email nao ha a quem.
-                    'canNotify' => filled($order->email) && $order->sales_channel !== 'etsy',
+                    'canNotify' => $order->canReceiveInvoiceEmail(),
                 ],
             ],
             'approvedQuote' => $quote === null ? null : [

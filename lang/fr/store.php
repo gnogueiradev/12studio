@@ -601,7 +601,6 @@ return [
         'save_account_text' => 'Vous recevez un lien sur l’email de l’achat pour choisir votre mot de passe. Dans votre compte, vous voyez vos commandes et pouvez enregistrer votre adresse pour la prochaine fois.',
         'save_account_button' => 'M\'envoyer le lien',
         'save_account_sent' => 'Nous avons envoyé un lien à l\'email de l\'achat.',
-        'download_invoice' => 'Télécharger la facture',
     ],
     'account' => [
         'login_title' => 'Se connecter à ton compte',
