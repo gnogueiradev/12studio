@@ -215,7 +215,10 @@ class DashboardController extends Controller
     {
         return $this->lowStock ??= Variant::query()
             ->where('active', true)
-            ->whereHas('product', fn ($query) => $query->where('status', 'active'))
+            // So as pecas de prateleira: uma variante feita por encomenda ou
+            // personalizada vive a 0 de stock e enchia o cartao sem haver
+            // nada a repor.
+            ->whereHas('product', fn ($query) => $query->where('status', 'active')->where('fulfillment_mode', 'in_stock'))
             ->whereRaw('stock - reserved_stock <= low_stock_threshold')
             ->with('product')
             ->orderByRaw('stock - reserved_stock')

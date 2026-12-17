@@ -258,6 +258,13 @@ class DashboardTest extends TestCase
             ->for(Product::factory()->create(['status' => 'draft']))
             ->create(['stock' => 0, 'low_stock_threshold' => 3]);
 
+        // Feitas por encomenda ou personalizadas: vivem a 0, nao ha o que repor.
+        foreach (['made_to_order', 'custom'] as $mode) {
+            Variant::factory()
+                ->for(Product::factory()->create(['fulfillment_mode' => $mode]))
+                ->create(['stock' => 0, 'low_stock_threshold' => 3]);
+        }
+
         $this->actingAs($this->admin)
             ->get(route('admin.dashboard'))
             ->assertInertia(fn (Assert $page) => $page->where('kpis.lowStockCount', 0));
