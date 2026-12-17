@@ -195,6 +195,27 @@ class AdminInboxTest extends TestCase
         $this->assertSame(1, OrderDraft::query()->count());
     }
 
+    public function test_the_draft_charges_the_personalization_surcharge_like_the_cart(): void
+    {
+        $product = Product::factory()->create([
+            'personalization_fields' => [['key' => 'nome', 'label' => 'Nome', 'type' => 'text'], ['key' => 'obs', 'label' => 'Nota', 'type' => 'note']],
+            'personalization_surcharge_cents' => 350,
+        ]);
+        $variant = Variant::factory()->for($product)->isDefault()->create(['price_cents' => 1500]);
+        [$named] = $this->conversation(['type' => 'interest', 'product_id' => $product->id, 'variant_id' => $variant->id, 'personalization' => ['nome' => 'Rita']]);
+        [$noteOnly] = $this->conversation(['type' => 'interest', 'product_id' => $product->id, 'variant_id' => $variant->id, 'personalization' => ['obs' => 'Embrulhar']]);
+
+        $this->actingAs($this->admin)->post(route('admin.conversas.rascunho', $named));
+        $this->actingAs($this->admin)->post(route('admin.conversas.rascunho', $noteOnly));
+
+        $items = OrderDraft::query()->orderBy('id')->get()->map(fn (OrderDraft $draft): array => $draft->payload['items'][0]);
+        $this->assertSame('18.50', $items[0]['unit_price']);
+        $this->assertSame('Preço com a personalização', $items[0]['price_override_reason']);
+        // Uma nota sozinha nunca paga a sobretaxa.
+        $this->assertSame('15.00', $items[1]['unit_price']);
+        $this->assertSame('', $items[1]['price_override_reason']);
+    }
+
     public function test_the_thread_page_has_the_product_and_notes(): void
     {
         // A venda (com uma variante): so esses se ligam a uma conversa.
