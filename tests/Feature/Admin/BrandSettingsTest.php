@@ -210,7 +210,19 @@ class BrandSettingsTest extends TestCase
     {
         $this->rename('Oficina do Rui');
 
-        $this->get(route('home'))->assertSee('<title>Oficina do Rui</title>', false);
+        // Fora da montra (sem SEO) o titulo sem SSR e so o nome da loja.
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('admin.dashboard'))
+            ->assertSee('<title>Oficina do Rui</title>', false);
+    }
+
+    public function test_without_ssr_a_store_page_keeps_its_seo_title(): void
+    {
+        $this->rename('Oficina do Rui');
+
+        // O mesmo titulo que o og:title e que o <Head> do React poria.
+        $this->get(route('home'))
+            ->assertSee('<title>Peças impressas em 3D, feitas em Portugal - Oficina do Rui</title>', false);
     }
 
     public function test_the_settings_page_shows_the_current_brand(): void

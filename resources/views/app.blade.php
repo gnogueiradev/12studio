@@ -116,8 +116,14 @@
 
         @viteReactRefresh
         @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
+        {{--
+            So conta quando o SSR nao responde (o servidor do inertia-ssr em
+            baixo ou a reiniciar): ai o HTML sai sem o <Head> do React, e um
+            crawler via so o nome da loja em todas as paginas. Com o SEO da
+            montra, o titulo dele e o mesmo que o React poria.
+        --}}
         <x-inertia::head>
-            <title>{{ $page['props']['brand']['name'] ?? config('app.name') }}</title>
+            <title>{{ isset($seo) && ($seo['title'] ?? '') !== '' ? $seo['title'] : ($page['props']['brand']['name'] ?? config('app.name')) }}</title>
         </x-inertia::head>
     </head>
     <body class="font-sans antialiased">
