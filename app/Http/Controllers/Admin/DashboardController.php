@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderStatusHistory;
 use App\Models\ShippingSwitchOffer;
 use App\Models\Variant;
 use App\Services\OrderOperations;
@@ -388,14 +389,30 @@ class DashboardController extends Controller
     {
         $alerts = [];
 
+        // Conta-se desde que entrou em producao (a ultima passagem no
+        // historico; sem ela, o pagamento; so depois a criacao), e nao desde
+        // a criacao: um Multibanco pago hoje, de uma encomenda de ha 5 dias,
+        // nao esta "ha 5 dias em producao".
         $stuck = Order::query()
             ->where('status', 'in_production')
-            ->where('created_at', '<=', $now->subDays(self::STUCK_IN_PRODUCTION_DAYS))
-            ->orderBy('created_at')
-            ->get(['id', 'order_number', 'created_at']);
+            ->addSelect(['in_production_since' => OrderStatusHistory::query()
+                ->select('created_at')
+                ->whereColumn('order_id', 'orders.id')
+                ->where('to_status', 'in_production')
+                ->latest('created_at')
+                ->latest('id')
+                ->limit(1)])
+            ->get()
+            ->map(function (Order $order): array {
+                $since = $order->getAttribute('in_production_since');
 
-        foreach ($stuck as $order) {
-            $days = (int) ($order->created_at?->diffInDays($now) ?? self::STUCK_IN_PRODUCTION_DAYS);
+                return [$order, $since !== null ? CarbonImmutable::parse((string) $since) : ($order->paid_at ?? $order->created_at)?->toImmutable()];
+            })
+            ->filter(fn (array $row): bool => $row[1] !== null && $row[1]->lte($now->subDays(self::STUCK_IN_PRODUCTION_DAYS)))
+            ->sortBy(fn (array $row): int => $row[1]->getTimestamp());
+
+        foreach ($stuck as [$order, $since]) {
+            $days = (int) $since->diffInDays($now);
 
             $alerts[] = [
                 'label' => "#{$order->order_number} está há {$days} dias em produção",
