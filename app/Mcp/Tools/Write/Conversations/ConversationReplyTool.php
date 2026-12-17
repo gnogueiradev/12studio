@@ -11,6 +11,7 @@ use App\Mcp\Tools\WriteTool;
 use App\Models\Conversation;
 use App\Models\User;
 use App\Services\ConversationService;
+use App\Support\LisbonTime;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -86,7 +87,7 @@ class ConversationReplyTool extends WriteTool
                 'locale' => $conversation->locale,
                 'message_preview' => $message,
                 'confirmacao' => $this->confirmations->issue(self::CONFIRMATION_PURPOSE, $fingerprint),
-                'expira_em' => $expires->format('Y-m-d H:i:s'),
+                'expira_em' => LisbonTime::format($expires),
             ]);
         }
 

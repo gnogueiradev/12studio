@@ -11,6 +11,7 @@ use App\Mcp\CurrentToken;
 use App\Mcp\Support\ConfirmationTokens;
 use App\Mcp\Tools\WriteTool;
 use App\Models\User;
+use App\Support\LisbonTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\Rule;
@@ -143,7 +144,7 @@ class AutomationEnableTool extends WriteTool
                 ? ['note' => 'Esta automação usa o interruptor das ofertas nas definições da montra: ligar aqui liga-o lá também.']
                 : []),
             'confirmacao' => $token,
-            'expira_em' => $expires->format('Y-m-d H:i:s'),
+            'expira_em' => LisbonTime::format($expires),
         ]);
     }
 

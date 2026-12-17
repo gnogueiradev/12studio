@@ -15,6 +15,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\OrderService;
+use App\Support\LisbonTime;
 use App\Support\Money;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
@@ -212,7 +213,7 @@ class OrderCreateManualTool extends WriteTool
             'shipping' => McpFormat::money($shipping),
             'total' => McpFormat::money($subtotal + $shipping),
             'confirmacao' => $this->confirmations->issue(OrderSetPaymentStatusTool::CONFIRMATION_PURPOSE, $fingerprint),
-            'expira_em' => $expires->format('Y-m-d H:i:s'),
+            'expira_em' => LisbonTime::format($expires),
         ]);
     }
 

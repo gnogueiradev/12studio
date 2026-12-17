@@ -143,7 +143,7 @@ class GiftCampaignSaveTool extends WriteTool
             'would_save' => GiftCampaignPresenter::proposal($after['name'], $after['starts_at'], $after['ends_at'], $after['tiers']),
             'unavailable' => $this->campaigns->unavailableFor($after['tiers']),
             'confirmacao' => $this->confirmations->issue(self::CONFIRMATION_PURPOSE, $fingerprint),
-            'expira_em' => $expires->format('Y-m-d H:i:s'),
+            'expira_em' => LisbonTime::format($expires),
         ]);
     }
 
