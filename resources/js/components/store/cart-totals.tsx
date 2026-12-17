@@ -89,6 +89,14 @@ export function CheckoutReason({
 }
 
 /**
+ * O total do carrinho sem os portes, que só se calculam ao finalizar: o que o
+ * resumo e a barra do telemóvel mostram, sempre o mesmo número.
+ */
+export function totalBeforeShipping(cart: CartData): number {
+    return cart.totalCents - cart.shippingCents;
+}
+
+/**
  * As contas do carrinho (painel e página) e o que falta para os portes
  * grátis — a razão para juntar mais uma peça. Anunciadas com calma a quem usa
  * leitor de ecrã: mudar uma quantidade lê o total novo.
@@ -112,7 +120,7 @@ export function CartTotals({
     const t = useT();
     const price = usePrice();
     const total = shippingAtCheckout
-        ? cart.totalCents - cart.shippingCents
+        ? totalBeforeShipping(cart)
         : cart.totalCents;
 
     // Os portes são grátis quando o subtotal (antes do desconto) chega ao
