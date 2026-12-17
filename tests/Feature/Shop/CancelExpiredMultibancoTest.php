@@ -89,7 +89,9 @@ class CancelExpiredMultibancoTest extends TestCase
             ->first(fn ($event): bool => str_contains((string) $event->command, 'orders:cancel-expired-multibanco'));
 
         $this->assertNotNull($event);
-        $this->assertSame('5 5 * * *', $event->expression);
+        // De manha em Lisboa: o email "encomenda cancelada" nao chega de madrugada.
+        $this->assertSame('5 9 * * *', $event->expression);
+        $this->assertSame('Europe/Lisbon', $event->timezone);
         $this->assertTrue($event->withoutOverlapping);
     }
 

@@ -115,9 +115,13 @@ $alertOnFailure(Schedule::command('orders:anonymize')
     ->withoutOverlapping(), 'orders:anonymize');
 
 // Referencias Multibanco que ja nao se pagam: a encomenda da loja cancela-se,
-// o stock volta e o uso do codigo de desconto fica livre.
+// o stock volta e o uso do codigo de desconto fica livre. As 09:05 de Lisboa e
+// nao de madrugada: cada cancelamento manda o email "encomenda cancelada"
+// (transacional, nao espera pelas horas de silencio), e as 05:05 UTC (06:05
+// no verao) chegava ao cliente antes de acordar.
 $alertOnFailure(Schedule::command('orders:cancel-expired-multibanco')
-    ->dailyAt('05:05')
+    ->dailyAt('09:05')
+    ->timezone((string) config('email.timezone'))
     ->withoutOverlapping(), 'orders:cancel-expired-multibanco');
 
 Schedule::job(ReconcileStripePayments::class)
