@@ -131,6 +131,31 @@ class CartFollowsAccountTest extends TestCase
         $response->assertCookieMissing($this->cookie);
     }
 
+    public function test_signing_in_never_takes_over_the_cart_of_another_account(): void
+    {
+        $ana = $this->customer();
+        $mine = $this->cartOf($ana, minutesAgo: 30);
+        // A sessao do Rui acabou por tempo, sem "Sair": o cookie ficou.
+        $rui = User::factory()->create();
+        $his = $this->cartOf($rui, minutesAgo: 2);
+
+        $response = $this->withCookie($this->cookie, $his->token)
+            ->post('/entrar', ['email' => 'ana@exemplo.pt', 'password' => self::PASSWORD]);
+
+        $this->assertSame($mine->token, $response->getCookie($this->cookie)?->getValue());
+        $this->assertSame($rui->id, $his->refresh()->user_id);
+    }
+
+    public function test_without_a_cart_of_her_own_the_other_account_cart_is_let_go(): void
+    {
+        $this->customer();
+        $his = $this->cartOf(User::factory()->create(), minutesAgo: 2);
+
+        $this->withCookie($this->cookie, $his->token)
+            ->post('/entrar', ['email' => 'ana@exemplo.pt', 'password' => self::PASSWORD])
+            ->assertCookieExpired($this->cookie);
+    }
+
     public function test_signing_in_without_any_account_cart_sets_no_cookie(): void
     {
         $this->customer();
