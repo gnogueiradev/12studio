@@ -72,8 +72,11 @@ final class ProductCard
             ->sortBy('sort_order')
             ->values();
 
-        $price = PriceRange::of($variants);
         $availability = self::availability($product, $variants);
+        // Uma peca personalizada e sempre orcamentada: a pagina dela nao
+        // mostra preco (nem o JSON-LD tem oferta), e o cartao tambem nao. O
+        // preco da variante e so uma base interna, nao o que o cliente paga.
+        $price = PriceRange::of($availability === 'custom' ? collect() : $variants);
 
         $name = (string) $product->translated('name', $locale);
 

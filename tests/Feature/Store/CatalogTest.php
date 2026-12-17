@@ -54,6 +54,17 @@ class CatalogTest extends TestCase
         $this->assertSame(['À venda'], $this->names('/produtos'));
     }
 
+    public function test_custom_pieces_show_no_price_on_their_card(): void
+    {
+        // Orcamentada, como na pagina do produto: o cartao nao promete preco.
+        $this->product('Peça à medida', ['fulfillment_mode' => 'custom']);
+
+        $this->get('/produtos')->assertInertia(fn (Assert $page) => $page
+            ->where('products.data.0.availability', 'custom')
+            ->where('products.data.0.price.from', null)
+            ->where('products.data.0.onSale', false));
+    }
+
     public function test_search_ignores_accents_and_case(): void
     {
         $this->product('Peça Decorativa');
