@@ -55,6 +55,25 @@ class ProductionBoardTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->has('items', 0));
     }
 
+    public function test_orders_still_waiting_for_payment_stay_off_the_board(): void
+    {
+        // Uma referencia Multibanco gerada e ainda por pagar.
+        $unpaid = Order::factory()->create(['status' => 'pending_payment', 'payment_status' => 'pending']);
+        OrderItem::factory()->madeToOrder()->create(['order_id' => $unpaid->id]);
+        // O dono decidiu faze-la antes de paga: avancou-a a mao.
+        $forced = Order::factory()->create(['status' => 'in_production', 'payment_status' => 'pending']);
+        OrderItem::factory()->madeToOrder()->create(['order_id' => $forced->id]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.producao'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('items', 1)
+                ->where('items.0.orderId', $forced->id));
+        $this->actingAs($this->admin)
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page->where('production.queued', 1));
+    }
+
     public function test_personalization_reaches_the_card_with_labels(): void
     {
         $order = Order::factory()->paid()->create();

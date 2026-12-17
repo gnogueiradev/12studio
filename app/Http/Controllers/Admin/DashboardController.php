@@ -365,9 +365,10 @@ class DashboardController extends Controller
                     'qty' => $item->qty,
                 ])
                 ->all(),
+            // Na fila so o que o quadro mostra: nada das encomendas por pagar.
             'queued' => OrderItem::query()
                 ->where('production_status', 'awaiting_production')
-                ->whereHas('order', fn ($query) => $query->whereNotIn('status', $dead))
+                ->whereHas('order', fn ($query) => $query->whereNotIn('status', OrderItem::OFF_BOARD_ORDER_STATUSES))
                 ->count(),
         ];
     }

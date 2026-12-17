@@ -64,9 +64,13 @@ class OrderItem extends Model
     /**
      * Encomendas mortas ou que ja sairam: nao ocupam o quadro, nem com itens
      * ainda por imprimir (estado incoerente que deixava a producao levar os
-     * ficheiros de uma encomenda entregue).
+     * ficheiros de uma encomenda entregue). Nem as por pagar: uma referencia
+     * Multibanco gerada e nunca paga punha a peca no quadro (e os dados do
+     * cliente a vista da Producao) dias antes de haver dinheiro. Uma
+     * encomenda que o dono quer fazer antes de paga avanca-se a mao para
+     * "Em producao", com nota.
      */
-    private const OFF_BOARD_ORDER_STATUSES = ['cancelled', 'refunded', 'shipped', 'delivered'];
+    public const OFF_BOARD_ORDER_STATUSES = ['pending_payment', 'cancelled', 'refunded', 'shipped', 'delivered'];
 
     /**
      * Os itens do quadro de producao. O mesmo criterio serve o quadro e as
