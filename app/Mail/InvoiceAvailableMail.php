@@ -17,6 +17,7 @@ use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Mail\SentMessage;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Log;
 
 /**
  * "A fatura esta pronta": o link para descarregar o PDF carregado no
@@ -78,17 +79,29 @@ class InvoiceAvailableMail extends Mailable implements ShouldQueue
      */
     public function send($mailer): ?SentMessage
     {
-        if (! $this->inertLinks) {
-            $order = $this->order->fresh();
-
-            if ($order?->invoice_path === null) {
-                return null;
-            }
-
-            $this->order = $order;
+        if ($this->inertLinks) {
+            return parent::send($mailer);
         }
 
-        return parent::send($mailer);
+        $order = $this->order->fresh();
+
+        if ($order?->invoice_path === null) {
+            Log::info('Email da fatura largado: a encomenda ja nao tem PDF.', ['order_id' => $this->order->id]);
+
+            return null;
+        }
+
+        $this->order = $order;
+        $sent = parent::send($mailer);
+
+        // So aqui o email saiu de facto: o backoffice (`invoice_emailed_at`)
+        // nao diz "enviada" por um email que ficou na fila ou falhou no worker.
+        if ($sent !== null) {
+            Order::query()->whereKey($order->id)->update(['invoice_emailed_at' => now()]);
+            Log::info('Fatura enviada ao cliente por email.', ['order_id' => $order->id]);
+        }
+
+        return $sent;
     }
 
     protected function templateKey(): string

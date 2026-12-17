@@ -117,7 +117,7 @@ class OrderOperationsController extends Controller
         $emailed = $request->boolean('notify_customer') ? $this->emailInvoice($order) : null;
 
         match ($emailed) {
-            true => $this->toast('Fatura guardada e enviada ao cliente.'),
+            true => $this->toast('Fatura guardada. O email ao cliente vai seguir dentro de momentos.'),
             false => $this->toast('Fatura guardada, mas o email não seguiu — tenta outra vez.', 'error'),
             null => $this->toast('Referência da fatura guardada.'),
         };
@@ -187,7 +187,7 @@ class OrderOperationsController extends Controller
     /**
      * O email "Fatura disponivel", so com PDF e quando a encomenda o pode
      * receber (`Order::canReceiveInvoiceEmail`). Null quando nao ha nada a
-     * enviar; false quando o envio falhou (a fatura fica guardada). Como o
+     * enviar; false quando nao entrou na fila (a fatura fica guardada). Como o
      * aviso de expedicao: a falha vai ao relatorio de erros, so com o id e a
      * classe.
      */
@@ -205,8 +205,9 @@ class OrderOperationsController extends Controller
             return false;
         }
 
-        $order->update(['invoice_emailed_at' => now()]);
-        Log::info('Fatura enviada ao cliente por email.', ['order_id' => $order->id]);
+        // A data do envio grava-se quando o email sai mesmo
+        // (InvoiceAvailableMail::send, no worker), nao ao pôr na fila.
+        Log::info('Email da fatura posto na fila.', ['order_id' => $order->id]);
 
         return true;
     }
