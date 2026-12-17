@@ -196,7 +196,8 @@ class InvoicePdfTest extends TestCase
         $this->get($show)->assertNotFound();
         $this->upload($order, ['invoice_pdf' => $this->pdf(), 'notify_customer' => '1']);
         $path = (string) $order->fresh()->invoice_path;
-        $this->assertNotNull($order->fresh()->invoice_emailed_at);
+        // O worker enviou o email (InvoiceAvailableMail::send grava a data).
+        Order::query()->whereKey($order->id)->update(['invoice_emailed_at' => now()]);
 
         $response = $this->get($show)->assertOk()
             ->assertHeader('Content-Type', 'application/pdf')
@@ -260,6 +261,10 @@ class InvoicePdfTest extends TestCase
             ->where('operations.billing.canNotify', false));
 
         $this->upload($order, ['invoice_pdf' => $this->pdf(), 'notify_customer' => '1']);
+        // So depois de o email sair de facto (no worker) ha data para mostrar.
+        $this->get(route('admin.encomendas.show', $order))->assertInertia(fn (Assert $page) => $page
+            ->where('operations.billing.emailedAt', null));
+        Order::query()->whereKey($order->id)->update(['invoice_emailed_at' => now()]);
 
         $this->get(route('admin.encomendas.show', $order))->assertInertia(fn (Assert $page) => $page
             ->where('operations.billing.hasPdf', true)
@@ -356,7 +361,8 @@ class InvoicePdfTest extends TestCase
         Mail::assertQueued(InvoiceAvailableMail::class, fn (InvoiceAvailableMail $mail): bool => $mail->hasTo('ana@exemplo.pt')
             && $mail->order->is($order)
             && $mail->locale === 'en');
-        $this->assertNotNull($order->fresh()->invoice_emailed_at);
+        // Na fila ainda nao saiu: a data so se grava no envio real.
+        $this->assertNull($order->fresh()->invoice_emailed_at);
     }
 
     public function test_the_email_can_be_sent_again_for_the_pdf_already_there(): void
@@ -371,8 +377,8 @@ class InvoicePdfTest extends TestCase
 
         Mail::assertQueued(InvoiceAvailableMail::class, 1);
         $this->assertSame($path, $order->fresh()->invoice_path);
-        $this->assertNotNull($order->fresh()->invoice_emailed_at);
-        $this->assertSame(['type' => 'success', 'message' => 'Fatura guardada e enviada ao cliente.'], session('inertia.flash_data.toast'));
+        $this->assertNull($order->fresh()->invoice_emailed_at);
+        $this->assertSame(['type' => 'success', 'message' => 'Fatura guardada. O email ao cliente vai seguir dentro de momentos.'], session('inertia.flash_data.toast'));
     }
 
     public function test_a_failed_email_keeps_the_invoice_and_says_so(): void
@@ -446,11 +452,14 @@ class InvoicePdfTest extends TestCase
         Order::query()->whereKey($order->id)->update(['invoice_path' => null]);
         $this->assertNull($mail->send($mailer));
         $this->assertCount(0, $transport->messages());
+        $this->assertNull($order->fresh()->invoice_emailed_at);
 
         // Com o PDF trocado entretanto, sai com o link do PDF de agora.
         Order::query()->whereKey($order->id)->update(['invoice_path' => 'invoices/1/y.pdf']);
         $this->assertNotNull($mail->send($mailer));
         $this->assertCount(1, $transport->messages());
+        // So o envio real marca a data que o backoffice mostra.
+        $this->assertNotNull($order->fresh()->invoice_emailed_at);
         $this->assertStringContainsString(
             e((string) $order->fresh()->invoiceDownloadUrl()),
             (string) $transport->messages()->first()?->getOriginalMessage()->getHtmlBody(),

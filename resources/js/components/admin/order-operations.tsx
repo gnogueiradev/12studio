@@ -335,7 +335,7 @@ function BillingPanel({
                             </Button>
                             {billing.emailedAt && (
                                 <span className="text-muted-foreground">
-                                    Email da fatura pedido em{' '}
+                                    Email da fatura enviado em{' '}
                                     {billing.emailedAt}
                                 </span>
                             )}
