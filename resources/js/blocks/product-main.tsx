@@ -519,7 +519,11 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
 
             <div className="grid gap-8 md:grid-cols-2 md:gap-12 lg:gap-16">
                 <div className={cn(galleryRight && 'md:order-2')}>
+                    {/* Uma cor nova abre na primeira foto dela: sem a key, o
+                        indice da anterior ficava (na foto 4, uma cor com 2
+                        mostrava a ultima e nao a principal). */}
                     <Gallery
+                        key={selected?.colorId ?? 'all'}
                         images={images}
                         name={product.name}
                         thumbnails={data.thumbnails}
