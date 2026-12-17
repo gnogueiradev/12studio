@@ -5,6 +5,7 @@ namespace Tests\Feature\Stripe;
 use App\Jobs\ReconcileStripePayments;
 use App\Models\Checkout;
 use App\Models\Order;
+use App\Models\ShippingSwitchOffer;
 use App\Models\User;
 use App\Stripe\StripeReconciliation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -58,6 +59,36 @@ class StripeReconciliationTest extends TestCase
 
         $this->assertSame('pending', $order->refresh()->payment_status);
         $this->assertSame('paid', $refund->refresh()->payment_status);
+    }
+
+    public function test_ctt_postage_paid_apart_is_not_reported(): void
+    {
+        // Entrega em mao de 20 EUR passada a CTT: os portes (4,50) pagos noutro
+        // pagamento, e somados ao total da encomenda.
+        $order = Order::factory()->paid()->create(['total_cents' => 2450, 'stripe_payment_intent_id' => 'pi_order']);
+        ShippingSwitchOffer::factory()->for($order)->create([
+            'amount_cents' => 450, 'status' => ShippingSwitchOffer::PAID, 'stripe_payment_intent_id' => 'pi_postage', 'paid_at' => now(),
+        ]);
+        $wrong = Order::factory()->paid()->create(['total_cents' => 2450, 'stripe_payment_intent_id' => 'pi_wrong']);
+        ShippingSwitchOffer::factory()->for($wrong)->create([
+            'amount_cents' => 450, 'status' => ShippingSwitchOffer::PAID, 'stripe_payment_intent_id' => 'pi_wrong_postage', 'paid_at' => now(),
+        ]);
+        $this->setting();
+
+        Http::fake(['stripe.test/v1/events*' => Http::response(['has_more' => false, 'data' => [
+            $this->event('evt_order', 'ch_order', 'pi_order', 2000),
+            $this->event('evt_postage', 'ch_postage', 'pi_postage', 450, metadata: ['shipping_switch_offer_id' => '1']),
+            // Os portes cobrados a mais: continua a aparecer.
+            $this->event('evt_wrong', 'ch_wrong', 'pi_wrong_postage', 500),
+        ]])]);
+
+        app(StripeReconciliation::class)->run();
+
+        $report = app(StripeReconciliation::class)->report();
+        $this->assertSame(3, $report['checkedCount']);
+        $this->assertCount(1, $report['rows']);
+        $this->assertSame($wrong->id, $report['rows'][0]['orderId']);
+        $this->assertSame(['Valor ou moeda diferentes'], $report['rows'][0]['issues']);
     }
 
     public function test_an_invalid_response_keeps_the_last_results_and_non_admins_cannot_request_a_run(): void
