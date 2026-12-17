@@ -1282,11 +1282,13 @@ class OrderService
         return [
             'name' => $data['customer_name'],
             'line1' => $data['line1'],
-            'line2' => $data['line2'] ?: null,
-            'postalCode' => $data['postal_code'],
-            'city' => $data['city'],
+            // O MCP so traz os campos que recebeu (validated()): sem a linha 2
+            // ou o telefone, a chave nem existe.
+            'line2' => ($data['line2'] ?? null) ?: null,
+            'postalCode' => $data['postal_code'] ?? null,
+            'city' => $data['city'] ?? null,
             'country' => $data['country'] ?? 'PT',
-            'phone' => $data['phone'] ?: null,
+            'phone' => ($data['phone'] ?? null) ?: null,
         ];
     }
 }

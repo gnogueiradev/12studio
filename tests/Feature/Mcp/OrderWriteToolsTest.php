@@ -124,6 +124,27 @@ class OrderWriteToolsTest extends TestCase
         Mail::assertNotQueued(OrderConfirmationMail::class);
     }
 
+    public function test_an_address_without_the_optional_lines_is_saved(): void
+    {
+        // Sem line2 nem telefone: o MCP so traz as chaves que recebeu.
+        $arguments = $this->order($this->stockVariant(), ['line1' => 'Rua das Flores 12', 'postal_code' => '4400-123', 'city' => 'Gaia']);
+        unset($arguments['phone']);
+
+        $this->writer()->tool(OrderCreateManualTool::class, $arguments)
+            ->assertOk()
+            ->assertSee('registada');
+
+        $this->assertSame([
+            'name' => 'Rita Sousa',
+            'line1' => 'Rua das Flores 12',
+            'line2' => null,
+            'postalCode' => '4400-123',
+            'city' => 'Gaia',
+            'country' => 'PT',
+            'phone' => null,
+        ], Order::query()->sole()->shipping_address);
+    }
+
     public function test_the_confirmation_email_is_opt_in(): void
     {
         $this->writer()->tool(OrderCreateManualTool::class, $this->order($this->stockVariant(), ['send_confirmation' => true]))
