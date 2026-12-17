@@ -145,10 +145,7 @@ class DashboardController extends Controller
         $revenue = $this->paidTotalBetween($since, $now);
         $previous = $this->paidTotalBetween($now->subDays(60), $since);
 
-        $paidOrders = Order::query()
-            ->where('payment_status', 'paid')
-            ->whereBetween('paid_at', [$since, $now])
-            ->count();
+        $paidOrders = $this->paidCountBetween($since, $now);
 
         $lowStock = $this->lowStockVariants();
 
@@ -190,18 +187,33 @@ class DashboardController extends Controller
 
     private function paidTotalBetween(CarbonImmutable $from, CarbonImmutable $to): int
     {
-        return (int) Order::query()
-            ->where('payment_status', 'paid')
+        return (int) $this->sales()
             ->whereBetween('paid_at', [$from, $to])
             ->sum('total_cents');
     }
 
     private function paidCountBetween(CarbonImmutable $from, CarbonImmutable $to): int
     {
-        return Order::query()
-            ->where('payment_status', 'paid')
+        return $this->sales()
             ->whereBetween('paid_at', [$from, $to])
             ->count();
+    }
+
+    /**
+     * As vendas que contam na receita: pagas, e nao canceladas nem
+     * reembolsadas. Cancelar uma encomenda paga (uma da Etsy cancelada la,
+     * uma MB WAY que a loja nao pode fazer) so muda o `status`: o
+     * `payment_status` fica `paid` e a receita continuava a conta-la. Um
+     * reembolso parcial conta (o valor devolvido nao fica guardado, por isso
+     * conta o total): antes desaparecia por inteiro da receita.
+     *
+     * @return Builder<Order>
+     */
+    private function sales(): Builder
+    {
+        return Order::query()
+            ->whereIn('payment_status', ['paid', 'partially_refunded'])
+            ->whereNotIn('status', ['cancelled', 'refunded']);
     }
 
     /**
@@ -261,8 +273,7 @@ class DashboardController extends Controller
     {
         $firstWeek = $now->startOfWeek()->subWeeks(self::CHART_WEEKS - 1);
 
-        $orders = Order::query()
-            ->where('payment_status', 'paid')
+        $orders = $this->sales()
             ->where('paid_at', '>=', $firstWeek)
             ->get(['paid_at', 'total_cents']);
 

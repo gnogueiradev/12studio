@@ -103,6 +103,25 @@ class DashboardTest extends TestCase
                 ->where('kpis.avgOrderCents', 4000));
     }
 
+    public function test_cancelled_sales_leave_the_revenue_and_partial_refunds_stay(): void
+    {
+        Order::factory()->paid()->create(['total_cents' => 5000]);
+        // Pagas e depois canceladas ou reembolsadas: o payment_status ficou.
+        Order::factory()->paid()->create(['total_cents' => 4000, 'status' => 'cancelled']);
+        Order::factory()->paid()->create(['total_cents' => 3000, 'status' => 'refunded']);
+        // Um desconto devolvido depois: a venda continua a existir.
+        Order::factory()->paid()->create(['total_cents' => 2000, 'payment_status' => 'partially_refunded']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('kpis.revenue30Cents', 7000)
+                ->where('kpis.paidOrders30', 2)
+                ->where('kpis.revenueYearCents', 7000)
+                ->where('kpis.revenueMonthCents', 7000)
+                ->where('weeklySales', fn ($weeks): bool => collect($weeks)->sum('cents') === 7000));
+    }
+
     /**
      * A faturacao do ano e o ano civil ate hoje: apanha o que ja saiu da
      * janela de 30 dias, mas nao o que foi pago no ano anterior.
