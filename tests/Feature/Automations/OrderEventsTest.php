@@ -391,6 +391,29 @@ class OrderEventsTest extends TestCase
         $this->assertSame(['order_cancelled', 'order_refunded'], OutboundEmail::query()->where('status', OutboundEmail::STATUS_SENT)->orderBy('kind')->pluck('kind')->all());
     }
 
+    public function test_a_cancelled_order_refunded_afterwards_tells_the_customer_about_the_money(): void
+    {
+        // Cancelada a pedido do cliente, e o reembolso feito depois no Stripe.
+        $order = $this->paidOrder('website');
+        $this->orders()->transitionOrder($order, 'cancelled', null, 'O cliente desistiu.');
+
+        $this->orders()->setPaymentStatus($order->refresh(), 'refunded', null, 'Reembolso no Stripe: 42,50 €.');
+
+        $this->assertSame('refunded', $order->refresh()->status);
+        $this->assertSame('refunded', $order->payment_status);
+        $this->assertNotNull($order->cancelled_at);
+        $this->assertSame([$order->id], array_map(fn (AutomationRun $run): int => $run->subject_id, $this->runs(OrderRefundedAutomation::KEY)));
+    }
+
+    public function test_a_refunded_order_still_never_moves_again(): void
+    {
+        $order = $this->paidOrder('website');
+        $this->orders()->setPaymentStatus($order, 'refunded');
+
+        $this->expectException(RuntimeException::class);
+        $this->orders()->transitionOrder($order->refresh(), 'cancelled');
+    }
+
     public function test_disabled_automations_do_nothing(): void
     {
         foreach (self::KEYS as $key) {
