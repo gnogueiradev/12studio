@@ -55,7 +55,7 @@ class ShippingSwitchOffers
     public function canOffer(Order $order): bool
     {
         return $order->isHandDelivery()
-            && $order->isPaid()
+            && $order->hasPayment()
             && ! in_array($order->status, self::CLOSED, true)
             && $order->openShippingSwitchOffer() === null;
     }

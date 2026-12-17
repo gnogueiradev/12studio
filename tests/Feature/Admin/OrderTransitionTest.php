@@ -140,6 +140,20 @@ class OrderTransitionTest extends TestCase
         ]);
     }
 
+    public function test_a_partially_refunded_order_keeps_moving_like_a_paid_one(): void
+    {
+        // Um desconto devolvido depois no Stripe: o dinheiro entrou, a
+        // encomenda segue para producao e expedicao sem avanco forcado.
+        $order = Order::factory()->paid()->create(['payment_status' => 'partially_refunded']);
+        $service = app(OrderService::class);
+
+        $service->transitionOrder($order, 'ready_to_ship', $this->admin);
+        $service->transitionOrder($order->refresh(), 'shipped', $this->admin);
+
+        $this->assertSame('shipped', $order->refresh()->status);
+        $this->assertSame('partially_refunded', $order->payment_status);
+    }
+
     public function test_advancing_an_unpaid_order_without_force_is_rejected(): void
     {
         $order = Order::factory()->create();

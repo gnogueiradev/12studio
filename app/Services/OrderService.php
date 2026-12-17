@@ -545,13 +545,13 @@ class OrderService
                 );
             }
 
-            if (! $order->isPaid() && ! $force) {
+            if (! $order->hasPayment() && ! $force) {
                 throw new RuntimeException(
                     'Uma encomenda so avanca depois de paga — usa o avanco manual com nota para forcar.'
                 );
             }
 
-            if (! $order->isPaid() && ($note === null || trim($note) === '')) {
+            if (! $order->hasPayment() && ($note === null || trim($note) === '')) {
                 throw new RuntimeException('O avanco manual com pagamento pendente exige uma nota.');
             }
         }
@@ -614,7 +614,7 @@ class OrderService
             $to,
             $by,
             $note,
-            forced: $force && ! $order->isPaid() && ! in_array($to, self::TERMINAL, true),
+            forced: $force && ! $order->hasPayment() && ! in_array($to, self::TERMINAL, true),
         );
 
         if ($to === 'cancelled') {

@@ -62,7 +62,7 @@ class StripePaymentLinkService
 
     private function createLocked(Order $order): PaymentLink
     {
-        if ($order->isPaid()) {
+        if ($order->hasPayment()) {
             throw new StripeException('Esta encomenda já está paga.');
         }
 
