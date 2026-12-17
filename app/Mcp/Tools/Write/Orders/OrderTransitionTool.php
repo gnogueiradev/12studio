@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools\Write\Orders;
 
 use App\Http\Requests\Order\UpdateOrderStatusRequest;
+use App\Listeners\SendOrderShippedMail;
 use App\Mcp\FormRequestRunner;
 use App\Mcp\Presenters\OrderPresenter;
 use App\Mcp\Tools\Write\Orders\Concerns\FindsOrders;
@@ -88,7 +89,7 @@ class OrderTransitionTool extends WriteTool
 
         return Response::structured([
             'message' => "Encomenda {$order->order_number}: {$before} → {$order->status}."
-                .($order->status === 'shipped' && $order->email !== null ? ' Email de expedição enviado ao cliente.' : ''),
+                .($order->status === 'shipped' && SendOrderShippedMail::applies($order) ? ' Email de expedição a seguir para o cliente.' : ''),
             'order' => OrderPresenter::detail($order),
         ]);
     }

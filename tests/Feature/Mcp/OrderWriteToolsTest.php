@@ -234,6 +234,17 @@ class OrderWriteToolsTest extends TestCase
         $this->assertNotNull($order->refresh()->shipped_at);
     }
 
+    public function test_a_hand_delivery_marked_shipped_does_not_claim_an_email(): void
+    {
+        $order = Order::factory()->paid()->create(['status' => 'ready_to_ship', 'email' => 'cliente@example.test', 'delivery_method' => Order::DELIVERY_HAND]);
+
+        $this->writer()->tool(OrderTransitionTool::class, ['order_id' => $order->id, 'status' => 'shipped'])
+            ->assertOk()
+            ->assertDontSee('Email de expedição');
+
+        Mail::assertNotQueued(OrderShippedMail::class);
+    }
+
     public function test_orders_never_go_backwards(): void
     {
         $order = Order::factory()->paid()->create(['status' => 'shipped']);
