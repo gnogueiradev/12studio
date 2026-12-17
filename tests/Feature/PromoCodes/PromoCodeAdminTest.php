@@ -65,6 +65,28 @@ class PromoCodeAdminTest extends TestCase
         ]);
     }
 
+    public function test_the_dates_are_typed_and_shown_in_lisbon_time(): void
+    {
+        $this->actingAs($this->admin())
+            ->post(route('admin.codigos.store'), $this->form([
+                'starts_at' => '2027-07-01T09:00',
+                'expires_at' => '2027-07-31T23:59',
+            ]))
+            ->assertRedirect(route('admin.codigos.index'));
+
+        $promoCode = PromoCode::query()->where('code', 'VERAO10')->sole();
+
+        // Julho em Lisboa e UTC+1: 23:59 de Lisboa sao 22:59 UTC.
+        $this->assertSame('2027-07-01 08:00', $promoCode->starts_at?->utc()->format('Y-m-d H:i'));
+        $this->assertSame('2027-07-31 22:59', $promoCode->expires_at?->utc()->format('Y-m-d H:i'));
+
+        $this->get(route('admin.codigos.edit', $promoCode))->assertInertia(fn (Assert $page) => $page
+            ->where('promoCode.startsAt', '2027-07-01T09:00')
+            ->where('promoCode.expiresAt', '2027-07-31T23:59'));
+        $this->get(route('admin.codigos.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('promoCodes.data.0.expiresAt', '2027-07-31 23:59'));
+    }
+
     public function test_the_code_must_be_unique(): void
     {
         PromoCode::factory()->create(['code' => 'VERAO10']);
