@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocale, useLocalizedUrl, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
+import { formatPostalCode } from '@/lib/postal-code';
 import type { AccountData, AccountOrderSummary } from '@/types/shop';
 
 /** Um campo de texto com rótulo e erro, ligados por aria-describedby. */
@@ -257,7 +258,10 @@ export default function AccountIndex({
                                 value={data.postal_code}
                                 error={errors.postal_code}
                                 onChange={(event) =>
-                                    setData('postal_code', event.target.value)
+                                    setData(
+                                        'postal_code',
+                                        formatPostalCode(event.target.value),
+                                    )
                                 }
                             />
                             <TextField
