@@ -189,6 +189,43 @@ class ShippingAbroadTest extends TestCase
         Mail::assertNothingQueued();
     }
 
+    public function test_the_draft_comes_with_the_shipping_of_the_address_zone(): void
+    {
+        config(['shop.shipping.zones.eu.cents' => 990, 'shop.shipping.zones.world.cents' => null]);
+        $admin = User::factory()->admin()->create();
+
+        // Um vaso de 15 € para Espanha: abaixo do limite, os portes nacionais.
+        $small = function (): Cart {
+            $cart = Cart::factory()->create();
+            CartItem::factory()->for($cart)->for(Variant::factory()->create(['price_cents' => 1500]))->create(['qty' => 1]);
+
+            return $cart;
+        };
+
+        $draftFor = function (array $address) use ($small, $admin): OrderDraft {
+            RateLimiter::clear('conversations');
+            $this->ask($small(), $address)->assertSessionHasNoErrors();
+            $conversation = Conversation::query()->latest('id')->first();
+            $this->actingAs($admin)->post(route('admin.conversas.rascunho', $conversation))->assertRedirect();
+            $this->app['auth']->forgetGuards();
+
+            return OrderDraft::query()->latest('id')->first();
+        };
+
+        $spain = $draftFor([]);
+        $this->assertSame('4.50', $spain->payload['shipping_price']);
+        $this->assertSame(1500 + 450, $spain->total_cents);
+
+        $france = $draftFor(['country' => 'FR', 'postal_code' => '75001', 'city' => 'Paris']);
+        $this->assertSame('9.90', $france->payload['shipping_price']);
+        $this->assertSame(1500 + 990, $france->total_cents);
+
+        // Fora da UE sem valor definido: a zero, para a loja decidir.
+        $usa = $draftFor(['country' => 'US', 'postal_code' => '10001', 'city' => 'New York']);
+        $this->assertSame('0', $usa->payload['shipping_price']);
+        $this->assertSame(1500, $usa->total_cents);
+    }
+
     public function test_the_public_conversation_form_cannot_open_a_shipping_request(): void
     {
         $this->from('/contacto')->post('/conversas', [
@@ -240,7 +277,8 @@ class ShippingAbroadTest extends TestCase
         $this->assertSame('Calle Mayor 5', $payload['line1']);
         $this->assertSame('28013', $payload['postal_code']);
         $this->assertSame('Madrid', $payload['city']);
-        $this->assertSame('0', $payload['shipping_price']);
+        // Espanha paga como Portugal: 53 € passa o limite dos portes gratis.
+        $this->assertSame('0.00', $payload['shipping_price']);
 
         $items = collect($payload['items'])->keyBy('product_name');
         $this->assertSame('15.00', $items['Vaso']['unit_price']);

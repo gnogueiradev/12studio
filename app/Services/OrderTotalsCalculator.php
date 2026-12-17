@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Shop\ShippingZones;
 use App\Support\OrderTotals;
 
 /**
@@ -45,5 +46,20 @@ class OrderTotalsCalculator
         return $subtotalCents >= (int) config('shop.shipping.free_above_cents')
             ? 0
             : (int) config('shop.shipping.national_cents');
+    }
+
+    /**
+     * Os portes sugeridos para a morada: Portugal e Espanha como os
+     * nacionais (com os portes gratis), as outras zonas pelo valor da zona,
+     * sem portes gratis. null: a zona nao tem valor definido e os portes
+     * combinam-se com o cliente.
+     */
+    public function suggestedShippingTo(int $subtotalCents, ?string $country, ?string $postalCode = null): ?int
+    {
+        $zone = ShippingZones::zone($country, $postalCode);
+
+        return ShippingZones::hasFreeShipping($zone)
+            ? $this->suggestedShipping($subtotalCents)
+            : ShippingZones::rateCents($zone);
     }
 }

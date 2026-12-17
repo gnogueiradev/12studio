@@ -27,11 +27,21 @@ return [
     // Cada produto guarda a sua propria vat_rate; isto e so o default.
     'default_vat_rate' => 23,
 
-    // Portes nacionais em centimos. Gratis quando o subtotal ANTES do desconto
+    // Portes nacionais (Portugal e Espanha) em centimos. Gratis quando o subtotal ANTES do desconto
     // atinge o limite.
     'shipping' => [
         'national_cents' => (int) env('SHOP_SHIPPING_NATIONAL_CENTS', 450),
         'free_above_cents' => (int) env('SHOP_SHIPPING_FREE_ABOVE_CENTS', 2500),
+
+        // Portes por zona (App\Shop\ShippingZones), so para as encomendas
+        // criadas no backoffice: a montra continua a vender so para Portugal.
+        // Portugal e Espanha usam os valores de cima; estas zonas custam mais
+        // e nao tem portes gratis. Sem valor (vazio), a zona fica "a combinar"
+        // e o backoffice nao sugere portes.
+        'zones' => [
+            'eu' => ['cents' => is_numeric(env('SHOP_SHIPPING_EU_CENTS')) ? (int) env('SHOP_SHIPPING_EU_CENTS') : null],
+            'world' => ['cents' => is_numeric(env('SHOP_SHIPPING_WORLD_CENTS')) ? (int) env('SHOP_SHIPPING_WORLD_CENTS') : null],
+        ],
     ],
 
     // O carrinho: o cookie que o identifica, quantos dias vive sem ser mexido,

@@ -52,7 +52,9 @@ type Props = {
 /** A resposta de POST /admin/encomendas/totais. */
 type TotalsPreview = {
     discountCents: number;
-    suggestedShippingCents: number;
+    /** Os portes da zona da morada; null quando a zona fica "a combinar". */
+    suggestedShippingCents: number | null;
+    shippingZone: { code: string; label: string };
     promoError: string | null;
 };
 
@@ -278,6 +280,9 @@ export default function OrdersCreate({
                 email: data.email,
                 promo_code: data.promo_code,
                 shipping_price: String(shippingCents / 100),
+                // A zona dos portes sugeridos sai da morada.
+                country: data.country,
+                postal_code: data.postal_code,
                 items: data.items.map((item) => ({
                     unit_price: String(item.unit_price),
                     qty: item.qty,
@@ -301,9 +306,17 @@ export default function OrdersCreate({
             stale = true;
             clearTimeout(timer);
         };
-    }, [data.email, data.promo_code, data.items, shippingCents]);
+    }, [
+        data.email,
+        data.promo_code,
+        data.items,
+        shippingCents,
+        data.country,
+        data.postal_code,
+    ]);
 
     const discountCents = preview?.discountCents ?? 0;
+    const suggestedShippingCents = preview?.suggestedShippingCents ?? null;
 
     const messages = errors as Record<string, string>;
     const itemsError =
@@ -852,8 +865,22 @@ export default function OrdersCreate({
                                                             errors.shipping_price
                                                         }
                                                     />
-                                                    {preview !== null &&
-                                                        preview.suggestedShippingCents !==
+                                                    {preview !== null && (
+                                                        <p className="text-xs text-muted-foreground">
+                                                            Zona:{' '}
+                                                            {
+                                                                preview
+                                                                    .shippingZone
+                                                                    .label
+                                                            }
+                                                            {preview.suggestedShippingCents ===
+                                                                null &&
+                                                                ' — portes a combinar com o cliente'}
+                                                        </p>
+                                                    )}
+                                                    {suggestedShippingCents !==
+                                                        null &&
+                                                        suggestedShippingCents !==
                                                             shippingCents && (
                                                             <button
                                                                 type="button"
@@ -862,15 +889,15 @@ export default function OrdersCreate({
                                                                     setData(
                                                                         'shipping_price',
                                                                         centsToInput(
-                                                                            preview.suggestedShippingCents,
+                                                                            suggestedShippingCents,
                                                                         ),
                                                                     )
                                                                 }
                                                             >
-                                                                {preview.suggestedShippingCents ===
+                                                                {suggestedShippingCents ===
                                                                 0
                                                                     ? 'Usar portes grátis'
-                                                                    : `Usar ${formatCents(preview.suggestedShippingCents)} de portes`}
+                                                                    : `Usar ${formatCents(suggestedShippingCents)} de portes`}
                                                             </button>
                                                         )}
                                                 </div>

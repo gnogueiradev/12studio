@@ -155,6 +155,32 @@ class OrderTotalsTest extends TestCase
             ]);
     }
 
+    public function test_the_preview_suggests_the_shipping_of_the_address_zone(): void
+    {
+        config(['shop.shipping.zones.eu.cents' => 990, 'shop.shipping.zones.world.cents' => null]);
+        $admin = User::factory()->admin()->create();
+        $items = [['unit_price' => '10.00', 'qty' => 1]];
+
+        $this->actingAs($admin)
+            ->postJson(route('admin.encomendas.totais'), ['country' => 'ES', 'postal_code' => '28013', 'items' => $items])
+            ->assertOk()
+            ->assertJson([
+                'suggestedShippingCents' => (int) config('shop.shipping.national_cents'),
+                'shippingZone' => ['code' => 'iberia', 'label' => 'Portugal e Espanha'],
+            ]);
+
+        $this->actingAs($admin)
+            ->postJson(route('admin.encomendas.totais'), ['country' => 'FR', 'items' => $items])
+            ->assertOk()
+            ->assertJson(['suggestedShippingCents' => 990, 'shippingZone' => ['code' => 'eu']]);
+
+        // Sem valor para a zona, nada se sugere: os portes combinam-se.
+        $this->actingAs($admin)
+            ->postJson(route('admin.encomendas.totais'), ['country' => 'US', 'items' => $items])
+            ->assertOk()
+            ->assertJson(['suggestedShippingCents' => null, 'shippingZone' => ['code' => 'world', 'label' => 'Fora da União Europeia']]);
+    }
+
     public function test_the_preview_is_only_for_the_backoffice(): void
     {
         $this->postJson(route('admin.encomendas.totais'), [])->assertUnauthorized();
