@@ -190,6 +190,31 @@ class OrderTotalsTest extends TestCase
             ->assertJson(['suggestedShippingCents' => null, 'shippingZone' => ['code' => 'world', 'label' => 'Fora da União Europeia']]);
     }
 
+    public function test_the_zone_suggestion_counts_the_free_shipping_after_the_discount(): void
+    {
+        PromoCode::factory()->create(['code' => 'OLA5', 'value' => 500]);
+        $admin = User::factory()->admin()->create();
+        $preview = fn (string $price): array => [
+            'country' => 'ES',
+            'postal_code' => '28013',
+            'email' => 'ana@example.com',
+            'promo_code' => 'OLA5',
+            'items' => [['unit_price' => $price, 'qty' => 1]],
+        ];
+
+        // 25 € com 5 € de desconto: paga 20 € pelas pecas, paga portes.
+        $this->actingAs($admin)
+            ->postJson(route('admin.encomendas.totais'), $preview('25.00'))
+            ->assertOk()
+            ->assertJson(['suggestedShippingCents' => 450, 'shippingZone' => ['code' => 'iberia']]);
+
+        // 30 € com 5 € de desconto: 25 € pelas pecas, portes gratis.
+        $this->actingAs($admin)
+            ->postJson(route('admin.encomendas.totais'), $preview('30.00'))
+            ->assertOk()
+            ->assertJson(['suggestedShippingCents' => 0, 'shippingZone' => ['code' => 'iberia']]);
+    }
+
     public function test_the_preview_is_only_for_the_backoffice(): void
     {
         $this->postJson(route('admin.encomendas.totais'), [])->assertUnauthorized();
