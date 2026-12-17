@@ -6,6 +6,7 @@ use App\Mail\OrderShippedMail;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\OrderService;
@@ -138,6 +139,70 @@ class OrderTransitionTest extends TestCase
             'delta' => 2,
             'reason' => 'restock_cancel',
         ]);
+    }
+
+    public function test_a_full_refund_before_shipping_returns_stock_to_the_shelf(): void
+    {
+        [$variant, $order] = $this->paidOrderTaking(2, from: 5);
+
+        app(OrderService::class)->setPaymentStatus($order, 'refunded', null, 'Reembolsada no Stripe.');
+
+        $this->assertSame('refunded', $order->refresh()->status);
+        $this->assertSame(5, $variant->refresh()->stock);
+        $this->assertDatabaseHas('stock_movements', [
+            'variant_id' => $variant->id,
+            'delta' => 2,
+            'reason' => 'restock_cancel',
+            'order_id' => $order->id,
+            'note' => 'Encomenda reembolsada antes do envio.',
+        ]);
+    }
+
+    public function test_pieces_that_left_the_shop_do_not_come_back_on_their_own(): void
+    {
+        $service = app(OrderService::class);
+        [$shippedVariant, $shipped] = $this->paidOrderTaking(1, from: 3);
+        [$deliveredVariant, $delivered] = $this->paidOrderTaking(1, from: 3);
+        $service->transitionOrder($shipped, 'shipped', $this->admin);
+        $service->transitionOrder($delivered, 'shipped', $this->admin);
+        $service->transitionOrder($delivered->refresh(), 'delivered', $this->admin);
+
+        $service->setPaymentStatus($shipped->refresh(), 'refunded', null, 'Reembolsada no Stripe.');
+        $service->transitionOrder($delivered->refresh(), 'cancelled', $this->admin, 'Devolvida.');
+
+        $this->assertSame('refunded', $shipped->refresh()->status);
+        $this->assertSame('cancelled', $delivered->refresh()->status);
+        $this->assertSame(2, $shippedVariant->refresh()->stock);
+        $this->assertSame(2, $deliveredVariant->refresh()->stock);
+        $this->assertDatabaseMissing('stock_movements', ['reason' => 'restock_cancel']);
+    }
+
+    /**
+     * Uma encomenda paga, ja com as pecas tiradas do stock (o movimento da
+     * venda ligado a encomenda, como a loja o grava).
+     *
+     * @return array{0: Variant, 1: Order}
+     */
+    private function paidOrderTaking(int $qty, int $from): array
+    {
+        $variant = Variant::factory()->stock($from - $qty)->create([
+            'product_id' => Product::factory()->create()->id,
+        ]);
+        $order = Order::factory()->paid()->create(['status' => 'ready_to_ship']);
+        OrderItem::factory()->create([
+            'order_id' => $order->id,
+            'variant_id' => $variant->id,
+            'qty' => $qty,
+            'fulfillment_mode' => 'in_stock',
+        ]);
+        StockMovement::query()->create([
+            'variant_id' => $variant->id,
+            'delta' => -$qty,
+            'reason' => 'sale',
+            'order_id' => $order->id,
+        ]);
+
+        return [$variant, $order];
     }
 
     public function test_advancing_an_unpaid_order_without_force_is_rejected(): void
