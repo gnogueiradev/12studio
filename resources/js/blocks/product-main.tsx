@@ -451,11 +451,20 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
         .filter(Boolean)
         .join(' · ');
 
-    const availability = selected
-        ? product.availability === 'ready' && !selected.ready
-            ? 'made_to_order'
-            : product.availability
-        : product.availability;
+    // Uma variante sem stock de um produto pronto a enviar: com encomenda
+    // (`orderLeadDays`, so quando o produto a aceita) e feita por encomenda,
+    // com o prazo da producao; sem encomenda esta esgotada, e nao se promete
+    // prazo nenhum. Antes dizia sempre "Feito por encomenda · 1–2 dias".
+    const availability =
+        selected && product.availability === 'ready' && !selected.ready
+            ? product.orderLeadDays
+                ? 'made_to_order'
+                : 'sold_out'
+            : product.availability;
+    const leadDays =
+        availability === 'made_to_order' && product.availability === 'ready'
+            ? product.orderLeadDays
+            : product.leadDays;
 
     const price = selected
         ? {
@@ -564,13 +573,13 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
                             )}
                             {t(`detail.availability.${availability}`)}
                         </span>
-                        {product.leadDays &&
+                        {leadDays &&
                             (availability === 'ready' ||
                                 availability === 'made_to_order') && (
                                 <span className="text-muted-foreground">
                                     {t(`detail.lead.${availability}`, {
-                                        min: product.leadDays[0],
-                                        max: product.leadDays[1],
+                                        min: leadDays[0],
+                                        max: leadDays[1],
                                     })}
                                 </span>
                             )}
