@@ -311,10 +311,10 @@ class StripeEvents
         try {
             $this->orders->setPaymentStatus($order, $full ? 'refunded' : 'partially_refunded', null, $note);
         } catch (RuntimeException) {
-            // Uma encomenda cancelada nao passa a "reembolsada" (o pipeline nao
-            // sai de um estado terminal), mas o pagamento ja ficou marcado
-            // como reembolsado. Sem isto, o aviso falhava para sempre e o
-            // Stripe repetia-o durante tres dias.
+            // Uma encomenda ja reembolsada ou com outra recusa do pipeline: o
+            // pagamento ja ficou marcado. Sem isto, o aviso falhava para
+            // sempre e o Stripe repetia-o durante tres dias. (Cancelada e
+            // depois reembolsada ja passa a "reembolsada" no OrderService.)
             $this->orders->notePayment($order, $note.' A encomenda fica no estado em que estava.');
         }
 

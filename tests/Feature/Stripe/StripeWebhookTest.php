@@ -279,9 +279,11 @@ class StripeWebhookTest extends TestCase
 
         $this->send($event)->assertNoContent();
 
+        // Cancelada e depois reembolsada: fecha como reembolsada (e o cliente
+        // recebe o email do reembolso).
         $order->refresh();
         $this->assertSame('refunded', $order->payment_status);
-        $this->assertSame('cancelled', $order->status);
+        $this->assertSame('refunded', $order->status);
         $this->assertNotNull(WebhookEvent::query()->find($event['id'])?->processed_at);
     }
 

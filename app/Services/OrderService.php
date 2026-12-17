@@ -525,7 +525,14 @@ class OrderService
             return $order;
         }
 
-        if (in_array($from, self::TERMINAL, true)) {
+        // A unica saida de um estado terminal: cancelada e depois reembolsada
+        // (o cliente desistiu, cancelou-se, e o dinheiro voltou no Stripe ou a
+        // mao). Fica "reembolsada" e o cliente recebe o email do reembolso;
+        // sem isto o aviso do Stripe so deixava uma nota e o backoffice dava
+        // erro a um pagamento que ja tinha gravado.
+        $refundAfterCancel = $from === 'cancelled' && $to === 'refunded';
+
+        if (in_array($from, self::TERMINAL, true) && ! $refundAfterCancel) {
             throw new RuntimeException('Uma encomenda cancelada ou reembolsada nao volta a avancar.');
         }
 
