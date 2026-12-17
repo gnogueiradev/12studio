@@ -257,14 +257,20 @@ class ConversationService
         if ($conversation->type === 'shipping') {
             $items = $this->shippingItems($conversation);
         } elseif ($variant !== null && $product !== null && ! $product->trashed()) {
+            // A sobretaxa da personalizacao, como o carrinho a cobra
+            // (CartQuoter::line): uma nota sozinha nunca a paga.
+            $surcharge = PersonalizationSchema::chargesSurcharge($product, (array) $conversation->personalization)
+                ? (int) $product->personalization_surcharge_cents
+                : 0;
+
             $items[] = [
                 'variant_id' => $variant->id,
                 'product_name' => $product->name,
                 'variant_label' => $this->variantLabel($variant),
                 'sku' => $variant->sku,
-                'unit_price' => Money::toDecimal($variant->salePriceCents() ?? $variant->price_cents),
+                'unit_price' => Money::toDecimal(($variant->salePriceCents() ?? $variant->price_cents) + $surcharge),
                 'qty' => max(1, (int) ($conversation->quantity ?? 1)),
-                'price_override_reason' => '',
+                'price_override_reason' => $surcharge > 0 ? 'Preço com a personalização' : '',
                 'fulfillment_mode' => (string) $product->fulfillment_mode,
                 'vat_rate' => (int) $product->vat_rate,
             ];
