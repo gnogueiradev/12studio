@@ -25,7 +25,7 @@ import {
     SheetHeader,
     SheetTitle,
 } from '@/components/ui/sheet';
-import { useT } from '@/lib/i18n';
+import { useLocale, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type {
@@ -404,6 +404,10 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
     const data = block.data as Data;
     const t = useT();
     const format = usePrice();
+    // As medidas no formato do idioma da pagina, e nao no do browser: o SSR
+    // (Node, en-US) dava "12.5" e o browser pt "12,5", e o React refazia a
+    // pagina no cliente por nao bater.
+    const { intl } = useLocale();
     const { product, storefront } = usePage().props as unknown as {
         product: ProductDetailData;
         storefront?: Storefront;
@@ -779,9 +783,11 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
                                                 ]
                                                     .filter(Boolean)
                                                     .map((mm) =>
-                                                        (
-                                                            (mm as number) / 10
-                                                        ).toLocaleString(),
+                                                        new Intl.NumberFormat(
+                                                            intl,
+                                                        ).format(
+                                                            (mm as number) / 10,
+                                                        ),
                                                     )
                                                     .join(' × ')}{' '}
                                                 cm
