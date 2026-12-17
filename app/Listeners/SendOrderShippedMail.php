@@ -5,6 +5,7 @@ namespace App\Listeners;
 use App\Email\Locale\MailLocale;
 use App\Events\OrderStatusChanged;
 use App\Mail\OrderShippedMail;
+use App\Models\Order;
 use Illuminate\Support\Facades\Mail;
 use RuntimeException;
 use Throwable;
@@ -24,8 +25,7 @@ class SendOrderShippedMail
     {
         $order = $event->order;
 
-        // A entrega em mao nao tem envio nem seguimento: nada a avisar.
-        if ($event->to !== 'shipped' || $order->email === null || $order->isHandDelivery()) {
+        if ($event->to !== 'shipped' || ! self::applies($order)) {
             return;
         }
 
@@ -34,5 +34,14 @@ class SendOrderShippedMail
         } catch (Throwable $exception) {
             report(new RuntimeException("O aviso de expedicao da encomenda #{$order->id} nao seguiu: ".class_basename($exception)));
         }
+    }
+
+    /**
+     * Se uma encomenda enviada leva o aviso: com email, e nunca na entrega em
+     * mao, que nao tem envio nem seguimento. O MCP diz o mesmo ao dono.
+     */
+    public static function applies(Order $order): bool
+    {
+        return $order->email !== null && ! $order->isHandDelivery();
     }
 }
