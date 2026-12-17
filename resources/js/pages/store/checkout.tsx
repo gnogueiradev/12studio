@@ -17,6 +17,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { coversPostalCode } from '@/lib/hand-delivery';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
+import { formatPostalCode } from '@/lib/postal-code';
 import { cn } from '@/lib/utils';
 import type {
     CartData,
@@ -1327,7 +1328,9 @@ export default function CheckoutPage({
                                             onChange={(event) =>
                                                 setData(
                                                     'postal_code',
-                                                    event.target.value,
+                                                    formatPostalCode(
+                                                        event.target.value,
+                                                    ),
                                                 )
                                             }
                                         />

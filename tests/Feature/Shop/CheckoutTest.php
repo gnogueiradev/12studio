@@ -357,7 +357,8 @@ class CheckoutTest extends TestCase
         $refused(['phone' => ''], 'phone');
         $refused(['phone' => 'liga-me'], 'phone');
         $refused(['postal_code' => '1000'], 'postal_code');
-        $refused(['postal_code' => '1000001'], 'postal_code');
+        $refused(['postal_code' => '10000012'], 'postal_code');
+        $refused(['postal_code' => '1000-01'], 'postal_code');
         $refused(['nif' => '12345678'], 'nif');
         $refused(['nif' => '123456780'], 'nif');
         $refused(['line1' => ''], 'line1');
@@ -376,6 +377,16 @@ class CheckoutTest extends TestCase
         $this->assertNull($first->customer['nif']);
         $this->assertNull($first->shipping_address['line2']);
         $this->assertSame('PT', $first->shipping_address['country']);
+    }
+
+    public function test_a_postal_code_without_the_hyphen_is_the_same_code(): void
+    {
+        // O teclado numerico do iPhone nao tem o "-".
+        $this->pay($this->cartWith(), $this->customer(3000, ['postal_code' => '1000001']))->assertSessionHasNoErrors();
+        $this->pay($this->cartWith(), $this->customer(3000, ['postal_code' => ' 4400 123 ']))->assertSessionHasNoErrors();
+
+        $this->assertSame(['1000-001', '4400-123'], Checkout::query()->orderBy('id')->get()
+            ->map(fn (Checkout $checkout): string => $checkout->shipping_address['postalCode'])->all());
     }
 
     public function test_a_foreign_postal_code_says_the_shop_only_ships_to_portugal(): void
@@ -1157,7 +1168,7 @@ class CheckoutTest extends TestCase
         $this->handDeliveryOn();
         $cart = $this->cartWith(1000, 1);
 
-        $this->pay($cart, $this->handCustomer(['postal_code' => '4400 123']))->assertSessionHasErrors('postal_code');
+        $this->pay($cart, $this->handCustomer(['postal_code' => '4400-12']))->assertSessionHasErrors('postal_code');
 
         $this->assertSame(0, Checkout::query()->count());
     }

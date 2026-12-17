@@ -162,7 +162,8 @@ class CustomerAccountTest extends TestCase
             'nif' => '999 999 990',
             'line1' => 'Rua Nova 2',
             'line2' => '3.º Esq.',
-            'postal_code' => '1000-001',
+            // Sem o "-", como sai do teclado numerico do iPhone.
+            'postal_code' => '1000001',
             'city' => 'Lisboa',
         ])->assertRedirect('/conta');
 

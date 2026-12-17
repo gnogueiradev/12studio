@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Shop;
 
 use App\Models\Order;
+use App\Support\PostalCode;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -32,6 +33,11 @@ class StartCheckoutRequest extends FormRequest
     {
         if (is_string($this->input('nif'))) {
             $this->merge(['nif' => preg_replace('/\s+/', '', $this->input('nif'))]);
+        }
+
+        // "4400123" do teclado numerico do iPhone (sem "-") e o mesmo codigo.
+        if ($this->has('postal_code')) {
+            $this->merge(['postal_code' => PostalCode::normalize($this->input('postal_code'))]);
         }
     }
 
