@@ -58,12 +58,20 @@ class OrderTotalsTest extends TestCase
         $this->assertSame(2500, $calculator->calculate(2500)->totalCents);
     }
 
-    public function test_shipping_stays_free_when_the_discount_takes_the_total_below_25(): void
+    public function test_shipping_is_charged_when_the_discount_takes_the_total_below_25(): void
     {
         $totals = app(OrderTotalsCalculator::class)->calculate(2500, 500);
 
+        $this->assertSame(450, $totals->shippingCents);
+        $this->assertSame(2450, $totals->totalCents);
+    }
+
+    public function test_shipping_stays_free_when_the_discounted_total_reaches_25(): void
+    {
+        $totals = app(OrderTotalsCalculator::class)->calculate(3000, 500);
+
         $this->assertSame(0, $totals->shippingCents);
-        $this->assertSame(2000, $totals->totalCents);
+        $this->assertSame(2500, $totals->totalCents);
     }
 
     public function test_the_shipping_limits_come_from_the_config(): void
@@ -73,6 +81,7 @@ class OrderTotalsTest extends TestCase
 
         $this->assertSame(300, $calculator->suggestedShipping(999));
         $this->assertSame(0, $calculator->suggestedShipping(1000));
+        $this->assertSame(300, $calculator->suggestedShipping(1000, 1));
     }
 
     public function test_a_manual_order_keeps_the_code_as_a_snapshot(): void
@@ -150,7 +159,7 @@ class OrderTotalsTest extends TestCase
                 'discountCents' => 500,
                 'shippingCents' => 0,
                 'totalCents' => 2000,
-                'suggestedShippingCents' => 0,
+                'suggestedShippingCents' => 450,
                 'promoError' => null,
             ]);
     }

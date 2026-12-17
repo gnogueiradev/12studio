@@ -115,11 +115,11 @@ export function CartTotals({
         ? cart.totalCents - cart.shippingCents
         : cart.totalCents;
 
-    // Os portes são grátis quando o subtotal (antes do desconto) chega ao
-    // limite: o limite é o subtotal mais o que falta.
-    const threshold = cart.subtotalCents + cart.freeShippingLeftCents;
-    const progress =
-        threshold > 0 ? Math.min(1, cart.subtotalCents / threshold) : 1;
+    // Os portes são grátis quando o que se paga pelas peças (já com o
+    // desconto) chega ao limite: o limite é esse valor mais o que falta.
+    const paidForItems = Math.max(0, cart.subtotalCents - cart.discountCents);
+    const threshold = paidForItems + cart.freeShippingLeftCents;
+    const progress = threshold > 0 ? Math.min(1, paidForItems / threshold) : 1;
 
     return (
         <div

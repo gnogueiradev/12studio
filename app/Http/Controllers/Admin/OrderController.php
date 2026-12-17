@@ -206,7 +206,7 @@ class OrderController extends Controller
             'discountCents' => $totals->discountCents,
             'shippingCents' => $totals->shippingCents,
             'totalCents' => $totals->totalCents,
-            'suggestedShippingCents' => $calculator->suggestedShipping($subtotal),
+            'suggestedShippingCents' => $calculator->suggestedShipping($subtotal, $promo->discountCents ?? 0),
             'promoError' => $promo?->message,
         ]);
     }

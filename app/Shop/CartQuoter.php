@@ -71,7 +71,7 @@ final class CartQuoter
         // Em mao tambem nao: portes 0 e nada em falta para os gratis.
         $noShipping = $counting === [] || $delivery === Order::DELIVERY_HAND;
         $totals = $this->totals->calculate($subtotal, $discount, $noShipping ? 0 : null);
-        $freeLeft = $noShipping ? 0 : max(0, (int) config('shop.shipping.free_above_cents') - $subtotal);
+        $freeLeft = $noShipping ? 0 : $this->totals->freeShippingLeft($subtotal, $discount);
 
         // O brinde conta sobre o que se paga pelas pecas (sem portes) e entra
         // so depois das contas: e uma linha a 0 € fora de todos os totais.
