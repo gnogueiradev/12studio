@@ -298,6 +298,16 @@ class Order extends Model
         return $this->payment_status === 'paid';
     }
 
+    /**
+     * O dinheiro entrou, mesmo que parte ja tenha voltado (um reembolso
+     * parcial, um desconto dado depois): a encomenda segue o seu caminho como
+     * paga. `isPaid()` continua a ser so o "pago por inteiro".
+     */
+    public function hasPayment(): bool
+    {
+        return in_array($this->payment_status, ['paid', 'partially_refunded'], true);
+    }
+
     public function isFromEtsy(): bool
     {
         return $this->sales_channel === 'etsy';

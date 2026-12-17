@@ -62,7 +62,7 @@ class BatchDispatchController extends Controller
                     if ($order !== null && $order->status === 'shipped' && $order->tracking_number === $line['tracking']) {
                         continue;
                     }
-                    if ($order === null || $order->status !== 'ready_to_ship' || ! $order->isPaid() || $order->shipping_address === null) {
+                    if ($order === null || $order->status !== 'ready_to_ship' || ! $order->hasPayment() || $order->shipping_address === null) {
                         throw ValidationException::withMessages(['shipments' => 'Pelo menos uma encomenda já saiu da expedição. Atualiza a lista.']);
                     }
                     $orders->setTracking($order, [

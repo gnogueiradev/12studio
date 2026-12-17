@@ -74,7 +74,7 @@ class TriggerOrderAutomations
             return;
         }
 
-        if ($order !== null && $order->isPaid()) {
+        if ($order !== null && $order->hasPayment()) {
             $this->schedule(OrderInProductionAutomation::KEY, $order);
         }
     }

@@ -29,7 +29,7 @@ class MultibancoReference
     {
         $reference = $order->multibanco_reference;
 
-        if (! is_array($reference) || $order->isPaid() || $reference['expires_at'] <= now()->getTimestamp()) {
+        if (! is_array($reference) || $order->hasPayment() || $reference['expires_at'] <= now()->getTimestamp()) {
             return null;
         }
 
@@ -69,7 +69,7 @@ class MultibancoReference
      */
     public function fetch(Order $order): ?array
     {
-        if ($order->isPaid() || $order->stripe_payment_intent_id === null) {
+        if ($order->hasPayment() || $order->stripe_payment_intent_id === null) {
             return null;
         }
 
