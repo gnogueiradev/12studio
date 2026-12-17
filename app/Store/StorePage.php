@@ -98,7 +98,10 @@ class StorePage
      */
     private function description(array $seo, string $locale, string $default): ?string
     {
-        return $seo[$locale]['description'] ?? $seo[$default]['description'] ?? null;
+        // Sem a do idioma, nada: o Seo::make poe a frase da loja nesse idioma.
+        // A portuguesa numa pagina /en/ e das que o Google rastreia e nao
+        // indexa (o mesmo cuidado do Seo::make com a frase da marca).
+        return $seo[$locale]['description'] ?? null;
     }
 
     /**
@@ -106,6 +109,12 @@ class StorePage
      */
     private function title(Page $page, array $seo, string $locale, string $default): string
     {
+        // A pagina inicial noutro idioma sem titulo proprio fica com a frase
+        // da loja nesse idioma (seo.home_title), e nao com o titulo portugues.
+        if ($page->key === 'home' && $locale !== $default && ! isset($seo[$locale]['title'])) {
+            return '';
+        }
+
         return (string) ($seo[$locale]['title'] ?? $seo[$default]['title'] ?? ($page->isLanding() ? $page->name : ''));
     }
 }

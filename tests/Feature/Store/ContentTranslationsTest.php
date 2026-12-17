@@ -76,6 +76,16 @@ class ContentTranslationsTest extends TestCase
             ->assertSee('<meta name="description" content="A vase with waves.">', false);
     }
 
+    public function test_an_untranslated_product_gets_a_description_in_the_page_language(): void
+    {
+        $this->translateProduct('en', ['name' => 'Wave Vase']);
+
+        $html = (string) $this->get('/en/produtos/vaso-onda')->getContent();
+
+        // Nunca a descricao portuguesa numa pagina /en/.
+        $this->assertStringContainsString('<meta name="description" content="Wave Vase — 3D printed by', $html);
+    }
+
     public function test_catalog_cards_categories_and_filters_are_translated(): void
     {
         $this->translateProduct('en', ['name' => 'Wave Vase']);

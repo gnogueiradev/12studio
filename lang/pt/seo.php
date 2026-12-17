@@ -12,6 +12,7 @@ return [
     'home_description' => 'Peças impressas em 3D, feitas em Portugal: decoração, gadgets e peças personalizadas, desenhadas e impressas peça a peça no nosso estúdio.',
     'catalog_description' => 'Todas as peças impressas em 3D da :brand: decoração, gadgets e peças personalizadas, desenhadas e impressas em Portugal.',
     'category_description' => ':category — peças impressas em 3D pela :brand, desenhadas e impressas peça a peça em Portugal.',
+    'product_description' => ':product — peça impressa em 3D pela :brand, desenhada e impressa peça a peça em Portugal.',
     // A segunda pagina do catalogo em diante: cada uma tem o seu titulo.
     'page' => 'Página :page',
 ];

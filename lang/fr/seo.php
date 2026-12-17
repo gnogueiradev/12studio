@@ -11,5 +11,6 @@ return [
     'home_description' => 'Pièces imprimées en 3D, fabriquées au Portugal : décoration, gadgets et pièces sur mesure, conçues et imprimées une à une dans notre atelier.',
     'catalog_description' => 'Toutes les pièces imprimées en 3D de :brand : décoration, gadgets et pièces sur mesure, conçues et imprimées au Portugal.',
     'category_description' => ':category — pièces imprimées en 3D par :brand, conçues et imprimées une à une au Portugal.',
+    'product_description' => ':product — pièce imprimée en 3D par :brand, conçue et imprimée une à une au Portugal.',
     'page' => 'Page :page',
 ];

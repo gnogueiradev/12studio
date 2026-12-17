@@ -11,5 +11,6 @@ return [
     'home_description' => '3D printed pieces, made in Portugal: home decor, gadgets and custom pieces, designed and printed one by one in our studio.',
     'catalog_description' => 'All 3D printed pieces from :brand: home decor, gadgets and custom pieces, designed and printed in Portugal.',
     'category_description' => ':category — 3D printed by :brand, designed and printed one by one in Portugal.',
+    'product_description' => ':product — 3D printed by :brand, designed and printed one by one in Portugal.',
     'page' => 'Page :page',
 ];
