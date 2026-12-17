@@ -101,6 +101,19 @@ class StorefrontTest extends TestCase
             ->assertSee('<meta name="description" content="A nossa frase.">', false);
     }
 
+    public function test_the_portuguese_home_seo_never_leaks_into_other_languages(): void
+    {
+        $home = app(Pages::class)->system('home');
+        $home->forceFill(['seo' => ['pt' => ['title' => 'Vasos e candeeiros 3D', 'description' => 'A nossa frase.']]])->save();
+
+        $html = $this->get('/en')
+            ->assertInertia(fn (Assert $page) => $page->where('page.title', '3D printed pieces, made in Portugal'))
+            ->getContent();
+
+        $this->assertStringNotContainsString('A nossa frase.', $html);
+        $this->assertStringContainsString('<meta name="description" content="'.e((string) trans('seo.home_description', [], 'en')).'">', $html);
+    }
+
     public function test_the_default_footer_links_the_complaints_book(): void
     {
         $this->get('/')->assertInertia(fn (Assert $page) => $page

@@ -69,7 +69,11 @@ class ProductController extends Controller
             seo: Seo::make(
                 path: '/produtos/'.$product->slug,
                 title: $title,
-                description: $product->translation('seo_description', $locale) ?? $product->translated('description', $locale),
+                // Sem descricao neste idioma, uma frase sobre a peca nele, e
+                // nao a portuguesa (ver Seo::make).
+                description: $product->translation('seo_description', $locale)
+                    ?? $product->translation('description', $locale)
+                    ?? (string) trans('seo.product_description', ['product' => $name, 'brand' => app(BrandSettings::class)->name()]),
                 image: $image,
                 type: 'product',
                 jsonLd: [$this->jsonLd($product, $detail, $image), Seo::breadcrumb(array_values(array_filter([

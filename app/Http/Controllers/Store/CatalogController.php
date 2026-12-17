@@ -63,7 +63,7 @@ class CatalogController extends Controller
         // nao a da marca: era a mesma em todas as categorias.
         $description = $category === null
             ? (((array) $page->seo)[$locale]['description'] ?? null)
-            : $category->translated('description', $locale);
+            : $category->translation('description', $locale);
         if ($description === null || trim(strip_tags($description)) === '') {
             $brand = app(BrandSettings::class)->name();
             $description = $category === null
