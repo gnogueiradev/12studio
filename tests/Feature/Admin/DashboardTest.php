@@ -5,6 +5,7 @@ namespace Tests\Feature\Admin;
 use App\Models\Conversation;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderStatusHistory;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
@@ -374,6 +375,23 @@ class DashboardTest extends TestCase
                 ->has('alerts', 1)
                 ->where('alerts.0.label', "#{$order->order_number} está há 5 dias em produção")
                 ->where('alerts.0.href', "/admin/encomendas/{$order->id}"));
+    }
+
+    public function test_the_production_alert_counts_from_when_production_started(): void
+    {
+        // Criada ha 5 dias (Multibanco), paga e em producao so hoje: nada.
+        $today = Order::factory()->create(['status' => 'in_production', 'created_at' => now()->subDays(5), 'paid_at' => now()]);
+        OrderStatusHistory::query()->create(['order_id' => $today->id, 'from_status' => 'paid', 'to_status' => 'in_production']);
+        // Criada ha 10 dias, em producao ha 4.
+        $late = Order::factory()->create(['status' => 'in_production', 'created_at' => now()->subDays(10), 'paid_at' => now()->subDays(9)]);
+        $history = OrderStatusHistory::query()->create(['order_id' => $late->id, 'from_status' => 'paid', 'to_status' => 'in_production']);
+        $history->forceFill(['created_at' => now()->subDays(4)])->save();
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('alerts', 1)
+                ->where('alerts.0.label', "#{$late->order_number} está há 4 dias em produção"));
     }
 
     public function test_a_stock_issue_raises_an_alert(): void
