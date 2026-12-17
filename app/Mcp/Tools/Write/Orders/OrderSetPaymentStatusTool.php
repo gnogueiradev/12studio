@@ -13,6 +13,7 @@ use App\Mcp\Tools\WriteTool;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\OrderService;
+use App\Support\LisbonTime;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -146,7 +147,7 @@ class OrderSetPaymentStatusTool extends WriteTool
             'total' => McpFormat::money($order->total_cents),
             'warnings' => $warnings,
             'confirmacao' => $this->confirmations->issue(self::CONFIRMATION_PURPOSE, $fingerprint),
-            'expira_em' => $expires->format('Y-m-d H:i:s'),
+            'expira_em' => LisbonTime::format($expires),
         ]);
     }
 

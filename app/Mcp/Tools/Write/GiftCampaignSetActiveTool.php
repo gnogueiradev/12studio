@@ -9,6 +9,7 @@ use App\Mcp\Support\ConfirmationTokens;
 use App\Mcp\Tools\WriteTool;
 use App\Models\GiftCampaign;
 use App\Models\User;
+use App\Support\LisbonTime;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -130,7 +131,7 @@ class GiftCampaignSetActiveTool extends WriteTool
             'campaign' => GiftCampaignPresenter::detail($campaign, $unavailable, $this->campaigns->deliveredCount($campaign)),
             'unavailable' => $unavailable,
             'confirmacao' => $this->confirmations->issue(self::CONFIRMATION_PURPOSE, $fingerprint),
-            'expira_em' => $expires->format('Y-m-d H:i:s'),
+            'expira_em' => LisbonTime::format($expires),
         ]);
     }
 

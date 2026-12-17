@@ -13,6 +13,7 @@ use App\Mcp\CurrentToken;
 use App\Mcp\Support\ConfirmationTokens;
 use App\Mcp\Tools\WriteTool;
 use App\Models\User;
+use App\Support\LisbonTime;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -237,7 +238,7 @@ class TemplateSaveTool extends WriteTool
             ...($previews === [] ? [] : ['outras_variantes' => $previews]),
             'preview_url' => route('admin.marketing.templates.proposal', $token),
             'confirmacao' => $token,
-            'expira_em' => $expires->format('Y-m-d H:i:s'),
+            'expira_em' => LisbonTime::format($expires),
         ]);
     }
 

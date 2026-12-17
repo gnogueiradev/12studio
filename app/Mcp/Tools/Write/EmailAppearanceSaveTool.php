@@ -9,6 +9,7 @@ use App\Mcp\Tools\WriteTool;
 use App\Models\User;
 use App\Services\EmailAppearance;
 use App\Services\StaleEmailAppearanceException;
+use App\Support\LisbonTime;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
@@ -150,7 +151,7 @@ class EmailAppearanceSaveTool extends WriteTool
             'preview_url' => route('admin.marketing.templates.appearance.proposal', $token),
             'preview_emails' => 'O link mostra o email de exemplo; no backoffice (Templates → Aspeto dos emails) dá para ver qualquer template.',
             'confirmacao' => $token,
-            'expira_em' => $expires->format('Y-m-d H:i:s'),
+            'expira_em' => LisbonTime::format($expires),
         ]);
     }
 

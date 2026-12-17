@@ -15,6 +15,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\Fluent\AssertableJson;
@@ -241,6 +242,21 @@ class OrderWriteToolsTest extends TestCase
         $this->assertSame('paid', $order->payment_status);
         // So artigos em stock: nao ha nada para produzir, segue para expedicao.
         $this->assertSame('ready_to_ship', $order->status);
+    }
+
+    public function test_the_confirmation_expiry_is_shown_in_lisbon_time(): void
+    {
+        // Julho: Lisboa esta em UTC+1.
+        $this->travelTo(CarbonImmutable::parse('2026-07-10 09:00', 'UTC'));
+        $variant = $this->stockVariant();
+        $this->writer()->tool(OrderCreateManualTool::class, $this->order($variant))->assertOk();
+        $order = Order::query()->sole();
+
+        $this->writer()->tool(OrderSetPaymentStatusTool::class, ['order_number' => $order->order_number, 'payment_status' => 'paid'])
+            ->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json
+                ->where('expira_em', '2026-07-10 10:10')
+                ->etc());
     }
 
     public function test_refunds_and_failures_stay_in_the_backoffice(): void
