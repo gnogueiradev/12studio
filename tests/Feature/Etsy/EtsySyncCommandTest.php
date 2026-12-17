@@ -133,4 +133,17 @@ class EtsySyncCommandTest extends TestCase
         $this->assertTrue($commands->contains(fn (string $command): bool => str_ends_with($command, 'etsy:sync')));
         $this->assertTrue($commands->contains(fn (string $command): bool => str_ends_with($command, 'etsy:sync --full')));
     }
+
+    public function test_the_full_run_never_starts_together_with_the_quick_one(): void
+    {
+        $minute = function (string $suffix): string {
+            $event = collect(app(Schedule::class)->events())
+                ->first(fn ($event): bool => str_ends_with((string) $event->command, $suffix));
+
+            return explode(' ', (string) $event?->expression)[0];
+        };
+
+        $this->assertSame('*/15', $minute('etsy:sync'));
+        $this->assertNotContains($minute('etsy:sync --full'), ['0', '15', '30', '45']);
+    }
 }

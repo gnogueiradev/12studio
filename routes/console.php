@@ -142,9 +142,12 @@ $alertOnFailure(Schedule::command('etsy:sync')
     ->withoutOverlapping(), 'etsy:sync');
 
 // De quatro em quatro horas, e nao so de noite: os termos da API da Etsy nao
-// deixam mostrar o estado de um anuncio com mais de seis horas.
+// deixam mostrar o estado de um anuncio com mais de seis horas. Ao minuto 7,
+// fora dos quartos de hora do etsy:sync: os dois tem mutex diferentes, e ao
+// :30 corriam ao mesmo tempo, a empurrar os mesmos anuncios duas vezes e a
+// gastar o limite de pedidos da Etsy a dobrar.
 $alertOnFailure(Schedule::command('etsy:sync --full')
-    ->everyFourHours(30)
+    ->everyFourHours(7)
     ->withoutOverlapping(), 'etsy:sync --full');
 
 // As encomendas da Etsy: entram sozinhas, descem o stock e aparecem no
