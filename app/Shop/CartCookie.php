@@ -61,13 +61,19 @@ final class CartCookie
     /**
      * A entrada na conta: sem carrinho com artigos neste browser, volta o
      * ultimo da conta. Um carrinho de visitante com artigos fica (passa a ser
-     * do cliente na proxima escrita), e um carrinho da equipa nunca tem dono.
+     * do cliente na proxima escrita), um de outra conta sai sempre, e um
+     * carrinho da equipa nunca tem dono.
      */
     public static function restore(Request $request, User $user): void
     {
         $current = app(CartService::class)->fromRequest($request);
 
-        if ($current !== null && $current->items()->exists()) {
+        // O carrinho de outra conta (a sessao dela acabou por tempo, sem
+        // "Sair", e o cookie de 30 dias ficou) nunca passa para esta: quem
+        // entra nao ve o que o outro la pos, nem lho tira na proxima escrita.
+        $foreign = $current !== null && $current->user_id !== null && (int) $current->user_id !== (int) $user->id;
+
+        if (! $foreign && $current !== null && $current->items()->exists()) {
             return;
         }
 
@@ -80,6 +86,8 @@ final class CartCookie
 
         if ($cart !== null) {
             CookieJar::queue(self::make($request, $cart));
+        } elseif ($foreign) {
+            self::forget($request);
         }
     }
 }
