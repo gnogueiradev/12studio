@@ -5,6 +5,7 @@ namespace App\Http\Requests\PromoCode;
 use App\Http\Requests\AdminFormRequest;
 use App\Models\PromoCode;
 use App\Support\Money;
+use Carbon\CarbonImmutable;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -98,7 +99,24 @@ class SavePromoCodeRequest extends AdminFormRequest
                 ? (int) $data['value']
                 : Money::fromDecimal((string) $data['value']),
             'min_subtotal_cents' => Money::fromDecimal((string) ($data['min_subtotal'] ?? '0')),
+            'starts_at' => self::fromLisbon($data['starts_at'] ?? null),
+            'expires_at' => self::fromLisbon($data['expires_at'] ?? null),
         ];
+    }
+
+    /**
+     * O datetime-local do formulario vem em hora de Lisboa (como as campanhas
+     * de brindes); a tabela guarda no fuso da aplicacao. Sem isto, um codigo
+     * "valido ate 23:59" acabava as 23:59 UTC (00:59 em Lisboa no verao).
+     */
+    private static function fromLisbon(?string $value): ?CarbonImmutable
+    {
+        if ($value === null || trim($value) === '') {
+            return null;
+        }
+
+        return CarbonImmutable::parse($value, (string) config('email.timezone'))
+            ->setTimezone((string) config('app.timezone'));
     }
 
     private function promoCode(): ?PromoCode

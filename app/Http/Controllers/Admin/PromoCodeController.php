@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\PromoCode\SavePromoCodeRequest;
 use App\Models\PromoCode;
+use App\Support\LisbonTime;
 use App\Support\Money;
 use App\Support\QueryText;
 use App\Support\SearchText;
+use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -42,7 +44,7 @@ class PromoCodeController extends Controller
                 'email' => $promoCode->email,
                 'usesCount' => $promoCode->uses_count,
                 'maxUses' => $promoCode->max_uses,
-                'expiresAt' => $promoCode->expires_at?->format('Y-m-d H:i'),
+                'expiresAt' => LisbonTime::format($promoCode->expires_at),
                 'isActive' => $promoCode->is_active,
             ]);
 
@@ -82,8 +84,8 @@ class PromoCodeController extends Controller
                     ? (string) $promoCode->value
                     : Money::toDecimal($promoCode->value),
                 'minSubtotal' => Money::toDecimal($promoCode->min_subtotal_cents),
-                'startsAt' => $promoCode->starts_at?->format('Y-m-d\TH:i'),
-                'expiresAt' => $promoCode->expires_at?->format('Y-m-d\TH:i'),
+                'startsAt' => self::local($promoCode->starts_at),
+                'expiresAt' => self::local($promoCode->expires_at),
                 'maxUses' => $promoCode->max_uses,
                 'usesCount' => $promoCode->uses_count,
                 'singleUsePerEmail' => $promoCode->single_use_per_email,
@@ -101,5 +103,13 @@ class PromoCodeController extends Controller
         $this->toast('Código atualizado.');
 
         return to_route('admin.codigos.index');
+    }
+
+    /** "2027-01-10T09:00" em hora de Lisboa, para o datetime-local. */
+    private static function local(?CarbonInterface $at): ?string
+    {
+        $formatted = LisbonTime::format($at);
+
+        return $formatted === null ? null : str_replace(' ', 'T', $formatted);
     }
 }
