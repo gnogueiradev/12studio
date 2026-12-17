@@ -8,6 +8,7 @@ import {
     CartTotals,
     CheckoutButton,
     CheckoutReason,
+    totalBeforeShipping,
 } from '@/components/store/cart-totals';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -251,7 +252,7 @@ export default function CartPage({
                             {t('cart.total')}
                         </p>
                         <p className="font-semibold">
-                            {price(cart.totalCents)}
+                            {price(totalBeforeShipping(cart))}
                         </p>
                     </div>
                     <CheckoutButton
