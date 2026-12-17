@@ -4,6 +4,7 @@ namespace App\Stripe;
 
 use App\Models\Checkout;
 use App\Models\Order;
+use App\Models\ShippingSwitchOffer;
 use App\Models\StripeReconciliationReport;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -143,6 +144,17 @@ class StripeReconciliation
         $amount = $charge['amount_captured'];
         $refund = $charge['amount_refunded'];
         $foreign = $charge['metadata'] ?? [];
+
+        // Os portes de uma proposta de envio por CTT sao um pagamento a parte:
+        // o PaymentIntent fica na proposta, nao na encomenda.
+        $offer = is_string($intent)
+            ? ShippingSwitchOffer::query()->with('order')->where('stripe_payment_intent_id', $intent)->first()
+            : null;
+
+        if ($offer !== null) {
+            return $this->row($charge, $offer->order, $this->offerIssues($charge, $offer));
+        }
+
         $order = is_string($intent)
             ? Order::query()->where('stripe_payment_intent_id', $intent)->first()
             : null;
@@ -155,10 +167,17 @@ class StripeReconciliation
         if ($order === null) {
             $issues[] = 'Sem encomenda associada';
         } else {
+            // Os portes pagos depois (proposta de CTT) somam-se ao total da
+            // encomenda, mas entram noutro pagamento: este so traz o resto.
+            $postage = (int) $order->shippingSwitchOffers()
+                ->where('status', ShippingSwitchOffer::PAID)
+                ->where(fn ($query) => $query->whereNull('stripe_payment_intent_id')->orWhere('stripe_payment_intent_id', '!=', (string) $intent))
+                ->sum('amount_cents');
+
             if ($order->stripe_payment_intent_id !== null && $intent !== $order->stripe_payment_intent_id) {
                 $issues[] = 'Cobrança diferente da registada na encomenda';
             }
-            if ($amount !== $order->total_cents || strtoupper($charge['currency']) !== strtoupper($order->currency)) {
+            if ($amount !== $order->total_cents - $postage || strtoupper($charge['currency']) !== strtoupper($order->currency)) {
                 $issues[] = 'Valor ou moeda diferentes';
             }
 
@@ -175,10 +194,49 @@ class StripeReconciliation
             }
         }
 
+        return $this->row($charge, $order, $issues);
+    }
+
+    /**
+     * O pagamento dos portes contra a proposta: o valor, a moeda (sempre
+     * euros) e se o reembolso por inteiro ficou registado nela.
+     *
+     * @param  array<string, mixed>  $charge
+     * @return list<string>
+     */
+    private function offerIssues(array $charge, ShippingSwitchOffer $offer): array
+    {
+        $issues = [];
+        $amount = $charge['amount_captured'];
+        $refund = $charge['amount_refunded'];
+
+        if ($amount !== $offer->amount_cents || strtoupper($charge['currency']) !== 'EUR') {
+            $issues[] = 'Valor ou moeda diferentes';
+        }
+
+        if ($offer->status !== ShippingSwitchOffer::PAID) {
+            $issues[] = 'Pagamento por confirmar na encomenda';
+        } elseif (($refund > 0 && $refund >= $amount) !== ($offer->refunded_at !== null)) {
+            $issues[] = 'Estado do reembolso diferente';
+        }
+
+        return $issues;
+    }
+
+    /**
+     * @param  array<string, mixed>  $charge
+     * @param  list<string>  $issues
+     * @return array<string, mixed>|null
+     */
+    private function row(array $charge, ?Order $order, array $issues): ?array
+    {
         if ($issues === []) {
             return null;
         }
 
+        $intent = $charge['payment_intent'] ?? null;
+        $amount = $charge['amount_captured'];
+        $refund = $charge['amount_refunded'];
         $stripePath = $this->stripe->usesTestKey() ? 'test/' : '';
         $reference = is_string($intent) && preg_match('/^pi_[A-Za-z0-9_]+$/D', $intent) === 1 ? $intent : $charge['id'];
 
