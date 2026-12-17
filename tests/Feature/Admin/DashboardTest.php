@@ -173,6 +173,31 @@ class DashboardTest extends TestCase
                 ->where('kpis.paidOrdersMonth', 2));
     }
 
+    public function test_the_month_and_year_start_at_midnight_in_lisbon(): void
+    {
+        // 1 de julho as 12:00 UTC (13:00 em Lisboa, UTC+1 no verao).
+        $this->travelTo(CarbonImmutable::parse('2026-07-01 12:00', 'UTC'));
+
+        // 30/06 as 23:30 UTC ja e 1 de julho as 00:30 em Lisboa: conta no mes.
+        Order::factory()->paid()->create([
+            'total_cents' => 3000,
+            'paid_at' => CarbonImmutable::parse('2026-06-30 23:30', 'UTC'),
+        ]);
+
+        // 30/06 as 22:30 UTC e 23:30 de 30 de junho em Lisboa: mes anterior.
+        Order::factory()->paid()->create([
+            'total_cents' => 9900,
+            'paid_at' => CarbonImmutable::parse('2026-06-30 22:30', 'UTC'),
+        ]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('kpis.month', 'julho')
+                ->where('kpis.revenueMonthCents', 3000)
+                ->where('kpis.paidOrdersMonth', 1));
+    }
+
     public function test_the_revenue_delta_is_null_without_a_previous_window(): void
     {
         Order::factory()->paid()->create(['total_cents' => 5000]);

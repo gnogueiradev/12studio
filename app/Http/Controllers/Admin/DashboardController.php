@@ -85,7 +85,24 @@ class DashboardController extends Controller
 
     private function inPortuguese(CarbonImmutable $moment): CarbonImmutable
     {
-        return $moment->settings(['locale' => 'pt_PT']);
+        return $this->inLisbon($moment)->settings(['locale' => 'pt_PT']);
+    }
+
+    /**
+     * O dia, a semana, o mes e o ano do painel sao os de Lisboa
+     * (`email.timezone`), como em NewCustomers: a aplicacao corre em UTC, e
+     * sem isto uma venda paga a 1 de janeiro as 00:30 de Lisboa no verao
+     * (ou a meia-noite de segunda) caia no periodo anterior.
+     */
+    private function inLisbon(CarbonImmutable $moment): CarbonImmutable
+    {
+        return $moment->setTimezone((string) config('email.timezone'));
+    }
+
+    /** Um inicio de periodo em Lisboa, de volta ao fuso da aplicacao para a query. */
+    private function forQuery(CarbonImmutable $moment): CarbonImmutable
+    {
+        return $moment->setTimezone((string) config('app.timezone'));
     }
 
     /**
@@ -154,13 +171,13 @@ class DashboardController extends Controller
 
         // Ano civil ate hoje, e nao 365 dias corridos: e o numero que bate com
         // a contabilidade e com o que se declara.
-        $yearStart = $now->startOfYear();
+        $yearStart = $this->forQuery($this->inLisbon($now)->startOfYear());
 
         // O mesmo raciocinio para o mes: 1 do mes corrente ate hoje.
-        $monthStart = $now->startOfMonth();
+        $monthStart = $this->forQuery($this->inLisbon($now)->startOfMonth());
 
         return [
-            'year' => $now->year,
+            'year' => $this->inLisbon($now)->year,
             'revenueYearCents' => $this->paidTotalBetween($yearStart, $now),
             'paidOrdersYear' => $this->paidCountBetween($yearStart, $now),
             'month' => $this->inPortuguese($now)->translatedFormat('F'),
@@ -173,7 +190,7 @@ class DashboardController extends Controller
                 ? (int) round(($revenue - $previous) / $previous * 100)
                 : null,
             'ordersThisWeek' => Order::query()
-                ->where('created_at', '>=', $now->startOfWeek())
+                ->where('created_at', '>=', $this->forQuery($this->inLisbon($now)->startOfWeek()))
                 ->whereNot('status', 'cancelled')
                 ->count(),
             'awaitingPayment' => Order::query()->where('status', 'pending_payment')->count(),
@@ -259,11 +276,14 @@ class DashboardController extends Controller
      */
     private function weeklySales(CarbonImmutable $now): array
     {
-        $firstWeek = $now->startOfWeek()->subWeeks(self::CHART_WEEKS - 1);
+        // Semanas de Lisboa (segunda a domingo); as comparacoes em PHP entre
+        // datas de fusos diferentes sao pelo instante, por isso so a query
+        // precisa da conversao.
+        $firstWeek = $this->inLisbon($now)->startOfWeek()->subWeeks(self::CHART_WEEKS - 1);
 
         $orders = Order::query()
             ->where('payment_status', 'paid')
-            ->where('paid_at', '>=', $firstWeek)
+            ->where('paid_at', '>=', $this->forQuery($firstWeek))
             ->get(['paid_at', 'total_cents']);
 
         return array_map(function (int $offset) use ($firstWeek, $orders, $now): array {
@@ -277,7 +297,7 @@ class DashboardController extends Controller
                     ->filter(fn (Order $order): bool => $order->paid_at >= $start && $order->paid_at < $end)
                     ->sum('total_cents'),
                 // O mes corrente sai destacado a dourado, como no design.
-                'current' => $start->isSameMonth($now),
+                'current' => $start->isSameMonth($this->inLisbon($now)),
             ];
         }, range(0, self::CHART_WEEKS - 1));
     }
