@@ -595,8 +595,10 @@ class OrderService
             // O stock volta a prateleira quando a peca nao chegou a sair: um
             // cancelamento, ou um reembolso por inteiro antes do envio. Depois
             // de enviada nao volta sozinha (como na Etsy, EtsyOrderImporter):
-            // uma devolucao que chega repoe-se a mao.
-            if (in_array($to, self::TERMINAL, true) && ! in_array($from, self::LEFT_THE_SHOP, true)) {
+            // uma devolucao que chega repoe-se a mao. Cancelada e depois
+            // reembolsada nao mexe no stock: o cancelamento ja o decidiu, e
+            // se veio de "enviada" as pecas estao com o cliente.
+            if (in_array($to, self::TERMINAL, true) && ! in_array($from, [...self::LEFT_THE_SHOP, 'cancelled'], true)) {
                 $this->restoreStock($order, $by, $to === 'refunded' ? 'Encomenda reembolsada antes do envio.' : 'Encomenda cancelada.');
             }
 

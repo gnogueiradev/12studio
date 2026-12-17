@@ -177,6 +177,30 @@ class OrderTransitionTest extends TestCase
         $this->assertDatabaseMissing('stock_movements', ['reason' => 'restock_cancel']);
     }
 
+    public function test_a_refund_after_a_cancellation_leaves_the_stock_as_the_cancellation_left_it(): void
+    {
+        $service = app(OrderService::class);
+
+        // Enviada, devolvida como cancelada (as pecas ficaram com o cliente) e
+        // so depois reembolsada no Stripe: nada volta a prateleira.
+        [$returnedVariant, $returned] = $this->paidOrderTaking(1, from: 3);
+        $service->transitionOrder($returned, 'shipped', $this->admin);
+        $service->transitionOrder($returned->refresh(), 'cancelled', $this->admin, 'Devolvida.');
+        $service->setPaymentStatus($returned->refresh(), 'refunded', null, 'Reembolsada no Stripe.');
+
+        // Cancelada antes do envio (o stock voltou ai) e depois reembolsada:
+        // volta uma vez, nao duas.
+        [$keptVariant, $kept] = $this->paidOrderTaking(2, from: 5);
+        $service->transitionOrder($kept, 'cancelled', $this->admin, 'O cliente desistiu.');
+        $service->setPaymentStatus($kept->refresh(), 'refunded', null, 'Reembolsada no Stripe.');
+
+        $this->assertSame('refunded', $returned->refresh()->status);
+        $this->assertSame('refunded', $kept->refresh()->status);
+        $this->assertSame(2, $returnedVariant->refresh()->stock);
+        $this->assertSame(5, $keptVariant->refresh()->stock);
+        $this->assertDatabaseMissing('stock_movements', ['order_id' => $returned->id, 'reason' => 'restock_cancel']);
+    }
+
     /**
      * Uma encomenda paga, ja com as pecas tiradas do stock (o movimento da
      * venda ligado a encomenda, como a loja o grava).
