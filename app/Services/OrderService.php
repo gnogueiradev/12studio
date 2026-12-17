@@ -53,6 +53,9 @@ class OrderService
     /** Alcancaveis de qualquer estado nao-terminal; nao tem saida. */
     private const TERMINAL = ['cancelled', 'refunded'];
 
+    /** Estados em que as pecas ja sairam da prateleira para o cliente. */
+    private const LEFT_THE_SHOP = ['shipped', 'delivered'];
+
     /**
      * Percurso de producao de um item que exige impressao. Ao contrario da
      * PIPELINE da encomenda, este anda nos dois sentidos — uma peca que
@@ -582,8 +585,12 @@ class OrderService
 
             $order->update($attributes);
 
-            if ($to === 'cancelled') {
-                $this->restoreStock($order, $by);
+            // O stock volta a prateleira quando a peca nao chegou a sair: um
+            // cancelamento, ou um reembolso por inteiro antes do envio. Depois
+            // de enviada nao volta sozinha (como na Etsy, EtsyOrderImporter):
+            // uma devolucao que chega repoe-se a mao.
+            if (in_array($to, self::TERMINAL, true) && ! in_array($from, self::LEFT_THE_SHOP, true)) {
+                $this->restoreStock($order, $by, $to === 'refunded' ? 'Encomenda reembolsada antes do envio.' : 'Encomenda cancelada.');
             }
 
             $this->recordOrderHistory($order, $from, $to, $by, $note);
@@ -1053,7 +1060,7 @@ class OrderService
      * existiram. Pela mesma conta, cancelar duas vezes nao devolve duas: o
      * saldo dos movimentos ja esta a zero.
      */
-    private function restoreStock(Order $order, ?User $by): void
+    private function restoreStock(Order $order, ?User $by, string $note = 'Encomenda cancelada.'): void
     {
         $taken = StockMovement::query()
             ->where('order_id', $order->getKey())
@@ -1067,7 +1074,7 @@ class OrderService
         // linhas em stock —, para um cancelamento nunca deixar de repor.
         if ($taken->isEmpty()) {
             if (! $order->stock_issue) {
-                $this->restoreStockByLines($order, $by);
+                $this->restoreStockByLines($order, $by, $note);
             }
 
             return;
@@ -1078,12 +1085,12 @@ class OrderService
 
             // Saldo negativo = ainda ha pecas desta encomenda fora da prateleira.
             if ($variant instanceof Variant && (int) $net < 0) {
-                $this->stockService->increment($variant, -(int) $net, 'restock_cancel', $order, $by, 'Encomenda cancelada.');
+                $this->stockService->increment($variant, -(int) $net, 'restock_cancel', $order, $by, $note);
             }
         }
     }
 
-    private function restoreStockByLines(Order $order, ?User $by): void
+    private function restoreStockByLines(Order $order, ?User $by, string $note): void
     {
         $items = $order->items()
             ->whereNotNull('variant_id')
@@ -1093,7 +1100,7 @@ class OrderService
 
         foreach ($items as $item) {
             if ($item->variant instanceof Variant) {
-                $this->stockService->increment($item->variant, $item->qty, 'restock_cancel', $order, $by, 'Encomenda cancelada.');
+                $this->stockService->increment($item->variant, $item->qty, 'restock_cancel', $order, $by, $note);
             }
         }
     }
