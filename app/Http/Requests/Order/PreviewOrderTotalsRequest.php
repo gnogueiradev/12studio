@@ -16,6 +16,9 @@ class PreviewOrderTotalsRequest extends AdminFormRequest
             'email' => ['nullable', 'string', 'max:255'],
             'promo_code' => ['nullable', 'string', 'max:40'],
             'shipping_price' => ['nullable', 'string', 'max:20'],
+            // A morada decide a zona dos portes sugeridos.
+            'country' => ['nullable', 'string', 'max:2'],
+            'postal_code' => ['nullable', 'string', 'max:20'],
             'items' => ['array', 'max:100'],
             'items.*.unit_price' => ['nullable', 'string', 'max:20'],
             'items.*.qty' => ['nullable', 'integer', 'min:0', 'max:999'],

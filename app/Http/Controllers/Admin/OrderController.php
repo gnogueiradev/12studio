@@ -22,6 +22,7 @@ use App\Services\OrderService;
 use App\Services\OrderTotalsCalculator;
 use App\Services\PromoCodeValidator;
 use App\Services\TagService;
+use App\Shop\ShippingZones;
 use App\Stripe\StripeException;
 use App\Stripe\StripePaymentLinkService;
 use App\Support\LisbonTime;
@@ -190,6 +191,9 @@ class OrderController extends Controller
         PromoCodeValidator $validator,
     ): JsonResponse {
         $subtotal = $request->subtotalCents();
+        $country = $request->string('country')->value();
+        $postalCode = $request->string('postal_code')->value();
+        $zone = ShippingZones::zone($country, $postalCode);
 
         $promo = $request->filled('promo_code')
             ? $validator->validate($request->string('promo_code')->value(), $subtotal, $request->string('email')->value(), ['source' => 'manual_order_preview'])
@@ -206,7 +210,10 @@ class OrderController extends Controller
             'discountCents' => $totals->discountCents,
             'shippingCents' => $totals->shippingCents,
             'totalCents' => $totals->totalCents,
-            'suggestedShippingCents' => $calculator->suggestedShipping($subtotal),
+            // A sugestao segue a zona da morada; null e uma zona sem valor
+            // definido (portes a combinar com o cliente).
+            'suggestedShippingCents' => $calculator->suggestedShippingTo($subtotal, $country, $postalCode),
+            'shippingZone' => ['code' => $zone, 'label' => ShippingZones::label($zone)],
             'promoError' => $promo?->message,
         ]);
     }

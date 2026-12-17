@@ -162,6 +162,42 @@ class OrderWriteToolsTest extends TestCase
         $this->assertSame(1, $variant->refresh()->stock);
     }
 
+    public function test_zone_shipping_follows_the_address(): void
+    {
+        config(['shop.shipping.zones.eu.cents' => 990, 'shop.shipping.zones.world.cents' => null]);
+
+        // Espanha como Portugal: 2 x 19,90 passa o limite dos portes gratis.
+        $this->writer()->tool(OrderCreateManualTool::class, $this->order($this->stockVariant(), [
+            'shipping_price' => 'zona', 'country' => 'ES', 'postal_code' => '28013', 'line1' => 'Calle Mayor 5', 'city' => 'Madrid',
+        ]))->assertOk();
+        $this->assertSame(0, Order::query()->latest('id')->first()->shipping_cents);
+
+        $variant = $this->stockVariant(priceCents: 1000);
+        $this->writer()->tool(OrderCreateManualTool::class, $this->order($variant, [
+            'items' => [['variant_id' => $variant->id, 'qty' => 1]],
+            'shipping_price' => 'zona', 'country' => 'PT', 'postal_code' => '4400-123', 'line1' => 'Rua A', 'city' => 'Gaia',
+        ]))->assertOk();
+        $this->assertSame(450, Order::query()->latest('id')->first()->shipping_cents);
+
+        $this->writer()->tool(OrderCreateManualTool::class, $this->order($this->stockVariant(), [
+            'shipping_price' => 'zona', 'country' => 'DE', 'postal_code' => '10115', 'line1' => 'Hauptstr. 1', 'city' => 'Berlin',
+        ]))->assertOk();
+        $this->assertSame(990, Order::query()->latest('id')->first()->shipping_cents);
+    }
+
+    public function test_zone_shipping_without_a_rate_is_refused(): void
+    {
+        config(['shop.shipping.zones.world.cents' => null]);
+        $variant = $this->stockVariant();
+
+        $this->writer()->tool(OrderCreateManualTool::class, $this->order($variant, [
+            'shipping_price' => 'zona', 'country' => 'US', 'postal_code' => '10001', 'line1' => '5th Ave', 'city' => 'New York',
+        ]))->assertHasErrors()->assertSee('Fora da União Europeia');
+
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(5, $variant->refresh()->stock);
+    }
+
     public function test_the_email_is_required_outside_hand_sales(): void
     {
         $this->writer()->tool(OrderCreateManualTool::class, $this->order($this->stockVariant(), ['email' => null]))

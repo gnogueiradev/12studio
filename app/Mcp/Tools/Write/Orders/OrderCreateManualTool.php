@@ -15,6 +15,8 @@ use App\Models\Order;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\OrderService;
+use App\Services\OrderTotalsCalculator;
+use App\Shop\ShippingZones;
 use App\Support\Money;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
@@ -46,6 +48,7 @@ class OrderCreateManualTool extends WriteTool
         private FormRequestRunner $runner,
         private OrderService $orders,
         private ConfirmationTokens $confirmations,
+        private OrderTotalsCalculator $totals,
     ) {}
 
     public function schema(JsonSchema $schema): array
@@ -59,7 +62,7 @@ class OrderCreateManualTool extends WriteTool
             'external_order_reference' => $schema->string()->max(100)->description('Referência no canal (ex. número da venda na Vinted).'),
             'payment_method' => $schema->string()->enum(Order::MANUAL_PAYMENT_METHODS)->required(),
             'payment_status' => $schema->string()->enum(['pending', 'paid'])->description('pending (por omissão) ou paid.'),
-            'shipping_price' => $schema->string()->description('Portes em euros (por omissão "0").'),
+            'shipping_price' => $schema->string()->description('Portes em euros (por omissão "0"), ou "zona" para os portes da zona da morada (country e postal_code): Portugal e Espanha como os nacionais, com portes grátis acima do limite; resto da UE e fora da UE pelo valor da zona. Uma zona sem valor definido recusa "zona": os portes combinam-se com o cliente e indicam-se em euros.'),
             'shipping_method_name' => $schema->string()->max(120),
             'line1' => $schema->string()->max(190)->description('Morada de envio.'),
             'line2' => $schema->string()->max(190),
@@ -87,6 +90,21 @@ class OrderCreateManualTool extends WriteTool
         ];
 
         $input['items'] = $this->withCatalogPrices((array) ($input['items'] ?? []));
+
+        if (is_string($input['shipping_price']) && strtolower(trim($input['shipping_price'])) === 'zona') {
+            $zone = ShippingZones::zone(self::text($input['country'] ?? null), self::text($input['postal_code'] ?? null));
+            $shipping = $this->totals->suggestedShippingTo(
+                $this->itemsSubtotal($input['items']),
+                self::text($input['country'] ?? null),
+                self::text($input['postal_code'] ?? null),
+            );
+
+            if ($shipping === null) {
+                return Response::error('A zona "'.ShippingZones::label($zone).'" não tem portes definidos: combina-os com o cliente e indica shipping_price em euros. Nada foi registado.');
+            }
+
+            $input['shipping_price'] = Money::toDecimal($shipping);
+        }
 
         $data = $this->runner->validate(StoreManualOrderRequest::class, $input, $user);
 
@@ -162,6 +180,30 @@ class OrderCreateManualTool extends WriteTool
 
             return $item;
         }, $items);
+    }
+
+    /**
+     * O subtotal dos artigos (ja com os precos de catalogo), para os portes
+     * da zona. A validacao a serio vem depois, no StoreManualOrderRequest.
+     *
+     * @param  array<int, mixed>  $items
+     */
+    private function itemsSubtotal(array $items): int
+    {
+        $subtotal = 0;
+
+        foreach ($items as $item) {
+            if (is_array($item) && (is_string($item['unit_price'] ?? null) || is_numeric($item['unit_price'] ?? null))) {
+                $subtotal += Money::fromDecimal((string) $item['unit_price']) * max(0, (int) ($item['qty'] ?? 0));
+            }
+        }
+
+        return $subtotal;
+    }
+
+    private static function text(mixed $value): ?string
+    {
+        return is_string($value) ? $value : null;
     }
 
     /**

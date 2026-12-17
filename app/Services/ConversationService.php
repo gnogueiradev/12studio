@@ -47,6 +47,7 @@ class ConversationService
     public function __construct(
         private ConversationAlerts $alerts,
         private ImageVariants $images,
+        private OrderTotalsCalculator $totals,
     ) {}
 
     /**
@@ -297,8 +298,18 @@ class ConversationService
         }
 
         // O envio para fora: a morada que o cliente escreveu no pedido. Os
-        // portes ficam a zero para a loja os decidir antes do orçamento.
+        // portes vem ja os da zona (Espanha como Portugal, o resto pelo valor
+        // da zona); numa zona "a combinar" ficam a zero para a loja os decidir
+        // antes do orçamento.
         $address = $conversation->type === 'shipping' ? (array) ($conversation->details['address'] ?? []) : [];
+        $country = $conversation->type === 'shipping' ? (string) ($conversation->details['country'] ?? 'PT') : 'PT';
+        $shippingCents = $conversation->type === 'shipping'
+            ? $this->totals->suggestedShippingTo(
+                array_sum(array_map(fn (array $item): int => Money::fromDecimal((string) $item['unit_price']) * (int) $item['qty'], $items)),
+                $country,
+                (string) ($address['postal_code'] ?? ''),
+            )
+            : null;
 
         $payload = [
             'user_id' => null,
@@ -310,13 +321,13 @@ class ConversationService
             'external_order_reference' => '',
             'payment_method' => 'bank_transfer',
             'payment_status' => 'pending',
-            'shipping_price' => '0',
+            'shipping_price' => $shippingCents === null ? '0' : Money::toDecimal($shippingCents),
             'shipping_method_name' => '',
             'line1' => (string) ($address['line1'] ?? ''),
             'line2' => (string) ($address['line2'] ?? ''),
             'postal_code' => (string) ($address['postal_code'] ?? ''),
             'city' => (string) ($address['city'] ?? ''),
-            'country' => $conversation->type === 'shipping' ? (string) ($conversation->details['country'] ?? 'PT') : 'PT',
+            'country' => $country,
             'admin_note' => Str::limit(implode("\n", array_filter($note)), 2000, ''),
             'send_confirmation' => false,
             'items' => $items,
@@ -328,7 +339,7 @@ class ConversationService
             'total_cents' => array_sum(array_map(
                 fn (array $item): int => Money::fromDecimal((string) $item['unit_price']) * (int) $item['qty'],
                 $items,
-            )),
+            )) + ($shippingCents ?? 0),
             'payload' => $payload,
         ]);
     }
