@@ -176,6 +176,25 @@ class ManualOrderTest extends TestCase
             ->assertSessionHasErrors('items.0.product_name');
     }
 
+    public function test_a_free_line_needs_a_known_fulfillment_mode(): void
+    {
+        $this->actingAs($this->admin)
+            ->post(route('admin.encomendas.store'), $this->payload([[
+                'variant_id' => null,
+                'product_name' => 'Peça à medida',
+                'variant_label' => '',
+                'sku' => '',
+                'unit_price' => '15.00',
+                'qty' => 1,
+                'price_override_reason' => '',
+                'fulfillment_mode' => 'pronto',
+                'vat_rate' => 23,
+            ]]))
+            ->assertSessionHasErrors('items.0.fulfillment_mode');
+
+        $this->assertDatabaseCount('orders', 0);
+    }
+
     public function test_a_price_different_from_the_catalogue_needs_a_reason(): void
     {
         $this->actingAs($this->admin)

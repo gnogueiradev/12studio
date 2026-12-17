@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Order;
 
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\Variant;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
@@ -97,7 +98,10 @@ class StoreManualOrderRequest extends FormRequest
             'items.*.unit_price' => ['required', 'numeric', 'min:0', 'max:99999.99'],
             'items.*.qty' => ['required', 'integer', 'min:1', 'max:999'],
             'items.*.price_override_reason' => ['nullable', 'string', 'max:200'],
-            'items.*.fulfillment_mode' => ['nullable', 'string', 'max:20'],
+            // Uma linha livre leva o modo que vier; fora da lista ficava
+            // gravada com um modo que o stock, o quadro de producao e os
+            // prazos nao reconhecem.
+            'items.*.fulfillment_mode' => ['nullable', 'string', Rule::in(Product::FULFILLMENT_MODES)],
             'items.*.vat_rate' => ['nullable', 'integer', 'min:0', 'max:100'],
         ];
     }

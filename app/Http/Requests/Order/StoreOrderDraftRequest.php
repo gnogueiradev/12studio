@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Order;
 
+use App\Models\Product;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * Um rascunho guarda-se a meio: sem email, sem artigos, com o codigo postal
@@ -61,7 +63,10 @@ class StoreOrderDraftRequest extends FormRequest
             'items.*.unit_price' => ['nullable', 'string', 'max:20'],
             'items.*.qty' => ['nullable', 'integer', 'min:1', 'max:999'],
             'items.*.price_override_reason' => ['nullable', 'string', 'max:200'],
-            'items.*.fulfillment_mode' => ['nullable', 'string', 'max:20'],
+            // Uma linha livre leva o modo que vier; fora da lista ficava
+            // gravada com um modo que o stock, o quadro de producao e os
+            // prazos nao reconhecem.
+            'items.*.fulfillment_mode' => ['nullable', 'string', Rule::in(Product::FULFILLMENT_MODES)],
             'items.*.vat_rate' => ['nullable', 'integer', 'min:0', 'max:100'],
         ];
     }
