@@ -26,7 +26,7 @@ class OrderTotalsCalculator
         ?int $shippingCents = null,
         int $adjustmentCents = 0,
     ): OrderTotals {
-        $shipping = $shippingCents ?? $this->suggestedShipping($subtotalCents);
+        $shipping = $shippingCents ?? $this->suggestedShipping($subtotalCents, $discountCents);
 
         return new OrderTotals(
             subtotalCents: $subtotalCents,
@@ -38,28 +38,37 @@ class OrderTotalsCalculator
     }
 
     /**
-     * Os portes nacionais. O limite olha para o subtotal ANTES do desconto: um
-     * codigo nao faz o cliente voltar a pagar portes.
+     * Os portes nacionais. O limite olha para o que o cliente paga pelas pecas,
+     * ja com o desconto: um carrinho de 25 € com um codigo de 5 € paga 20 € e
+     * paga portes.
      */
-    public function suggestedShipping(int $subtotalCents): int
+    public function suggestedShipping(int $subtotalCents, int $discountCents = 0): int
     {
-        return $subtotalCents >= (int) config('shop.shipping.free_above_cents')
+        return $this->freeShippingLeft($subtotalCents, $discountCents) === 0
             ? 0
             : (int) config('shop.shipping.national_cents');
     }
 
     /**
      * Os portes sugeridos para a morada: Portugal e Espanha como os
-     * nacionais (com os portes gratis), as outras zonas pelo valor da zona,
-     * sem portes gratis. null: a zona nao tem valor definido e os portes
-     * combinam-se com o cliente.
+     * nacionais (com os portes gratis, contados ja com o desconto), as outras
+     * zonas pelo valor da zona, sem portes gratis. null: a zona nao tem valor
+     * definido e os portes combinam-se com o cliente.
      */
-    public function suggestedShippingTo(int $subtotalCents, ?string $country, ?string $postalCode = null): ?int
+    public function suggestedShippingTo(int $subtotalCents, ?string $country, ?string $postalCode = null, int $discountCents = 0): ?int
     {
         $zone = ShippingZones::zone($country, $postalCode);
 
         return ShippingZones::hasFreeShipping($zone)
-            ? $this->suggestedShipping($subtotalCents)
+            ? $this->suggestedShipping($subtotalCents, $discountCents)
             : ShippingZones::rateCents($zone);
+    }
+
+    /**
+     * Quanto falta, ja com o desconto, para os portes gratis.
+     */
+    public function freeShippingLeft(int $subtotalCents, int $discountCents = 0): int
+    {
+        return max(0, (int) config('shop.shipping.free_above_cents') - max(0, $subtotalCents - $discountCents));
     }
 }

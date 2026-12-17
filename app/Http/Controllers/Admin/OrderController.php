@@ -212,7 +212,7 @@ class OrderController extends Controller
             'totalCents' => $totals->totalCents,
             // A sugestao segue a zona da morada; null e uma zona sem valor
             // definido (portes a combinar com o cliente).
-            'suggestedShippingCents' => $calculator->suggestedShippingTo($subtotal, $country, $postalCode),
+            'suggestedShippingCents' => $calculator->suggestedShippingTo($subtotal, $country, $postalCode, $promo->discountCents ?? 0),
             'shippingZone' => ['code' => $zone, 'label' => ShippingZones::label($zone)],
             'promoError' => $promo?->message,
         ]);

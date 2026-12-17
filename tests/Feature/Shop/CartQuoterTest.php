@@ -202,7 +202,7 @@ class CartQuoterTest extends TestCase
         $this->assertSame(1650, $quote->totalCents);
     }
 
-    public function test_free_shipping_looks_at_the_subtotal_before_the_discount(): void
+    public function test_free_shipping_looks_at_the_subtotal_after_the_discount(): void
     {
         PromoCode::factory()->create(['code' => 'CINCO', 'value' => 500]);
         $cart = $this->cartWith(2600);
@@ -211,11 +211,25 @@ class CartQuoterTest extends TestCase
         $quote = $this->quote($cart);
 
         $this->assertSame(500, $quote->discountCents);
-        $this->assertSame(0, $quote->shippingCents);
-        $this->assertSame(2100, $quote->totalCents);
+        $this->assertSame(450, $quote->shippingCents);
+        $this->assertSame(2550, $quote->totalCents);
+        $this->assertSame(400, $quote->freeShippingLeftCents);
         $this->assertSame('applied', $quote->promoStatus);
         $this->assertSame('CINCO', $quote->promoCode);
         $this->assertNotNull($quote->promoCodeId);
+    }
+
+    public function test_free_shipping_holds_when_the_discounted_subtotal_reaches_the_limit(): void
+    {
+        PromoCode::factory()->create(['code' => 'CINCO', 'value' => 500]);
+        $cart = $this->cartWith(3000);
+        $cart->update(['promo_code' => 'CINCO']);
+
+        $quote = $this->quote($cart);
+
+        $this->assertSame(0, $quote->shippingCents);
+        $this->assertSame(2500, $quote->totalCents);
+        $this->assertSame(0, $quote->freeShippingLeftCents);
     }
 
     public function test_a_code_that_needs_an_email_waits_for_it(): void
@@ -350,7 +364,13 @@ class CartQuoterTest extends TestCase
         $cart = $this->cartWith(2600);
         $cart->update(['promo_code' => 'QUASE']);
 
-        $quote = $this->quote($cart);
+        // Por correio ja nao fica abaixo: o desconto tira os portes gratis.
+        $post = $this->quote($cart);
+
+        $this->assertSame(470, $post->totalCents);
+        $this->assertFalse($post->belowMinimum);
+
+        $quote = app(CartQuoter::class)->quote($cart, null, 'hand');
 
         $this->assertSame(20, $quote->totalCents);
         $this->assertTrue($quote->belowMinimum);

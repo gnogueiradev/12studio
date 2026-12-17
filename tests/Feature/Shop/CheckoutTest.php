@@ -245,10 +245,8 @@ class CheckoutTest extends TestCase
         $soldOut->items()->firstOrFail()->variant->update(['stock' => 0]);
         $this->holding($soldOut)->get('/finalizar')->assertRedirect('/carrinho');
 
-        PromoCode::factory()->create(['code' => 'QUASE', 'value' => 2580]);
-        $belowMinimum = $this->cartWith(2600, 1);
-        $belowMinimum->update(['promo_code' => 'QUASE']);
-        $this->holding($belowMinimum)->get('/finalizar')->assertRedirect('/carrinho');
+        // Um desconto quase do valor todo ja nao fica abaixo do minimo por
+        // correio (paga portes); em mao trava no pagamento (HandDeliveryTest).
 
         $this->get('/en/finalizar')->assertRedirect('/en/carrinho');
 
