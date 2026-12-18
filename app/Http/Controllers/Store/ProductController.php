@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Marketing\ProductViews;
 use App\Models\Product;
 use App\Models\ProductReview;
+use App\Models\ProductSlugRedirect;
 use App\Models\Variant;
 use App\PageBuilder\Pages;
 use App\Services\BrandSettings;
@@ -15,6 +16,7 @@ use App\Store\ProductDetail;
 use App\Store\Seo;
 use App\Store\StorePage;
 use App\Support\LocalizedUrl;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Response;
 
@@ -22,10 +24,28 @@ use Inertia\Response;
  * A pagina de um produto: o template "product" do construtor com o produto
  * como prop de topo. Um produto que nao esta a venda (rascunho, arquivado,
  * sem variantes) da 404 — menos ao admin, que o ve com o aviso de rascunho.
+ * Um endereco antigo do produto (ProductSlugRedirect) responde 301 para o atual.
  */
 class ProductController extends Controller
 {
-    public function __invoke(Request $request, Pages $pages, StorePage $store, string $slug): Response
+    public function __invoke(Request $request, Pages $pages, StorePage $store, string $slug): Response|RedirectResponse
+    {
+        $moved = $this->movedTo($slug);
+
+        if ($moved !== null) {
+            $query = $request->getQueryString();
+
+            return redirect(LocalizedUrl::path('/produtos/'.$moved->slug).($query === null ? '' : '?'.$query), 301);
+        }
+
+        return $this->show($request, $pages, $store, $slug);
+    }
+
+    /**
+     * A pagina do produto com este endereco (a pre-visualizacao do construtor
+     * chama-a direto, com um endereco que sabe ser atual).
+     */
+    public function show(Request $request, Pages $pages, StorePage $store, string $slug): Response
     {
         $product = Product::query()->visibleInStore()->where('slug', $slug)->with(ProductDetail::with())->first();
         $preview = false;
@@ -84,6 +104,25 @@ class ProductController extends Controller
                 index: ! $preview,
             ),
         );
+    }
+
+    /**
+     * O produto que ja teve este endereco, se ainda estiver a venda. So quando
+     * o endereco nao e de nenhum produto (nem rascunho nem apagado): um
+     * endereco em uso e sempre do dono, mesmo que esse de 404. Um produto que
+     * saiu de venda continua 404 — redirecionar so mudava o erro de sitio.
+     */
+    private function movedTo(string $slug): ?Product
+    {
+        // Primeiro a tabela, quase sempre sem linha para o endereco: a pagina
+        // de um produto normal paga uma consulta pela chave unica e mais nada.
+        $productId = ProductSlugRedirect::query()->where('slug', $slug)->value('product_id');
+
+        if ($productId === null || Product::query()->withTrashed()->where('slug', $slug)->exists()) {
+            return null;
+        }
+
+        return Product::query()->visibleInStore()->whereKey($productId)->first(['id', 'slug']);
     }
 
     /**

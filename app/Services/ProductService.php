@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Etsy\EtsyHooks;
 use App\Models\Product;
+use App\Models\ProductSlugRedirect;
 use App\Models\Tag;
 use App\Shop\Personalization\PersonalizationSchema;
 use App\Support\ColorMaterialMatrix;
@@ -79,6 +80,7 @@ class ProductService
 
                 if (Str::slug($slug) !== $product->slug) {
                     $data['slug'] = Slug::unique(Product::class, $slug, $product->id);
+                    $this->keepOldAddress($product, $data['slug']);
                 } else {
                     unset($data['slug']);
                 }
@@ -92,6 +94,18 @@ class ProductService
 
             return $product;
         });
+    }
+
+    /**
+     * O endereco que o produto deixa fica a apontar para ele (301 na montra):
+     * o Google, os links partilhados e os emails ja enviados continuam a
+     * chegar. O endereco para onde vai deixa de ser antigo — de ninguem, se o
+     * produto volta a um endereco que ja teve.
+     */
+    private function keepOldAddress(Product $product, string $newSlug): void
+    {
+        ProductSlugRedirect::query()->where('slug', $newSlug)->delete();
+        ProductSlugRedirect::query()->updateOrCreate(['slug' => $product->slug], ['product_id' => $product->id]);
     }
 
     /**

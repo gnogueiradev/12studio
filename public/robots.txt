@@ -10,6 +10,12 @@
 User-agent: *
 Disallow: /admin
 Disallow: /settings
+# Os enderecos internos do Cloudflare (o proxy a frente do site). O
+# /cdn-cgi/l/email-protection, que a ofuscacao de emails poe no lugar dos
+# mailto:, da 404 a quem o abre sem JavaScript — o Search Console listava-o
+# como "Nao encontrado" (2026-12-14). Nao e segredo: e o mesmo em todos os
+# sites do Cloudflare.
+Disallow: /cdn-cgi/
 
 # O sitemap da montra (Store\SitemapController), o mesmo que se submete no
 # Google Search Console. Tem de ser um endereco absoluto: este ficheiro e
