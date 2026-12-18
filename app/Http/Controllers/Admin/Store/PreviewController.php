@@ -57,6 +57,6 @@ class PreviewController extends Controller
             return $store->render($page, $request);
         }
 
-        return app(ProductController::class)($request, $pages, $store, $product->slug);
+        return app(ProductController::class)->show($request, $pages, $store, $product->slug);
     }
 }

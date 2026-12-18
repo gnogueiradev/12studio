@@ -23,6 +23,15 @@ class RobotsTxtTest extends TestCase
     }
 
     /**
+     * O Cloudflare troca os mailto: por /cdn-cgi/l/email-protection#..., que
+     * da 404 ao Google e entrava no relatorio "Nao encontrado".
+     */
+    public function test_cloudflare_internal_paths_are_not_crawled(): void
+    {
+        $this->assertStringContainsString('Disallow: /cdn-cgi/', $this->robots());
+    }
+
+    /**
      * A guarda que interessa. O /acesso/<segredo> so funciona enquanto for
      * segredo; um Disallow com esse caminho entregava-o a qualquer pessoa que
      * abrisse o robots.txt — que e um ficheiro feito para ser lido.
