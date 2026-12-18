@@ -114,6 +114,101 @@ class OrderTransitionTest extends TestCase
         Mail::assertQueued(OrderShippedMail::class);
     }
 
+    /**
+     * O número de seguimento escreve-se no mesmo passo em que se marca
+     * "Enviada": grava-se antes de o aviso sair, e o aviso leva-o.
+     */
+    public function test_shipping_saves_the_tracking_before_the_email_goes(): void
+    {
+        $order = Order::factory()->paid()->create(['status' => 'ready_to_ship']);
+        OrderItem::factory()->create(['order_id' => $order->id]);
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.encomendas.estado', $order), [
+                'status' => 'shipped',
+                'tracking_number' => 'RR123456789PT',
+                'tracking_url' => 'https://www.ctt.pt/feapl_2/app/open/objectSearch/objectSearch.jspx?objects=RR123456789PT',
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect();
+
+        $order->refresh();
+        $this->assertSame('shipped', $order->status);
+        $this->assertSame('RR123456789PT', $order->tracking_number);
+        $this->assertStringContainsString('RR123456789PT', (string) $order->tracking_url);
+
+        Mail::assertQueued(OrderShippedMail::class, fn (OrderShippedMail $mail): bool => $mail->order->tracking_number === 'RR123456789PT');
+    }
+
+    public function test_shipping_without_tracking_fields_keeps_what_was_saved(): void
+    {
+        $order = Order::factory()->paid()->create([
+            'status' => 'ready_to_ship',
+            'tracking_number' => 'RR000000001PT',
+            'tracking_url' => 'https://ctt.pt/track/RR000000001PT',
+        ]);
+        OrderItem::factory()->create(['order_id' => $order->id]);
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.encomendas.estado', $order), ['status' => 'shipped'])
+            ->assertRedirect();
+
+        $order->refresh();
+        $this->assertSame('shipped', $order->status);
+        $this->assertSame('RR000000001PT', $order->tracking_number);
+        $this->assertSame('https://ctt.pt/track/RR000000001PT', $order->tracking_url);
+    }
+
+    public function test_a_refused_shipment_does_not_keep_the_tracking(): void
+    {
+        // Por pagar e sem "forçar": o estado não muda, e o número também não
+        // fica — senão ficava um seguimento numa encomenda que não seguiu.
+        $order = Order::factory()->create();
+        OrderItem::factory()->create(['order_id' => $order->id]);
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.encomendas.estado', $order), [
+                'status' => 'shipped',
+                'tracking_number' => 'RR123456789PT',
+            ])
+            ->assertRedirect();
+
+        $order->refresh();
+        $this->assertSame('pending_payment', $order->status);
+        $this->assertNull($order->tracking_number);
+    }
+
+    public function test_tracking_only_rides_along_with_shipped(): void
+    {
+        $order = Order::factory()->paid()->create(['status' => 'in_production']);
+        OrderItem::factory()->create(['order_id' => $order->id]);
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.encomendas.estado', $order), [
+                'status' => 'ready_to_ship',
+                'tracking_number' => 'RR123456789PT',
+            ])
+            ->assertRedirect();
+
+        $order->refresh();
+        $this->assertSame('ready_to_ship', $order->status);
+        $this->assertNull($order->tracking_number);
+    }
+
+    public function test_the_tracking_link_on_shipping_only_takes_web_addresses(): void
+    {
+        $order = Order::factory()->paid()->create(['status' => 'ready_to_ship']);
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.encomendas.estado', $order), [
+                'status' => 'shipped',
+                'tracking_url' => 'javascript://ctt.pt/%0aalert(1)',
+            ])
+            ->assertSessionHasErrors('tracking_url');
+
+        $this->assertSame('ready_to_ship', $order->refresh()->status);
+    }
+
     public function test_cancelling_returns_stock_to_the_shelf(): void
     {
         $variant = Variant::factory()->stock(3)->create([

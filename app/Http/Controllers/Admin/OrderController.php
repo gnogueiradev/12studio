@@ -35,6 +35,7 @@ use App\Support\ShortDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -285,15 +286,31 @@ class OrderController extends Controller
             return back();
         }
 
+        // O seguimento que vem com "Enviada" grava-se na mesma transacao: o
+        // aviso ao cliente (depois do commit) ja o leva, e uma transicao
+        // recusada nao deixa um numero numa encomenda que nao seguiu. So as
+        // chaves que vierem: sem elas, fica o que ja estava gravado.
+        $tracking = $status === 'shipped' && ! $order->isHandDelivery()
+            ? $request->safe()->only(['tracking_number', 'tracking_url'])
+            : [];
+
         try {
-            $this->orderService->transitionOrder(
-                $order,
-                $status,
-                $request->user(),
-                $request->input('note'),
-                $request->boolean('force'),
-            );
+            DB::transaction(function () use ($request, $order, $status, $tracking): void {
+                if ($tracking !== []) {
+                    $this->orderService->setTracking($order, $tracking);
+                }
+
+                $this->orderService->transitionOrder(
+                    $order,
+                    $status,
+                    $request->user(),
+                    $request->input('note'),
+                    $request->boolean('force'),
+                );
+            });
         } catch (RuntimeException $exception) {
+            // O rollback desfez o numero na BD, mas nao no modelo em memoria.
+            $order->refresh();
             $this->toast($exception->getMessage(), 'error');
 
             return back();
