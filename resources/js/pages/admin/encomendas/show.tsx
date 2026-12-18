@@ -162,7 +162,14 @@ export default function OrdersShow({
         status: '',
         note: '',
         force: false,
+        tracking_number: '',
+        tracking_url: '',
     });
+
+    // Ao marcar "Enviada" pede-se logo o seguimento: grava-se no mesmo passo
+    // e o aviso ao cliente já o leva. Na entrega em mão não há envio.
+    const asksTracking =
+        statusForm.data.status === 'shipped' && order.deliveryMethod !== 'hand';
 
     const [statusMenuOpen, setStatusMenuOpen] = useState(false);
 
@@ -181,11 +188,18 @@ export default function OrdersShow({
             status: order.availableStatuses[0] ?? '',
             note: '',
             force: false,
+            tracking_number: order.trackingNumber ?? '',
+            tracking_url: order.trackingUrl ?? '',
         });
         setStatusMenuOpen(true);
     };
 
     const applyStatus = () => {
+        // Fora do "Enviada" o seguimento não segue: o servidor ignorava-o, e
+        // assim nem chega a ser validado.
+        statusForm.transform(({ tracking_number, tracking_url, ...data }) =>
+            asksTracking ? { ...data, tracking_number, tracking_url } : data,
+        );
         statusForm.patch(estado(order.id).url, {
             preserveScroll: true,
             onSuccess: () => setStatusMenuOpen(false),
@@ -546,6 +560,64 @@ export default function OrdersShow({
                                 Cancelar
                             </Button>
                         </div>
+                        {asksTracking && (
+                            <div className="flex flex-wrap items-start gap-2.5">
+                                <div className="grid min-w-48 gap-1.5">
+                                    <Label
+                                        htmlFor="status_tracking_number"
+                                        className="text-xs font-normal text-muted-foreground"
+                                    >
+                                        Nº de seguimento
+                                    </Label>
+                                    <Input
+                                        id="status_tracking_number"
+                                        value={statusForm.data.tracking_number}
+                                        onChange={(event) =>
+                                            statusForm.setData(
+                                                'tracking_number',
+                                                event.target.value,
+                                            )
+                                        }
+                                        placeholder="Ex.: RR123456789PT"
+                                        autoComplete="off"
+                                    />
+                                    <InputError
+                                        message={
+                                            statusForm.errors.tracking_number
+                                        }
+                                    />
+                                </div>
+                                <div className="grid min-w-56 flex-1 gap-1.5">
+                                    <Label
+                                        htmlFor="status_tracking_url"
+                                        className="text-xs font-normal text-muted-foreground"
+                                    >
+                                        Link de seguimento
+                                    </Label>
+                                    <Input
+                                        id="status_tracking_url"
+                                        type="url"
+                                        value={statusForm.data.tracking_url}
+                                        onChange={(event) =>
+                                            statusForm.setData(
+                                                'tracking_url',
+                                                event.target.value,
+                                            )
+                                        }
+                                        placeholder="Opcional"
+                                        autoComplete="off"
+                                    />
+                                    <InputError
+                                        message={statusForm.errors.tracking_url}
+                                    />
+                                </div>
+                                <p className="basis-full text-xs text-muted-foreground">
+                                    {order.email
+                                        ? 'Vai no email de envio ao cliente.'
+                                        : 'Fica na encomenda (sem email, não há aviso ao cliente).'}
+                                </p>
+                            </div>
+                        )}
                         <InputError
                             message={
                                 statusForm.errors.status ??
@@ -1301,9 +1373,20 @@ export default function OrdersShow({
                                             <Row term="Seguimento">
                                                 {order.trackingNumber ===
                                                 null ? (
-                                                    <span className="text-muted-foreground">
-                                                        —
-                                                    </span>
+                                                    // O campo vive no modo de
+                                                    // edição: sem isto, o "—"
+                                                    // não dizia onde se escreve.
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setEditingShipping(
+                                                                true,
+                                                            )
+                                                        }
+                                                        className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                                                    >
+                                                        Adicionar
+                                                    </button>
                                                 ) : order.trackingUrl ? (
                                                     <a
                                                         href={order.trackingUrl}
