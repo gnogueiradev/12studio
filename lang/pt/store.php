@@ -427,6 +427,8 @@ return [
         'free_shipping' => 'Portes grátis',
         'hand_delivery_hint' => 'Em Gaia? A entrega em mão é grátis — escolhes no passo seguinte.',
         'shipping_at_checkout' => 'Calculados ao finalizar',
+        // No 1.º passo do finalizar, antes do email: os portes ainda não se mostram.
+        'shipping_next_step' => 'Calculados no passo seguinte',
         // O brinde de uma campanha (App\Gifts). Genérico: o nome da campanha é interno.
         'gift' => [
             'title' => 'O teu brinde',
