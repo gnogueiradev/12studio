@@ -1,3 +1,5 @@
+import type { PersonalizationField } from '@/types/shop';
+
 /**
  * Tipos da montra pública. Espelham os arrays que o servidor monta — nunca o
  * modelo inteiro: a montra só recebe o que mostra.
@@ -150,6 +152,8 @@ export type ProductCardData = {
     colors: { name: string; hex: string }[];
     moreColors: number;
     availability: 'ready' | 'made_to_order' | 'custom' | 'sold_out';
+    /** Tem campos que o cliente preenche (nome, cor das letras...). */
+    personalizable: boolean;
     isNew: boolean;
     onSale: boolean;
 };
@@ -252,13 +256,7 @@ export type ProductDetailData = {
     variants: ProductVariantData[];
     defaultVariantId: number | null;
     personalization: {
-        fields: {
-            key: string;
-            label: string;
-            type: 'text' | 'number';
-            required: boolean;
-            maxLength: number | null;
-        }[];
+        fields: PersonalizationField[];
         surcharge: number | null;
     } | null;
     /** O admin a ver um produto que não está à venda. */

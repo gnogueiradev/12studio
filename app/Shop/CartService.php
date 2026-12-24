@@ -107,6 +107,54 @@ class CartService
     }
 
     /**
+     * Corrige o que o cliente escreveu numa linha, sem a tirar do carrinho.
+     * Se ficar igual a outra linha da mesma variante, as duas juntam-se na
+     * mais antiga (a chave unica da tabela nao deixa haver duas iguais).
+     *
+     * @param  array<string, mixed>  $input  o que o cliente escreveu, por limpar
+     *
+     * @throws ValidationException
+     * @throws ModelNotFoundException quando a linha nao e deste carrinho
+     */
+    public function setPersonalization(Cart $cart, CartItem $item, array $input): void
+    {
+        $this->assertOwns($cart, $item);
+
+        // A venda primeiro, como no add: os erros dos campos dizem os nomes deles.
+        $variant = $item->variant;
+        $this->assertBuyable($variant, $item->qty, $this->inOtherLines($cart, $variant, $item));
+
+        $clean = $this->personalizationFor($variant->product, $input);
+        $hash = CartItem::hashFor($clean);
+
+        DB::transaction(function () use ($cart, $item, $variant, $clean, $hash): void {
+            $twin = $cart->items()
+                ->where('variant_id', $variant->id)
+                ->where('personalization_hash', $hash)
+                ->whereKeyNot($item->id)
+                ->first();
+            $keep = $item;
+
+            if ($twin !== null) {
+                [$keep, $drop] = $twin->id < $item->id ? [$twin, $item] : [$item, $twin];
+                $qty = $item->qty + $twin->qty;
+
+                $this->assertBuyable($variant, $qty, $this->inOtherLines($cart, $variant, $keep));
+
+                $drop->delete();
+                $keep->qty = $qty;
+            }
+
+            $keep->fill([
+                'personalization' => $clean === [] ? null : $clean,
+                'personalization_hash' => $hash,
+            ])->save();
+
+            $this->touch($cart);
+        });
+    }
+
+    /**
      * @throws ModelNotFoundException quando a linha nao e deste carrinho
      */
     public function remove(Cart $cart, CartItem $item): void

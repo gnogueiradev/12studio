@@ -62,13 +62,15 @@ export function ProductCard({
         ? t('product.badge.sale')
         : product.availability === 'sold_out'
           ? t('product.badge.sold_out')
-          : product.isNew
-            ? t('product.badge.new')
-            : product.availability === 'made_to_order'
-              ? t('product.badge.made_to_order')
-              : product.availability === 'custom'
-                ? t('product.badge.custom')
-                : null;
+          : product.availability === 'custom'
+            ? t('product.badge.custom')
+            : product.personalizable
+              ? t('product.badge.personalizable')
+              : product.isNew
+                ? t('product.badge.new')
+                : product.availability === 'made_to_order'
+                  ? t('product.badge.made_to_order')
+                  : null;
 
     return (
         // A altura toda da linha da grelha: o preço e as cores encostam ao

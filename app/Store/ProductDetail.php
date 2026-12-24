@@ -208,6 +208,8 @@ final class ProductDetail
     {
         // A leitura tolerante do esquema: tipo desconhecido vira texto e o
         // que estiver estragado na BD sai.
+        $schema = PersonalizationSchema::fields($product);
+        $colors = self::optionColors($schema);
         $fields = array_map(fn (array $field): array => [
             'key' => $field['key'],
             'label' => $field['label_i18n'][$locale] ?? $field['label'],
@@ -216,11 +218,13 @@ final class ProductDetail
             // A nota tem sempre teto: o do carrinho, se o campo nao trouxer.
             'maxLength' => $field['maxLength'] ?? ($field['type'] === 'note' ? CartService::MAX_PERSONALIZATION_LENGTH : null),
             // O `value` e o texto portugues que fica gravado; so a etiqueta se traduz.
-            'options' => array_map(fn (array $option): array => [
+            // O `hex` so vai quando a opcao tem o nome de uma cor da loja.
+            'options' => array_map(fn (array $option): array => array_filter([
                 'value' => $option['value'],
                 'label' => $option['label_i18n'][$locale] ?? $option['value'],
-            ], $field['options']),
-        ], PersonalizationSchema::fields($product));
+                'hex' => $colors->get(self::colorKey($option['value']))?->hex_color,
+            ], fn (?string $part): bool => $part !== null), $field['options']),
+        ], $schema);
 
         if ($fields === []) {
             return null;
@@ -230,5 +234,29 @@ final class ProductDetail
             'fields' => $fields,
             'surcharge' => $product->personalization_surcharge_cents,
         ];
+    }
+
+    /**
+     * As cores da loja, pelo nome, para uma opcao chamada "Rosa" mostrar a cor
+     * e nao so a palavra. Vem todas (sao poucas) e comparam-se em PHP: as
+     * maiusculas contam de forma diferente em cada base de dados. Sem campos
+     * de escolha nao ha consulta.
+     *
+     * @param  list<array<string, mixed>>  $schema
+     * @return Collection<string, Color>
+     */
+    private static function optionColors(array $schema): Collection
+    {
+        if (! in_array('choice', array_column($schema, 'type'), true)) {
+            return new Collection;
+        }
+
+        return Color::query()->get()->toBase()
+            ->keyBy(fn (Color $color): string => self::colorKey($color->name));
+    }
+
+    private static function colorKey(string $name): string
+    {
+        return mb_strtolower(trim($name));
     }
 }

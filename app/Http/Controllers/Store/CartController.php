@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Shop\AddToCartRequest;
 use App\Http\Requests\Shop\ApplyPromoCodeRequest;
 use App\Http\Requests\Shop\ChooseGiftRequest;
+use App\Http\Requests\Shop\UpdateCartItemPersonalizationRequest;
 use App\Http\Requests\Shop\UpdateCartItemRequest;
 use App\Models\Cart;
 use App\Models\Variant;
@@ -71,6 +72,19 @@ class CartController extends Controller
         $cart = $this->mine($request);
 
         $this->carts->setQty($cart, $cart->items()->findOrFail($item), $request->integer('qty'));
+
+        return CartCookie::saved($request, $cart);
+    }
+
+    public function personalize(UpdateCartItemPersonalizationRequest $request, int $item): RedirectResponse
+    {
+        $cart = $this->mine($request);
+
+        $this->carts->setPersonalization(
+            $cart,
+            $cart->items()->findOrFail($item),
+            (array) $request->validated('personalization', []),
+        );
 
         return CartCookie::saved($request, $cart);
     }

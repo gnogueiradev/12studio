@@ -144,12 +144,35 @@ final class CartPresenter
             'surchargeCents' => $line->surchargeCents,
             'lineCents' => $line->lineCents,
             'personalization' => self::personalization($line, $locale),
+            'personalizationEdit' => self::personalizationEdit($line, $locale),
             'mode' => $line->mode,
             'leadDays' => $line->leadDays,
             // Uma quantidade fora do intervalo não chega a ficar guardada;
             // se chegar, o cliente vê o mesmo que num excesso de stock.
             'problem' => $line->problem === Buyable::BAD_QTY ? Buyable::OVER_STOCK : $line->problem,
             'isGift' => $line->isGift,
+        ];
+    }
+
+    /**
+     * O que o "Editar" da linha precisa: os campos do produto e o que está
+     * guardado, por chave. Null no brinde (escolhe-se no próprio cartão), no
+     * que já não se pode comprar e nos produtos sem campos.
+     *
+     * @return array{fields: array<int, array<string, mixed>>, values: object}|null
+     */
+    private static function personalizationEdit(QuoteLine $line, string $locale): ?array
+    {
+        if ($line->isGift || $line->problem !== null) {
+            return null;
+        }
+
+        $schema = ProductDetail::personalization($line->variant->product, $locale);
+
+        return $schema === null ? null : [
+            'fields' => $schema['fields'],
+            // Objeto mesmo vazio: um array vazio chegava ao browser como [].
+            'values' => (object) ($line->personalization ?? []),
         ];
     }
 

@@ -95,6 +95,7 @@ final class ProductCard
             ])->all(),
             'moreColors' => max(0, $colors->count() - self::MAX_SWATCHES),
             'availability' => $availability,
+            'personalizable' => $product->isPersonalizable(),
             'isNew' => $product->created_at !== null
                 && $product->created_at->gt(Carbon::now()->subDays(self::NEW_DAYS)),
             'onSale' => $price->compareAtCents !== null,

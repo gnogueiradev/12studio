@@ -12,6 +12,11 @@ export type CartLine = {
     surchargeCents: number;
     lineCents: number;
     personalization: { label: string; value: string }[];
+    /** O que o "Corrigir" da linha abre; null quando não há o que editar. */
+    personalizationEdit: {
+        fields: PersonalizationField[];
+        values: Record<string, string>;
+    } | null;
     mode: 'in_stock' | 'made_to_order' | null;
     leadDays: [number, number] | null;
     problem: 'not_for_sale' | 'custom' | 'sold_out' | 'over_stock' | null;
@@ -27,7 +32,8 @@ export type PersonalizationField = {
     required: boolean;
     maxLength: number | null;
     /** Só na escolha: o `value` é o que se grava, o `label` o que se mostra. */
-    options?: { value: string; label: string }[];
+    /** O `hex` vem quando a opção tem o nome de uma cor da loja. */
+    options?: { value: string; label: string; hex?: string | null }[];
 };
 
 /** O brinde da campanha em vigor (CartPresenter::gift). */
