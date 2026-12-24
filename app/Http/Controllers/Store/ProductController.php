@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Store;
 use App\Http\Controllers\Controller;
 use App\Marketing\ProductViews;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\ProductReview;
 use App\Models\ProductSlugRedirect;
 use App\Models\Variant;
 use App\PageBuilder\Pages;
 use App\Services\BrandSettings;
 use App\Services\SettingService;
+use App\Shop\LeadTime;
 use App\Shop\ShopGate;
 use App\Store\ProductDetail;
 use App\Store\Seo;
@@ -172,7 +174,7 @@ class ProductController extends Controller
                 $variants->pluck('material_id')->filter()->unique()->count() > 1 ? 'https://schema.org/material' : null,
                 $variants->pluck('size_label')->filter()->unique()->count() > 1 ? 'https://schema.org/size' : null,
             ])) ?: null;
-            $schema['hasVariant'] = $variants->map(function (Variant $variant) use ($product, $detail, $url, $locale): array {
+            $schema['hasVariant'] = $variants->map(function (Variant $variant) use ($product, $detail, $url, $locale, $image): array {
                 $color = $variant->color?->translatedName($locale);
                 $material = $variant->material?->translatedName($locale);
                 $label = implode(' / ', array_filter([$color, $material, $variant->size_label]));
@@ -180,6 +182,7 @@ class ProductController extends Controller
                 return array_filter([
                     '@type' => 'Product',
                     'name' => $label === '' ? $detail['name'] : $detail['name'].' - '.$label,
+                    'image' => $this->variantImage($product, $variant, $image),
                     'sku' => $variant->sku,
                     'color' => $color,
                     'material' => $material,
@@ -193,7 +196,28 @@ class ProductController extends Controller
     }
 
     /**
-     * @return array<string, string>
+     * A fotografia de uma variante para o JSON-LD: a dela, senao a da sua cor,
+     * senao a principal do produto. O Google exige `image` em cada Product de
+     * uma listagem, e as variantes saiam sem nenhuma (verificacao de SEO de
+     * 2026-12-24).
+     *
+     * @return array<int, string>|null
+     */
+    private function variantImage(Product $product, Variant $variant, ?string $fallback): ?array
+    {
+        $images = $product->images->sortBy([['is_primary', 'desc'], ['sort_order', 'asc']]);
+
+        /** @var ProductImage|null $own */
+        $own = $images->firstWhere('variant_id', $variant->id)
+            ?? ($variant->color_id === null ? null : $images->firstWhere('color_id', $variant->color_id));
+
+        $path = $own?->og_url ?? $fallback;
+
+        return $path === null ? null : [url($path)];
+    }
+
+    /**
+     * @return array<string, mixed>
      */
     private function offer(Product $product, Variant $variant, string $url): array
     {
@@ -203,15 +227,54 @@ class ProductController extends Controller
             'price' => number_format($variant->price_cents / 100, 2, '.', ''),
             'priceCurrency' => app(SettingService::class)->currency(),
             'itemCondition' => 'https://schema.org/NewCondition',
-            // Como a pagina o diz (ProductCard::availability): sem stock mas
-            // com encomenda, a peca faz-se — e feita por encomenda.
+            // So os valores que o Google aceita numa listagem de produto: o
+            // MadeToOrder existe no schema.org mas nao esta na lista dele
+            // (verificacao de SEO de 2026-12-24). Uma peca feita por
+            // encomenda pode sempre comprar-se, por isso e InStock, e o
+            // tempo de producao vai no handlingTime dos portes. Sem stock
+            // mas com encomenda aceite, BackOrder.
             'availability' => match (true) {
-                $product->isMadeToOrder() => 'https://schema.org/MadeToOrder',
+                $product->isMadeToOrder() => 'https://schema.org/InStock',
                 $variant->available_stock > 0 => 'https://schema.org/InStock',
-                (bool) $product->allow_backorder => 'https://schema.org/MadeToOrder',
+                (bool) $product->allow_backorder => 'https://schema.org/BackOrder',
                 default => 'https://schema.org/OutOfStock',
             },
+            'shippingDetails' => $this->shippingDetails($variant),
         ];
+    }
+
+    /**
+     * Os portes da montra (config/shop.php: taxa fixa nacional, gratis a
+     * partir do limite) e o tempo de producao da variante. So Portugal, que e
+     * para onde a montra vende. Sem tempo de entrega da transportadora: nao
+     * ha um valor declarado na loja, e mais vale nao prometer.
+     *
+     * @return array<string, mixed>
+     */
+    private function shippingDetails(Variant $variant): array
+    {
+        $free = $variant->price_cents >= (int) config('shop.shipping.free_above_cents');
+        $rate = $free ? 0 : (int) config('shop.shipping.national_cents');
+        $lead = app(LeadTime::class)->forVariant($variant, 1);
+
+        return array_filter([
+            '@type' => 'OfferShippingDetails',
+            'shippingRate' => [
+                '@type' => 'MonetaryAmount',
+                'value' => number_format($rate / 100, 2, '.', ''),
+                'currency' => app(SettingService::class)->currency(),
+            ],
+            'shippingDestination' => ['@type' => 'DefinedRegion', 'addressCountry' => 'PT'],
+            'deliveryTime' => $lead === null ? null : [
+                '@type' => 'ShippingDeliveryTime',
+                'handlingTime' => [
+                    '@type' => 'QuantitativeValue',
+                    'minValue' => $lead[0],
+                    'maxValue' => $lead[1],
+                    'unitCode' => 'DAY',
+                ],
+            ],
+        ]);
     }
 
     /**
