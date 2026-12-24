@@ -143,6 +143,49 @@ class PricingSettings
         return $this->int(self::KEY_ACTIVE_LABOR_MINUTES, 'active_labor_minutes');
     }
 
+    /**
+     * Onde comeca o trabalho de uma peca pequena sem minutos proprios, e de
+     * quantas em quantas gramas ganha mais um minuto (ate ao tecto de cima).
+     * Leem o config direto, como os `fallbackPrinter*()`: nao estao no
+     * formulario. Ver o comentario no config/pricing.php.
+     */
+    public function smallPieceCalibration(): bool
+    {
+        return (bool) config('pricing.small_piece_calibration');
+    }
+
+    public function smallPieceLaborMinutes(): int
+    {
+        return (int) config('pricing.small_piece_labor_minutes');
+    }
+
+    public function laborGramsPerExtraMinute(): int
+    {
+        return (int) config('pricing.labor_grams_per_extra_minute');
+    }
+
+    /**
+     * Os minutos de trabalho de UMA peca deste peso quando ninguem os
+     * escreveu: a escada de cima, nunca acima do tecto das definicoes.
+     */
+    public function defaultActiveLaborMinutesFor(int $unitGrams): int
+    {
+        if (! $this->smallPieceCalibration()) {
+            return $this->activeLaborMinutes();
+        }
+
+        $ceiling = max(0, $this->activeLaborMinutes());
+        $start = max(0, $this->smallPieceLaborMinutes());
+        $gramsPerMinute = $this->laborGramsPerExtraMinute();
+
+        if ($gramsPerMinute <= 0 || $start >= $ceiling) {
+            return $ceiling;
+        }
+
+        // 1-15 g nao ganham nada, 16-30 g ganham um minuto, e assim por diante.
+        return min($ceiling, $start + intdiv(max(0, $unitGrams - 1), $gramsPerMinute));
+    }
+
     /** Minutos gastos UMA vez por mesa, em modo lote. */
     public function setupLaborMinutes(): int
     {

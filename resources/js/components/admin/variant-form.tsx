@@ -597,12 +597,12 @@ export default function VariantForm({
                                         : Number(event.target.value),
                                 )
                             }
-                            placeholder={String(defaultActiveLaborMinutes)}
+                            placeholder={`até ${defaultActiveLaborMinutes}`}
                         />
                         <p className="text-xs text-muted-foreground">
                             Só o tempo em que estás mesmo a mexer nesta peça. Em
-                            branco usa os {defaultActiveLaborMinutes} min das
-                            definições.
+                            branco segue o peso: menos nas pequenas, até aos{' '}
+                            {defaultActiveLaborMinutes} min das definições.
                         </p>
                         <InputError message={errors.active_labor_minutes} />
                     </div>

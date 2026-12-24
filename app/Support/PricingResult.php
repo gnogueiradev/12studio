@@ -92,6 +92,13 @@ final readonly class PricingResult
         public int $costVatRateBp,
         /** A referencia de mercado, COM IVA. Null = nao havia. */
         public ?int $marketPriceMicros = null,
+        /**
+         * O que o orcamento somou ao custo (minimo de trabalho, placas, trocas
+         * de cor), por unidade e ja com o risco de falhas. Esta DENTRO do
+         * custo real, mas fora da regra da margem: soma-se-lhe ao custo.
+         * Zero numa peca de catalogo.
+         */
+        public int $quoteExtrasCostMicros = 0,
     ) {}
 
     /**
@@ -337,6 +344,7 @@ final readonly class PricingResult
             'baseProductionCostMicros' => $this->baseProductionCostMicros,
             'failureCostMicros' => $this->failureCostMicros(),
             'productionCostMicros' => $this->productionCostMicros,
+            'quoteExtrasCostMicros' => $this->quoteExtrasCostMicros,
 
             'rawWholesalePriceMicros' => $this->rawWholesalePriceMicros,
             'wholesalePriceMicros' => $this->wholesalePriceMicros,
