@@ -2,6 +2,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { Minus, Plus } from 'lucide-react';
 import { useState } from 'react';
 import InputError from '@/components/input-error';
+import { CartLinePersonalization } from '@/components/store/cart-line-personalization';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
@@ -111,6 +112,7 @@ function CartLineRow({
     // à resposta (um duplo clique não manda duas quantidades).
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [editing, setEditing] = useState(false);
 
     const options = {
         preserveScroll: true,
@@ -203,7 +205,7 @@ function CartLineRow({
                                 {line.label}
                             </p>
                         )}
-                        {line.personalization.length > 0 && (
+                        {!editing && line.personalization.length > 0 && (
                             <dl className="mt-1 text-muted-foreground">
                                 {line.personalization.map((field, index) => (
                                     <div
@@ -217,6 +219,21 @@ function CartLineRow({
                                     </div>
                                 ))}
                             </dl>
+                        )}
+                        {line.personalizationEdit && !editing && (
+                            <Button
+                                type="button"
+                                variant="link"
+                                size="sm"
+                                className="h-auto px-0 py-1 underline"
+                                disabled={busy}
+                                onClick={() => setEditing(true)}
+                                aria-label={t('cart.edit_line', {
+                                    name: line.name,
+                                })}
+                            >
+                                {t('cart.edit')}
+                            </Button>
                         )}
                         {line.surchargeCents > 0 && (
                             <p className="text-muted-foreground">
@@ -242,6 +259,15 @@ function CartLineRow({
                         )}
                     </div>
                 </div>
+
+                {editing && line.personalizationEdit && (
+                    <CartLinePersonalization
+                        line={line}
+                        edit={line.personalizationEdit}
+                        onClose={() => setEditing(false)}
+                        onCart={onCart}
+                    />
+                )}
 
                 {problem && <p className="text-sm font-medium">{problem}</p>}
 

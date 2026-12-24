@@ -11,6 +11,11 @@ import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { metaValue, trackMeta } from '@/lib/meta-pixel';
 import { usePrice } from '@/lib/money';
+import {
+    chargesSurcharge,
+    focusFirstError,
+    missingFields,
+} from '@/lib/personalization';
 import { cn } from '@/lib/utils';
 import type { CartData } from '@/types/shop';
 import type { ProductDetailData, ProductVariantData } from '@/types/store';
@@ -39,6 +44,7 @@ export function BuyBox({
     const url = useLocalizedUrl();
     const formId = useId();
     const formRef = useRef<HTMLFormElement>(null);
+    const id = (field: string) => `${formId}-${field}`;
 
     const [qty, setQty] = useState(1);
     const [values, setValues] = useState<Record<string, string>>({});
@@ -76,11 +82,60 @@ export function BuyBox({
             : null;
     const fields = product.personalization?.fields ?? [];
     const surcharge = product.personalization?.surcharge ?? null;
+    // O que esta escolha custa, com a sobretaxa só quando se aplica.
+    const total =
+        (variant.price +
+            (chargesSurcharge(fields, values) ? (surcharge ?? 0) : 0)) *
+        quantity;
+    // No botão só quando difere do preço que a página já mostra em cima.
+    const totalLabel = total !== variant.price ? ` · ${price(total)}` : '';
+    const hasText = fields.some(
+        (field) =>
+            (field.type === 'text' || field.type === 'number') &&
+            (values[field.key] ?? '').trim() !== '',
+    );
+
+    const changeValues = (next: Record<string, string>) => {
+        // O erro de um campo sai assim que se mexe nele.
+        setErrors((current) =>
+            Object.fromEntries(
+                Object.entries(current).filter(([key]) => {
+                    const field = key.replace(/^personalization\./, '');
+
+                    return field === key || next[field] === values[field];
+                }),
+            ),
+        );
+        setValues(next);
+    };
 
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
 
         if (busy) {
+            return;
+        }
+
+        // Os obrigatórios vazios dizem-se já, sem ir ao servidor (que volta
+        // a conferir tudo).
+        const missing = missingFields(fields, values);
+
+        if (missing.length > 0) {
+            const next = Object.fromEntries(
+                missing.map((field) => [
+                    `personalization.${field.key}`,
+                    t(
+                        field.type === 'choice'
+                            ? 'cart.errors.choice'
+                            : 'cart.errors.required',
+                        { label: field.label },
+                    ),
+                ]),
+            );
+
+            setErrors(next);
+            focusFirstError(fields, next, id('p'));
+
             return;
         }
 
@@ -94,10 +149,13 @@ export function BuyBox({
                 onFinish: () => setBusy(false),
                 onError: (next) => {
                     setErrors(next);
-                    formRef.current?.scrollIntoView({
-                        block: 'nearest',
-                        behavior: 'smooth',
-                    });
+
+                    if (!focusFirstError(fields, next, id('p'))) {
+                        formRef.current?.scrollIntoView({
+                            block: 'nearest',
+                            behavior: 'smooth',
+                        });
+                    }
                 },
                 onSuccess: (page) => {
                     const flash = page.flash as { cart?: CartData };
@@ -108,7 +166,7 @@ export function BuyBox({
                             content_type: 'product',
                             content_name: product.name,
                             currency: 'EUR',
-                            value: metaValue(variant.price * quantity),
+                            value: metaValue(total),
                         });
                         setCart(flash.cart);
                         setDrawerOpen(true);
@@ -119,8 +177,6 @@ export function BuyBox({
             },
         );
     };
-
-    const id = (field: string) => `${formId}-${field}`;
 
     return (
         <>
@@ -148,10 +204,15 @@ export function BuyBox({
                         <PersonalizationInputs
                             fields={fields}
                             values={values}
-                            onChange={setValues}
+                            onChange={changeValues}
                             errors={errors}
                             idPrefix={id('p')}
                         />
+                        {hasText && (
+                            <p className="text-xs text-muted-foreground">
+                                {t('checkout.check_personalization')}
+                            </p>
+                        )}
                     </fieldset>
                 )}
 
@@ -215,7 +276,9 @@ export function BuyBox({
                         ) : (
                             <ShoppingBag aria-hidden="true" />
                         )}
-                        {busy ? t('cart.adding') : t('cart.add')}
+                        {busy
+                            ? t('cart.adding')
+                            : `${t('cart.add')}${totalLabel}`}
                     </Button>
                     <InputError message={errors.variant_id ?? errors.cart} />
                 </div>
@@ -232,6 +295,7 @@ export function BuyBox({
                         <ShoppingBag aria-hidden="true" />
                     )}
                     {t('cart.add_short')}
+                    {totalLabel}
                 </Button>
             </div>
 

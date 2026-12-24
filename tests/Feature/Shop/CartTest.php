@@ -221,6 +221,102 @@ class CartTest extends TestCase
         );
     }
 
+    /** Uma variante de um produto com um nome obrigatorio e uma escolha. */
+    private function personalizable(array $variant = []): Variant
+    {
+        $product = Product::factory()->create([
+            'personalization_fields' => [
+                ['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'required' => true, 'maxLength' => 10],
+                ['key' => 'letras', 'label' => 'Cor das letras', 'type' => 'choice', 'required' => false, 'options' => [['value' => 'Rosa'], ['value' => 'Outra']]],
+            ],
+        ]);
+
+        return Variant::factory()->for($product)->create($variant);
+    }
+
+    private function line(Cart $cart, Variant $variant, string $name, int $qty = 1): CartItem
+    {
+        return CartItem::factory()->for($cart)->for($variant)->create([
+            'qty' => $qty,
+            'personalization' => ['nome' => $name],
+            'personalization_hash' => CartItem::hashFor(['nome' => $name]),
+        ]);
+    }
+
+    public function test_the_personalisation_of_a_line_can_be_corrected(): void
+    {
+        $cart = Cart::factory()->create();
+        $item = $this->line($cart, $this->personalizable(), 'Mria', 2);
+        $url = "/carrinho/itens/{$item->id}/personalizacao";
+
+        $this->holding($cart)->get('/carrinho')->assertInertia(fn (Assert $page) => $page
+            ->where('cart.lines.0.personalizationEdit.values.nome', 'Mria')
+            ->where('cart.lines.0.personalizationEdit.fields.0.key', 'nome'));
+
+        $this->holding($cart)->patch($url, ['personalization' => ['nome' => '']])
+            ->assertSessionHasErrors('personalization.nome');
+        $this->holding($cart)->patch($url, ['personalization' => ['nome' => 'Maria', 'letras' => 'Verde']])
+            ->assertSessionHasErrors('personalization.letras');
+        $this->assertSame(['nome' => 'Mria'], $item->fresh()->personalization);
+
+        $this->holding($cart)->patch($url, ['personalization' => ['nome' => 'Maria', 'letras' => 'Rosa']])
+            ->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $item->refresh();
+        $this->assertSame(['nome' => 'Maria', 'letras' => 'Rosa'], $item->personalization);
+        $this->assertSame(CartItem::hashFor(['nome' => 'Maria', 'letras' => 'Rosa']), $item->personalization_hash);
+        $this->assertSame(2, $item->qty);
+        $this->assertSame('Maria', $this->flashed()['lines'][0]['personalization'][0]['value']);
+    }
+
+    public function test_correcting_a_line_into_another_one_joins_them(): void
+    {
+        config(['shop.cart.max_qty' => 5]);
+        $cart = Cart::factory()->create();
+        $variant = $this->personalizable();
+        $older = $this->line($cart, $variant, 'Maria', 2);
+        $newer = $this->line($cart, $variant, 'Mria', 3);
+
+        $this->holding($cart)->patch("/carrinho/itens/{$newer->id}/personalizacao", ['personalization' => ['nome' => 'Maria']])
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertNull($newer->fresh());
+        $this->assertSame(5, $older->fresh()->qty);
+
+        // Juntas passavam do limite: nada muda.
+        $extra = $this->line($cart, $variant, 'Ana', 1);
+        $this->holding($cart)->patch("/carrinho/itens/{$extra->id}/personalizacao", ['personalization' => ['nome' => 'Maria']])
+            ->assertSessionHasErrors('qty');
+        $this->assertSame(['nome' => 'Ana'], $extra->fresh()->personalization);
+        $this->assertSame(5, $older->fresh()->qty);
+    }
+
+    public function test_the_older_line_stays_when_it_is_the_one_corrected(): void
+    {
+        $cart = Cart::factory()->create();
+        $variant = $this->personalizable();
+        $older = $this->line($cart, $variant, 'Mria', 1);
+        $newer = $this->line($cart, $variant, 'Maria', 2);
+
+        $this->holding($cart)->patch("/carrinho/itens/{$older->id}/personalizacao", ['personalization' => ['nome' => 'Maria']])
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertNull($newer->fresh());
+        $this->assertSame(3, $older->fresh()->qty);
+        $this->assertSame(['nome' => 'Maria'], $older->fresh()->personalization);
+    }
+
+    public function test_the_personalisation_of_another_cart_is_out_of_reach(): void
+    {
+        $theirs = $this->line(Cart::factory()->create(), $this->personalizable(), 'Ana');
+
+        $this->holding(Cart::factory()->create())
+            ->patch("/carrinho/itens/{$theirs->id}/personalizacao", ['personalization' => ['nome' => 'Rui']])
+            ->assertNotFound();
+
+        $this->assertSame(['nome' => 'Ana'], $theirs->fresh()->personalization);
+    }
+
     public function test_quantity_changes_and_removal_only_touch_my_cart(): void
     {
         $mine = Cart::factory()->create();
