@@ -406,9 +406,7 @@ export default function CalculadoraIndex({
                                         type="number"
                                         min={0}
                                         max={600}
-                                        placeholder={String(
-                                            defaultActiveLaborMinutes,
-                                        )}
+                                        placeholder={`até ${defaultActiveLaborMinutes}`}
                                         value={
                                             fields.active_labor_minutes ?? ''
                                         }
@@ -430,7 +428,8 @@ export default function CalculadoraIndex({
                                 Só o tempo em que estás mesmo a mexer na peça —
                                 preparar, tirar da mesa, rebarbar, embalar. As
                                 horas em que a máquina trabalha sozinha não
-                                contam. Em branco usa os{' '}
+                                contam. Em branco segue o peso da peça: menos
+                                nas pequenas, até aos{' '}
                                 {defaultActiveLaborMinutes} min das definições.
                             </p>
 
