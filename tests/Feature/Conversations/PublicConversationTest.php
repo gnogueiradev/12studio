@@ -5,12 +5,14 @@ namespace Tests\Feature\Conversations;
 use App\Alerts\AlertChannel;
 use App\Jobs\SendDiscordAlert;
 use App\Mail\ConversationOpenedMail;
+use App\Models\Color;
 use App\Models\Conversation;
 use App\Models\ConversationAttachment;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\ConversationService;
+use App\Store\ConversationPresenter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -248,6 +250,23 @@ class PublicConversationTest extends TestCase
         $this->assertSame(3, $conversation->quantity);
         $this->assertSame(['nome' => 'Rita'], $conversation->personalization);
         $this->assertStringContainsString('Vaso Onda', $conversation->subject);
+    }
+
+    /** O cliente ve a variante na sua lingua; o backoffice, em portugues. */
+    public function test_the_customer_sees_the_variant_in_their_language(): void
+    {
+        $product = Product::factory()->create();
+        $color = Color::factory()->create(['name' => 'Azul', 'name_i18n' => ['en' => 'Blue']]);
+        $variant = Variant::factory()->for($product)->isDefault()->create(['color_id' => $color->id, 'material_id' => null, 'size_label' => 'Pequeno']);
+
+        $response = $this->open(['type' => 'interest', 'product_id' => $product->id, 'variant_id' => $variant->id], '/en');
+        $url = $response->getSession()->get('inertia.flash_data')['conversation']['url'];
+
+        $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('conversation.product.variant', 'Blue · Small'));
+
+        $admin = ConversationPresenter::forAdmin(Conversation::query()->firstOrFail(), User::factory()->create()->id);
+        $this->assertSame('Azul · Pequeno', $admin['product']['variant']);
     }
 
     public function test_interest_keeps_a_150_character_note(): void

@@ -16,6 +16,7 @@ use App\Store\ProductDetail;
 use App\Store\Seo;
 use App\Store\StorePage;
 use App\Support\LocalizedUrl;
+use App\Support\VariantSizes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Response;
@@ -175,7 +176,8 @@ class ProductController extends Controller
             $schema['hasVariant'] = $variants->map(function (Variant $variant) use ($product, $detail, $url, $locale): array {
                 $color = $variant->color?->translatedName($locale);
                 $material = $variant->material?->translatedName($locale);
-                $label = implode(' / ', array_filter([$color, $material, $variant->size_label]));
+                $size = VariantSizes::translated($variant->size_label, $locale);
+                $label = implode(' / ', array_filter([$color, $material, $size]));
 
                 return array_filter([
                     '@type' => 'Product',
@@ -183,7 +185,7 @@ class ProductController extends Controller
                     'sku' => $variant->sku,
                     'color' => $color,
                     'material' => $material,
-                    'size' => $variant->size_label,
+                    'size' => $size,
                     'offers' => $this->offer($product, $variant, $url.'?variante='.$variant->id),
                 ], fn (mixed $value): bool => $value !== null && $value !== '');
             })->values()->all();

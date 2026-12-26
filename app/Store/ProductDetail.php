@@ -16,6 +16,7 @@ use App\Shop\LeadTime;
 use App\Shop\Personalization\PersonalizationSchema;
 use App\Support\LocalizedUrl;
 use App\Support\PriceRange;
+use App\Support\VariantSizes;
 use Illuminate\Support\Collection;
 
 /**
@@ -95,8 +96,10 @@ final class ProductDetail
             'materials' => $variants->pluck('material')->filter()->unique('id')->sortBy('sort_order')->values()
                 ->map(fn (Material $material): array => ['id' => $material->id, 'name' => $material->translatedName($locale)])
                 ->all(),
-            'sizes' => $variants->pluck('size_label')->filter()->unique()->values()->all(),
-            'variants' => $variants->map(fn (Variant $variant): array => self::variant($product, $variant, $shop, $forSale[$variant->id] ?? false, $alerts))->values()->all(),
+            'sizes' => $variants->pluck('size_label')->filter()
+                ->map(fn (string $size): string => (string) VariantSizes::translated($size, $locale))
+                ->unique()->values()->all(),
+            'variants' => $variants->map(fn (Variant $variant): array => self::variant($product, $variant, $shop, $forSale[$variant->id] ?? false, $alerts, $locale))->values()->all(),
             'defaultVariantId' => $default?->id,
             'personalization' => self::personalization($product, $locale ?? app()->getLocale()),
         ];
@@ -110,7 +113,7 @@ final class ProductDetail
      *
      * @return array<string, mixed>
      */
-    private static function variant(Product $product, Variant $variant, bool $shop, bool $forSale, bool $alerts): array
+    private static function variant(Product $product, Variant $variant, bool $shop, bool $forSale, bool $alerts, ?string $locale): array
     {
         $check = $shop ? Buyable::check($variant, 1, $forSale) : null;
         // A tabela de prazos por quantidade, de 1 ao teto do carrinho: o
@@ -124,7 +127,7 @@ final class ProductDetail
             'id' => $variant->id,
             'colorId' => $variant->color_id,
             'materialId' => $variant->material_id,
-            'size' => $variant->size_label,
+            'size' => VariantSizes::translated($variant->size_label, $locale),
             'price' => $variant->price_cents,
             'compareAt' => $variant->isOnSale() ? $variant->compare_at_cents : null,
             'ready' => $product->fulfillment_mode === 'in_stock' && $variant->available_stock > 0,
