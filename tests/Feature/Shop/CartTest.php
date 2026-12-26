@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Services\SettingService;
 use App\Services\StoreSettings;
+use App\Shop\CartQuoter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -332,6 +333,21 @@ class CartTest extends TestCase
             ->where('cart.lines.0.lineCents', 3000)
             ->where('cart.lines.0.problem', null)
             ->where('cart.canCheckout', true));
+    }
+
+    public function test_the_cart_shows_the_size_in_the_page_language(): void
+    {
+        $cart = Cart::factory()->create();
+        $variant = Variant::factory()->create(['size_label' => 'Grande']);
+        CartItem::factory()->for($cart)->for($variant)->create();
+
+        $this->holding($cart)->get('/fr/carrinho')->assertInertia(fn (Assert $page) => $page
+            ->where('cart.lines.0.label', 'Grand'));
+        $this->holding($cart)->get('/carrinho')->assertInertia(fn (Assert $page) => $page
+            ->where('cart.lines.0.label', 'Grande'));
+
+        // O que fica na encomenda e no Stripe e sempre o da loja.
+        $this->assertSame('Grande', CartQuoter::variantLabel($variant));
     }
 
     public function test_the_cart_works_under_a_language_prefix(): void

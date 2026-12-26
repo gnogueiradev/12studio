@@ -21,4 +21,24 @@ final class VariantSizes
     {
         return mb_strtolower(trim((string) $label));
     }
+
+    /**
+     * O tamanho no idioma da montra, pelo lang/{idioma}/sizes.php. O que la
+     * nao estiver fica como o dono o escreveu. Procura-se na lista inteira e
+     * nao com trans("sizes.$key"): o ponto de "1.5 cm" partia a chave. Sem
+     * idioma de recurso, que e o ingles e traduzia a pagina portuguesa.
+     */
+    public static function translated(?string $label, ?string $locale = null): ?string
+    {
+        $locale ??= app()->getLocale();
+
+        if ($label === null || $locale === config('locales.default')) {
+            return $label;
+        }
+
+        $names = app('translator')->get('sizes', [], $locale, false);
+        $name = is_array($names) ? ($names[self::key($label)] ?? null) : null;
+
+        return is_string($name) ? $name : $label;
+    }
 }

@@ -20,6 +20,8 @@ class StoreTranslationsTest extends TestCase
     {
         return [
             'store' => ['store', ['pt', 'es', 'en', 'fr']],
+            // Em portugues nao ha: o nome e o que esta na variante.
+            'sizes' => ['sizes', ['es', 'en', 'fr']],
             // O ingles vem do Laravel: so os tres que escrevemos.
             'validation' => ['validation', ['pt', 'es', 'fr']],
         ];

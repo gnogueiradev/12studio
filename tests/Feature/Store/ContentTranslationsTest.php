@@ -67,6 +67,32 @@ class ContentTranslationsTest extends TestCase
         $this->get('/produtos/vaso-onda')->assertInertia(fn (Assert $page) => $page->where('product.name', 'Vaso Onda'));
     }
 
+    /**
+     * O tamanho e texto livre na variante: traduz-se pelo lang/{idioma}/sizes.php,
+     * e o que la nao estiver (medidas, "Pack 3") fica como o dono o escreveu.
+     */
+    public function test_size_names_follow_the_page_language(): void
+    {
+        $this->product->variants()->firstOrFail()->update(['size_label' => 'Conjunto de 3 (cores à escolha)']);
+        Variant::factory()->for($this->product)->create(['size_label' => ' PEQUENO ']);
+        Variant::factory()->for($this->product)->create(['size_label' => '1.5 cm']);
+
+        $response = $this->get('/en/produtos/vaso-onda')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('product.sizes', ['Set of 3 (your choice of colours)', 'Small', '1.5 cm'])
+            // A pagina escolhe a variante comparando os dois textos.
+            ->where('product.variants.0.size', 'Set of 3 (your choice of colours)')
+            ->where('product.variants.1.size', 'Small'));
+
+        // Os dados estruturados do Google, no idioma da pagina. Le-se o bloco
+        // e nao a pagina toda, que traz os mesmos textos nos dados do Inertia.
+        preg_match('#<script type="application/ld\+json">(.*?)</script>#s', (string) $response->getContent(), $match);
+        $schema = json_decode($match[1] ?? '', true);
+        $this->assertSame(['Set of 3 (your choice of colours)', 'Small', '1.5 cm'], array_column($schema['hasVariant'] ?? [], 'size'));
+
+        $this->get('/produtos/vaso-onda')->assertInertia(fn (Assert $page) => $page
+            ->where('product.sizes.0', 'Conjunto de 3 (cores à escolha)'));
+    }
+
     public function test_the_seo_title_and_description_follow_the_translation(): void
     {
         $this->translateProduct('en', ['name' => 'Wave Vase', 'seo_title' => 'Wave vase, 3D printed', 'seo_description' => 'A vase with waves.']);

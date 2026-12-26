@@ -8,6 +8,7 @@ use App\Models\ConversationMessage;
 use App\Models\Product;
 use App\Services\BrandSettings;
 use App\Services\ConversationService;
+use App\Shop\CartPresenter;
 use App\Shop\Countries;
 use App\Support\LocalizedUrl;
 
@@ -170,7 +171,11 @@ final class ConversationPresenter
             'name' => $admin ? $product->name : (string) $product->translated('name', $conversation->locale),
             'href' => $admin ? route('admin.produtos.edit', $product->id, false) : LocalizedUrl::path('/produtos/'.$product->slug),
             'image' => $image?->responsive($product->name)['src'],
-            'variant' => $conversation->variant === null ? null : app(ConversationService::class)->variantLabel($conversation->variant),
+            'variant' => match (true) {
+                $conversation->variant === null => null,
+                $admin => app(ConversationService::class)->variantLabel($conversation->variant),
+                default => CartPresenter::variantLabel($conversation->variant, $conversation->locale),
+            },
         ];
     }
 }

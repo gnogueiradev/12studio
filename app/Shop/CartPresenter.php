@@ -8,6 +8,7 @@ use App\Models\Variant;
 use App\Shop\Personalization\PersonalizationDisplay;
 use App\Store\ProductDetail;
 use App\Support\LocalizedUrl;
+use App\Support\VariantSizes;
 
 /**
  * O carrinho com a forma que a página espera (CartData em
@@ -82,13 +83,13 @@ final class CartPresenter
         ];
     }
 
-    /** cor · material · tamanho, no idioma da pagina. */
-    private static function variantLabel(Variant $variant, string $locale): ?string
+    /** cor · material · tamanho, no idioma do cliente. O da encomenda e o CartQuoter::variantLabel. */
+    public static function variantLabel(Variant $variant, string $locale): ?string
     {
         $label = implode(' · ', array_filter([
             $variant->color?->translatedName($locale),
             $variant->material?->translatedName($locale),
-            $variant->size_label,
+            VariantSizes::translated($variant->size_label, $locale),
         ], fn (?string $part): bool => $part !== null && $part !== ''));
 
         return $label === '' ? null : $label;
