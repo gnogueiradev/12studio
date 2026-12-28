@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Color;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\ProductReview;
 use App\Models\User;
 use App\Models\Variant;
@@ -350,6 +351,7 @@ class ProductPageTest extends TestCase
         $this->assertSame('Vaso Ondas - Azul', $schema['hasVariant'][0]['name']);
         $this->assertSame($blue->sku, $schema['hasVariant'][0]['sku']);
         $this->assertSame('Azul', $schema['hasVariant'][0]['color']);
+        $offer = $schema['hasVariant'][0]['offers'];
         $this->assertSame([
             '@type' => 'Offer',
             'url' => url('/produtos/vaso-ondas').'?variante='.$blue->id,
@@ -357,7 +359,7 @@ class ProductPageTest extends TestCase
             'priceCurrency' => 'EUR',
             'itemCondition' => 'https://schema.org/NewCondition',
             'availability' => 'https://schema.org/InStock',
-        ], $schema['hasVariant'][0]['offers']);
+        ], array_diff_key($offer, ['shippingDetails' => true]));
 
         $this->assertSame('18.00', $schema['hasVariant'][1]['offers']['price']);
         $this->assertSame('https://schema.org/OutOfStock', $schema['hasVariant'][1]['offers']['availability']);
@@ -376,7 +378,9 @@ class ProductPageTest extends TestCase
         $this->assertSame($variant->sku, $schema['sku']);
         $this->assertSame('9.90', $schema['offers']['price']);
         $this->assertSame(url('/produtos/porta-chaves'), $schema['offers']['url']);
-        $this->assertSame('https://schema.org/MadeToOrder', $schema['offers']['availability']);
+        // Feita por encomenda pode sempre comprar-se: InStock, que o
+        // MadeToOrder nao esta na lista que o Google aceita.
+        $this->assertSame('https://schema.org/InStock', $schema['offers']['availability']);
         $this->assertArrayNotHasKey('hasVariant', $schema);
     }
 
@@ -423,6 +427,60 @@ class ProductPageTest extends TestCase
         }
 
         $this->fail('A pagina nao tem o produto em JSON-LD.');
+    }
+
+    /**
+     * So valores de disponibilidade que o Google aceita numa listagem de
+     * produto (verificacao de SEO de 2026-12-24): sem stock mas com encomenda
+     * aceite e BackOrder, nunca MadeToOrder.
+     */
+    public function test_availability_only_uses_values_google_accepts(): void
+    {
+        $this->vaso(['allow_backorder' => true]);
+
+        $html = $this->get('/produtos/vaso-ondas')->getContent();
+        $schema = $this->productSchema($html);
+
+        $this->assertSame('https://schema.org/BackOrder', $schema['hasVariant'][1]['offers']['availability']);
+        $this->assertStringNotContainsString('MadeToOrder', $html);
+    }
+
+    /**
+     * Cada variante leva a sua fotografia (a da variante, senao a da cor,
+     * senao a principal): o Google exige `image` em cada Product.
+     */
+    public function test_each_variant_carries_an_image(): void
+    {
+        $product = $this->vaso();
+        [$blue, $red] = $product->variants()->where('active', true)->orderByDesc('is_default')->orderBy('id')->get()->all();
+        ProductImage::query()->create(['product_id' => $product->id, 'path' => 'products/principal.jpg', 'is_primary' => true, 'sort_order' => 0]);
+        ProductImage::query()->create(['product_id' => $product->id, 'color_id' => $red->color_id, 'path' => 'products/vermelho.jpg', 'sort_order' => 1]);
+
+        $schema = $this->productSchema($this->get('/produtos/vaso-ondas')->getContent());
+
+        $this->assertStringEndsWith('products/principal.jpg', $schema['image'][0]);
+        $this->assertStringEndsWith('products/principal.jpg', $schema['hasVariant'][0]['image'][0]);
+        $this->assertStringEndsWith('products/vermelho.jpg', $schema['hasVariant'][1]['image'][0]);
+        $this->assertStringStartsWith('http', $schema['hasVariant'][1]['image'][0]);
+    }
+
+    /**
+     * Os portes da montra em cada oferta: a taxa nacional abaixo do limite
+     * dos portes gratis, zero a partir dele, so para Portugal.
+     */
+    public function test_offers_declare_the_store_shipping(): void
+    {
+        config(['shop.shipping.national_cents' => 450, 'shop.shipping.free_above_cents' => 1700]);
+        $this->vaso();
+
+        $schema = $this->productSchema($this->get('/produtos/vaso-ondas')->getContent());
+        $cheap = $schema['hasVariant'][0]['offers']['shippingDetails'];
+        $free = $schema['hasVariant'][1]['offers']['shippingDetails'];
+
+        $this->assertSame('OfferShippingDetails', $cheap['@type']);
+        $this->assertSame(['@type' => 'MonetaryAmount', 'value' => '4.50', 'currency' => 'EUR'], $cheap['shippingRate']);
+        $this->assertSame(['@type' => 'DefinedRegion', 'addressCountry' => 'PT'], $cheap['shippingDestination']);
+        $this->assertSame('0.00', $free['shippingRate']['value']);
     }
 
     public function test_custom_pieces_have_no_price_in_structured_data(): void

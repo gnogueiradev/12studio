@@ -20,6 +20,8 @@ use Symfony\Component\HttpFoundation\Response;
  * como estava: o Stripe e a Etsy nao seguem redirects, e um aviso perdido
  * custava mais do que uma copia.
  *
+ * O mesmo para o "/index.php" a frente do caminho (withoutFrontController).
+ *
  * So o gemeo www: outros subdominios e outros hosts ficam com o ForceHttps e
  * o TrustHosts. Corre antes do ForceHttps, para o http://www ir direto para
  * o https sem www num so salto.
@@ -29,14 +31,37 @@ class CanonicalHost
     public function handle(Request $request, Closure $next): Response
     {
         $target = $this->canonicalHost($request);
+        $uri = $this->withoutFrontController($request);
 
-        if ($target === null) {
+        if ($target === null && $uri === null) {
             return $next($request);
         }
 
         $scheme = config('security.force_https') ? 'https' : $request->getScheme();
 
-        return redirect()->away($scheme.'://'.$target.$request->getRequestUri(), 301);
+        return redirect()->away($scheme.'://'.($target ?? $request->getHttpHost()).($uri ?? $request->getRequestUri()), 301);
+    }
+
+    /**
+     * O endereco sem o "/index.php" a frente, quando o pedido o traz.
+     *
+     * O Nginx entrega ao Laravel tanto "/produtos" como "/index.php/produtos",
+     * e o segundo servia a loja inteira em duplicado, com canonical e hreflang
+     * a apontar para si proprio (verificacao de SEO de 2026-12-24). Em todos
+     * os ambientes, que o endereco e errado em qualquer um; so GET e HEAD,
+     * pela mesma razao do www.
+     */
+    private function withoutFrontController(Request $request): ?string
+    {
+        if (! $request->isMethodSafe()) {
+            return null;
+        }
+
+        if (preg_match('#^/index\.php(?:/+([^?]*))?(\?.*)?$#', $request->getRequestUri(), $match) !== 1) {
+            return null;
+        }
+
+        return '/'.($match[1] ?? '').($match[2] ?? '');
     }
 
     private function canonicalHost(Request $request): ?string

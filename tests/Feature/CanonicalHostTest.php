@@ -84,4 +84,43 @@ class CanonicalHostTest extends TestCase
         $this->app->detectEnvironment(fn (): string => 'local');
         $this->get('https://www.loja.example/_test/host')->assertOk();
     }
+
+    /**
+     * O "/index.php" a frente do caminho servia a loja em duplicado, com o
+     * canonical a apontar para si proprio (verificacao de SEO de 2026-12-24).
+     */
+    public function test_the_front_controller_in_the_path_goes_to_the_clean_address(): void
+    {
+        $this->get('https://loja.example/index.php/_test/host?a=1')
+            ->assertStatus(301)
+            ->assertRedirect('https://loja.example/_test/host?a=1');
+
+        $this->get('https://loja.example/index.php')
+            ->assertStatus(301)
+            ->assertRedirect('https://loja.example/');
+
+        $this->get('https://loja.example/index.php?a=1')
+            ->assertStatus(301)
+            ->assertRedirect('https://loja.example/?a=1');
+    }
+
+    public function test_www_and_the_front_controller_are_a_single_hop(): void
+    {
+        $this->inProduction();
+
+        $this->get('https://www.loja.example/index.php/_test/host')
+            ->assertStatus(301)
+            ->assertRedirect('https://loja.example/_test/host');
+    }
+
+    public function test_a_post_with_the_front_controller_and_lookalike_paths_are_left_alone(): void
+    {
+        Route::get('index.phpx', fn () => 'ok');
+
+        $this->withoutMiddleware(PreventRequestForgery::class)
+            ->post('https://loja.example/index.php/_test/host')
+            ->assertStatus(404);
+
+        $this->get('https://loja.example/index.phpx')->assertOk();
+    }
 }
