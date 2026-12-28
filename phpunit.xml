@@ -31,6 +31,11 @@
              existem. Quem precisa do cadeado liga-o com config() no teste. -->
         <env name="LOGIN_GATE_SECRET" value=""/>
         <env name="STORE_OPEN" value="false"/>
+        <!-- A calibracao das pecas pequenas desligada: os testes que fixam a
+             formula da calculadora ao micro foram escritos antes dela e
+             continuam a ser a ancora de regressao da conta por baixo. Quem
+             testa a calibracao liga-a com config() (PricingSmallPiecesTest). -->
+        <env name="PRICING_SMALL_PIECE_CALIBRATION" value="false"/>
         <!-- O idioma da producao, fixo: no Jenkins o .env so tem a APP_KEY e
              o config/app.php caia no 'en', a formatar 50.00 onde a loja (e
              os testes) dizem 50,00. -->

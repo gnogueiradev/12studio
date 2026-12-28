@@ -52,6 +52,31 @@ return [
     // montar, verificar, ensacar. So o tempo em que ha mesmo alguem a mexer.
     'active_labor_minutes' => 5,
 
+    // ...mas uma peca pequena nao leva o mesmo trabalho que uma grande. Sem
+    // minutos proprios, a peca comeca nestes e ganha um minuto por cada
+    // `labor_grams_per_extra_minute` gramas, ate ao tecto de cima: com 2 e 15,
+    // ate 15 g sao 2 min, ate 30 g sao 3, ate 45 g sao 4, dai para cima os 5.
+    //
+    // Existe porque os 5 minutos fixos eram 85% do custo de um porta-chaves de
+    // 5 g, e a cadeia de margens multiplicava-os por 3,4: a peca mais barata
+    // da loja saia a 4,49 EUR. Os minutos escritos na variante ganham sempre.
+    //
+    // Como os `fallback_printer_*` la em baixo, leem-se daqui e nao da tabela
+    // `settings`. As gramas a ZERO desligam a escada: volta tudo ao tecto.
+    'small_piece_labor_minutes' => 2,
+    'labor_grams_per_extra_minute' => 15,
+
+    // O interruptor das tres regras que deixam as pecas pequenas com precos
+    // de peca pequena: a escada de cima, o degrau de 0,10 EUR na revenda
+    // abaixo de 3 EUR, e os extras de orcamento (minimo de trabalho, placas,
+    // trocas de cor) cobrados ao custo em vez de multiplicados pelas margens.
+    //
+    // Desligado (PRICING_SMALL_PIECE_CALIBRATION=false no .env), a calculadora
+    // faz EXATAMENTE a conta de antes. E assim que os testes que fixam a
+    // formula ao micro correm (ver phpunit.xml), e e a saida de emergencia se
+    // os precos novos nao servirem.
+    'small_piece_calibration' => (bool) env('PRICING_SMALL_PIECE_CALIBRATION', true),
+
     // Minutos que se gastam UMA vez por mesa, em modo lote: montar a mesa,
     // lancar o trabalho, tirar a placa no fim. Dilui-se por todas as pecas do
     // lote, e e por isso que imprimir doze de uma vez sai mais barato por peca

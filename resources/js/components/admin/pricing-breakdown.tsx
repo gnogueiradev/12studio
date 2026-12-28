@@ -379,7 +379,7 @@ export function PricingBreakdown({
                             <tbody className="[&_td]:py-1.5 [&_th]:py-1.5">
                                 <Step
                                     label="Regra da margem: revenda bruta"
-                                    detail={`custo ÷ (1 − ${formatPercentBp(result.targetWholesaleMarginBp)})${hasVat ? ` × (1 + ${vat} de IVA)` : ''}, depois aos 0,50 €`}
+                                    detail={`${result.quoteExtrasCostMicros > 0 ? 'custo sem os extras de orçamento' : 'custo'} ÷ (1 − ${formatPercentBp(result.targetWholesaleMarginBp)})${hasVat ? ` × (1 + ${vat} de IVA)` : ''}, depois aos 0,50 € (0,10 € abaixo de 3 €)`}
                                     value={formatMicros(
                                         result.rawWholesalePriceMicros,
                                     )}
@@ -391,6 +391,15 @@ export function PricingBreakdown({
                                         result.rawRetailPriceMicros,
                                     )}
                                 />
+                                {result.quoteExtrasCostMicros > 0 && (
+                                    <Step
+                                        label="Extras de orçamento"
+                                        detail="mínimo de trabalho, placas e trocas de cor: somam-se à regra da margem ao custo, sem margem em cima"
+                                        value={formatMicros(
+                                            result.quoteExtrasCostMicros,
+                                        )}
+                                    />
+                                )}
                                 {PRICE_TIER_NAMES.map((name) => (
                                     <Step
                                         key={name}

@@ -175,6 +175,8 @@ export type PricingBreakdown = {
     /** O que o risco acrescentou: custo real menos subtotal. */
     failureCostMicros: number;
     productionCostMicros: number;
+    /** Os extras de orçamento dentro do custo real, fora da regra da margem. */
+    quoteExtrasCostMicros: number;
 
     rawWholesalePriceMicros: number;
     wholesalePriceMicros: number;

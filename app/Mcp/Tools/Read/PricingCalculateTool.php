@@ -61,7 +61,7 @@ class PricingCalculateTool extends StudioTool
             'printer_profile_id' => $schema->integer()
                 ->description('Impressora (ver printers_list). Vazio = a predefinida.'),
             'active_labor_minutes' => $schema->integer()->min(0)->max(600)
-                ->description('Minutos de trabalho manual por peça (preparar, rebarbar, embalar). Vazio = o valor das definições; 0 = não leva trabalho nenhum.'),
+                ->description('Minutos de trabalho manual por peça (preparar, rebarbar, embalar). Vazio = segue o peso da peça (menos minutos nas pequenas, até ao valor das definições); 0 = não leva trabalho nenhum.'),
             'packaging_cost' => $schema->string()
                 ->description('Custo de embalagem por peça em euros, ex. "0,35".'),
             'components_cost' => $schema->string()

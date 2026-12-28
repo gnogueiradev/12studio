@@ -81,6 +81,15 @@ class PricingCalculator
     /** Degrau do preco de revenda: 0,50 EUR. */
     private const WHOLESALE_STEP = 500_000;
 
+    /**
+     * ...menos nas pecas baratas: abaixo de 3 EUR de revenda o degrau e de
+     * 0,10 EUR. Meio euro numa revenda de 2,01 EUR sao 24% em cima da margem
+     * que ja se pediu, e a terminacao ,49 / ,99 ainda sobe outra vez a seguir.
+     */
+    private const WHOLESALE_STEP_SMALL = 100_000;
+
+    private const WHOLESALE_SMALL_BELOW = 3_000_000;
+
     private const RETAIL_STEP_UNDER_20 = 500_000;
 
     private const RETAIL_STEP_UNDER_50 = 1_000_000;
@@ -185,18 +194,39 @@ class PricingCalculator
         $failureRateBp = $this->failureRateBp();
         $production = Micros::divRound($base * Rate::PER_UNIT, Rate::PER_UNIT - $failureRateBp);
 
+        // O que o ORCAMENTO acrescentou ao custo: o minimo de trabalho, as
+        // placas a mais e as trocas de cor. Cobram-se, mas FORA da cadeia de
+        // margens: sao horas minhas num trabalho por medida, nao uma peca que
+        // um revendedor vai por na prateleira, e multiplicadas pelas duas
+        // margens faziam uma etiqueta de 4 g sair a 19,49 EUR. A regra da
+        // margem faz-se sobre o custo que a peca teria no catalogo e os extras
+        // somam-se-lhe ao custo; quem garante o lucro de um orcamento e a
+        // regra do lucro minimo por trabalho, que continua a ver o custo todo.
+        // Numa variante e zero, e a conta e a de sempre.
+        $unitQuoteLabor = $this->settings->smallPieceCalibration()
+            ? Micros::divRound(
+                Micros::divRound(
+                    ($laborMinutes - $laborBreakdown['base']) * $this->settings->laborRateMicrosPerHour(),
+                    60,
+                ),
+                $divisor,
+            )
+            : 0;
+        $catalogProduction = Micros::divRound(($base - $unitQuoteLabor) * Rate::PER_UNIT, Rate::PER_UNIT - $failureRateBp);
+        $quoteExtras = $production - $catalogProduction;
+
         $wholesaleMarginBp = $this->marginBp($this->settings->targetWholesaleMarginBp());
         $rawWholesale = max(
             // A margem e o IVA na mesma divisao: custo / (1 - margem) e o que
             // tenho de receber, x (1 + IVA) e o que tenho de pedir para o
             // receber. Com o IVA a zero e a conta de sempre.
-            Micros::divRound($production * (Rate::PER_UNIT + $vatBp), Rate::PER_UNIT - $wholesaleMarginBp),
+            Micros::divRound($catalogProduction * (Rate::PER_UNIT + $vatBp), Rate::PER_UNIT - $wholesaleMarginBp),
             // O chao aplica-se ANTES do arredondamento e ao custo da UNIDADE:
             // e ele que protege as pecas pequenas, nao a margem. E um preco
             // como os outros, portanto com IVA incluido.
             Micros::fromCents($this->settings->minimumWholesalePriceCents()),
         );
-        $marginWholesale = Micros::ceilTo($rawWholesale, self::WHOLESALE_STEP);
+        $marginWholesale = Micros::ceilTo($rawWholesale, $this->wholesaleStep($rawWholesale));
 
         // O preco ao cliente sai do preco de REVENDA, e nao do meu custo: e o
         // que garante que quem me compra para revender consegue mesmo viver da
@@ -214,7 +244,7 @@ class PricingCalculator
         // numa peca de catalogo nao ha modelacao a cobrar.
         $designMinutes = $input->quote ? max(0, $input->designMinutes) : 0;
 
-        $tiers = $this->tiers($input, $quantity, $divisor, $production, $unitLabor, $rawRetail, $vatBp, $designMinutes);
+        $tiers = $this->tiers($input, $quantity, $divisor, $production, $unitLabor, $rawRetail, $vatBp, $designMinutes, $quoteExtras);
 
         // Comissoes do canal: fora do custo industrial de proposito (nao custam
         // nada produzir), so no lucro liquido. Sobre o preco COM IVA, que e
@@ -260,6 +290,7 @@ class PricingCalculator
             vatRateBp: $vatBp,
             costVatRateBp: $costVatBp,
             marketPriceMicros: $input->marketPriceMicros(),
+            quoteExtrasCostMicros: $quoteExtras,
         );
     }
 
@@ -343,7 +374,11 @@ class PricingCalculator
      */
     private function laborBreakdown(PricingInput $input, int $quantity): array
     {
-        $active = $input->activeLaborMinutes ?? $this->settings->activeLaborMinutes();
+        // Sem minutos escritos, o trabalho segue o peso de UMA peca (em lote,
+        // o da mesa a dividir pelas pecas, para cima).
+        $active = $input->activeLaborMinutes ?? $this->settings->defaultActiveLaborMinutesFor(
+            intdiv($input->weightGrams + $input->costDivisor() - 1, $input->costDivisor()),
+        );
 
         $base = $input->isBatch()
             ? $this->settings->setupLaborMinutes() + $active * $quantity
@@ -390,13 +425,16 @@ class PricingCalculator
         int $rawRetail,
         int $vatBp,
         int $designMinutes,
+        int $quoteExtras = 0,
     ): PriceTiers {
         $printMilliMinutes = Micros::divRound($input->minutes * 1000, $divisor);
         $designUnit = Micros::divRound(
             $designMinutes * max(0, $this->settings->designRateMicrosPerHour()),
             60 * $quantity,
         );
-        $marginExVat = Micros::divRound($rawRetail * Rate::PER_UNIT, Rate::PER_UNIT + $vatBp);
+        // Os extras de orcamento entram aqui, ao custo e ja sem IVA: a regra
+        // da margem fez-se sem eles (ver calculate()).
+        $marginExVat = Micros::divRound($rawRetail * Rate::PER_UNIT, Rate::PER_UNIT + $vatBp) + $quoteExtras;
 
         // O mercado sem IVA, com a taxa da peca. Para BAIXO (intdiv) e nao ao
         // mais proximo: o candidato volta a levar IVA e a ,49 / ,99 la em
@@ -535,6 +573,18 @@ class PricingCalculator
     private function marginBp(int $bp): int
     {
         return max(0, min($bp, Rate::PER_UNIT - 1));
+    }
+
+    /**
+     * Monotono de proposito: 2,99 sobe a 3,00 pelo degrau fino e 3,00 fica em
+     * 3,00 pelo grosso, portanto um custo maior nunca da uma revenda menor —
+     * e disso que a pesquisa do maxPrintMinutesFor() depende.
+     */
+    private function wholesaleStep(int $micros): int
+    {
+        return $this->settings->smallPieceCalibration() && $micros < self::WHOLESALE_SMALL_BELOW
+            ? self::WHOLESALE_STEP_SMALL
+            : self::WHOLESALE_STEP;
     }
 
     private static function retailStep(int $micros): int
