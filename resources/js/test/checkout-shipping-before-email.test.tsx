@@ -47,6 +47,7 @@ function cart(overrides: Partial<CartData> = {}): CartData {
                 surchargeCents: 0,
                 lineCents: 2000,
                 personalization: [],
+                personalizationEdit: null,
                 mode: 'in_stock',
                 leadDays: null,
                 problem: null,
