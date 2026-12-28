@@ -213,6 +213,30 @@ describe('corrigir no carrinho', () => {
         });
     });
 
+    it('volta a mostrar o nome guardado se a linha ficar sem stock a meio', async () => {
+        const { rerender } = render(<CartLines lines={[line]} />);
+
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Corrigir Porta-chaves' }),
+        );
+        expect(screen.queryByText('Mria')).not.toBeInTheDocument();
+
+        rerender(
+            <CartLines
+                lines={[
+                    {
+                        ...line,
+                        personalizationEdit: null,
+                        problem: 'over_stock',
+                    },
+                ]}
+            />,
+        );
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(screen.getByText('Mria')).toBeInTheDocument();
+    });
+
     it('não oferece a correção sem campos', () => {
         render(<CartLines lines={[{ ...line, personalizationEdit: null }]} />);
 

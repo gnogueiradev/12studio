@@ -112,7 +112,10 @@ function CartLineRow({
     // à resposta (um duplo clique não manda duas quantidades).
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [editing, setEditing] = useState(false);
+    const [wantsEdit, setEditing] = useState(false);
+    // Uma linha que deixou de se poder editar (ficou sem stock, por exemplo)
+    // fecha o formulário e volta a mostrar o que está guardado.
+    const editing = wantsEdit && line.personalizationEdit !== null;
 
     const options = {
         preserveScroll: true,
