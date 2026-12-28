@@ -54,7 +54,7 @@ class Conversation extends Model
 {
     use Prunable;
 
-    public const TYPES = ['contact', 'interest', 'quote', 'shipping'];
+    public const TYPES = ['contact', 'interest', 'quote', 'shipping', 'withdrawal'];
 
     /**
      * Os que o formulario publico (/conversas) abre. O `shipping` so nasce no

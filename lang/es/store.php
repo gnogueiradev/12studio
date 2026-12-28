@@ -29,6 +29,7 @@ return [
         'terms' => 'Términos y condiciones',
         'privacy' => 'Privacidad',
         'complaints_book' => 'Libro de Reclamaciones',
+        'withdrawal' => 'Desistir de la compra',
         'rights' => 'Todos los derechos reservados.',
         'follow_us' => 'Síguenos',
     ],
@@ -283,6 +284,8 @@ return [
     ],
 
     'attributes' => [
+        'order_number' => 'número de pedido',
+        'withdrawal_items' => 'artículos',
         'password' => 'contraseña',
         'current_password' => 'contraseña actual',
         'name' => 'nombre',
@@ -322,6 +325,7 @@ return [
         'type_interest' => 'Me interesa',
         'type_quote' => 'Pieza personalizada',
         'type_shipping' => 'Envío fuera de Portugal',
+        'type_withdrawal' => 'Desistimiento',
         'closed_note' => 'Esta conversación se cerró — escríbenos de nuevo y la reabrimos.',
         'you' => 'Tú',
         'reply_label' => 'Tu respuesta',
@@ -356,6 +360,32 @@ return [
         'quote_sent_text' => 'Revisaremos tu pedido y te responderemos con lo que es posible, el plazo y el precio. Te hemos enviado el enlace por email.',
     ],
 
+    // A livre resolucao em linha (/livre-resolucao).
+    'withdrawal' => [
+        'title' => 'Desistir de la compra',
+        'intro' => 'Tienes 14 días desde la recepción del pedido para desistir de la compra, sin dar un motivo. Rellena los datos, confirma, y recibirás enseguida un email con la copia de tu declaración.',
+        'exception' => 'Las piezas personalizadas (por ejemplo, con un nombre o texto) no tienen derecho de desistimiento. Si la pieza tiene un defecto, la garantía legal se mantiene.',
+        'returns_link' => 'Ver Envíos y devoluciones',
+        'order_number' => 'Número de pedido',
+        'order_help' => 'Está en el email de confirmación, por ejemplo 2026-0042.',
+        'items' => 'Artículos que devuelves',
+        'items_help' => 'Déjalo en blanco si quieres devolver todo el pedido.',
+        'whole_order' => 'Todo el pedido',
+        'email_help' => 'Aquí te enviamos la confirmación.',
+        'continue' => 'Continuar',
+        'review_title' => 'Confirma tus datos',
+        'review_text' => 'La declaración solo se envía cuando pulses confirmar.',
+        'confirm' => 'Confirmar el desistimiento',
+        'back' => 'Corregir',
+        'statement' => 'Comunico que desisto del contrato de compraventa de los artículos indicados.',
+        'received_at' => 'Recibida el',
+        'timezone' => 'hora de Lisboa',
+        'sent_title' => 'Hemos recibido tu declaración',
+        'sent_text' => 'Hemos enviado la confirmación a tu email, con lo que declaraste y la fecha y hora. Si no la ves, mira en la carpeta de spam.',
+        'not_sent' => 'La declaración no se ha enviado. Espera unos segundos y confirma otra vez, o escribe a :email.',
+        'no_links' => 'No pongas enlaces en este campo.',
+    ],
+
     'mail' => [
         'opened_subject' => ':store — hemos recibido tu mensaje (:reference)',
         'replied_subject' => ':store te ha respondido (:reference)',
@@ -369,6 +399,10 @@ return [
         'replied_title' => 'Tenemos una respuesta para ti',
         'replied_body' => 'Hemos respondido a tu conversación :reference.',
         'view_reply' => 'Ver la respuesta',
+        'withdrawal_subject' => ':store: hemos recibido tu declaración de desistimiento (:reference)',
+        'withdrawal_title' => 'Hemos recibido tu declaración',
+        'withdrawal_body' => 'Esta es la confirmación de que hemos recibido tu declaración de desistimiento (:reference). Guarda este email.',
+        'withdrawal_next' => 'Te responderemos con la dirección de devolución y los pasos siguientes.',
     ],
 
     'cart' => [

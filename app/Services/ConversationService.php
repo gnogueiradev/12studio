@@ -6,6 +6,7 @@ use App\Alerts\ConversationAlerts;
 use App\Images\ImageVariants;
 use App\Mail\ConversationOpenedMail;
 use App\Mail\ConversationRepliedMail;
+use App\Mail\WithdrawalReceivedMail;
 use App\Models\Conversation;
 use App\Models\ConversationAttachment;
 use App\Models\ConversationMessage;
@@ -92,7 +93,10 @@ class ConversationService
             return [$conversation, $this->issueToken($conversation)];
         });
 
-        Mail::to($conversation->email)->locale($conversation->locale)->queue(new ConversationOpenedMail($conversation, $token));
+        // A livre resolucao leva a copia do que foi declarado, com a data e a hora.
+        Mail::to($conversation->email)->locale($conversation->locale)->queue($conversation->type === 'withdrawal'
+            ? new WithdrawalReceivedMail($conversation, $token)
+            : new ConversationOpenedMail($conversation, $token));
         $this->alerts->opened($conversation);
 
         return [$conversation, $token];
@@ -517,6 +521,7 @@ class ConversationService
             'interest' => 'Interesse: '.($product->name ?? 'produto'),
             'quote' => 'Peça personalizada',
             'shipping' => 'Envio para '.Countries::name((string) ($details['country'] ?? ''), 'pt'),
+            'withdrawal' => 'Livre resolução: '.($details['order_number'] ?? ''),
             default => $product !== null ? 'Pergunta: '.$product->name : 'Contacto',
         };
     }

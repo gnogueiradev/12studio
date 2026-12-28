@@ -23,6 +23,7 @@ class ConversationAlerts
         'interest' => 'Tenho interesse',
         'quote' => 'Peça personalizada',
         'shipping' => 'Envio para fora de Portugal',
+        'withdrawal' => 'Livre resolução',
     ];
 
     public function __construct(

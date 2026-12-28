@@ -32,7 +32,7 @@ class ConversationsListTool extends StudioTool
     {
         return [
             'status' => $schema->string()->enum(Conversation::STATUSES)->description('open (espera pela loja), answered (espera pelo cliente) ou closed.'),
-            'type' => $schema->string()->enum(Conversation::TYPES)->description('contact, interest, quote (peça personalizada) ou shipping (envio para fora).'),
+            'type' => $schema->string()->enum(Conversation::TYPES)->description('contact, interest, quote (peça personalizada), shipping (envio para fora) ou withdrawal (livre resolução: o cliente desiste da compra).'),
             'search' => $schema->string()->max(50)->description('A referência ("#0042" ou "42") ou parte do assunto.'),
             ...$this->paginationSchema($schema),
         ];

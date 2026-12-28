@@ -102,6 +102,7 @@ export const EMAIL_KINDS = [
         label: 'Boas-vindas da newsletter: os mais procurados',
     },
     { value: 'conversation_opened', label: 'Conversa aberta' },
+    { value: 'withdrawal_received', label: 'Livre resolução recebida' },
     { value: 'conversation_replied', label: 'Resposta a conversa' },
     { value: 'api_key_created', label: 'Chave API criada' },
     { value: 'staff_account_changed', label: 'Conta da equipa alterada' },

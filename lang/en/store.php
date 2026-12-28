@@ -29,6 +29,7 @@ return [
         'terms' => 'Terms and conditions',
         'privacy' => 'Privacy',
         'complaints_book' => 'Complaints Book',
+        'withdrawal' => 'Withdraw from your purchase',
         'rights' => 'All rights reserved.',
         'follow_us' => 'Follow us',
     ],
@@ -283,6 +284,8 @@ return [
     ],
 
     'attributes' => [
+        'order_number' => 'order number',
+        'withdrawal_items' => 'items',
         'password' => 'password',
         'current_password' => 'current password',
         'name' => 'name',
@@ -322,6 +325,7 @@ return [
         'type_interest' => 'I\'m interested',
         'type_quote' => 'Custom piece',
         'type_shipping' => 'Shipping outside Portugal',
+        'type_withdrawal' => 'Withdrawal',
         'closed_note' => 'This conversation was closed — write to us again and we will reopen it.',
         'you' => 'You',
         'reply_label' => 'Your reply',
@@ -356,6 +360,32 @@ return [
         'quote_sent_text' => 'We will look at your request and reply with what is possible, the lead time and the price. We sent the link to your email.',
     ],
 
+    // A livre resolucao em linha (/livre-resolucao).
+    'withdrawal' => [
+        'title' => 'Withdraw from your purchase',
+        'intro' => 'You have 14 days from receiving your order to withdraw from the purchase, without giving a reason. Fill in the details, confirm, and you will get an email straight away with a copy of your notice.',
+        'exception' => 'Personalised pieces (for example, with a name or text) are not covered by the right of withdrawal. If the piece is faulty, the legal guarantee still applies.',
+        'returns_link' => 'See Shipping and returns',
+        'order_number' => 'Order number',
+        'order_help' => 'It is in your confirmation email, for example 2026-0042.',
+        'items' => 'Items to return',
+        'items_help' => 'Leave it blank to return the whole order.',
+        'whole_order' => 'The whole order',
+        'email_help' => 'This is where we send the confirmation.',
+        'continue' => 'Continue',
+        'review_title' => 'Check your details',
+        'review_text' => 'Your notice is only sent when you press confirm.',
+        'confirm' => 'Confirm withdrawal',
+        'back' => 'Edit',
+        'statement' => 'I give notice that I withdraw from my contract of sale of the items listed.',
+        'received_at' => 'Received on',
+        'timezone' => 'Lisbon time',
+        'sent_title' => 'We received your notice',
+        'sent_text' => 'We sent the confirmation to your email, with what you declared and the date and time. If you cannot see it, check your spam folder.',
+        'not_sent' => 'Your notice was not sent. Wait a few seconds and confirm again, or write to :email.',
+        'no_links' => 'Please do not put links in this field.',
+    ],
+
     'mail' => [
         'opened_subject' => ':store — we got your message (:reference)',
         'replied_subject' => ':store replied to you (:reference)',
@@ -369,6 +399,10 @@ return [
         'replied_title' => 'We have a reply for you',
         'replied_body' => 'We replied to your conversation :reference.',
         'view_reply' => 'View the reply',
+        'withdrawal_subject' => ':store: we received your withdrawal notice (:reference)',
+        'withdrawal_title' => 'We received your notice',
+        'withdrawal_body' => 'This confirms that we received your notice of withdrawal (:reference). Please keep this email.',
+        'withdrawal_next' => 'We will reply with the return address and the next steps.',
     ],
 
     'cart' => [

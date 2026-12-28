@@ -29,6 +29,7 @@ return [
         'terms' => 'Conditions générales',
         'privacy' => 'Confidentialité',
         'complaints_book' => 'Livre de réclamations',
+        'withdrawal' => 'Se rétracter de l’achat',
         'rights' => 'Tous droits réservés.',
         'follow_us' => 'Suivez-nous',
     ],
@@ -283,6 +284,8 @@ return [
     ],
 
     'attributes' => [
+        'order_number' => 'numéro de commande',
+        'withdrawal_items' => 'articles',
         'password' => 'mot de passe',
         'current_password' => 'mot de passe actuel',
         'name' => 'nom',
@@ -322,6 +325,7 @@ return [
         'type_interest' => 'Ça m\'intéresse',
         'type_quote' => 'Pièce personnalisée',
         'type_shipping' => 'Livraison hors du Portugal',
+        'type_withdrawal' => 'Rétractation',
         'closed_note' => 'Cette conversation a été fermée — écris-nous à nouveau et nous la rouvrirons.',
         'you' => 'Toi',
         'reply_label' => 'Ta réponse',
@@ -356,6 +360,32 @@ return [
         'quote_sent_text' => 'Nous allons étudier ta demande et te répondre avec ce qui est possible, le délai et le prix. Nous t\'avons envoyé le lien par e-mail.',
     ],
 
+    // A livre resolucao em linha (/livre-resolucao).
+    'withdrawal' => [
+        'title' => 'Se rétracter de l’achat',
+        'intro' => 'Vous disposez de 14 jours à compter de la réception de la commande pour vous rétracter, sans donner de motif. Remplissez les champs, confirmez, et vous recevez aussitôt un e-mail avec la copie de votre déclaration.',
+        'exception' => 'Les pièces personnalisées (par exemple avec un nom ou un texte) n’ouvrent pas droit à la rétractation. Si la pièce a un défaut, la garantie légale reste valable.',
+        'returns_link' => 'Voir Livraisons et retours',
+        'order_number' => 'Numéro de commande',
+        'order_help' => 'Il figure dans l’e-mail de confirmation, par exemple 2026-0042.',
+        'items' => 'Articles à retourner',
+        'items_help' => 'Laissez vide pour retourner toute la commande.',
+        'whole_order' => 'Toute la commande',
+        'email_help' => 'C’est là que nous envoyons la confirmation.',
+        'continue' => 'Continuer',
+        'review_title' => 'Vérifiez vos informations',
+        'review_text' => 'La déclaration n’est envoyée que lorsque vous confirmez.',
+        'confirm' => 'Confirmer la rétractation',
+        'back' => 'Corriger',
+        'statement' => 'Je notifie ma rétractation du contrat de vente portant sur les articles indiqués.',
+        'received_at' => 'Reçue le',
+        'timezone' => 'heure de Lisbonne',
+        'sent_title' => 'Nous avons reçu votre déclaration',
+        'sent_text' => 'Nous avons envoyé la confirmation à votre adresse e-mail, avec votre déclaration, la date et l’heure. Si vous ne la voyez pas, regardez dans les spams.',
+        'not_sent' => 'La déclaration n’a pas été envoyée. Attendez quelques secondes et confirmez à nouveau, ou écrivez à :email.',
+        'no_links' => 'Ne mettez pas de liens dans ce champ.',
+    ],
+
     'mail' => [
         'opened_subject' => ':store — nous avons reçu ton message (:reference)',
         'replied_subject' => ':store t\'a répondu (:reference)',
@@ -369,6 +399,10 @@ return [
         'replied_title' => 'Nous avons une réponse pour toi',
         'replied_body' => 'Nous avons répondu à ta conversation :reference.',
         'view_reply' => 'Voir la réponse',
+        'withdrawal_subject' => ':store : nous avons reçu votre déclaration de rétractation (:reference)',
+        'withdrawal_title' => 'Nous avons reçu votre déclaration',
+        'withdrawal_body' => 'Cet e-mail confirme que nous avons reçu votre déclaration de rétractation (:reference). Conservez-le.',
+        'withdrawal_next' => 'Nous vous répondrons avec l’adresse de retour et les étapes suivantes.',
     ],
 
     'cart' => [
