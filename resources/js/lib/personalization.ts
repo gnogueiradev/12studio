@@ -16,6 +16,17 @@ export function chargesSurcharge(
     );
 }
 
+/**
+ * Se a peça é feita com o que o cliente escreve (um nome, um número). Escolher
+ * entre opções da loja (uma cor) não é personalizar: não tira o direito de
+ * livre resolução.
+ */
+export function isPersonalized(fields: PersonalizationField[]): boolean {
+    return fields.some(
+        (field) => field.type === 'text' || field.type === 'number',
+    );
+}
+
 /** Os campos obrigatórios por preencher, pela ordem da página. */
 export function missingFields(
     fields: PersonalizationField[],

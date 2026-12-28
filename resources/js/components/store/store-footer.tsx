@@ -145,6 +145,13 @@ export function StoreFooter({ storefront }: { storefront: Storefront }) {
                     <p>
                         © {year} {brand.name}. {t('footer.rights')}
                     </p>
+                    {/* Sempre à vista: não depende do menu que a loja grava. */}
+                    <Link
+                        href={localized('/livre-resolucao')}
+                        className={`${LINK_CLASS} self-start underline-offset-4 hover:underline md:self-auto`}
+                    >
+                        {t('footer.withdrawal')}
+                    </Link>
                     <CookieSettingsButton
                         className={`${LINK_CLASS} self-start underline-offset-4 hover:underline md:self-auto`}
                     />

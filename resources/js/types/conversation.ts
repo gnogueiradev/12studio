@@ -1,6 +1,7 @@
 /** Tipos das conversas da montra (App\Store\ConversationPresenter). */
 
-export type ConversationType = 'contact' | 'interest' | 'quote' | 'shipping';
+export type ConversationType =
+    'contact' | 'interest' | 'quote' | 'shipping' | 'withdrawal';
 export type ConversationStatus = 'open' | 'answered' | 'closed';
 
 export type ConversationAttachmentData = {

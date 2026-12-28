@@ -36,6 +36,7 @@ return [
         'terms' => 'Termos e condições',
         'privacy' => 'Privacidade',
         'complaints_book' => 'Livro de Reclamações',
+        'withdrawal' => 'Desistir da compra (livre resolução)',
         'rights' => 'Todos os direitos reservados.',
         'follow_us' => 'Segue-nos',
     ],
@@ -290,6 +291,8 @@ return [
     ],
 
     'attributes' => [
+        'order_number' => 'número da encomenda',
+        'withdrawal_items' => 'artigos',
         'password' => 'palavra-passe',
         'current_password' => 'palavra-passe atual',
         'name' => 'nome',
@@ -329,6 +332,7 @@ return [
         'type_interest' => 'Tenho interesse',
         'type_quote' => 'Peça personalizada',
         'type_shipping' => 'Envio para fora de Portugal',
+        'type_withdrawal' => 'Livre resolução',
         'closed_note' => 'Esta conversa foi fechada — escreve-nos de novo e reabrimos.',
         'you' => 'Tu',
         'reply_label' => 'A tua resposta',
@@ -363,6 +367,32 @@ return [
         'quote_sent_text' => 'Vamos ver o teu pedido e respondemos com o que é possível, o prazo e o preço. Enviámos o link para o teu email.',
     ],
 
+    // A livre resolucao em linha (/livre-resolucao).
+    'withdrawal' => [
+        'title' => 'Desistir da compra',
+        'intro' => 'Tens 14 dias a contar da receção da encomenda para desistires da compra, sem dares um motivo. Preenche os dados, confirma, e recebes logo um email com a cópia da tua declaração.',
+        'exception' => 'As peças personalizadas (por exemplo, com um nome ou texto) não têm direito de livre resolução. Se a peça tem um defeito, a garantia legal mantém-se.',
+        'returns_link' => 'Ver Envios e devoluções',
+        'order_number' => 'Número da encomenda',
+        'order_help' => 'Está no email de confirmação, por exemplo 2026-0042.',
+        'items' => 'Artigos a devolver',
+        'items_help' => 'Deixa em branco se queres devolver a encomenda toda.',
+        'whole_order' => 'Toda a encomenda',
+        'email_help' => 'É para aqui que mandamos a confirmação.',
+        'continue' => 'Continuar',
+        'review_title' => 'Confirma os teus dados',
+        'review_text' => 'A declaração só é enviada quando carregares em confirmar.',
+        'confirm' => 'Confirmar a livre resolução',
+        'back' => 'Corrigir',
+        'statement' => 'Comunico que desisto do contrato de compra e venda dos artigos indicados.',
+        'received_at' => 'Recebida em',
+        'timezone' => 'hora de Lisboa',
+        'sent_title' => 'Recebemos a tua declaração',
+        'sent_text' => 'Enviámos a confirmação para o teu email, com o que declaraste e a data e hora. Se não a vires, espreita a pasta de spam.',
+        'not_sent' => 'A declaração não foi enviada. Espera uns segundos e confirma outra vez, ou escreve para :email.',
+        'no_links' => 'Não ponhas links neste campo.',
+    ],
+
     'mail' => [
         'opened_subject' => ':store — recebemos a tua mensagem (:reference)',
         'replied_subject' => ':store respondeu-te (:reference)',
@@ -376,6 +406,10 @@ return [
         'replied_title' => 'Temos uma resposta para ti',
         'replied_body' => 'Respondemos à tua conversa :reference.',
         'view_reply' => 'Ver a resposta',
+        'withdrawal_subject' => ':store: recebemos a tua declaração de livre resolução (:reference)',
+        'withdrawal_title' => 'Recebemos a tua declaração',
+        'withdrawal_body' => 'Esta é a confirmação de que recebemos a tua declaração de livre resolução (:reference). Guarda este email.',
+        'withdrawal_next' => 'Vamos responder-te com a morada para a devolução e os passos seguintes.',
     ],
 
     'cart' => [

@@ -27,7 +27,7 @@ import {
 } from '@/components/ui/sheet';
 import { useLocale, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
-import { fieldsForVariant } from '@/lib/personalization';
+import { fieldsForVariant, isPersonalized } from '@/lib/personalization';
 import { cn } from '@/lib/utils';
 import type {
     ProductDetailData,
@@ -782,11 +782,12 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
                         </div>
                     )}
 
-                    {product.isCustom && data.custom_note && (
-                        <p className="text-sm text-muted-foreground">
-                            {data.custom_note}
-                        </p>
-                    )}
+                    {(product.isCustom || isPersonalized(personalization)) &&
+                        data.custom_note && (
+                            <p className="text-sm text-muted-foreground">
+                                {data.custom_note}
+                            </p>
+                        )}
 
                     <div className="border-t border-border">
                         {product.description && (

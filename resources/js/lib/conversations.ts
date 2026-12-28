@@ -15,6 +15,7 @@ export const CONVERSATION_TYPE_LABELS: Record<ConversationType, string> = {
     interest: 'Tenho interesse',
     quote: 'Peça personalizada',
     shipping: 'Envio para fora de Portugal',
+    withdrawal: 'Livre resolução',
 };
 
 /** O tom da pastilha de estado. */

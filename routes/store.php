@@ -25,6 +25,7 @@ use App\Http\Controllers\Store\ShippingAbroadController;
 use App\Http\Controllers\Store\StockAlertController;
 use App\Http\Controllers\Store\UnsubscribeController;
 use App\Http\Controllers\Store\VisitBeaconController;
+use App\Http\Controllers\Store\WithdrawalController;
 use App\Http\Middleware\EnsureAccountUsable;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SetStoreLocale;
@@ -239,6 +240,13 @@ $privatePages = function (): void {
     Route::get('conversa/{token}/anexos/{attachment}', [ConversationController::class, 'attachment'])
         ->where('token', '[A-Za-z0-9]{1,64}')
         ->name('store.conversation.attachment');
+
+    // O direito de livre resolucao: fora do `store.open`, porque quem comprou
+    // tem 14 dias para desistir mesmo que a montra feche entretanto.
+    Route::get('livre-resolucao', [WithdrawalController::class, 'show'])->name('store.withdrawal');
+    Route::post('livre-resolucao', [WithdrawalController::class, 'store'])
+        ->middleware('throttle:conversations')
+        ->name('store.withdrawal.store');
 
     // Os portes de uma proposta de envio por CTT (entrega em mao que nao se
     // combinou): o link dos emails, com o idioma da encomenda. Fora do
