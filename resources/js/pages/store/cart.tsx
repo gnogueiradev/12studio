@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
+import { UnsavedEditsProvider } from '@/lib/unsaved-edits';
 import { cn } from '@/lib/utils';
 import type { CartData } from '@/types/shop';
 
@@ -178,7 +179,7 @@ export default function CartPage({
     const blocked = !cart.canCheckout;
 
     return (
-        <>
+        <UnsavedEditsProvider>
             {head}
 
             <div
@@ -261,6 +262,6 @@ export default function CartPage({
                     />
                 </div>
             </div>
-        </>
+        </UnsavedEditsProvider>
     );
 }

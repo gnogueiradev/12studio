@@ -394,6 +394,7 @@ return [
         'edit_line' => 'Corregir la personalización de :name',
         'save' => 'Guardar',
         'cancel' => 'Cancelar',
+        'unsaved' => 'Guarda o cancela esta corrección antes de finalizar.',
         'pieces' => '{0} Sin piezas|{1} 1 pieza|[2,*] :count piezas',
         'button' => '{0} Carrito, vacío|{1} Carrito, 1 pieza|[2,*] Carrito, :count piezas',
         'view' => 'Ver carrito',
