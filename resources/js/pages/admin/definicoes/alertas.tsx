@@ -287,19 +287,21 @@ function Guide({
                 </Alert>
 
                 <section>
-                    <h3 className="mb-2 font-medium">
-                        Avisos de deploy (opcional)
-                    </h3>
+                    <h3 className="mb-2 font-medium">Avisos de deploy</h3>
                     <p className="text-muted-foreground">
-                        O “deploy começou / OK / falhou” vem do Jenkins, que não
-                        lê o backoffice. Para o ligar: no Jenkins,{' '}
+                        O “deploy começou / OK / falhou” sai por aqui, com o
+                        webhook do <strong>#sistema</strong>: não há mais nada
+                        para ligar.
+                    </p>
+                    <p className="mt-2 text-muted-foreground">
+                        Opcional: se um deploy deixar a app em baixo, ela não
+                        consegue avisar. Para o Jenkins avisar por ela, em{' '}
                         <strong>Manage Jenkins</strong> →{' '}
                         <strong>Credentials</strong> → <strong>(global)</strong>{' '}
                         → <strong>Add Credentials</strong>, tipo{' '}
                         <strong>Secret text</strong>, com o URL do webhook do{' '}
                         <strong>#sistema</strong> como segredo e o ID{' '}
                         <code className="font-mono">{jenkinsCredential}</code>.
-                        Sem ela, os deploys funcionam na mesma — só não avisam.
                     </p>
                 </section>
             </CollapsibleContent>
