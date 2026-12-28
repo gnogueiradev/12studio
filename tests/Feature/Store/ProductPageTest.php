@@ -483,6 +483,23 @@ class ProductPageTest extends TestCase
         $this->assertSame('0.00', $free['shippingRate']['value']);
     }
 
+    /**
+     * O tempo de producao so conta para quem espera por ela: com stock, o
+     * prazo e o que a pagina e o carrinho dizem (ProductDetail::READY_DAYS),
+     * mesmo que o produto tenha dias de producao declarados.
+     */
+    public function test_a_variant_in_stock_does_not_declare_the_production_time(): void
+    {
+        $this->vaso(['allow_backorder' => true]);
+
+        $schema = $this->productSchema($this->get('/produtos/vaso-ondas')->getContent());
+        $ready = $schema['hasVariant'][0]['offers']['shippingDetails']['deliveryTime']['handlingTime'];
+        $toMake = $schema['hasVariant'][1]['offers']['shippingDetails']['deliveryTime']['handlingTime'];
+
+        $this->assertSame([1, 2], [$ready['minValue'], $ready['maxValue']]);
+        $this->assertSame([5, 7], [$toMake['minValue'], $toMake['maxValue']]);
+    }
+
     public function test_custom_pieces_have_no_price_in_structured_data(): void
     {
         $this->vaso(['fulfillment_mode' => 'custom']);

@@ -213,7 +213,7 @@ class ProductController extends Controller
         $own = $images->firstWhere('variant_id', $variant->id)
             ?? ($variant->color_id === null ? null : $images->firstWhere('color_id', $variant->color_id));
 
-        $path = $own?->og_url ?? $fallback;
+        $path = $own->og_url ?? $fallback;
 
         return $path === null ? null : [url($path)];
     }
@@ -241,23 +241,25 @@ class ProductController extends Controller
                 (bool) $product->allow_backorder => 'https://schema.org/BackOrder',
                 default => 'https://schema.org/OutOfStock',
             },
-            'shippingDetails' => $this->shippingDetails($variant),
+            'shippingDetails' => $this->shippingDetails($product, $variant),
         ];
     }
 
     /**
      * Os portes da montra (config/shop.php: taxa fixa nacional, gratis a
-     * partir do limite) e o tempo de producao da variante. So Portugal, que e
-     * para onde a montra vende. Sem tempo de entrega da transportadora: nao
+     * partir do limite) e o tempo ate sair: com stock, o prazo do carrinho
+     * (READY_DAYS); por encomenda, o de producao da variante. So Portugal, que
+     * e para onde a montra vende. Sem tempo de entrega da transportadora: nao
      * ha um valor declarado na loja, e mais vale nao prometer.
      *
      * @return array<string, mixed>
      */
-    private function shippingDetails(Variant $variant): array
+    private function shippingDetails(Product $product, Variant $variant): array
     {
         $free = $variant->price_cents >= (int) config('shop.shipping.free_above_cents');
         $rate = $free ? 0 : (int) config('shop.shipping.national_cents');
-        $lead = app(LeadTime::class)->forVariant($variant, 1);
+        $ready = ! $product->isMadeToOrder() && $variant->available_stock > 0;
+        $lead = $ready ? ProductDetail::READY_DAYS : app(LeadTime::class)->forVariant($variant, 1);
 
         return array_filter([
             '@type' => 'OfferShippingDetails',
