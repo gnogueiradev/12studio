@@ -4,7 +4,10 @@ import type { ComponentProps, FormEvent, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import InputError from '@/components/input-error';
 import { CartGift } from '@/components/store/cart-gift';
-import { CartTotals } from '@/components/store/cart-totals';
+import {
+    CartTotals,
+    totalBeforeShipping,
+} from '@/components/store/cart-totals';
 import { CheckoutSteps } from '@/components/store/checkout-steps';
 import type { CheckoutStep } from '@/components/store/checkout-steps';
 import { ShippingAbroadForm } from '@/components/store/shipping-abroad-form';
@@ -701,6 +704,13 @@ export default function CheckoutPage({
                   totalCents: shown.totalCents - shown.shippingCents,
               }
             : shown;
+
+    // Os portes só se mostram depois de o email chegar: no 1.º passo, sem
+    // email, a linha diz que vêm no passo seguinte e o total fica sem eles.
+    const shippingHidden = step === 1 && email_given === null;
+    const shownTotalCents = shippingHidden
+        ? totalBeforeShipping(quote(summary))
+        : quote(summary).totalCents;
 
     const busy = processing || checking || leaving || savingEmail;
     const needsConfirmation =
@@ -1560,7 +1570,12 @@ export default function CheckoutPage({
                             </div>
                         )}
 
-                        <CartTotals cart={quote(summary)} handDelivery={hand} />
+                        <CartTotals
+                            cart={quote(summary)}
+                            handDelivery={hand}
+                            shippingAtCheckout={shippingHidden}
+                            shippingNote={t('cart.shipping_next_step')}
+                        />
 
                         {/* Os termos e o "Pagar": só no 3.º passo. */}
                         {step === 3 && (
@@ -1672,7 +1687,7 @@ export default function CheckoutPage({
                             {t('cart.total')}
                         </p>
                         <p className="font-semibold">
-                            {price(quote(summary).totalCents)}
+                            {price(shownTotalCents)}
                         </p>
                     </div>
                     {stepButton('shrink-0')}

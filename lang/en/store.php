@@ -420,6 +420,8 @@ return [
         'free_shipping' => 'Free shipping',
         'hand_delivery_hint' => 'In Gaia? Hand delivery is free — you choose it in the next step.',
         'shipping_at_checkout' => 'Calculated at checkout',
+        // No 1.º passo do finalizar, antes do email: os portes ainda não se mostram.
+        'shipping_next_step' => 'Calculated in the next step',
         'gift' => [
             'title' => 'Your free gift',
             'missing' => ':amount more for your free gift',

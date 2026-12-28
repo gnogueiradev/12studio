@@ -103,16 +103,21 @@ export function totalBeforeShipping(cart: CartData): number {
  *
  * Com `shippingAtCheckout` (carrinho e painel) os portes ainda não têm valor:
  * dependem da morada e da entrega, que só se escolhem ao finalizar. A linha
- * diz isso e o total fica sem eles. O finalizar mostra o valor a sério.
+ * diz isso e o total fica sem eles. O finalizar mostra o valor a sério, mas
+ * só depois do email: no 1.º passo vem com `shippingNote`, que troca o texto
+ * da linha ("Calculados no passo seguinte").
  */
 export function CartTotals({
     cart,
     shippingAtCheckout = false,
+    shippingNote,
     className,
     handDelivery = false,
 }: {
     cart: CartData;
     shippingAtCheckout?: boolean;
+    /** O texto da linha dos portes quando ainda não têm valor. */
+    shippingNote?: string;
     className?: string;
     /** Entrega em mão: o carrinho já vem sem portes, e a linha diz porquê. */
     handDelivery?: boolean;
@@ -197,7 +202,7 @@ export function CartTotals({
                     <dd className="text-right">{t('cart.free')}</dd>
                 ) : shippingAtCheckout ? (
                     <dd className="text-right text-muted-foreground">
-                        {t('cart.shipping_at_checkout')}
+                        {shippingNote ?? t('cart.shipping_at_checkout')}
                     </dd>
                 ) : (
                     <dd className="text-right">{price(cart.shippingCents)}</dd>
