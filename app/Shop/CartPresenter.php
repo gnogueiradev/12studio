@@ -78,7 +78,7 @@ final class CartPresenter
                 'name' => (string) $variant->product->translated('name', $locale),
                 'label' => self::variantLabel($variant, $locale),
                 'image' => $variant->product->primaryImage?->url,
-                'personalization' => ProductDetail::personalization($variant->product, $locale),
+                'personalization' => ProductDetail::personalization($variant->product, $locale, $variant),
             ], $gift->options),
         ];
     }
@@ -168,7 +168,7 @@ final class CartPresenter
             return null;
         }
 
-        $schema = ProductDetail::personalization($line->variant->product, $locale);
+        $schema = ProductDetail::personalization($line->variant->product, $locale, $line->variant);
 
         return $schema === null ? null : [
             'fields' => $schema['fields'],

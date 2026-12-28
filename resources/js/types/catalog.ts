@@ -244,6 +244,7 @@ export type ProductDetail = {
         required: boolean;
         maxLength: number | null;
         options: { value: string }[];
+        sizes: string[];
     }[];
     /** Euros com IVA; vazio = sem sobretaxa. */
     personalizationSurcharge: string;
@@ -262,6 +263,8 @@ export type PersonalizationFieldInput = {
     required: boolean;
     maxLength: number | null;
     options: { value: string; locked: boolean }[];
+    /** Só aparece nestes tamanhos do produto; vazio = em todos. */
+    sizes: string[];
 };
 
 /**

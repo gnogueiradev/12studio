@@ -71,6 +71,7 @@ class ProductUpdateTool extends WriteTool
                 'options' => $schema->array()->items($schema->object([
                     'value' => $schema->string()->min(1)->max(60)->required(),
                 ]))->min(2)->max(20)->description('Só para choice: 2 a 20 opções.'),
+                'sizes' => $schema->array()->items($schema->string()->max(60))->max(20)->description('O campo só aparece nestes tamanhos das variantes, ex. ["Conjunto de 3"]. Sem isto, fica como está (num campo novo, em todos); [] volta a mostrá-lo em todos.'),
             ]))->max(5)->description('Campos que o cliente preenche antes de comprar (até 5). Mandar a lista substitui-a TODA; [] tira a personalização. Um campo sem key com o mesmo rótulo de um gravado mantém a chave, e as traduções (campos e opções) mantêm-se.'),
             'personalization_surcharge' => $schema->string()
                 ->description('Sobretaxa em euros COM IVA (0 a 50), ex. "3,50", somada ao preço quando o cliente preenche algum campo (as notas não contam). Só com pelo menos um campo que não seja note. "" tira-a.'),

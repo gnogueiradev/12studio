@@ -10,6 +10,7 @@ use App\Models\Variant;
 use App\Shop\Buyable;
 use App\Shop\CartQuoter;
 use App\Shop\LeadTime;
+use App\Shop\Personalization\PersonalizationSchema;
 use App\Shop\QuoteLine;
 use App\Store\ProductDetail;
 
@@ -91,7 +92,7 @@ class GiftResolver
             }
         }
 
-        if (count($options) === 1 && $options[0]->product->personalizationFieldList() === []) {
+        if (count($options) === 1 && PersonalizationSchema::fields($options[0]->product, $options[0]) === []) {
             return $options[0];
         }
 
@@ -99,8 +100,8 @@ class GiftResolver
     }
 
     /**
-     * A personalizacao guardada para o brinde, so com as chaves que o
-     * produto tem; `false` se falta um campo obrigatorio.
+     * A personalizacao guardada para o brinde, so com as chaves que esta
+     * variante tem; `false` se falta um campo obrigatorio.
      *
      * @return array<string, string>|false|null
      */
@@ -109,12 +110,12 @@ class GiftResolver
         $saved = is_array($cart->gift_personalization) ? $cart->gift_personalization : [];
         $clean = [];
 
-        foreach ($variant->product->personalizationFieldList() as $field) {
-            $key = (string) $field['key'];
+        foreach (PersonalizationSchema::fields($variant->product, $variant) as $field) {
+            $key = $field['key'];
             $value = is_scalar($saved[$key] ?? null) ? (string) $saved[$key] : '';
 
             if ($value === '') {
-                if (! empty($field['required'])) {
+                if ($field['required']) {
                     return false;
                 }
 

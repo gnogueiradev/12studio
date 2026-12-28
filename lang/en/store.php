@@ -390,6 +390,11 @@ return [
         'choose' => 'Choose…',
         'chars_left' => '{1} 1 character left|[0,*] :count characters left',
         'no_choice' => 'None',
+        'palette' => [
+            'title' => 'Choose the colours',
+            'empty' => 'Not chosen',
+            'clear' => 'Remove colour',
+        ],
         'edit' => 'Edit',
         'edit_line' => 'Edit the personalisation of :name',
         'save' => 'Save',

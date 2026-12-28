@@ -6,6 +6,7 @@ import { PersonalizationInputs } from '@/components/store/personalization-inputs
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
+import { errorsAfterChange } from '@/lib/personalization';
 import { cn } from '@/lib/utils';
 import type { CartData, CartGift as CartGiftData } from '@/types/shop';
 
@@ -167,7 +168,12 @@ export function CartGift({ gift, email, onCart }: Props) {
                         <PersonalizationInputs
                             fields={fields}
                             values={values}
-                            onChange={setValues}
+                            onChange={(next) => {
+                                setErrors((current) =>
+                                    errorsAfterChange(current, values, next),
+                                );
+                                setValues(next);
+                            }}
                             errors={errors}
                             idPrefix="cart-gift"
                         />

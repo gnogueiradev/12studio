@@ -79,7 +79,7 @@ class ConversationService
                 // Ja vem filtrada pelo produto (e so a venda) la em cima.
                 'variant_id' => $variant?->id,
                 'quantity' => $data['quantity'] ?? null,
-                'personalization' => $this->personalization($product, $data['personalization'] ?? null),
+                'personalization' => $this->personalization($product, $variant, $data['personalization'] ?? null),
                 'details' => $data['details'] ?? null,
                 'last_message_at' => $now,
                 'customer_read_at' => $now,
@@ -259,7 +259,7 @@ class ConversationService
         } elseif ($variant !== null && $product !== null && ! $product->trashed()) {
             // A sobretaxa da personalizacao, como o carrinho a cobra
             // (CartQuoter::line): uma nota sozinha nunca a paga.
-            $surcharge = PersonalizationSchema::chargesSurcharge($product, (array) $conversation->personalization)
+            $surcharge = PersonalizationSchema::chargesSurcharge($product, (array) $conversation->personalization, $variant)
                 ? (int) $product->personalization_surcharge_cents
                 : 0;
 
@@ -522,14 +522,14 @@ class ConversationService
     }
 
     /**
-     * So os campos que o produto pede. Aqui a conversa e um contacto, nao uma
+     * So os campos que o produto pede (nesta variante, se a ha). Aqui a conversa e um contacto, nao uma
      * compra: o que nao serve sai em silencio (uma escolha fora das opcoes) ou
      * corta-se (o texto ao maxLength do campo, com teto de 200).
      *
      * @param  array<mixed>|null  $values
      * @return array<string, string>|null
      */
-    private function personalization(?Product $product, ?array $values): ?array
+    private function personalization(?Product $product, ?Variant $variant, ?array $values): ?array
     {
         if ($product === null || $values === null) {
             return null;
@@ -537,7 +537,7 @@ class ConversationService
 
         $clean = [];
 
-        foreach (PersonalizationSchema::fields($product) as $field) {
+        foreach (PersonalizationSchema::fields($product, $variant) as $field) {
             $value = $values[$field['key']] ?? null;
 
             if (! is_scalar($value) || trim((string) $value) === '') {

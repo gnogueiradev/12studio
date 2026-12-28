@@ -13,7 +13,11 @@ import { metaValue, trackMeta } from '@/lib/meta-pixel';
 import { usePrice } from '@/lib/money';
 import {
     chargesSurcharge,
+    errorsAfterChange,
+    fieldsForVariant,
     focusFirstError,
+    groupFields,
+    isPalette,
     missingFields,
 } from '@/lib/personalization';
 import { cn } from '@/lib/utils';
@@ -80,8 +84,18 @@ export function BuyBox({
             lead[1] !== pageLead[1])
             ? lead
             : null;
-    const fields = product.personalization?.fields ?? [];
+    // Só os deste tamanho; o que se escolheu nos outros fica guardado, para
+    // quem volta atrás, mas não segue no pedido.
+    const fields = fieldsForVariant(
+        product.personalization?.fields ?? [],
+        variant.id,
+    );
     const surcharge = product.personalization?.surcharge ?? null;
+    // Só a paleta de um conjunto: ela já traz o seu título, e dois seguidos
+    // diziam o mesmo. A sobretaxa mostra-se sempre.
+    const groups = groupFields(fields);
+    const onlyPalette =
+        groups.length === 1 && isPalette(groups[0]) && !surcharge;
     // O que esta escolha custa, com a sobretaxa só quando se aplica.
     const total =
         (variant.price +
@@ -97,15 +111,7 @@ export function BuyBox({
 
     const changeValues = (next: Record<string, string>) => {
         // O erro de um campo sai assim que se mexe nele.
-        setErrors((current) =>
-            Object.fromEntries(
-                Object.entries(current).filter(([key]) => {
-                    const field = key.replace(/^personalization\./, '');
-
-                    return field === key || next[field] === values[field];
-                }),
-            ),
-        );
+        setErrors((current) => errorsAfterChange(current, values, next));
         setValues(next);
     };
 
@@ -142,7 +148,15 @@ export function BuyBox({
         setBusy(true);
         router.post(
             url('/carrinho/itens'),
-            { variant_id: variant.id, qty: quantity, personalization: values },
+            {
+                variant_id: variant.id,
+                qty: quantity,
+                personalization: Object.fromEntries(
+                    fields
+                        .filter(({ key }) => key in values)
+                        .map(({ key }) => [key, values[key]]),
+                ),
+            },
             {
                 preserveScroll: true,
                 onStart: () => setErrors({}),
@@ -189,7 +203,12 @@ export function BuyBox({
             >
                 {fields.length > 0 && (
                     <fieldset className="flex flex-col gap-4">
-                        <legend className="mb-2.5 text-sm">
+                        <legend
+                            className={cn(
+                                'mb-2.5 text-sm',
+                                onlyPalette && 'sr-only',
+                            )}
+                        >
                             {t('cart.personalization')}
                             {surcharge !== null && surcharge > 0 && (
                                 <span className="text-muted-foreground">
