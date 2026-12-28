@@ -115,9 +115,11 @@ final class CartQuoter
         $product = $variant->product;
         $check = Buyable::check($variant, $item->qty, $forSale, $alsoInCart);
 
-        $personalization = $item->personalization === [] ? null : $item->personalization;
+        // Sem o que for de outro tamanho: um carrinho de antes de o campo ser
+        // so do conjunto levava as cores dele na peca sozinha.
+        $personalization = PersonalizationSchema::valuesFor($product, $variant, $item->personalization ?? []) ?: null;
         // Uma nota sozinha nunca paga a sobretaxa.
-        $surcharge = $personalization !== null && PersonalizationSchema::chargesSurcharge($product, $personalization)
+        $surcharge = $personalization !== null && PersonalizationSchema::chargesSurcharge($product, $personalization, $variant)
             ? (int) $product->personalization_surcharge_cents
             : 0;
 

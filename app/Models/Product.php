@@ -168,6 +168,18 @@ class Product extends Model
         return $this->hasMany(Variant::class);
     }
 
+    /**
+     * So os tamanhos das variantes, arquivadas incluidas: o que a
+     * personalizacao por tamanho precisa (PersonalizationSchema). A parte de
+     * `variants`, que na montra vem so com as que estao a venda.
+     *
+     * @return HasMany<Variant, $this>
+     */
+    public function sizeVariants(): HasMany
+    {
+        return $this->variants()->select(['id', 'product_id', 'size_label'])->whereNotNull('size_label');
+    }
+
     /** @return HasMany<ProductImage, $this> */
     public function images(): HasMany
     {

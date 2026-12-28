@@ -11,6 +11,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { sizeKey } from '@/lib/production';
 import type { PersonalizationFieldInput } from '@/types/catalog';
 
 /** O mesmo teto do servidor: PersonalizationSchema::MAX_FIELDS. */
@@ -24,9 +25,14 @@ const TYPE_LABELS: Record<PersonalizationFieldInput['type'], string> = {
     note: 'Nota (só informa)',
 };
 
+/** `onSale` falso: só há variantes arquivadas com este tamanho. */
+export type FieldSize = { label: string; onSale: boolean };
+
 type Props = {
     fields: PersonalizationFieldInput[];
     surcharge: string;
+    /** Os tamanhos das variantes do produto (vazio ao criar). */
+    sizes?: FieldSize[];
     onChange: (fields: PersonalizationFieldInput[], surcharge: string) => void;
     /** Erros do Inertia, com chaves como `personalization_fields.0.label`. */
     errors: Record<string, string | undefined>;
@@ -47,6 +53,7 @@ function emptyField(): PersonalizationFieldInput {
         required: false,
         maxLength: null,
         options: [],
+        sizes: [],
     };
 }
 
@@ -58,6 +65,7 @@ function emptyField(): PersonalizationFieldInput {
 export function PersonalizationEditor({
     fields,
     surcharge,
+    sizes = [],
     onChange: emit,
     errors,
 }: Props) {
@@ -315,6 +323,17 @@ export function PersonalizationEditor({
                             </div>
                         )}
 
+                        <FieldSizes
+                            sizes={sizes}
+                            selected={field.sizes}
+                            onChange={(next) => update(index, { sizes: next })}
+                            error={
+                                Object.entries(errors).find(([key]) =>
+                                    key.startsWith(`${base}.sizes`),
+                                )?.[1]
+                            }
+                        />
+
                         <div className="flex flex-wrap gap-2">
                             <Button
                                 type="button"
@@ -402,5 +421,90 @@ export function PersonalizationEditor({
                 </div>
             )}
         </div>
+    );
+}
+
+/**
+ * "Só nestes tamanhos": as cores de um conjunto não se perguntam a quem
+ * compra a peça sozinha. Só aparece quando há por onde escolher, ou quando o
+ * campo ficou ligado a um tamanho que entretanto mudou de nome (para se poder
+ * desligar: enquanto nenhum existir, a loja mostra o campo em todos).
+ */
+function FieldSizes({
+    sizes,
+    selected,
+    onChange,
+    error,
+}: {
+    sizes: FieldSize[];
+    selected: string[];
+    onChange: (sizes: string[]) => void;
+    error?: string;
+}) {
+    const keys = sizes.map(({ label }) => sizeKey(label));
+    const gone = selected.filter((size) => !keys.includes(sizeKey(size)));
+
+    // Um tamanho só com variantes arquivadas continua a contar: o campo fica
+    // escondido em vez de passar para a peça sozinha. Quem trocou o conjunto
+    // por outro com outro nome tem de o ver aqui.
+    const note = (size: string) => {
+        if (gone.includes(size)) {
+            return 'já não existe';
+        }
+
+        return sizes.some(({ label, onSale }) => label === size && !onSale)
+            ? 'arquivado'
+            : null;
+    };
+
+    if (sizes.length < 2 && selected.length === 0) {
+        return null;
+    }
+
+    return (
+        <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium">
+                Só nestes tamanhos
+            </legend>
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+                {[...sizes.map(({ label }) => label), ...gone].map((size) => {
+                    const key = sizeKey(size);
+                    const checked = selected.some(
+                        (item) => sizeKey(item) === key,
+                    );
+
+                    return (
+                        <label
+                            key={key}
+                            className="flex items-center gap-2 text-sm"
+                        >
+                            <Checkbox
+                                checked={checked}
+                                onCheckedChange={(next) =>
+                                    onChange(
+                                        next === true
+                                            ? [...selected, size]
+                                            : selected.filter(
+                                                  (item) =>
+                                                      sizeKey(item) !== key,
+                                              ),
+                                    )
+                                }
+                            />
+                            {size}
+                            {note(size) && (
+                                <span className="text-muted-foreground">
+                                    ({note(size)})
+                                </span>
+                            )}
+                        </label>
+                    );
+                })}
+            </div>
+            <span className="text-xs text-muted-foreground">
+                Sem nenhum marcado, o campo aparece em todos.
+            </span>
+            <InputError message={error} />
+        </fieldset>
     );
 }

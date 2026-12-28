@@ -8,6 +8,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import {
     changedField,
+    errorsAfterChange,
     focusField,
     focusFirstError,
 } from '@/lib/personalization';
@@ -95,7 +96,12 @@ export function CartLinePersonalization({
             <PersonalizationInputs
                 fields={edit.fields}
                 values={values}
-                onChange={setValues}
+                onChange={(next) => {
+                    setErrors((current) =>
+                        errorsAfterChange(current, values, next),
+                    );
+                    setValues(next);
+                }}
                 errors={errors}
                 idPrefix={idPrefix}
             />

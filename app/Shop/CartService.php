@@ -63,7 +63,7 @@ class CartService
         // dos de um produto em rascunho (reverificacao de 2026-11-28).
         $this->assertBuyable($variant, $qty);
 
-        $clean = $this->personalizationFor($variant->product, $personalization);
+        $clean = $this->personalizationFor($variant->product, $personalization, $variant);
         $hash = CartItem::hashFor($clean);
 
         return DB::transaction(function () use ($cart, $variant, $qty, $clean, $hash): Cart {
@@ -124,7 +124,7 @@ class CartService
         $variant = $item->variant;
         $this->assertBuyable($variant, $item->qty, $this->inOtherLines($cart, $variant, $item));
 
-        $clean = $this->personalizationFor($variant->product, $input);
+        $clean = $this->personalizationFor($variant->product, $input, $variant);
         $hash = CartItem::hashFor($clean);
 
         DB::transaction(function () use ($cart, $item, $variant, $clean, $hash): void {
@@ -213,7 +213,7 @@ class CartService
             throw ValidationException::withMessages(['gift' => trans('store.cart.gift.unavailable')]);
         }
 
-        $clean = $this->personalizationFor($variant->product, $personalizationInput);
+        $clean = $this->personalizationFor($variant->product, $personalizationInput, $variant);
 
         $cart->update([
             'gift_variant_id' => $variant->id,
@@ -223,7 +223,8 @@ class CartService
     }
 
     /**
-     * Fica so com os campos que o produto tem, limpos: sem espacos nem HTML,
+     * Fica so com os campos que o produto tem (com variante, os do tamanho
+     * dela), limpos: sem espacos nem HTML,
      * sem vazios. As falhas vem todas juntas, com a chave `personalization.<campo>`.
      *
      * @param  array<string, mixed>  $input
@@ -231,14 +232,14 @@ class CartService
      *
      * @throws ValidationException
      */
-    public function personalizationFor(Product $product, array $input): array
+    public function personalizationFor(Product $product, array $input, ?Variant $variant = null): array
     {
         $clean = [];
         $errors = [];
         $locale = app()->getLocale();
 
         // A leitura tolerante do esquema: tipo desconhecido vale como texto.
-        foreach (PersonalizationSchema::fields($product) as $field) {
+        foreach (PersonalizationSchema::fields($product, $variant) as $field) {
             $key = $field['key'];
             $label = $this->labelOf($field, $key, $locale);
             $raw = $input[$key] ?? null;

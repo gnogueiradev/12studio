@@ -34,6 +34,11 @@ export type PersonalizationField = {
     /** Só na escolha: o `value` é o que se grava, o `label` o que se mostra. */
     /** O `hex` vem quando a opção tem o nome de uma cor da loja. */
     options?: { value: string; label: string; hex?: string | null }[];
+    /**
+     * Só na página do produto: as variantes que pedem este campo (as cores do
+     * conjunto não se pedem na peça sozinha). Null ou ausente = todas.
+     */
+    variantIds?: number[] | null;
 };
 
 /** O brinde da campanha em vigor (CartPresenter::gift). */

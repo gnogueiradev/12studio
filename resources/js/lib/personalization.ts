@@ -62,3 +62,71 @@ export function focusFirstError(
 
     return field !== undefined && focusField(`${idPrefix}-${field.key}`);
 }
+
+/** Acima disto os botões enchiam o ecrã do telemóvel: volta a lista nativa. */
+export const MAX_CHIPS = 12;
+
+/** Os campos que esta variante pede (o servidor faz a mesma escolha). */
+export function fieldsForVariant(
+    fields: PersonalizationField[],
+    variantId: number | null,
+): PersonalizationField[] {
+    return fields.filter(
+        ({ variantIds }) =>
+            !variantIds || variantId === null || variantIds.includes(variantId),
+    );
+}
+
+const allColours = ({ type, options = [] }: PersonalizationField) =>
+    type === 'choice' &&
+    options.length > 0 &&
+    options.every((option) => !!option.hex);
+
+const sameOptions = (a: PersonalizationField, b: PersonalizationField) =>
+    a.options?.length === b.options?.length &&
+    !!a.options?.every(({ value }, i) => value === b.options?.[i].value);
+
+/**
+ * Campos seguidos que perguntam a mesma cor (as três renas do conjunto)
+ * juntam-se num grupo; os outros ficam cada um no seu.
+ */
+export function groupFields(
+    fields: PersonalizationField[],
+): PersonalizationField[][] {
+    const groups: PersonalizationField[][] = [];
+
+    for (const field of fields) {
+        const group = groups.at(-1);
+
+        if (group && allColours(field) && sameOptions(group[0], field)) {
+            group.push(field);
+        } else {
+            groups.push([field]);
+        }
+    }
+
+    return groups;
+}
+
+/** Um grupo que se escolhe na paleta: vários campos, ou um com muitas cores. */
+export function isPalette(group: PersonalizationField[]): boolean {
+    return (
+        allColours(group[0]) &&
+        (group.length > 1 || (group[0].options ?? []).length > MAX_CHIPS)
+    );
+}
+
+/** Os erros sem os dos campos em que se acabou de mexer. */
+export function errorsAfterChange(
+    errors: Record<string, string>,
+    values: Record<string, string>,
+    next: Record<string, string>,
+): Record<string, string> {
+    return Object.fromEntries(
+        Object.entries(errors).filter(([key]) => {
+            const field = key.replace(/^personalization\./, '');
+
+            return field === key || next[field] === values[field];
+        }),
+    );
+}

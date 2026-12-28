@@ -9,6 +9,7 @@ use App\Mcp\Tools\Write\ProductUpdateTool;
 use App\Models\McpActivity;
 use App\Models\Product;
 use App\Models\User;
+use App\Models\Variant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Mcp\Server\Testing\PendingTestResponse;
 use Laravel\Passport\Passport;
@@ -174,6 +175,27 @@ class ProductPersonalizationToolTest extends TestCase
         $changes = McpActivity::query()->where('tool', 'product_update')->sole()->changes;
         $this->assertSame(300, $changes['before']['personalization_surcharge_cents']);
         $this->assertNull($changes['after']['personalization_surcharge_cents']);
+    }
+
+    public function test_a_field_can_belong_to_some_sizes_and_keeps_them(): void
+    {
+        $product = Product::factory()->create();
+        Variant::factory()->for($product)->create(['size_label' => 'Conjunto de 3']);
+        $update = fn (array $field) => $this->writer()->tool(ProductUpdateTool::class, [
+            'id' => $product->id,
+            'personalization_fields' => [['label' => 'Cor', 'type' => 'text', ...$field]],
+        ]);
+
+        $update(['sizes' => ['Conjunto de 3']])->assertOk()
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('product.personalization_fields.0.sizes', ['Conjunto de 3'])
+                ->etc());
+
+        // Sem `sizes`, o que esta gravado fica.
+        $update(['maxLength' => 10])->assertOk();
+        $this->assertSame(['Conjunto de 3'], $product->refresh()->personalization_fields[0]['sizes']);
+
+        $update(['sizes' => ['Conjunto de 9']])->assertHasErrors()->assertSee('Conjunto de 9');
     }
 
     public function test_a_lone_surcharge_without_fields_is_an_error(): void

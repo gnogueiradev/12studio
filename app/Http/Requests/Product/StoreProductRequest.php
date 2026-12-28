@@ -329,6 +329,8 @@ class StoreProductRequest extends FormRequest
             'personalization_fields.*.maxLength' => 'limite de caracteres',
             'personalization_fields.*.options' => 'opções',
             'personalization_fields.*.options.*.value' => 'opção',
+            'personalization_fields.*.sizes' => 'tamanhos',
+            'personalization_fields.*.sizes.*' => 'tamanho',
             'personalization_surcharge' => 'sobretaxa',
             'tags' => 'etiquetas',
             'images' => 'fotografias',

@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/sheet';
 import { useLocale, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
+import { fieldsForVariant } from '@/lib/personalization';
 import { cn } from '@/lib/utils';
 import type {
     ProductDetailData,
@@ -114,7 +115,11 @@ function useVariantSelection(product: ProductDetailData) {
         }
     };
 
-    /** Há uma variante com este valor e o resto da escolha atual? */
+    /**
+     * Há uma variante com este valor e o resto da escolha atual? O que uma
+     * delas não tem não conta: o conjunto sem cor própria não está
+     * indisponível por se ter escolhido uma cor na peça sozinha.
+     */
     const fits = (dimension: Dimension, value: number | string) =>
         product.variants.some(
             (variant) =>
@@ -123,7 +128,10 @@ function useVariantSelection(product: ProductDetailData) {
                     .filter((other) => other !== dimension)
                     .every(
                         (other) =>
-                            !selected || variant[other] === selected[other],
+                            !selected ||
+                            selected[other] === null ||
+                            variant[other] === null ||
+                            variant[other] === selected[other],
                     ),
         );
 
@@ -388,7 +396,10 @@ function InterestSheet({
                         kind={mode}
                         product={{ id: product.id, name: product.name }}
                         variantId={variantId}
-                        personalization={product.personalization?.fields ?? []}
+                        personalization={fieldsForVariant(
+                            product.personalization?.fields ?? [],
+                            variantId,
+                        )}
                         idPrefix={`product-${mode}`}
                     />
                     {mode === 'interest' && note && (
@@ -451,6 +462,23 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
     const materialName = product.materials.find(
         (material) => material.id === selected?.materialId,
     )?.name;
+    // Um tamanho sem cor própria (o conjunto, que as pergunta uma a uma) não
+    // mostra as cores: tocar numa mudava de tamanho sem avisar. Só com o
+    // seletor de tamanho à vista, senão não havia como voltar.
+    const showColors =
+        product.colors.length > 0 &&
+        (product.sizes.length < 2 ||
+            !selected ||
+            selected.size === null ||
+            product.variants.some(
+                (variant) =>
+                    variant.colorId !== null && variant.size === selected.size,
+            ));
+    const surcharge = product.personalization?.surcharge ?? 0;
+    const personalization = fieldsForVariant(
+        product.personalization?.fields ?? [],
+        selected?.id ?? null,
+    );
     const variantLabel = [colorName, materialName, selected?.size]
         .filter(Boolean)
         .join(' · ');
@@ -593,7 +621,28 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
                             )}
                     </div>
 
-                    {product.colors.length > 0 && (
+                    {product.sizes.length > 1 && (
+                        <fieldset>
+                            <legend className="mb-2.5 text-sm">
+                                {t('detail.size')}
+                            </legend>
+                            <div className="flex flex-wrap gap-2">
+                                {product.sizes.map((size) => (
+                                    <OptionButton
+                                        key={size}
+                                        active={selected?.size === size}
+                                        fits={fits('size', size)}
+                                        onClick={() => choose('size', size)}
+                                        title={size}
+                                    >
+                                        {size}
+                                    </OptionButton>
+                                ))}
+                            </div>
+                        </fieldset>
+                    )}
+
+                    {showColors && (
                         <fieldset>
                             <legend className="mb-2.5 text-sm">
                                 {t('detail.color')}
@@ -663,27 +712,6 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
                         </fieldset>
                     )}
 
-                    {product.sizes.length > 1 && (
-                        <fieldset>
-                            <legend className="mb-2.5 text-sm">
-                                {t('detail.size')}
-                            </legend>
-                            <div className="flex flex-wrap gap-2">
-                                {product.sizes.map((size) => (
-                                    <OptionButton
-                                        key={size}
-                                        active={selected?.size === size}
-                                        fits={fits('size', size)}
-                                        onClick={() => choose('size', size)}
-                                        title={size}
-                                    >
-                                        {size}
-                                    </OptionButton>
-                                ))}
-                            </div>
-                        </fieldset>
-                    )}
-
                     {canBuy && (
                         <div className="flex flex-col gap-2.5">
                             <BuyBox
@@ -702,27 +730,23 @@ export function ProductMainBlock({ block }: { block: StoreBlock }) {
                         </div>
                     )}
 
-                    {!canBuy && product.personalization && (
+                    {!canBuy && personalization.length > 0 && (
                         <p className="rounded-lg bg-muted px-4 py-3 text-sm">
                             {t('detail.personalizable', {
-                                fields: product.personalization.fields
+                                fields: personalization
                                     .map((field) => field.label)
                                     .join(', '),
                             })}
-                            {product.personalization.surcharge !== null &&
-                                product.personalization.surcharge > 0 && (
-                                    <span className="text-muted-foreground">
-                                        {' '}
-                                        (
-                                        {t('detail.surcharge', {
-                                            price: format(
-                                                product.personalization
-                                                    .surcharge,
-                                            ),
-                                        })}
-                                        )
-                                    </span>
-                                )}
+                            {surcharge > 0 && (
+                                <span className="text-muted-foreground">
+                                    {' '}
+                                    (
+                                    {t('detail.surcharge', {
+                                        price: format(surcharge),
+                                    })}
+                                    )
+                                </span>
+                            )}
                         </p>
                     )}
 

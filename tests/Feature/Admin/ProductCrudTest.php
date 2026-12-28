@@ -958,6 +958,33 @@ class ProductCrudTest extends TestCase
         ])->assertSessionHasErrors('personalization_fields.0.options.1.value');
     }
 
+    public function test_a_personalization_field_can_belong_to_some_sizes(): void
+    {
+        $product = Product::factory()->create();
+        Variant::factory()->for($product)->create(['size_label' => '1 rena']);
+        $set = Variant::factory()->for($product)->create(['size_label' => 'Conjunto de 3']);
+        $save = fn (mixed $sizes) => $this->actingAs($this->admin)->patch(route('admin.produtos.update', $product), [
+            ...$this->validPayload(),
+            'personalization_fields' => [['key' => 'cor', 'label' => 'Cor', 'type' => 'text', 'sizes' => $sizes]],
+        ]);
+
+        $save(['Conjunto de 3', ' conjunto DE 3 '])->assertSessionHasNoErrors();
+        $this->assertSame(['Conjunto de 3'], $product->refresh()->personalization_fields[0]['sizes']);
+
+        $this->actingAs($this->admin)->get(route('admin.produtos.edit', $product))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('editing.product.personalizationFields.0.sizes', ['Conjunto de 3']));
+
+        $save(['Conjunto de 5'])->assertSessionHasErrors('personalization_fields.0.sizes.0');
+
+        // Mudar o nome do tamanho nao trava a gravacao do resto do produto.
+        $set->update(['size_label' => 'Trio']);
+        $save(['Conjunto de 3'])->assertSessionHasNoErrors();
+
+        $save([])->assertSessionHasNoErrors();
+        $this->assertArrayNotHasKey('sizes', $product->refresh()->personalization_fields[0]);
+    }
+
     public function test_personalization_errors_read_in_portuguese(): void
     {
         $product = Product::factory()->create();

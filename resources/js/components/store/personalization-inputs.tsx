@@ -1,13 +1,12 @@
 import InputError from '@/components/input-error';
+import { ColorPaletteInputs } from '@/components/store/color-palette-inputs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/lib/i18n';
+import { groupFields, isPalette, MAX_CHIPS } from '@/lib/personalization';
 import { cn } from '@/lib/utils';
 import type { PersonalizationField } from '@/types/shop';
-
-/** Acima disto os botões enchiam o ecrã do telemóvel: volta a lista nativa. */
-const MAX_CHIPS = 12;
 
 type Props = {
     fields: PersonalizationField[];
@@ -24,7 +23,7 @@ type Props = {
 /**
  * Os campos de personalização de um produto (montra, brinde e conversa):
  * texto e número num `Input`, escolha em botões (ou num `select` nativo,
- * quando são muitas) e nota numa `textarea`. Os textos com limite dizem
+ * quando são muitas), cores na paleta e nota numa `textarea`. Os textos com limite dizem
  * quantos caracteres restam. Não desenha o `fieldset`: isso é de quem o usa.
  */
 export function PersonalizationInputs({
@@ -39,7 +38,23 @@ export function PersonalizationInputs({
 
     return (
         <>
-            {fields.map((field) => {
+            {groupFields(fields).map((group) => {
+                const field = group[0];
+
+                if (isPalette(group)) {
+                    return (
+                        <ColorPaletteInputs
+                            key={field.key}
+                            fields={group}
+                            values={values}
+                            onChange={onChange}
+                            errors={errors}
+                            errorPrefix={errorPrefix}
+                            idPrefix={idPrefix}
+                        />
+                    );
+                }
+
                 const id = `${idPrefix}-${field.key}`;
                 const hintId = `${id}-hint`;
                 const value = values[field.key] ?? '';

@@ -101,7 +101,7 @@ final class ProductDetail
                 ->unique()->values()->all(),
             'variants' => $variants->map(fn (Variant $variant): array => self::variant($product, $variant, $shop, $forSale[$variant->id] ?? false, $alerts, $locale))->values()->all(),
             'defaultVariantId' => $default?->id,
-            'personalization' => self::personalization($product, $locale ?? app()->getLocale()),
+            'personalization' => self::personalizationByVariant($product, $variants, $locale ?? app()->getLocale()),
         ];
     }
 
@@ -203,15 +203,16 @@ final class ProductDetail
 
     /**
      * Os campos de personalizacao (nome gravado, numero...): so o que o
-     * cliente precisa para os preencher no pedido.
+     * cliente precisa para os preencher no pedido. Com uma variante, so os do
+     * tamanho dela.
      *
      * @return array{fields: array<int, array<string, mixed>>, surcharge: int|null}|null
      */
-    public static function personalization(Product $product, string $locale): ?array
+    public static function personalization(Product $product, string $locale, ?Variant $variant = null): ?array
     {
         // A leitura tolerante do esquema: tipo desconhecido vira texto e o
         // que estiver estragado na BD sai.
-        $schema = PersonalizationSchema::fields($product);
+        $schema = PersonalizationSchema::fields($product, $variant);
         $colors = self::optionColors($schema);
         $fields = array_map(fn (array $field): array => [
             'key' => $field['key'],
@@ -237,6 +238,30 @@ final class ProductDetail
             'fields' => $fields,
             'surcharge' => $product->personalization_surcharge_cents,
         ];
+    }
+
+    /**
+     * A personalizacao da pagina: todos os campos, cada um com as variantes a
+     * que pertence (null = todas), para mudarem com o tamanho escolhido.
+     *
+     * @param  Collection<int, Variant>  $variants
+     * @return array{fields: array<int, array<string, mixed>>, surcharge: int|null}|null
+     */
+    private static function personalizationByVariant(Product $product, Collection $variants, string $locale): ?array
+    {
+        $personalization = self::personalization($product, $locale);
+
+        if ($personalization === null) {
+            return null;
+        }
+
+        $ids = PersonalizationSchema::variantIds($product, $variants);
+        $personalization['fields'] = array_map(
+            fn (array $field): array => [...$field, 'variantIds' => $ids[$field['key']] ?? null],
+            $personalization['fields'],
+        );
+
+        return $personalization;
     }
 
     /**

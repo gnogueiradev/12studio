@@ -82,6 +82,7 @@ function seedPersonalization(
         type: field.type,
         required: field.required,
         maxLength: field.maxLength,
+        sizes: field.sizes,
         options: field.options.map((option) => ({
             value: option.value,
             locked: true,
@@ -663,6 +664,21 @@ export default function ProductForm({
                                 <PersonalizationEditor
                                     fields={data.personalization_fields}
                                     surcharge={data.personalization_surcharge}
+                                    sizes={productionBySize(
+                                        editing?.variants ?? [],
+                                    ).flatMap(({ sizeLabel, variants }) =>
+                                        sizeLabel === null
+                                            ? []
+                                            : [
+                                                  {
+                                                      label: sizeLabel,
+                                                      onSale: variants.some(
+                                                          ({ active }) =>
+                                                              active,
+                                                      ),
+                                                  },
+                                              ],
+                                    )}
                                     onChange={(fields, surcharge) => {
                                         setData((current) => ({
                                             ...current,
