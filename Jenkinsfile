@@ -8,11 +8,20 @@
 
 // Aviso no #sistema do Discord (deploy comecou / OK / falhou / rollback).
 //
-// Nunca parte o build: sem a credencial "Secret text"
-// `12studio-discord-webhook-sistema` (o mesmo webhook do DISCORD_WEBHOOK_SISTEMA
-// do .env), ou com o Discord em baixo, o deploy segue calado. Por isso
-// withCredentials aqui e nao credentials() no environment — esse exige que a
-// credencial exista, senao nenhum build arranca.
+// Quem envia e a app que esta no ar (`alerts:deploy`), com o webhook das
+// Definicoes -> Alertas. Se ela nao conseguir (container em baixo, canal sem
+// webhook, versao ainda sem o comando), fica de reserva a credencial "Secret
+// text" `12studio-discord-webhook-sistema`, que e opcional.
+//
+// Nunca parte o build: sem nenhuma das duas, ou com o Discord em baixo, o
+// deploy segue calado. Por isso withCredentials aqui e nao credentials() no
+// environment — esse exige que a credencial exista, senao nenhum build arranca.
+//
+// O texto chega a app pelo stdin e nao pelo withEnv, que expande $VARIAVEIS
+// nos valores: um commit com "$REDIS_PASSWORD" na mensagem punha a password
+// no Discord. Corre como `application` para nao deixar logs do root, que o
+// php-fpm depois nao escrevia. A seguir a um rollback o container acabou de
+// arrancar, por isso ai tenta durante uns segundos.
 //
 // O JSON e montado a mao (com escape) em vez de JsonOutput, que a sandbox do
 // Jenkins pode pedir para aprovar. O curl e o do agente, ou o da imagem da app
@@ -24,7 +33,30 @@ def discord(String title, String level, String description = '') {
         '","color":' + colors[level] + '}],"allowed_mentions":{"parse":[]}}'
 
     try {
-        writeFile file: '.discord-payload.json', text: json
+        writeFile file: '.discord-message.txt', text: title + '\n' + description, encoding: 'UTF-8'
+        def sent = withEnv(["ALERT_LEVEL=${level}"]) {
+            sh(returnStatus: true, script: '''
+                # Uma app presa no arranque nao pode segurar o build: o seguinte
+                # fica a espera deste (disableConcurrentBuilds).
+                limit=''
+                if command -v timeout > /dev/null 2>&1; then limit='timeout 30'; fi
+                tries=1
+                if [ -f .deploy-rolled-back ]; then tries=6; fi
+                for i in $(seq 1 $tries); do
+                    if $limit docker compose exec -T -u application app php artisan alerts:deploy php://stdin --level="$ALERT_LEVEL" < .discord-message.txt; then
+                        exit 0
+                    fi
+                    if [ "$i" -lt "$tries" ]; then sleep 5; fi
+                done
+                exit 1
+            ''') == 0
+        }
+
+        if (sent) {
+            return
+        }
+
+        writeFile file: '.discord-payload.json', text: json, encoding: 'UTF-8'
         withCredentials([string(credentialsId: '12studio-discord-webhook-sistema', variable: 'DISCORD_WEBHOOK')]) {
             sh '''
                 # O URL do webhook vai pelo stdin (`-K -`, printf e do shell)
@@ -40,7 +72,7 @@ def discord(String title, String level, String description = '') {
             '''
         }
     } catch (err) {
-        echo "Aviso do Discord nao saiu (${err.getMessage()}) — o deploy continua."
+        echo "Aviso do Discord nao saiu, nem pela app nem pela credencial (${err.getMessage()}) — o deploy continua."
     }
 }
 
@@ -456,7 +488,7 @@ pipeline {
         }
 
         cleanup {
-            sh 'rm -f .deploy-rolled-back .discord-payload.json'
+            sh 'rm -f .deploy-rolled-back .discord-message.txt .discord-payload.json'
         }
 
         always {

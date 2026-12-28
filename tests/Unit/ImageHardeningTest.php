@@ -170,6 +170,25 @@ class ImageHardeningTest extends TestCase
         $this->assertStringContainsString('Testes falharam (sem deploy', $this->file('Jenkinsfile'));
     }
 
+    public function test_deploy_alerts_go_through_the_app_and_fall_back_to_the_credential(): void
+    {
+        $jenkinsfile = $this->file('Jenkinsfile');
+        $app = strpos($jenkinsfile, 'php artisan alerts:deploy php://stdin');
+        $credential = strpos($jenkinsfile, "withCredentials([string(credentialsId: '12studio-discord-webhook-sistema'");
+
+        $this->assertNotFalse($app, 'O Jenkins nao pede a app que avise.');
+        $this->assertNotFalse($credential, 'Sem reserva, uma app em baixo nao avisa ninguem.');
+        $this->assertLessThan($credential, $app);
+
+        // Como root, um log criado aqui ficava do root e o php-fpm nao o escrevia.
+        $this->assertStringContainsString('exec -T -u application app php artisan alerts:deploy', $jenkinsfile);
+
+        // O texto do commit vai pelo stdin: o withEnv expande $VARIAVEIS nos
+        // valores, e um commit com $REDIS_PASSWORD punha a password no Discord.
+        $this->assertStringContainsString('< .discord-message.txt', $jenkinsfile);
+        $this->assertStringContainsString('withEnv(["ALERT_LEVEL=${level}"])', $jenkinsfile);
+    }
+
     public function test_the_ssr_server_only_listens_inside_the_container(): void
     {
         // Reverificacao de 2026-11-28: o servidor SSR do Inertia ouvia em

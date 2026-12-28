@@ -77,8 +77,11 @@ deploy começou / OK / falhou / rollback (Jenkinsfile).
   `/up` falhar.
 - **Backup:** o alerta é do agendamento, não do comando (no deploy, "ainda não há BD" é
   normal). Depois de correr, confirma que nasceu um ficheiro novo.
-- **Deploy:** o `post` do Jenkinsfile manda para o `#sistema` com uma credencial
-  `12studio-discord-webhook-sistema`. Sem a credencial, o deploy segue sem aviso.
+- **Deploy** (mudado a 2026-12-28): o Jenkinsfile pede à app que está no ar que avise
+  (`alerts:deploy`, sem fila), com o webhook do `#sistema` guardado no backoffice. Se a app
+  não conseguir, usa a credencial `12studio-discord-webhook-sistema`. Antes era só a
+  credencial, e até esta data nunca apareceu nenhum aviso. Avisar só pela app
+  deixava de fora o deploy que a põe em baixo. Sem nenhuma das duas, o deploy segue sem aviso.
 - **Origem:** pedidos ao `/mcp` são marcados "via Claude".
 
 ## Pôr a funcionar
@@ -86,7 +89,7 @@ deploy começou / OK / falhou / rollback (Jenkinsfile).
 1. No Discord: criar os quatro canais e um webhook em cada (o guia está na página).
 2. No backoffice, Definições → Alertas: colar cada webhook, Guardar, Testar.
 3. No Jenkins (opcional): credencial "Secret text" `12studio-discord-webhook-sistema` com o
-   webhook do `#sistema`, para os avisos de deploy.
+   webhook do `#sistema`, de reserva para os deploys que deixem a app em baixo.
 
 ## Testes
 
