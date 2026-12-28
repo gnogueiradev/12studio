@@ -98,8 +98,8 @@ const MODE_HINTS: Record<string, string> = {
     custom: 'Feito à medida, sem direito a devolução.',
 };
 
-/** A ficha de variante aberta na gaveta: uma da lista, uma nova, ou nenhuma. */
-type Drawer = VariantRow | 'new' | null;
+/** A ficha aberta na gaveta: o id de uma da lista, uma nova, ou nenhuma. */
+type Drawer = VariantRow['id'] | 'new' | null;
 
 /** O título de cada secção da coluna principal. */
 function SectionTitle({ children, note }: { children: string; note?: string }) {
@@ -178,7 +178,17 @@ export default function ProductForm({
      * à frente, e um overlay por cima de um formulário desta altura era perder
      * o fio ao sítio onde se estava.
      */
-    const [drawer, setDrawer] = useState<Drawer>(null);
+    const [openDrawer, setDrawer] = useState<Drawer>(null);
+
+    /*
+     * Guarda-se o id e não a linha: a ficha fica aberta depois de gravar, e uma
+     * cópia da linha ficava com os preços de antes. Se a variante sair da
+     * lista, a gaveta fecha.
+     */
+    const openVariant =
+        editing?.variants.find((variant) => variant.id === openDrawer) ?? null;
+    const drawer: Drawer =
+        openDrawer === 'new' ? 'new' : (openVariant?.id ?? null);
 
     const messages = errors as Record<string, string>;
     const imagesError = Object.entries(messages).find(([key]) =>
@@ -529,37 +539,23 @@ export default function ProductForm({
                                     <>
                                         <VariantRows
                                             variants={editing.variants}
-                                            openId={
-                                                drawer === null
-                                                    ? null
-                                                    : drawer === 'new'
-                                                      ? 'new'
-                                                      : drawer.id
-                                            }
+                                            openId={drawer}
                                             onOpenVariant={(variant) =>
-                                                setDrawer(variant ?? 'new')
+                                                setDrawer(variant?.id ?? 'new')
                                             }
                                         />
 
                                         {drawer !== null && (
                                             <div className="mt-4 overflow-hidden rounded-xl border border-gold bg-card">
                                                 <VariantPanel
-                                                    key={
-                                                        drawer === 'new'
-                                                            ? 'new'
-                                                            : drawer.id
-                                                    }
+                                                    key={drawer}
                                                     productId={
                                                         editing.product.id
                                                     }
                                                     productName={
                                                         editing.product.name
                                                     }
-                                                    variant={
-                                                        drawer === 'new'
-                                                            ? null
-                                                            : drawer
-                                                    }
+                                                    variant={openVariant}
                                                     suggestedSku={
                                                         editing.suggestedSku
                                                     }

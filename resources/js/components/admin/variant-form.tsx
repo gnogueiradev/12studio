@@ -58,6 +58,11 @@ type Props = {
     pricing: VariantPricingPreview;
     /** O que acontece se o campo do trabalho ativo ficar em branco. */
     defaultActiveLaborMinutes: number;
+    /**
+     * Os preços GRAVADOS da variante, em cêntimos; zero = ainda não tem. São o
+     * chão do "Aplicar preços".
+     */
+    savedPrices: { normalCents: number; wholesaleCents: number };
     /** Unidades presas a pagamentos pendentes — só existem a partir da Fase 3. */
     reservedStock?: number;
 };
@@ -82,6 +87,7 @@ export default function VariantForm({
     printers,
     pricing,
     defaultActiveLaborMinutes,
+    savedPrices,
     reservedStock = 0,
 }: Props) {
     const printMinutes = data.printing_time_minutes ?? 0;
@@ -206,20 +212,43 @@ export default function VariantForm({
         printMinutes,
     ]);
 
+    /*
+     * A regra da casa, a mesma do VariantProductionService::guardedPrices: um
+     * preço já definido nunca desce, e cada um decide-se por si.
+     *
+     * Compara-se com o preço GRAVADO e não com o do campo: um peso enganado
+     * enchia o campo, e depois de corrigido o botão já não o deixava descer.
+     */
+    const suggestedNormalCents = pricing.result?.retailPriceCents ?? 0;
+    const suggestedWholesaleCents = pricing.result?.wholesalePriceCents ?? 0;
+
+    const keptPrices = [
+        savedPrices.normalCents > suggestedNormalCents &&
+            `o preço normal em ${formatCents(savedPrices.normalCents)} (sugerido ${formatCents(suggestedNormalCents)})`,
+        savedPrices.wholesaleCents > suggestedWholesaleCents &&
+            `a revenda em ${formatCents(savedPrices.wholesaleCents)} (sugerida ${formatCents(suggestedWholesaleCents)})`,
+    ].filter((text): text is string => text !== false);
+
     /**
      * Escreve os preços sugeridos nos campos, sem gravar nada. O admin continua
-     * a rever antes de submeter — e a regra cruzada "revenda <= venda" fica
-     * satisfeita por construção, porque o preço ao cliente é sempre maior.
+     * a rever antes de submeter — e pode escrever à mão um preço mais baixo.
      */
     const applySuggestedPrices = () => {
         if (!pricing.result) {
             return;
         }
 
-        setData('normal_price', centsToInput(pricing.result.retailPriceCents));
+        setData(
+            'normal_price',
+            centsToInput(
+                Math.max(savedPrices.normalCents, suggestedNormalCents),
+            ),
+        );
         setData(
             'wholesale_price',
-            centsToInput(pricing.result.wholesalePriceCents),
+            centsToInput(
+                Math.max(savedPrices.wholesaleCents, suggestedWholesaleCents),
+            ),
         );
     };
 
@@ -710,6 +739,8 @@ export default function VariantForm({
                                     Preenche revenda e preço normal com os
                                     valores sugeridos. Ainda podes mexer antes
                                     de gravar.
+                                    {keptPrices.length > 0 &&
+                                        ` Um preço já gravado nunca desce: fica ${keptPrices.join(' e ')}.`}
                                 </p>
                             </div>
                         )

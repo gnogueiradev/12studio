@@ -4,6 +4,7 @@ import { useState } from 'react';
 import VariantForm from '@/components/admin/variant-form';
 import type { VariantPricingPreview } from '@/components/admin/variant-form';
 import { Button } from '@/components/ui/button';
+import { inputToCents } from '@/lib/money';
 import type { ProductProduction } from '@/lib/production';
 import { newVariantForm, variantFormFromRow } from '@/lib/variant-form-data';
 import { store as storeVariant } from '@/routes/admin/produtos/variantes';
@@ -149,6 +150,10 @@ export function VariantPanel({
                     printers={printers}
                     pricing={pricing}
                     defaultActiveLaborMinutes={defaultActiveLaborMinutes}
+                    savedPrices={{
+                        normalCents: inputToCents(variant?.normalPrice ?? ''),
+                        wholesaleCents: variant?.wholesalePriceCents ?? 0,
+                    }}
                     reservedStock={variant?.reservedStock}
                 />
             </div>
