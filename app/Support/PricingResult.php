@@ -50,9 +50,9 @@ final readonly class PricingResult
         /** Os tres precos sugeridos e a revenda que sai do Recomendado. */
         public PriceTiers $tiers,
         /**
-         * Os dois precos da REGRA DA MARGEM sozinha, arredondados como sempre
-         * foram (0,50 EUR; 0,50/1/5 EUR). Sao a regra (a) dos niveis e a ancora
-         * dos testes que fixam a formula antiga ao micro.
+         * Os dois precos da REGRA DA MARGEM sozinha, arredondados aos degraus
+         * antigos (0,50 EUR; 0,50/1/5 EUR). Sao a ancora dos testes que fixam a
+         * formula antiga ao micro; os niveis usam o rawRetailPriceMicros.
          */
         public int $marginWholesalePriceMicros,
         public int $marginRetailPriceMicros,
@@ -233,8 +233,8 @@ final readonly class PricingResult
      * A margem e o markup saem dos precos COM IVA, ao contrario de tudo o
      * resto nesta classe. Sao racios entre dois precos com a mesma taxa — o
      * IVA cai dos dois lados — e assim nao levam o micro de arredondamento de
-     * o tirar a cada um. E o que mantem exata a garantia de que a margem do
-     * revendedor nunca fica abaixo da pedida.
+     * o tirar a cada um. A margem do revendedor pode ficar abaixo da pedida: a
+     * revenda sugerida arredonda para cima e segue tambem o Recomendado.
      */
     public function resellerMarginBp(): int
     {

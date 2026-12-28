@@ -18,8 +18,7 @@ use App\Support\Rate;
  *    + embalagem + componentes) / (1 + IVA dos custos)
  *   + mao de obra                                                = SUBTOTAL
  *   subtotal / (1 - taxa de falhas)                              = CUSTO REAL
- *   custo real / (1 - margem de revenda) x (1 + IVA da venda)
- *                                          -> arredonda p/ cima  = REVENDA
+ *   custo real / (1 - margem de revenda) x (1 + IVA da venda)    = REVENDA
  *   revenda / (1 - margem do revendedor)   -> arredonda p/ cima  = CLIENTE
  *
  * Tres coisas nesta formula sao contra-intuitivas e valem os tres paragrafos
@@ -52,16 +51,17 @@ use App\Support\Rate;
  *    arredondam: e o numero que vai para a etiqueta. O que e sem IVA sao os
  *    custos e os lucros — ver PricingResult.
  *
- * O que NAO e configuravel, e vive aqui: o degrau de 0,50 EUR do preco de
- * revenda e as tres faixas de arredondamento do preco ao cliente. Sao regras
- * comerciais fixas — ninguem anuncia uma peca a 63,40 EUR.
+ * O que NAO e configuravel, e vive aqui: a terminacao ,49 / ,99 dos precos
+ * sugeridos. E uma regra comercial fixa — ninguem anuncia uma peca a 63,40 EUR.
+ * O degrau de 0,50 EUR da revenda e as tres faixas do preco ao cliente sao da
+ * conta antiga: so decidem precos com a calibracao desligada.
  *
  * OS TRES PRECOS SUGERIDOS. A cadeia de cima e so a REGRA DA MARGEM, e sozinha
  * ignora o tempo: uma peca de 66 g e 4h37 saia a 7,00 EUR, 0,85 EUR por hora
  * de impressora. Cada nivel (Minimo, Recomendado, Premium) e por isso o MAIOR
  * de quatro precos sem IVA:
  *
- *   (a) a regra da margem, antes do arredondamento dela;
+ *   (a) a regra da margem, sem arredondamento nenhum pelo caminho;
  *   (b) custo + horas de impressao x lucro por hora do nivel;
  *   (c) custo + lucro minimo do trabalho / quantidade — SO em orcamentos;
  *   (d) o preco de mercado do produto (x1,15 no Premium) — SO no Recomendado
@@ -80,15 +80,6 @@ class PricingCalculator
 {
     /** Degrau do preco de revenda: 0,50 EUR. */
     private const WHOLESALE_STEP = 500_000;
-
-    /**
-     * ...menos nas pecas baratas: abaixo de 3 EUR de revenda o degrau e de
-     * 0,10 EUR. Meio euro numa revenda de 2,01 EUR sao 24% em cima da margem
-     * que ja se pediu, e a terminacao ,49 / ,99 ainda sobe outra vez a seguir.
-     */
-    private const WHOLESALE_STEP_SMALL = 100_000;
-
-    private const WHOLESALE_SMALL_BELOW = 3_000_000;
 
     private const RETAIL_STEP_UNDER_20 = 500_000;
 
@@ -226,7 +217,7 @@ class PricingCalculator
             // como os outros, portanto com IVA incluido.
             Micros::fromCents($this->settings->minimumWholesalePriceCents()),
         );
-        $marginWholesale = Micros::ceilTo($rawWholesale, $this->wholesaleStep($rawWholesale));
+        $marginWholesale = Micros::ceilTo($rawWholesale, self::WHOLESALE_STEP);
 
         // O preco ao cliente sai do preco de REVENDA, e nao do meu custo: e o
         // que garante que quem me compra para revender consegue mesmo viver da
@@ -236,15 +227,21 @@ class PricingCalculator
         // O IVA nao volta a entrar: a revenda ja o traz, e a margem do
         // revendedor e um racio entre dois precos com a mesma taxa — da o
         // mesmo com ou sem ele.
+        //
+        // Sai da revenda BRUTA, e nao da arredondada: o degrau de 0,50 EUR
+        // dividido por (1 - 40%) chegava a por 0,83 EUR no preco ao cliente, e
+        // a terminacao ,49 / ,99 ainda subia por cima. Com a calibracao
+        // desligada volta a conta de antes, com o degrau pelo meio.
         $resellerMarginBp = $this->marginBp($this->settings->targetResellerMarginBp());
-        $rawRetail = Micros::divRound($marginWholesale * Rate::PER_UNIT, Rate::PER_UNIT - $resellerMarginBp);
+        $retailBase = $this->settings->smallPieceCalibration() ? $rawWholesale : $marginWholesale;
+        $rawRetail = Micros::divRound($retailBase * Rate::PER_UNIT, Rate::PER_UNIT - $resellerMarginBp);
         $marginRetail = Micros::ceilTo($rawRetail, self::retailStep($rawRetail));
 
         // O design e trabalho de orcamento, como as placas e as trocas de cor:
         // numa peca de catalogo nao ha modelacao a cobrar.
         $designMinutes = $input->quote ? max(0, $input->designMinutes) : 0;
 
-        $tiers = $this->tiers($input, $quantity, $divisor, $production, $unitLabor, $rawRetail, $vatBp, $designMinutes, $quoteExtras);
+        $tiers = $this->tiers($input, $quantity, $divisor, $production, $unitLabor, $rawWholesale, $rawRetail, $vatBp, $designMinutes, $quoteExtras);
 
         // Comissoes do canal: fora do custo industrial de proposito (nao custam
         // nada produzir), so no lucro liquido. Sobre o preco COM IVA, que e
@@ -402,9 +399,9 @@ class PricingCalculator
      * Tudo por UNIDADE. Os candidatos sao precos sem IVA; o IVA e o
      * arredondamento para ,49 / ,99 entram uma vez, no fim de cada nivel.
      *
-     * - A regra da margem entra ANTES do arredondamento dela (o rawRetail):
-     *   arredondar aos 0,50 EUR e depois outra vez a ,49 / ,99 era subir duas
-     *   vezes pela mesma razao.
+     * - A regra da margem entra SEM arredondamentos (o rawRetail, que sai da
+     *   revenda bruta): arredondar aos 0,50 EUR e depois outra vez a ,49 / ,99
+     *   era subir duas vezes pela mesma razao.
      * - As horas e o lucro minimo dividem-se pelas mesmas contas que o custo:
      *   em lote o tempo e da mesa (/ quantidade); o lucro minimo e do
      *   trabalho, nos dois modos (/ quantidade).
@@ -422,6 +419,7 @@ class PricingCalculator
         int $divisor,
         int $production,
         int $unitLabor,
+        int $rawWholesale,
         int $rawRetail,
         int $vatBp,
         int $designMinutes,
@@ -507,7 +505,13 @@ class PricingCalculator
             );
         }
 
-        [$wholesale, $wholesaleRule] = $this->wholesale($built[PriceTier::RECOMMENDED]->priceMicros, $production, $vatBp);
+        [$wholesale, $wholesaleRule] = $this->wholesale(
+            $built[PriceTier::RECOMMENDED]->priceMicros,
+            $production,
+            $rawWholesale,
+            $quoteExtras,
+            $vatBp,
+        );
 
         return new PriceTiers(
             minimum: $built[PriceTier::MINIMUM],
@@ -519,13 +523,20 @@ class PricingCalculator
     }
 
     /**
-     * A revenda sugerida: uma fracao do Recomendado, com dois chaos — o custo
-     * com IVA x markup minimo, e o preco minimo de revenda das definicoes. Com
-     * IVA, para cima ate ,49 / ,99.
+     * A revenda sugerida: uma fracao do Recomendado, com tres chaos — o custo
+     * com IVA x markup minimo, o preco minimo de revenda e a margem de revenda
+     * das definicoes. Com IVA, para cima ate ,49 / ,99.
+     *
+     * O chao da margem e a revenda bruta da regra da margem: metade do
+     * Recomendado, sozinha, deixava uma peca de 60 g / 2 h a 37,6% quando se
+     * pedem 40%. Os extras de orcamento somam-se-lhe ao custo, como no preco ao
+     * cliente — com margem em cima, a revenda podia passar o proprio preco de
+     * venda. Num orcamento a margem garantida e portanto a da peca, e nao a
+     * dos extras. Com a calibracao desligada nao ha este chao.
      *
      * @return array{0: int, 1: string}
      */
-    private function wholesale(int $recommended, int $production, int $vatBp): array
+    private function wholesale(int $recommended, int $production, int $rawWholesale, int $quoteExtras, int $vatBp): array
     {
         $candidates = [
             PriceTiers::WHOLESALE_RULE_SHARE => Micros::applyBp($recommended, max(0, $this->settings->wholesaleShareOfRecommendedBp())),
@@ -534,11 +545,14 @@ class PricingCalculator
                 max(0, $this->settings->wholesaleFloorMarkupBp()),
             ),
             PriceTiers::WHOLESALE_RULE_MINIMUM => Micros::fromCents($this->settings->minimumWholesalePriceCents()),
+            PriceTiers::WHOLESALE_RULE_MARGIN => $this->settings->smallPieceCalibration()
+                ? $rawWholesale + Micros::divRound($quoteExtras * (Rate::PER_UNIT + $vatBp), Rate::PER_UNIT)
+                : null,
         ];
 
         $rule = PriceTiers::WHOLESALE_RULE_SHARE;
         foreach ($candidates as $candidateRule => $value) {
-            if ($value > $candidates[$rule]) {
+            if ($value !== null && $value > $candidates[$rule]) {
                 $rule = $candidateRule;
             }
         }
@@ -573,18 +587,6 @@ class PricingCalculator
     private function marginBp(int $bp): int
     {
         return max(0, min($bp, Rate::PER_UNIT - 1));
-    }
-
-    /**
-     * Monotono de proposito: 2,99 sobe a 3,00 pelo degrau fino e 3,00 fica em
-     * 3,00 pelo grosso, portanto um custo maior nunca da uma revenda menor —
-     * e disso que a pesquisa do maxPrintMinutesFor() depende.
-     */
-    private function wholesaleStep(int $micros): int
-    {
-        return $this->settings->smallPieceCalibration() && $micros < self::WHOLESALE_SMALL_BELOW
-            ? self::WHOLESALE_STEP_SMALL
-            : self::WHOLESALE_STEP;
     }
 
     private static function retailStep(int $micros): int

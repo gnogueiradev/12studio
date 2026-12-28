@@ -217,9 +217,11 @@ export function PricingSettingsPanel({ pricing }: Props) {
                         <p className="mt-1 mb-3 text-sm text-muted-foreground">
                             Margens sobre a VENDA, não markup sobre o custo: 40%
                             quer dizer que 40 cêntimos de cada euro faturado
-                            sobram. Como os dois arredondamentos são sempre para
-                            cima, o que sai é um chão — a margem real fica igual
-                            ou acima do que pedires aqui.
+                            sobram. Numa peça de catálogo, a tua margem fica
+                            sempre igual ou acima do que pedires aqui. A do
+                            revendedor pode ficar abaixo: a revenda sugerida
+                            arredonda para cima e segue também a % do
+                            Recomendado.
                         </p>
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Field

@@ -145,14 +145,14 @@ export type PricingBreakdown = {
     manualColorChanges: number;
     /** Os três preços sugeridos. O Recomendado é o retailPriceCents. */
     tiers: Record<PriceTierName, PriceTier>;
-    wholesaleRule: 'share' | 'floor' | 'minimum_price';
+    wholesaleRule: 'share' | 'floor' | 'minimum_price' | 'margin';
     /** A referência de mercado que entrou na conta, com IVA. Null = não havia. */
     marketPriceCents: number | null;
     /** O mercado paga menos do que o Mínimo: com este tempo não é viável. */
     marketBelowMinimum: boolean;
     /** O mesmo aviso, já escrito pelo servidor (as mesmas palavras do MCP). */
     marketWarning: { code: 'market_below_minimum'; message: string } | null;
-    /** O preço ao cliente da regra da margem sozinha, como era antes. */
+    /** O preço ao cliente da regra da margem sozinha, aos degraus antigos. */
     marginRetailPriceCents: number;
     filamentReference: {
         referenceCents: number;

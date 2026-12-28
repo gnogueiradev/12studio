@@ -7,6 +7,7 @@ use App\Services\PricingSettings;
 use App\Services\SettingService;
 use App\Support\Micros;
 use App\Support\PriceTier;
+use App\Support\PriceTiers;
 use App\Support\PricingInput;
 use App\Support\PricingResult;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -44,6 +45,7 @@ class PricingSmallPiecesTest extends TestCase
         int $colorChanges = 0,
         int $quantity = 1,
         string $mode = PricingInput::MODE_PER_UNIT,
+        int $vatBp = 2_300,
     ): PricingResult {
         return $this->calculator->calculate(new PricingInput(
             mode: $mode,
@@ -54,7 +56,7 @@ class PricingSmallPiecesTest extends TestCase
             printerPurchasePriceCents: 40_000,
             printerLifetimeHours: 4_000,
             printerMaintenanceMicrosPerHour: 40_000,
-            vatRateBp: 2_300,
+            vatRateBp: $vatBp,
             activeLaborMinutes: $activeLaborMinutes,
             quantity: $quantity,
             quote: $quote,
@@ -119,17 +121,103 @@ class PricingSmallPiecesTest extends TestCase
         $result = $this->part(grams: 5, minutes: 15, activeLaborMinutes: 5);
 
         $this->assertSame(5, $result->laborMinutes);
-        // Os 5 min de antes, agora so com o degrau fino: 3,99 em vez de 4,49.
-        $this->assertSame(399, Micros::toCents($result->tiers->minimum->priceMicros));
+        // Os 5 min de antes, agora sem o degrau da revenda pelo meio:
+        // 0,98427 x 1,23 / 0,36 = 3,36 -> 3,49, em vez de 4,49.
+        $this->assertSame(349, Micros::toCents($result->tiers->minimum->priceMicros));
 
         $this->assertSame(0, $this->part(grams: 5, minutes: 15, activeLaborMinutes: 0)->laborMinutes, 'zero e "nao leva trabalho", nao e vazio');
     }
 
-    public function test_medium_and_large_pieces_do_not_move(): void
+    public function test_the_margin_rule_rounds_only_once(): void
     {
-        // 46 g ja leva os 5 min, e a revenda acima de 3 EUR o degrau de 0,50.
-        $this->assertSame([699, 749, 799], $this->cents($this->part(grams: 46, minutes: 90)));
-        $this->assertSame([799, 849, 899], $this->cents($this->part(grams: 60, minutes: 120)));
+        /*
+         * 60 g / 2 h, a mao: custo 1,92323 / 0,95 = 2,02445 EUR.
+         * 2,02445 x 1,23 / 0,60 = 4,15 de revenda, / 0,60 = 6,92 -> 6,99.
+         * Antes os 4,15 subiam a 4,50 e davam 7,50 -> 7,99: um euro a mais.
+         */
+        $result = $this->part(grams: 60, minutes: 120);
+
+        $this->assertSame(PriceTier::RULE_MARGIN, $result->tiers->minimum->rule);
+        $this->assertSame([699, 749, 849], $this->cents($result));
+
+        // 46 g / 1h30: 1,75217 x 1,23 / 0,36 = 5,987 -> 5,99. Antes 6,99.
+        $this->assertSame([599, 649, 699], $this->cents($this->part(grams: 46, minutes: 90)));
+    }
+
+    public function test_the_margin_rule_never_eats_the_margins_asked_for(): void
+    {
+        // Menos arredondamento nao pode ser menos margem: custo, 40% meus e
+        // 40% do revendedor cabem sempre no Minimo, e a folga e so a da
+        // terminacao ,49 / ,99.
+        foreach ([[46, 0], [60, 60], [90, 30], [200, 60], [900, 60]] as [$grams, $minutes]) {
+            $result = $this->part(grams: $grams, minutes: $minutes);
+            $asked = $result->productionCostMicros * 1.23 / 0.60 / 0.60;
+
+            $this->assertSame(PriceTier::RULE_MARGIN, $result->tiers->minimum->rule, "{$grams} g");
+            $this->assertGreaterThanOrEqual($asked - 10, $result->tiers->minimum->priceMicros, "{$grams} g");
+            $this->assertLessThan($asked + 500_000, $result->tiers->minimum->priceMicros, "{$grams} g");
+        }
+    }
+
+    public function test_the_wholesale_price_keeps_the_margin_from_the_settings(): void
+    {
+        // 60 g / 2 h: 2,02445 x 1,23 / 0,60 = 4,15 -> 4,49. Metade do
+        // Recomendado eram 3,99, e a minha margem ficava em 37,6%.
+        $result = $this->part(grams: 60, minutes: 120);
+
+        $this->assertSame(449, Micros::toCents($result->wholesalePriceMicros));
+        $this->assertSame(PriceTiers::WHOLESALE_RULE_MARGIN, $result->tiers->wholesaleRule);
+
+        // 46 g / 1h30: 1,75217 x 1,23 / 0,60 = 3,59 -> 3,99, em vez de 3,49.
+        $this->assertSame(399, Micros::toCents($this->part(grams: 46, minutes: 90)->wholesalePriceMicros));
+
+        // O copo de 64 g / 4h42: metade do Recomendado ja da mais do que isso.
+        $cup = $this->part(grams: 64, minutes: 282);
+        $this->assertSame(749, Micros::toCents($cup->wholesalePriceMicros));
+        $this->assertSame(PriceTiers::WHOLESALE_RULE_SHARE, $cup->tiers->wholesaleRule);
+    }
+
+    public function test_the_wholesale_floor_follows_the_margin_in_the_settings(): void
+    {
+        app(SettingService::class)->set(PricingSettings::KEY_TARGET_WHOLESALE_MARGIN_BP, 6_000);
+
+        // 2,02445 x 1,23 / 0,40 = 6,23 -> 6,49. Metade do Recomendado: 5,99.
+        $this->assertSame(649, Micros::toCents($this->part(grams: 60, minutes: 120)->wholesalePriceMicros));
+    }
+
+    public function test_no_catalog_piece_is_resold_below_the_margin_asked_for(): void
+    {
+        foreach ([[PricingInput::MODE_PER_UNIT, 1], [PricingInput::MODE_BATCH, 6]] as [$mode, $quantity]) {
+            foreach ([0, 600, 2_300] as $vatBp) {
+                foreach ([5, 20, 46, 60, 150, 300, 900] as $grams) {
+                    foreach ([0, 15, 60, 120, 282, 720] as $minutes) {
+                        $case = "{$mode}, IVA {$vatBp}, {$grams} g, {$minutes} min";
+                        $result = $this->part(grams: $grams, minutes: $minutes, quantity: $quantity, mode: $mode, vatBp: $vatBp);
+                        $exVat = $result->wholesalePriceMicros / (1 + $vatBp / 10_000);
+
+                        $this->assertGreaterThanOrEqual(0.40, ($exVat - $result->productionCostMicros) / $exVat, $case);
+                        $this->assertLessThan($result->retailPriceMicros, $result->wholesalePriceMicros, $case);
+                    }
+                }
+            }
+        }
+    }
+
+    public function test_quote_extras_enter_the_wholesale_margin_floor_at_cost(): void
+    {
+        // 20 trocas de cor sao mais de 20 EUR de trabalho: com margem em cima,
+        // a revenda passava o preco ao cliente. Entram ao custo.
+        $result = $this->part(grams: 4, minutes: 20, quote: true, colorChanges: 20);
+
+        $this->assertLessThan($result->retailPriceMicros, $result->wholesalePriceMicros);
+        $this->assertGreaterThan($result->productionCostMicros, $result->wholesalePriceMicros / 1.23);
+    }
+
+    public function test_pieces_paid_by_the_hour_do_not_move(): void
+    {
+        // Quem decide aqui sao as horas de impressora, e nao a margem.
+        // O copo em malha de 64 g / 4h42 que levou a olhar para esta conta.
+        $this->assertSame([1_149, 1_449, 1_649], $this->cents($this->part(grams: 64, minutes: 282)));
         $this->assertSame([1_549, 1_899, 2_199], $this->cents($this->part(grams: 150, minutes: 360)));
         $this->assertSame([2_949, 3_699, 4_249], $this->cents($this->part(grams: 300, minutes: 720)));
     }
@@ -196,10 +284,19 @@ class PricingSmallPiecesTest extends TestCase
         config(['pricing.small_piece_calibration' => false]);
 
         $this->assertSame([449, 499, 549], $this->cents($this->part(grams: 5, minutes: 15)));
+        $this->assertSame([799, 849, 899], $this->cents($this->part(grams: 60, minutes: 120)));
+
+        // 900 g / 1 h: a revenda de antes, metade do Recomendado.
+        $heavy = $this->part(grams: 900, minutes: 60);
+        $this->assertSame(PriceTiers::WHOLESALE_RULE_SHARE, $heavy->tiers->wholesaleRule);
+        $this->assertSame(
+            Micros::ceilToEnding(intdiv($heavy->retailPriceMicros, 2)),
+            $heavy->wholesalePriceMicros,
+        );
         $this->assertSame([1_949, 1_999, 2_049], $this->cents($this->part(grams: 4, minutes: 20, quote: true, colorChanges: 2)));
     }
 
-    public function test_a_longer_print_never_gets_cheaper_across_the_fine_step_boundary(): void
+    public function test_a_longer_print_never_gets_cheaper(): void
     {
         $previous = 0;
 

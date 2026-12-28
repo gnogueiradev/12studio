@@ -18,6 +18,9 @@ final readonly class PriceTiers
     /** A revenda saiu do preco minimo de revenda das definicoes. */
     public const WHOLESALE_RULE_MINIMUM = 'minimum_price';
 
+    /** A revenda saiu da margem de revenda das definicoes. */
+    public const WHOLESALE_RULE_MARGIN = 'margin';
+
     public function __construct(
         public PriceTier $minimum,
         public PriceTier $recommended,

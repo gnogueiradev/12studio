@@ -14,9 +14,8 @@ use Illuminate\Foundation\Http\FormRequest;
  *
  * Ja aqui viveu uma regra de ORDEM entre dois multiplicadores (o minimo do
  * revendedor nao podia passar o normal). Saiu com eles: as margens sao agora
- * declaradas em vez de derivadas de um multiplicador, e o preco ao cliente
- * arredonda sempre PARA CIMA — a margem do revendedor passou a estar garantida
- * por construcao e nao ha rede de seguranca nenhuma para ordenar.
+ * declaradas em vez de derivadas de um multiplicador, e nao ha rede de
+ * seguranca nenhuma para ordenar.
  */
 class UpdatePricingSettingsRequest extends FormRequest
 {
