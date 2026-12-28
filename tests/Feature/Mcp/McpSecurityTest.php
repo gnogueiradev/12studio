@@ -109,6 +109,7 @@ class McpSecurityTest extends TestCase
             'contacts_list', 'contact_get', 'marketing_overview', 'marketing_calendar',
             'conversations_list', 'conversation_get',
             'templates_list', 'template_get', 'template_preview',
+            'pricing_settings_get',
             'email_appearance_get',
             'automations_list',
             'campaigns_list', 'campaign_get',
@@ -131,7 +132,7 @@ class McpSecurityTest extends TestCase
 
         $tools = collect($this->mcp($token, $this->listTools())->assertOk()->json('result.tools'))->keyBy('name');
 
-        $this->assertCount(116, $tools);
+        $this->assertCount(118, $tools);
         // Responder a um cliente manda um email: nunca marcado como leitura.
         $this->assertFalse($tools['conversation_reply']['annotations']['readOnlyHint'] ?? false);
         $this->assertTrue($tools['conversation_get']['annotations']['readOnlyHint'] ?? false);

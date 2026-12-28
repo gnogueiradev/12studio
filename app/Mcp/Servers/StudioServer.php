@@ -58,6 +58,7 @@ use App\Mcp\Tools\Read\PageGetTool;
 use App\Mcp\Tools\Read\PagesListTool;
 use App\Mcp\Tools\Read\PricingCalculateTool;
 use App\Mcp\Tools\Read\PricingPreviewTool;
+use App\Mcp\Tools\Read\PricingSettingsGetTool;
 use App\Mcp\Tools\Read\PrintersListTool;
 use App\Mcp\Tools\Read\ProductGetTool;
 use App\Mcp\Tools\Read\ProductsListTool;
@@ -103,6 +104,7 @@ use App\Mcp\Tools\Write\Orders\OrderCreateManualTool;
 use App\Mcp\Tools\Write\Orders\OrderItemSetProductionStatusTool;
 use App\Mcp\Tools\Write\Orders\OrderSetPaymentStatusTool;
 use App\Mcp\Tools\Write\Orders\OrderTransitionTool;
+use App\Mcp\Tools\Write\PricingSettingsSaveTool;
 use App\Mcp\Tools\Write\ProductArchiveTool;
 use App\Mcp\Tools\Write\ProductCreateTool;
 use App\Mcp\Tools\Write\ProductDeleteTool;
@@ -142,6 +144,7 @@ Backoffice da loja :name, uma loja portuguesa de peças impressas em 3D.
 Convenções:
 - Preços em euros, com IVA incluído. Envia-os como texto ("12,50" ou "12.50"); as respostas trazem também o valor em cêntimos.
 - Nada se apaga de vez: produtos, variantes, cores e materiais arquivam-se e restauram-se. Um produto também se pode apagar (product_delete): sai das listas mas fica guardado, e recupera-se com product_restore.
+- As definições da calculadora (lucro por hora de cada nível, margens, custos) veem-se em pricing_settings_get e mudam-se com pricing_settings_save, em dois passos: a primeira chamada não grava nada e devolve o que muda e uma "confirmacao"; mostra isso ao dono e só repete com a "confirmacao" depois de ele dizer claramente que sim. A resposta diz o que cada mudança faz; os preços já gravados nos produtos nunca mexem.
 - Um produto tem estados draft (rascunho), active (à venda) e archived.
 - As fotografias são a exceção: product_image_delete apaga mesmo, depois de confirmar. Para adicionar fotos a sério usa image_url (https público). Sem URL, envia-as às fatias: product_image_upload_start (tamanho, sha256 e número de pedaços), product_image_upload_chunk por cada pedaço de bytes (uns 8–16 KB, cada um em base64 com o seu sha256) e product_image_upload_finish. O image_base64 do product_image_add só dá para imagens muito pequenas.
 
@@ -204,6 +207,7 @@ TXT;
         ProductGetTool::class,
         PricingPreviewTool::class,
         PricingCalculateTool::class,
+        PricingSettingsGetTool::class,
         StockLowTool::class,
         StockMovementsTool::class,
         CategoriesListTool::class,
@@ -274,6 +278,8 @@ TXT;
         VariantSetDefaultTool::class,
         VariantArchiveTool::class,
         VariantsApplyCalculatedPricesTool::class,
+        // Definicoes da calculadora (em dois passos)
+        PricingSettingsSaveTool::class,
         StockAdjustTool::class,
         // Catalogo auxiliar
         CategoryCreateTool::class,
