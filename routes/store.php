@@ -80,6 +80,10 @@ $storefront = function (): void {
             ->where('item', '[0-9]{1,18}')
             ->middleware('throttle:cart')
             ->name('store.cart.update');
+        Route::patch('carrinho/itens/{item}/personalizacao', [CartController::class, 'personalize'])
+            ->where('item', '[0-9]{1,18}')
+            ->middleware('throttle:cart')
+            ->name('store.cart.personalize');
         Route::delete('carrinho/itens/{item}/remover', [CartController::class, 'remove'])
             ->where('item', '[0-9]{1,18}')
             ->middleware('throttle:cart')

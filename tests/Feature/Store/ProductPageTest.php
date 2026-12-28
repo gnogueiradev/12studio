@@ -446,6 +446,20 @@ class ProductPageTest extends TestCase
         $this->assertStringNotContainsString('</script><script>alert(1)', $html);
     }
 
+    public function test_a_choice_named_after_a_shop_colour_brings_its_hex(): void
+    {
+        Color::factory()->create(['name' => 'Rosa', 'hex_color' => '#FFAACC']);
+        $this->vaso(['personalization_fields' => [
+            ['key' => 'letras', 'label' => 'Cor das letras', 'type' => 'choice', 'required' => true, 'options' => [
+                ['value' => 'rosa'], ['value' => 'À tua escolha'],
+            ]],
+        ]]);
+
+        $this->get('/produtos/vaso-ondas')->assertInertia(fn (Assert $page) => $page
+            ->where('product.personalization.fields.0.options.0', ['value' => 'rosa', 'label' => 'rosa', 'hex' => '#FFAACC'])
+            ->where('product.personalization.fields.0.options.1', ['value' => 'À tua escolha', 'label' => 'À tua escolha']));
+    }
+
     public function test_unknown_products_are_not_found(): void
     {
         $this->get('/produtos/nao-existe')->assertNotFound();

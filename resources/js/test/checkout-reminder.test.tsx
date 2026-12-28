@@ -48,6 +48,7 @@ function cart(): CartData {
                 maxQty: null,
                 unitCents: 2000,
                 surchargeCents: 0,
+                personalizationEdit: null,
                 lineCents: 2000,
                 personalization: [],
                 mode: 'in_stock',

@@ -65,6 +65,14 @@ class CatalogTest extends TestCase
             ->where('products.data.0.onSale', false));
     }
 
+    public function test_cards_say_which_products_can_be_personalised(): void
+    {
+        $this->product('Com nome', ['personalization_fields' => [['key' => 'nome', 'label' => 'Nome', 'type' => 'text']]]);
+
+        $this->get('/produtos')->assertInertia(fn (Assert $page) => $page
+            ->where('products.data.0.personalizable', true));
+    }
+
     public function test_search_ignores_accents_and_case(): void
     {
         $this->product('Peça Decorativa');
