@@ -21,10 +21,9 @@ return [
     |      `fallback_printer_*`, e so a rede de seguranca para quando nao ha
     |      nenhuma impressora ativa;
     |
-    |   2. os arredondamentos: a regra da margem continua a usar o degrau de
-    |      0,50 EUR (revenda) e as faixas 0,50 / 1 / 5 EUR (cliente); os tres
-    |      precos sugeridos terminam sempre em ,49 ou ,99, para cima. Sao
-    |      regras comerciais fixas e vivem no PricingCalculator.
+    |   2. os arredondamentos: a regra da margem faz-se sem nenhum, e os tres
+    |      precos sugeridos terminam sempre em ,49 ou ,99, para cima. E uma
+    |      regra comercial fixa e vive no PricingCalculator.
     |
     | Unidades: `_cents` sao centimos inteiros, `_bp` sao pontos base
     | (500 = 5%), `_micros` sao milionesimos de euro. Os micros aparecem onde o
@@ -66,10 +65,13 @@ return [
     'small_piece_labor_minutes' => 2,
     'labor_grams_per_extra_minute' => 15,
 
-    // O interruptor das tres regras que deixam as pecas pequenas com precos
-    // de peca pequena: a escada de cima, o degrau de 0,10 EUR na revenda
-    // abaixo de 3 EUR, e os extras de orcamento (minimo de trabalho, placas,
-    // trocas de cor) cobrados ao custo em vez de multiplicados pelas margens.
+    // O interruptor das regras de dezembro de 2026. Nasceu para as pecas
+    // pequenas, mas so a primeira e exclusiva delas:
+    //   - a escada de cima;
+    //   - os extras de orcamento (minimo de trabalho, placas, trocas de cor)
+    //     cobrados ao custo em vez de multiplicados pelas margens;
+    //   - a regra da margem sem o degrau de 0,50 EUR da revenda pelo meio;
+    //   - a margem de revenda como chao da revenda sugerida.
     //
     // Desligado (PRICING_SMALL_PIECE_CALIBRATION=false no .env), a calculadora
     // faz EXATAMENTE a conta de antes. E assim que os testes que fixam a
@@ -190,7 +192,8 @@ return [
     // A revenda sugerida, em fracao do Recomendado (5000 = 50%)...
     'wholesale_share_of_recommended_bp' => 5_000,
 
-    // ...mas nunca abaixo de custo x (1 + IVA) x isto (13000 = 1,3x).
+    // ...mas nunca abaixo de custo x (1 + IVA) x isto (13000 = 1,3x), nem da
+    // `target_wholesale_margin_bp` la de cima.
     'wholesale_floor_markup_bp' => 13_000,
 
     // Avisa quando o custo do filamento calculado e o do slicer diferem mais

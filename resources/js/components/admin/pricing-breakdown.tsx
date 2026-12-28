@@ -379,14 +379,14 @@ export function PricingBreakdown({
                             <tbody className="[&_td]:py-1.5 [&_th]:py-1.5">
                                 <Step
                                     label="Regra da margem: revenda bruta"
-                                    detail={`${result.quoteExtrasCostMicros > 0 ? 'custo sem os extras de orçamento' : 'custo'} ÷ (1 − ${formatPercentBp(result.targetWholesaleMarginBp)})${hasVat ? ` × (1 + ${vat} de IVA)` : ''}, depois aos 0,50 € (0,10 € abaixo de 3 €)`}
+                                    detail={`${result.quoteExtrasCostMicros > 0 ? 'custo sem os extras de orçamento' : 'custo'} ÷ (1 − ${formatPercentBp(result.targetWholesaleMarginBp)})${hasVat ? ` × (1 + ${vat} de IVA)` : ''}`}
                                     value={formatMicros(
                                         result.rawWholesalePriceMicros,
                                     )}
                                 />
                                 <Step
                                     label="Regra da margem: cliente"
-                                    detail={`revenda ÷ (1 − ${formatPercentBp(result.targetResellerMarginBp)}). Era o preço sugerido antes: ${formatCents(result.marginRetailPriceCents)}`}
+                                    detail={`revenda ÷ (1 − ${formatPercentBp(result.targetResellerMarginBp)}), antes de arredondar`}
                                     value={formatMicros(
                                         result.rawRetailPriceMicros,
                                     )}
@@ -454,6 +454,7 @@ const WHOLESALE_RULE_LABELS: Record<Breakdown['wholesaleRule'], string> = {
     share: 'uma fração do Recomendado, para cima até ,49 ou ,99',
     floor: 'o chão: custo com IVA × o mínimo das definições',
     minimum_price: 'o preço mínimo de revenda das definições',
+    margin: 'a margem de revenda das definições, para cima até ,49 ou ,99',
 };
 
 /** "30 min: 5 de trabalho ativo + 15 para o mínimo + 5 de placas + 5 de cor". */
