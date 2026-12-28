@@ -401,6 +401,7 @@ return [
         'edit_line' => 'Corrigir a personalização de :name',
         'save' => 'Guardar',
         'cancel' => 'Cancelar',
+        'unsaved' => 'Guarda ou cancela esta correção antes de finalizar.',
         'pieces' => '{0} Sem peças|{1} 1 peça|[2,*] :count peças',
         'button' => '{0} Carrinho, vazio|{1} Carrinho, 1 peça|[2,*] Carrinho, :count peças',
         'view' => 'Ver carrinho',

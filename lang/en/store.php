@@ -394,6 +394,7 @@ return [
         'edit_line' => 'Edit the personalisation of :name',
         'save' => 'Save',
         'cancel' => 'Cancel',
+        'unsaved' => 'Save or cancel this change before checking out.',
         'pieces' => '{0} No pieces|{1} 1 piece|[2,*] :count pieces',
         'button' => '{0} Cart, empty|{1} Cart, 1 piece|[2,*] Cart, :count pieces',
         'view' => 'View cart',

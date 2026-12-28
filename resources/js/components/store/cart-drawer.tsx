@@ -16,6 +16,7 @@ import {
     SheetTitle,
 } from '@/components/ui/sheet';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
+import { UnsavedEditsProvider } from '@/lib/unsaved-edits';
 import type { CartData } from '@/types/shop';
 
 /**
@@ -64,7 +65,7 @@ export function CartDrawer({
                 </SheetHeader>
 
                 {cart && filled ? (
-                    <>
+                    <UnsavedEditsProvider>
                         <div className="flex-1 overflow-y-auto px-6">
                             <CartLines
                                 lines={cart.lines}
@@ -97,7 +98,7 @@ export function CartDrawer({
                                 </Button>
                             </div>
                         </div>
-                    </>
+                    </UnsavedEditsProvider>
                 ) : (
                     <p className="p-6 text-sm text-muted-foreground">
                         {t('cart.empty')}

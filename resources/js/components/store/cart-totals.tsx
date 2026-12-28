@@ -3,12 +3,14 @@ import { Check, Gift } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
 import { usePrice } from '@/lib/money';
+import { useUnsavedEdits } from '@/lib/unsaved-edits';
 import { cn } from '@/lib/utils';
 import type { CartData } from '@/types/shop';
 
 /**
  * "Finalizar compra", ou o mesmo botão desligado. Desligado, aponta
- * (`aria-describedby`) para a frase que diz porquê.
+ * (`aria-describedby`) para a frase que diz porquê. Com uma correção por
+ * guardar numa linha, o clique leva o cliente até ela em vez de seguir.
  */
 export function CheckoutButton({
     cart,
@@ -22,10 +24,20 @@ export function CheckoutButton({
 }) {
     const t = useT();
     const url = useLocalizedUrl();
+    const unsaved = useUnsavedEdits();
 
     return cart.canCheckout ? (
         <Button asChild size="lg" className={cn('h-12 text-base', className)}>
-            <Link href={url('/finalizar')}>{t('cart.checkout')}</Link>
+            <Link
+                href={url('/finalizar')}
+                onClick={(event) => {
+                    if (unsaved?.showFirst()) {
+                        event.preventDefault();
+                    }
+                }}
+            >
+                {t('cart.checkout')}
+            </Link>
         </Button>
     ) : (
         <Button

@@ -394,6 +394,7 @@ return [
         'edit_line' => 'Corriger la personnalisation de :name',
         'save' => 'Enregistrer',
         'cancel' => 'Annuler',
+        'unsaved' => 'Enregistrez ou annulez cette correction avant de commander.',
         'pieces' => '{0} Aucune pièce|{1} 1 pièce|[2,*] :count pièces',
         'button' => '{0} Panier, vide|{1} Panier, 1 pièce|[2,*] Panier, :count pièces',
         'view' => 'Voir le panier',

@@ -1,17 +1,25 @@
 import { router } from '@inertiajs/react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import InputError from '@/components/input-error';
 import { PersonalizationInputs } from '@/components/store/personalization-inputs';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useLocalizedUrl, useT } from '@/lib/i18n';
-import { focusFirstError } from '@/lib/personalization';
+import {
+    changedField,
+    focusField,
+    focusFirstError,
+} from '@/lib/personalization';
+import { useUnsavedEdits } from '@/lib/unsaved-edits';
 import type { CartData, CartLine } from '@/types/shop';
 
 /**
  * Corrigir o nome (ou outro campo) de uma linha do carrinho sem a remover e
  * começar de novo. O servidor confere tudo com as regras do "Adicionar".
+ *
+ * Com alterações por guardar, o "Finalizar compra" não segue: traz o cliente
+ * de volta a este formulário e o aviso diz porquê.
  */
 export function CartLinePersonalization({
     line,
@@ -30,6 +38,20 @@ export function CartLinePersonalization({
     const [values, setValues] = useState(edit.values);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [busy, setBusy] = useState(false);
+    const [warned, setWarned] = useState(false);
+    const unsaved = useUnsavedEdits();
+    const changed = changedField(edit.fields, edit.values, values)?.key;
+
+    useEffect(() => {
+        if (changed === undefined) {
+            return;
+        }
+
+        return unsaved?.add(() => {
+            setWarned(true);
+            focusField(`${idPrefix}-${changed}`);
+        });
+    }, [changed, idPrefix, unsaved]);
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
@@ -78,6 +100,9 @@ export function CartLinePersonalization({
                 idPrefix={idPrefix}
             />
             <InputError message={errors.qty ?? errors.cart} />
+            {warned && changed !== undefined && (
+                <InputError role="alert" message={t('cart.unsaved')} />
+            )}
             <div className="flex flex-wrap gap-2">
                 <Button type="submit" size="sm" disabled={busy}>
                     {busy && <Spinner aria-hidden="true" />}
