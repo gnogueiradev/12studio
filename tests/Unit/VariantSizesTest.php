@@ -38,4 +38,22 @@ class VariantSizesTest extends TestCase
     {
         $this->assertSame('médio', VariantSizes::key('MÉDIO'));
     }
+
+    /**
+     * Um nome que falte num idioma nao da erro: aparece em portugues no meio
+     * da pagina. E a chave tem de estar como o key() a procura.
+     */
+    public function test_os_tres_idiomas_traduzem_os_mesmos_tamanhos(): void
+    {
+        $names = fn (string $locale): array => require dirname(__DIR__, 2)."/lang/{$locale}/sizes.php";
+        $keys = array_keys($names('es'));
+
+        $this->assertSame($keys, array_keys($names('en')));
+        $this->assertSame($keys, array_keys($names('fr')));
+        $this->assertSame($keys, array_map(VariantSizes::key(...), $keys));
+
+        foreach (['Conjunto 5 peças', 'Casinha', 'Boneco', 'Sino', 'Floco de neve', 'Estrela'] as $label) {
+            $this->assertContains(VariantSizes::key($label), $keys);
+        }
+    }
 }

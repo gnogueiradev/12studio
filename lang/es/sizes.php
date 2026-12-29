@@ -17,4 +17,10 @@ return [
     'com argola' => 'Con anilla',
     '1 rena' => '1 reno',
     'conjunto de 3 (cores à escolha)' => 'Conjunto de 3 (colores a elegir)',
+    'conjunto 5 peças' => 'Conjunto de 5 piezas',
+    'casinha' => 'Casita',
+    'boneco' => 'Muñeco',
+    'sino' => 'Campana',
+    'floco de neve' => 'Copo de nieve',
+    'estrela' => 'Estrella',
 ];

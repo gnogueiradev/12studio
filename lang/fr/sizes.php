@@ -17,4 +17,10 @@ return [
     'com argola' => 'Avec anneau',
     '1 rena' => '1 renne',
     'conjunto de 3 (cores à escolha)' => 'Lot de 3 (couleurs au choix)',
+    'conjunto 5 peças' => 'Lot de 5 pièces',
+    'casinha' => 'Maisonnette',
+    'boneco' => 'Bonhomme',
+    'sino' => 'Cloche',
+    'floco de neve' => 'Flocon de neige',
+    'estrela' => 'Étoile',
 ];
