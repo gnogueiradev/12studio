@@ -17,4 +17,10 @@ return [
     'com argola' => 'With ring',
     '1 rena' => '1 reindeer',
     'conjunto de 3 (cores à escolha)' => 'Set of 3 (your choice of colours)',
+    'conjunto 5 peças' => 'Set of 5',
+    'casinha' => 'House',
+    'boneco' => 'Little man',
+    'sino' => 'Bell',
+    'floco de neve' => 'Snowflake',
+    'estrela' => 'Star',
 ];
